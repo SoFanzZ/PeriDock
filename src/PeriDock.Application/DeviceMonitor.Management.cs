@@ -131,7 +131,7 @@ public sealed partial class DeviceMonitor
 
     public void Snooze(string id, TimeSpan duration)
     {
-        if (duration <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(duration));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
         lock (sync)
         {
             preferences.Devices[id] = preferences.For(id) with { SnoozeUntil = time.GetUtcNow() + duration };
@@ -192,7 +192,11 @@ public sealed partial class DeviceMonitor
             if (suspended || disposed) return;
             var now = time.GetUtcNow();
             bool changed = false;
-            foreach (var card in Snapshot()) changed |= Alerts.Review(card, preferences, sink, now);
+            foreach (var card in Snapshot())
+            {
+                try { changed |= Alerts.Review(card, preferences, sink, now); }
+                catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
+            }
             if (changed) Save();
         }
     }

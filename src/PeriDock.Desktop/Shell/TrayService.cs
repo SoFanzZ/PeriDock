@@ -105,7 +105,7 @@ internal sealed class TrayService : INotifications, IDisposable
                 using var font = new Font("Segoe UI", n == 100 ? 32 : 45, FontStyle.Bold, GraphicsUnit.Pixel);
                 using var format = new StringFormat(StringFormat.GenericTypographic)
                     { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                graphics.DrawString(n.ToString(), font, Brushes.White, new PointF(32, 30), format);
+                graphics.DrawString(n.ToString(System.Globalization.CultureInfo.InvariantCulture), font, Brushes.White, new PointF(32, 30), format);
             }
             else
             {

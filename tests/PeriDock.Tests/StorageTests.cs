@@ -66,7 +66,7 @@ public sealed class StorageTests : IDisposable
         var store = new JsonSettings(path);
         await using (var writer = new SettingsWriter(store))
         {
-            for (int i = 0; i < 50; i++) writer.Schedule(new Preferences { Pinned = i.ToString() });
+            for (int i = 0; i < 50; i++) writer.Schedule(new Preferences { Pinned = i.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         }
         Assert.Equal("49", store.Load().Value.Pinned);
     }

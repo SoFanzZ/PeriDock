@@ -20,16 +20,16 @@ public sealed class HistoryChart : FrameworkElement
     private static readonly Pen Rule = CreatePen(222, 231, 235, 1);
     private static readonly Pen Line = CreatePen(0, 120, 100, 2);
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext drawingContext)
     {
-        base.OnRender(dc);
+        base.OnRender(drawingContext);
         var data = Data;
         if (data == null || ActualHeight < 10 || ActualWidth < 10 || data.End <= data.Start) return;
         double width = ActualWidth - 8, height = ActualHeight - 8;
         for (int i = 0; i <= 2; i++)
         {
             double y = 4 + i * height / 2;
-            dc.DrawLine(Rule, new(4, y), new(4 + width, y));
+            drawingContext.DrawLine(Rule, new(4, y), new(4 + width, y));
         }
         if (data.Points.Count == 0) return;
         var graph = new StreamGeometry();
@@ -52,8 +52,8 @@ public sealed class HistoryChart : FrameworkElement
             }
         }
         graph.Freeze();
-        dc.DrawGeometry(null, Line, graph);
+        drawingContext.DrawGeometry(null, Line, graph);
         if (last != null) markers.Add(last.Value);
-        foreach (var p in markers) dc.DrawEllipse(Line.Brush, null, p, 2.5, 2.5);
+        foreach (var p in markers) drawingContext.DrawEllipse(Line.Brush, null, p, 2.5, 2.5);
     }
 }

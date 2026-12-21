@@ -29,6 +29,7 @@ public class LatestWriter<T> : IAsyncDisposable
     {
         queue.Writer.TryComplete();
         await worker.ConfigureAwait(false);
+        GC.SuppressFinalize(this);
     }
 }
 

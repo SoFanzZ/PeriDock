@@ -33,7 +33,7 @@
 
 ## 资源测量
 
-完全退出已有 PeriDock，在解压目录用 PowerShell 运行。脚本只启动自己的后台实例，正常结束时请求退出，不修改系统睡眠设置。
+完全退出已有 PeriDock，在解压目录用 PowerShell 7 运行。测量脚本需要当前账户已有的脚本执行许可。脚本只启动自己的后台实例，正常结束时请求退出，不修改系统睡眠设置。
 
 ```powershell
 Get-FileHash ..\PeriDock-*-win-x64-self-contained.zip -Algorithm SHA256

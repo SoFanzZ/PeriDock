@@ -6,8 +6,8 @@ namespace PeriDock.Windows.Discovery;
 public sealed class WindowsDiscovery : IDiscovery
 {
     private readonly List<DeviceWatcher> watchers = [];
-    private volatile IReadOnlyDictionary<string, string> hidPaths = new Dictionary<string, string>();
-    private volatile IReadOnlyDictionary<string, string> bluetoothPaths = new Dictionary<string, string>();
+    private volatile Dictionary<string, string> hidPaths = new();
+    private volatile Dictionary<string, string> bluetoothPaths = new();
     private volatile bool disposed;
     public event Action? Changed;
 

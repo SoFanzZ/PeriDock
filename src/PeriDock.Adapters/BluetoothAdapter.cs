@@ -43,9 +43,9 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
         return string.IsNullOrWhiteSpace(firmware) ? null : new DeviceFeatures(Firmware: firmware);
     }
 
-    public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken token) =>
+    public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken cancellationToken) =>
         endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online } && service is not null
-            ? service.SubscribeAsync(endpoint, update, token)
+            ? service.SubscribeAsync(endpoint, update, cancellationToken)
             : ValueTask.FromResult<IAsyncDisposable?>(null);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

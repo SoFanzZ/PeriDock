@@ -96,7 +96,7 @@ public sealed class IsolationTests
         Assert.Equal(42, await queued);
         Assert.Equal(0, runner.ActiveBuses);
         await Task.WhenAll(Enumerable.Range(0, 256).Select(i =>
-            runner.RunAsync(i.ToString(), _ => Task.FromResult(73), CancellationToken.None)));
+            runner.RunAsync(i.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => Task.FromResult(73), CancellationToken.None)));
         Assert.Equal(0, runner.ActiveBuses);
     }
 

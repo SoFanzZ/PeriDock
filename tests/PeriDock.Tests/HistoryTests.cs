@@ -46,10 +46,10 @@ public sealed class HistoryTests
         Assert.False(book.Observe([], Now));
         clock.Advance(10);
         book.Observe([Card(Sample(70))], Now);
-        Assert.True(History().Last().BreakBefore);
+        Assert.True(History()[^1].BreakBefore);
         clock.Advance(40);
         book.Observe([Card(Sample(60))], Now);
-        Assert.True(History().Last().BreakBefore);
+        Assert.True(History()[^1].BreakBefore);
         Assert.Empty(book.For("another-channel", Cell.Main, Now.AddDays(-7)));
         Assert.Null(BatteryHistory.Estimate(History(), Sample(60), Now));
     }
@@ -159,7 +159,7 @@ public sealed class HistoryTests
             Assert.Equal(2, History("sensitive").Count);
             clock.Advance(11);
             book.Observe([Card(Sample(59, part: "sensitive"))], Now);
-            Assert.True(History("sensitive").Last().BreakBefore);
+            Assert.True(History("sensitive")[^1].BreakBefore);
             File.WriteAllText(store.FilePath, """{"Series":{"bad":[]}}""");
             Assert.Throws<InvalidDataException>(() => store.Load(Now));
             store.Save(null);

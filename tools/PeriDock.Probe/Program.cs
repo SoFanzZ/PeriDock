@@ -26,7 +26,7 @@ try
     foreach (var device in scan.Endpoints)
     {
         var display = args.Contains("--names") ? device.Name : $"{device.Kind}";
-        Console.WriteLine($"#{++index} {device.Link} {display} | {device.Connection} | WindowsCache={device.SystemPercent?.ToString() ?? "--"} | {device.DiscoveryError}");
+        Console.WriteLine($"#{++index} {device.Link} {display} | {device.Connection} | WindowsCache={device.SystemPercent?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "--"} | {device.DiscoveryError}");
         IDeviceAdapter? adapter = device.IsBluetooth ? bluetooth : hid.Matches(device) ? hid : null;
         bool requested = args.Contains("--read") || args.Contains("--fresh");
         if (device.PreviewProtocol) Console.WriteLine("  PreviewDisabled (desktop opt-in only)");

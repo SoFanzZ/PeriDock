@@ -6,8 +6,9 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>10.0</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
     <Deterministic>true</Deterministic>
-    <Version>0.3.0-preview.1</Version>
+    <Version>0.3.0-preview.2</Version>
     <RepositoryUrl>https://github.com/SoFanzZ/PeriDock</RepositoryUrl>
     <Product>PeriDock</Product>
     <DebugType>embedded</DebugType>

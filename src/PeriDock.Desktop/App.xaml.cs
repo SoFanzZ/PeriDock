@@ -12,7 +12,7 @@ using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop;
 
-public partial class App : System.Windows.Application
+public sealed partial class App : System.Windows.Application, IAsyncDisposable
 {
     private readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock");
     private readonly PanelViewModel model = new();
@@ -205,6 +205,18 @@ public partial class App : System.Windows.Application
     private async Task StopAsync(int code = 0)
     {
         if (stopping) return;
+        try { await DisposeAsync(); }
+        catch (Exception ex)
+        {
+            log?.Write(LogEvent.Shutdown, DeviceErrors.From(ex));
+            code = 1;
+        }
+        Shutdown(code);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (stopping) return;
         stopping = true;
         poll.Stop();
         rescan.Stop();
@@ -213,25 +225,46 @@ public partial class App : System.Windows.Application
             SystemEvents.PowerModeChanged -= PowerChanged;
             SystemEvents.SessionSwitch -= SessionChanged;
         }
-        platform.Discovery.Changed -= DeviceChanged;
-        monitor.Changed -= ScheduleRender;
+        if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
+        if (monitor is not null) monitor.Changed -= ScheduleRender;
         tray?.Dispose();
         if (panel is not null)
         {
             panel.AllowClose = true;
             panel.Close();
         }
-        await monitor.DisposeAsync();
-        if (writer != null) await writer.DisposeAsync();
-        if (historyWriter != null) await historyWriter.DisposeAsync();
+        try
+        {
+            if (monitor is not null) await monitor.DisposeAsync().ConfigureAwait(false);
+            else if (platform is not null) await platform.Discovery.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                if (writer != null) await writer.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                if (historyWriter != null) await historyWriter.DisposeAsync().ConfigureAwait(false);
+            }
+        }
         log?.Write(LogEvent.Shutdown);
-        Shutdown(code);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        tray?.Dispose();
-        instance?.Dispose();
-        base.OnExit(e);
+        // Logoff or a startup failure can skip the regular Exit command. Bound fallback cleanup.
+        try
+        {
+            if (!stopping && !DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3)))
+                log?.Write(LogEvent.Shutdown, Failure.Timeout);
+        }
+        catch (Exception ex) { log?.Write(LogEvent.Shutdown, DeviceErrors.From(ex)); }
+        finally
+        {
+            instance?.Dispose();
+            base.OnExit(e);
+        }
     }
 }

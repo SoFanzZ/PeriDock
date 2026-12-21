@@ -5,10 +5,11 @@ namespace PeriDock.Application;
 /// <summary>Serialize the real work, including late operations whose caller has already timed out.</summary>
 public sealed class QueryRunner(TimeSpan timeout)
 {
-    private sealed class Lane
+    private sealed class Lane : IDisposable
     {
         public readonly SemaphoreSlim Signal = new(1, 1);
         public int Users;
+        public void Dispose() => Signal.Dispose();
     }
 
     private readonly object sync = new();
@@ -62,7 +63,7 @@ public sealed class QueryRunner(TimeSpan timeout)
                 if (--lane.Users == 0)
                 {
                     gates.Remove(bus);
-                    lane.Signal.Dispose();
+                    lane.Dispose();
                 }
             }
         }

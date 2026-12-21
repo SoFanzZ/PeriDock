@@ -93,7 +93,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         Raise(nameof(Chart)); Raise(nameof(ShowHistory));
     }
 
-    public string Version => typeof(PanelViewModel).Assembly.GetName().Version?.ToString(3) ?? "";
+    public string Version { get; } = typeof(PanelViewModel).Assembly.GetName().Version?.ToString(3) ?? "";
 
     public void Display(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, bool custom)
     {
@@ -140,9 +140,9 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         SettingsOpen = false;
         var settings = selected.Card.Options;
         Alias = settings.Alias ?? "";
-        Low = settings.Low.ToString();
-        Critical = settings.Critical.ToString();
-        Order = settings.Order.ToString();
+        Low = settings.Low.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        Critical = settings.Critical.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        Order = settings.Order.ToString(System.Globalization.CultureInfo.CurrentCulture);
         Muted = settings.Muted;
         MergeId = null;
         Message("");

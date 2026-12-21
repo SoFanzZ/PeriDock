@@ -25,6 +25,29 @@ public sealed class LifecycleTests
         Assert.False(gate.Paused);
     }
 
+    private sealed class BrokenSink : INotifications
+    {
+        public bool MayInterrupt => true;
+        public bool TryNotify(Alert alert) => throw new UnauthorizedAccessException();
+    }
+
+    [Fact]
+    public async Task BrokenNotificationSinkCannotCrashMonitoringOrConsumeAlert()
+    {
+        var brand = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(6))));
+        await using var monitor = new DeviceMonitor(new Inventory(Mouse), [brand], new(), clock);
+        var output = new Notifications();
+        var faults = new List<Failure>();
+        monitor.Fault += faults.Add;
+        await monitor.RefreshAsync();
+        monitor.ReviewReminders(new BrokenSink());
+        Assert.Equal(Failure.AccessDenied, Assert.Single(faults));
+        Assert.Empty(monitor.Settings.Alerts);
+        Assert.Equal(6, Assert.Single(monitor.Snapshot()).Percent);
+        monitor.ReviewReminders(output);
+        Assert.Single(output.Sent);
+    }
+
     [Fact]
     public async Task SnoozeWaitsForExpiryAndCurrentEvidence()
     {

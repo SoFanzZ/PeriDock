@@ -17,6 +17,9 @@ namespace PeriDock.Windows.Tests;
 
 public sealed class DesktopTests
 {
+    private static readonly string[] Hosts =
+        ["hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com"];
+
     [Theory]
     [InlineData(96, 430, 570)]
     [InlineData(144, 645, 855)]
@@ -42,7 +45,7 @@ public sealed class DesktopTests
             else
             {
                 Assert.Equal("https", uri.Scheme);
-                Assert.Contains(uri.Host, new[] { "hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com" });
+                Assert.Contains(uri.Host, Hosts);
             }
         }
         Assert.Equal("\"C:\\A B\\PeriDock.exe\" --background", WindowsIntegration.StartupCommand(@"C:\A B\PeriDock.exe"));
@@ -190,7 +193,7 @@ public sealed class DesktopTests
                 vm.Display(cards, Now, false);
                 Layout("home");
                 Layout("home-150", 1.5);
-                vm.SelectDevice.Execute(vm.Rows.First());
+                vm.SelectDevice.Execute(vm.Rows[0]);
                 Layout("details");
                 Assert.True(vm.Details);
                 var history = new BatteryHistory(null, Now);
