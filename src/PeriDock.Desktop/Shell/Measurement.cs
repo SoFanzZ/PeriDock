@@ -5,24 +5,29 @@ using PeriDock.Core;
 
 namespace PeriDock.Desktop.Shell;
 
-// Explicit local test mode. No device IDs, names, values, credentials or paths in sample data.
-internal sealed class Measurement
+// Explicit local test mode. No device IDs, names, levels, credentials or paths in sample data.
+internal sealed class Measurement(string directory, TimeProvider clock)
 {
-    private readonly string path = Path.GetFullPath("monitor.json");
+    private readonly string path = Path.Combine(directory, "monitor.json");
+    private readonly string temporary = Path.Combine(directory, $"monitor.json.tmp-{Guid.NewGuid():N}");
     private DateTimeOffset last;
-    private (int Count, int Bluetooth, int Receiver, int Measured, bool Paused)? previous;
+    private (int Count, int Bluetooth, int Receiver, int Measured, bool Paused, long? Bt, long? Radio)? previous;
+    public Measurement() : this(Environment.CurrentDirectory, TimeProvider.System) { }
+
+    private static long? Latest(IEnumerable<DeviceCard> cards) => cards.SelectMany(c => c.Active.Current)
+        .Max(cell => cell.EvidenceAt)?.ToUnixTimeSeconds();
 
     public void Sample(IReadOnlyList<DeviceCard> cards, bool paused)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         var fresh = cards.Where(c => c.Active.Current.Count > 0).ToList();
         var bluetooth = fresh.Count(c => c.Device.IsBluetooth);
         var receiver = fresh.Count(c => c.Device.Link == LinkKind.Receiver);
         var measured = fresh.Count(c => c.Active.Current.Any(x => x.Value.SampledAt.HasValue));
-        var status = (fresh.Count, bluetooth, receiver, measured, paused);
-        if (previous == status && now - last < TimeSpan.FromSeconds(4)) return;
-        last = now;
-        previous = status;
+        var bluetoothEvidence = Latest(fresh.Where(c => c.Device.IsBluetooth));
+        var receiverEvidence = Latest(fresh.Where(c => c.Device.Link == LinkKind.Receiver));
+        var status = (fresh.Count, bluetooth, receiver, measured, paused, bluetoothEvidence, receiverEvidence);
+        if (previous == status && now >= last && now - last < TimeSpan.FromSeconds(4)) return;
         var metrics = new
         {
             utc = now,
@@ -31,15 +36,26 @@ internal sealed class Measurement
             bluetooth,
             receiver,
             measured,
-            bluetoothEvidence = fresh.Where(c => c.Device.IsBluetooth).Select(c => c.Active.LastSuccess).Max()?.ToUnixTimeSeconds(),
-            receiverEvidence = fresh.Where(c => c.Device.Link == LinkKind.Receiver).Select(c => c.Active.LastSuccess).Max()?.ToUnixTimeSeconds(),
+            bluetoothEvidence,
+            receiverEvidence,
+            managedBytes = GC.GetTotalMemory(forceFullCollection: false),
+            gen0 = GC.CollectionCount(0),
+            gen2 = GC.CollectionCount(2),
+            poolThreads = ThreadPool.ThreadCount,
             utcSeconds = now.ToUnixTimeSeconds()
         };
         try
         {
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(metrics));
-            File.Move(path + ".tmp", path, overwrite: true);
+            if (previous == null && File.Exists(path)) return;
+            File.WriteAllText(temporary, JsonSerializer.Serialize(metrics));
+            File.Move(temporary, path, overwrite: previous != null);
+            last = now;
+            previous = status;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temporary); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+        }
     }
 }

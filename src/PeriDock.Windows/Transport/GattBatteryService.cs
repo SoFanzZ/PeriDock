@@ -80,9 +80,10 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         {
             foreach (var (characteristic, _) in session.Characteristics)
             {
-                if (!characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify)) continue;
+                var mode = SubscriptionMode(characteristic.CharacteristicProperties);
+                if (mode == GattClientCharacteristicConfigurationDescriptorValue.None) continue;
                 session.EnsureConnected();
-                await session.ListenAsync(characteristic, update, cancellationToken).ConfigureAwait(false);
+                await session.ListenAsync(characteristic, mode, update, cancellationToken).ConfigureAwait(false);
             }
             if (session.HasSubscriptions) return session;
         }
@@ -137,6 +138,15 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         }
     }
 
+    internal static GattClientCharacteristicConfigurationDescriptorValue SubscriptionMode(GattCharacteristicProperties flags) =>
+        flags.HasFlag(GattCharacteristicProperties.Notify) ? GattClientCharacteristicConfigurationDescriptorValue.Notify :
+        flags.HasFlag(GattCharacteristicProperties.Indicate) ? GattClientCharacteristicConfigurationDescriptorValue.Indicate :
+        GattClientCharacteristicConfigurationDescriptorValue.None;
+
+    // Windows timestamps the arrival at the host. A queued event must not acquire a new measurement time.
+    internal static Cell? Notification(Cell value, DateTimeOffset timestamp, DateTimeOffset sessionStart) =>
+        timestamp < sessionStart || timestamp > value.ReadAt ? null : value with { SampledAt = timestamp };
+
     private static Failure Map(GattCommunicationStatus status) => status switch
     {
         GattCommunicationStatus.AccessDenied => Failure.AccessDenied,
@@ -158,6 +168,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
         public Dictionary<string, GattCharacteristic> Status { get; } = [];
         private readonly List<GattCharacteristic> subscribed = [];
+        private readonly DateTimeOffset started = time.GetUtcNow();
         private Action<Observation>? callback;
         private int disposed;
         public bool HasSubscriptions => subscribed.Count > 0;
@@ -168,13 +179,14 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 throw new DeviceException(Failure.Disconnected);
         }
 
-        public async Task ListenAsync(GattCharacteristic characteristic, Action<Observation> update, CancellationToken ct)
+        public async Task ListenAsync(GattCharacteristic characteristic,
+            GattClientCharacteristicConfigurationDescriptorValue mode, Action<Observation> update, CancellationToken ct)
         {
             callback = update;
             characteristic.ValueChanged += OnValue;
             subscribed.Add(characteristic);
-            var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
-                GattClientCharacteristicConfigurationDescriptorValue.Notify).AsTask(ct).ConfigureAwait(false);
+            var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(mode)
+                .AsTask(ct).ConfigureAwait(false);
             if (status != GattCommunicationStatus.Success)
             {
                 characteristic.ValueChanged -= OnValue;
@@ -188,8 +200,9 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             try
             {
                 EnsureConnected();
-                if (Decode(args.CharacteristicValue, part, time.GetUtcNow()) is { } value)
-                    callback?.Invoke(Observation.Report(value));
+                if (Decode(args.CharacteristicValue, part, time.GetUtcNow()) is { } value &&
+                    Notification(value, args.Timestamp, started) is { } notification)
+                    callback?.Invoke(Observation.Report(notification));
             }
             catch (Exception) { /* Ignore a late callback during radio teardown. */ }
         }

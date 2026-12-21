@@ -46,6 +46,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 - 适配器上报的在线帧在更改接收器绑定前检查部件数量、时间、值域以及部件名的唯一性。一条通道累计最多 32 个部件，与配置校验一致。高电量突降至 0 时，复核需有更新的时间依据。单个部件待确认不影响其他部件。
 - GATT 直读会记住当时被替代的系统电量。后续系统仍返回这一数值时，不让它覆盖较新的直接读数或刷新证据时间。该信息随最后一次读数保存在可选字段中，兼容旧配置，无需迁移。历史和诊断不记录该字段。
 
+## ADR 005 · 订阅生命周期
+
+每条物理通道的查询和订阅清理共享同一串行队列。调用者到达时限就可以返回，真实工作仍保留队列位置，迟到的资源由完成工作的一方释放。只接收当前会话成功注册后的回调。由旧会话注销的 CCCD 写入必须先结束，新会话才可建立订阅。
+
+优先使用 GATT Notify。设备只提供 Indicate 时按其声明订阅。两者都不支持时回退轮询。Windows [事件时间](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattvaluechangedeventargs)指主机收到变化的时刻，回调执行时间单独记录。无法从此字段推断外设内部采样时钟。早于当前会话或晚于处理时刻的事件被丢弃。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

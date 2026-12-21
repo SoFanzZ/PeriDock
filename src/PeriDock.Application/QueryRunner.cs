@@ -21,18 +21,43 @@ public sealed class QueryRunner(TimeSpan timeout)
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(session);
         deadline.CancelAfter(timeout);
         var token = deadline.Token;
-        var actual = ExecuteAsync(bus, work, session, token);
-        try { return await actual.WaitAsync(token).ConfigureAwait(false); }
-        catch (OperationCanceledException)
+        var delivery = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cutoff = token.Register(() => delivery.TrySetCanceled(token));
+        var actual = DeliverAsync(bus, work, delivery, session, token);
+        try
         {
-            _ = ObserveLateAsync(actual);
-            if (!session.IsCancellationRequested) throw new DeviceException(Failure.Timeout);
-            throw;
+            var value = await delivery.Task.ConfigureAwait(false);
+            await actual.ConfigureAwait(false);
+            return value;
+        }
+        catch (OperationCanceledException) when (!session.IsCancellationRequested)
+        {
+            throw new DeviceException(Failure.Timeout);
         }
     }
 
-    private async Task<T> ExecuteAsync<T>(string bus, Func<CancellationToken, Task<T>> work,
-        CancellationToken session, CancellationToken token)
+    private async Task DeliverAsync<T>(string bus, Func<CancellationToken, Task<T>> work,
+        TaskCompletionSource<T> delivery, CancellationToken session, CancellationToken token)
+    {
+        try
+        {
+            await SerializeAsync(bus, async () =>
+            {
+                // CancelAsync marks the parent immediately. Its linked deadline callback can run later.
+                session.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
+                var value = await work(token).ConfigureAwait(false);
+                if (session.IsCancellationRequested) delivery.TrySetCanceled(session);
+                if (token.IsCancellationRequested) delivery.TrySetCanceled(token);
+                // Exactly one owner wins. If the caller left, close the returned lease before releasing the lane.
+                if (!delivery.TrySetResult(value) && value is IAsyncDisposable resource)
+                    await resource.DisposeAsync().ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) { delivery.TrySetException(ex); }
+    }
+
+    internal async Task SerializeAsync(string bus, Func<Task> work, CancellationToken token)
     {
         Lane lane;
         lock (sync)
@@ -43,16 +68,7 @@ public sealed class QueryRunner(TimeSpan timeout)
         try
         {
             await lane.Signal.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                return await Task.Run(async () =>
-                {
-                    // CancelAsync marks the parent immediately. Its linked deadline callback can run later.
-                    session.ThrowIfCancellationRequested();
-                    token.ThrowIfCancellationRequested();
-                    return await work(token).ConfigureAwait(false);
-                }).ConfigureAwait(false);
-            }
+            try { await Task.Run(work, token).ConfigureAwait(false); }
             finally { lane.Signal.Release(); }
         }
         finally
@@ -67,15 +83,5 @@ public sealed class QueryRunner(TimeSpan timeout)
                 }
             }
         }
-    }
-
-    private static async Task ObserveLateAsync<T>(Task<T> actual)
-    {
-        try
-        {
-            if (await actual.ConfigureAwait(false) is IAsyncDisposable resource)
-                await resource.DisposeAsync().ConfigureAwait(false);
-        }
-        catch (Exception) { /* The caller has already recorded timeout/cancellation. */ }
     }
 }

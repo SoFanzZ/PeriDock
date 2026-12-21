@@ -35,6 +35,10 @@ jobs:
         run: dotnet build PeriDock.slnx --configuration Release --no-restore
       - name: Unit tests and WPF smoke tests
         run: dotnet test PeriDock.slnx --configuration Release --no-build --logger "trx" --results-directory artifacts/test-results
+      - name: Repeat tests using the Windows thread pool
+        env:
+          DOTNET_ThreadPool_UseWindowsThreadPool: "1"
+        run: dotnet test PeriDock.slnx --configuration Release --no-build --verbosity quiet
       - name: Validate resource report on synthetic counters
         run: ./eng/Test-MeasurementReport.ps1
       - name: Publish and inspect x64 portable package

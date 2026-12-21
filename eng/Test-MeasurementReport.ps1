@@ -25,9 +25,27 @@ try {
     $result = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
     if (!$result.NeedsMoreCoverage -or $result.PausedSamples -ne 1 -or $result.MissingHeartbeat -ne 1 -or
         $result.ThreeToFiveDeviceSamples -ne 7 -or $result.BluetoothAndReceiverSamples -ne 7 -or
+        $null -ne $result.Gen0Delta -or $result.SteadyMinHandles -ne 501 -or $result.SteadyMaxHandles -ne 510 -or
         $result.ActiveCpuPercent -ne 0.25 -or $result.EarlyMedianHandles -ne 502 -or $result.LateMedianHandles -ne 509) {
         throw 'Synthetic coverage or resource aggregation mismatch.'
     }
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        $rows[$i] | Add-Member NoteProperty Gen0 ([math]::Floor($i/2))
+        $rows[$i] | Add-Member NoteProperty Gen2 ([math]::Floor($i/8))
+        $rows[$i] | Add-Member NoteProperty ManagedMiB (10 + $i)
+    }
+    $rows | Export-Csv -LiteralPath $csv
+    $new = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($new.Gen0Delta -ne 5 -or $new.Gen2Delta -ne 1 -or $new.ManagedMedianMiB -ne 15.5) {
+        throw 'Runtime counter aggregation mismatch.'
+    }
+    $data = Get-Content -LiteralPath $summary -Raw | ConvertFrom-Json
+    $data.MeasuredSeconds = 28800
+    $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+    $rejected = $false
+    try { $null = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir }
+    catch { if ($_.Exception.Message -eq 'Missing or inconsistent samples.') { $rejected = $true } else { throw } }
+    if (!$rejected) { throw 'A short recording was accepted as a long measurement.' }
     'Synthetic performance report checks passed.'
 } finally {
     foreach ($generated in @($csv, $summary)) {

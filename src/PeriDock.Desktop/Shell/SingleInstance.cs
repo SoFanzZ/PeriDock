@@ -8,9 +8,10 @@ internal sealed class SingleInstance : IDisposable
     private readonly List<RegisteredWaitHandle> waits = [];
     public bool Owner { get; }
 
-    public SingleInstance()
+    public SingleInstance() : this(@"Local\PeriDock.Desktop.v1") { }
+
+    internal SingleInstance(string prefix)
     {
-        const string prefix = @"Local\PeriDock.Desktop.v1";
         mutex = new Mutex(true, prefix, out bool created);
         Owner = created;
         show = new EventWaitHandle(false, EventResetMode.AutoReset, prefix + ".Show");

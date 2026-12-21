@@ -241,7 +241,7 @@ public sealed partial class DeviceMonitor
             if (disposed) return;
             disposed = true;
             generation++;
-            foreach (var route in routes.Values) Track(EndSessionAsync(route.Session));
+            foreach (var route in routes.Values) Track(EndSessionAsync(route.Session, route.Device.BusId));
             work = pending.ToArray();
         }
         await CancelDiscoveryAsync(discoveryEpoch).ConfigureAwait(false);

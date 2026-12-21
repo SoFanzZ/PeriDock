@@ -238,7 +238,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             foreach (var route in expired)
             {
                 routes.Remove(route.DiscoveryId);
-                Track(EndSessionAsync(route.Session));
+                Track(EndSessionAsync(route.Session, route.Device.BusId));
             }
         }
     }
@@ -263,20 +263,25 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 active.Capabilities.HasFlag(Capability.Notifications))
             {
                 active.TriedSubscription = true;
-                var lease = await runner.RunAsync(endpoint.BusId, ct =>
+                await runner.RunAsync(endpoint.BusId, async ct =>
                 {
                     CheckAdmission(route, active, token);
-                    return adapter.SubscribeAsync(endpoint, update => Received(route, active, update), ct).AsTask();
-                }, token).ConfigureAwait(false);
-                lock (sync)
-                {
-                    if (IsActive(route, active))
+                    var lease = await adapter.SubscribeAsync(endpoint, update => Received(route, active, update), ct)
+                        .ConfigureAwait(false);
+                    if (lease == null) return false;
+                    lock (sync)
                     {
-                        active.Subscription = lease;
-                        if (lease is not null) SetDue(route, Failure.None);
+                        if (!ct.IsCancellationRequested && IsActive(route, active))
+                        {
+                            active.Subscription = lease;
+                            SetDue(route, Failure.None);
+                            return true;
+                        }
                     }
-                    else if (lease is not null) Track(ReleaseAsync(lease));
-                }
+                    // Never hand the lane to a new connection before a failed registration is undone.
+                    await ReleaseAsync(lease).ConfigureAwait(false);
+                    return false;
+                }, token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -313,7 +318,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     {
         lock (sync)
         {
-            if (!IsActive(route, active)) return;
+            if (active.Subscription == null || !IsActive(route, active)) return;
             Accept(route, update);
         }
         Changed?.Invoke();
@@ -363,20 +368,26 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.Failures = 0;
         route.Due = default;
         route.Samples.Invalidate(state, reason);
-        var task = EndSessionAsync(previous);
+        var task = EndSessionAsync(previous, route.Device.BusId);
         Track(task);
         return task;
     }
 
-    private static async Task EndSessionAsync(Session previous)
+    private async Task EndSessionAsync(Session previous, string bus)
     {
-        try { await previous.Stop.CancelAsync().ConfigureAwait(false); }
-        finally
+        try
         {
-            if (previous.Subscription is { } subscription) await ReleaseAsync(subscription).ConfigureAwait(false);
-            previous.Stop.Dispose();
+            var cancel = previous.Stop.CancelAsync();
+            // Enqueue teardown before another session can subscribe. A late CCCD disable would silence it.
+            if (previous.Subscription is { } lease)
+                await Task.WhenAll(cancel, CloseSubscriptionAsync(bus, lease)).ConfigureAwait(false);
+            else await cancel.ConfigureAwait(false);
         }
+        finally { previous.Stop.Dispose(); }
     }
+
+    private Task CloseSubscriptionAsync(string bus, IAsyncDisposable lease) =>
+        runner.SerializeAsync(bus, () => ReleaseAsync(lease), CancellationToken.None);
 
     private static async Task ReleaseAsync(IAsyncDisposable resource)
     {

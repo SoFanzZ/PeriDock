@@ -161,6 +161,7 @@ public sealed class IsolationTests
             Assert.Equal(52, Assert.Single(monitor.Snapshot()).Percent);
             inventory.Items = [];
             await monitor.RefreshAsync();
+            await adapter.FirstClosed.Task.WaitAsync(TimeSpan.FromSeconds(3));
             Assert.Equal(1, adapter.Closed);
             inventory.Items = [peer];
             await monitor.RefreshAsync();
@@ -180,6 +181,7 @@ public sealed class IsolationTests
         }
 
         public int Subscriptions, Closed;
+        public TaskCompletionSource FirstClosed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Action<Observation>? Update;
         public string Protocol => "test-push";
         public Capability Capabilities(Endpoint endpoint) => Capability.Notifications;
@@ -190,7 +192,7 @@ public sealed class IsolationTests
         {
             Update = update;
             Subscriptions++;
-            return ValueTask.FromResult<IAsyncDisposable?>(new Lease(() => Closed++));
+            return ValueTask.FromResult<IAsyncDisposable?>(new Lease(() => { Interlocked.Increment(ref Closed); FirstClosed.TrySetResult(); }));
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

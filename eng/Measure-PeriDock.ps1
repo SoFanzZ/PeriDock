@@ -38,6 +38,9 @@ try {
         if (Test-Path -LiteralPath $state) {
             try { $health = Get-Content -LiteralPath $state -Raw -Encoding utf8 | ConvertFrom-Json } catch { $health = $null }
         }
+        $runtimeCounters = $health -and $health.PSObject.Properties['managedBytes'] -and
+            $health.PSObject.Properties['gen0'] -and $health.PSObject.Properties['gen2'] -and
+            $health.PSObject.Properties['poolThreads']
         $row = [pscustomobject]@{
             Utc = [DateTimeOffset]::UtcNow.ToString('O')
             ElapsedSeconds = [math]::Round($seconds, 3)
@@ -46,6 +49,10 @@ try {
             PrivateMiB = [math]::Round($app.PrivateMemorySize64/1MB, 3)
             Handles = $app.HandleCount
             Threads = $app.Threads.Count
+            PoolThreads = if ($runtimeCounters) { $health.poolThreads } else { $null }
+            ManagedMiB = if ($runtimeCounters) { [math]::Round($health.managedBytes/1MB, 3) } else { $null }
+            Gen0 = if ($runtimeCounters) { $health.gen0 } else { $null }
+            Gen2 = if ($runtimeCounters) { $health.gen2 } else { $null }
             FreshDevices = if ($health) { $health.fresh } else { $null }
             BluetoothFresh = if ($health) { $health.bluetooth } else { $null }
             ReceiverFresh = if ($health) { $health.receiver } else { $null }
@@ -76,7 +83,7 @@ try {
             StartedUtc = $started.ToString('O')
             TargetSeconds = $DurationSeconds
             IntervalSeconds = $IntervalSeconds
-            AppVersion = (Get-Item -LiteralPath $exePath).VersionInfo.FileVersion
+            AppVersion = (Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion
             AppDllSha256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $exePath) 'PeriDock.dll') -Algorithm SHA256).Hash
             MeasuredSeconds = [math]::Round($seconds - $firstSecond, 2)
             Samples = $samples

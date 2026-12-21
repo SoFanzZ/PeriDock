@@ -10,6 +10,7 @@
     <ApplicationIcon>PeriDock.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="PeriDock.Windows.Tests" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <ProjectReference Include="../PeriDock.Windows/PeriDock.Windows.csproj" />
