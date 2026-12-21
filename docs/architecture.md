@@ -103,6 +103,10 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 暂停是按物理设备持久化的偏好。临时让出接口是按接收器生效的进程内状态。两者分别操作，任何一种生效都停止该通道查询。详情按总线去重，只允许恢复当前卡片仍让出的目标接口。支持多个通道时，其他接口继续工作。
 
+## ADR 016 · 隔离取消回调
+
+调用方的限时令牌只控制排队、交付和取消转发。适配器接收独立令牌。转发时异步请求取消，驱动回调阻塞或抛出异常不会延迟调用方看到超时。真实操作仍持有原总线，先退还迟到的订阅资源，再等取消回调结束，最后交接队列。一个始终不返回的驱动仍会占用自身通道。不能提前关闭并重用未知状态的句柄。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

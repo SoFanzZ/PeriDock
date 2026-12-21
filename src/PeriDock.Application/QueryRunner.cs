@@ -46,15 +46,34 @@ public sealed class QueryRunner(TimeSpan timeout)
                 // CancelAsync marks the parent immediately. Its linked deadline callback can run later.
                 session.ThrowIfCancellationRequested();
                 token.ThrowIfCancellationRequested();
-                var value = await work(token).ConfigureAwait(false);
-                if (session.IsCancellationRequested) delivery.TrySetCanceled(session);
-                if (token.IsCancellationRequested) delivery.TrySetCanceled(token);
-                // Exactly one owner wins. If the caller left, close the returned lease before releasing the lane.
-                if (!delivery.TrySetResult(value) && value is IAsyncDisposable resource)
-                    await resource.DisposeAsync().ConfigureAwait(false);
+                // A native callback may block in CancelIoEx or throw. Never register it on the token
+                // that delivers the caller's deadline. Keep the bus until the callback also drains.
+                using var io = new CancellationTokenSource();
+                Task draining = Task.CompletedTask;
+                try
+                {
+                    T value;
+                    using (token.Register(() => draining = io.CancelAsync()))
+                    {
+                        io.Token.ThrowIfCancellationRequested();
+                        value = await work(io.Token).ConfigureAwait(false);
+                    }
+                    // Disconnect the relay before handing ownership to the caller. A later deadline
+                    // cannot cancel a successfully returned subscription.
+                    if (session.IsCancellationRequested) delivery.TrySetCanceled(session);
+                    if (token.IsCancellationRequested) delivery.TrySetCanceled(token);
+                    if (!delivery.TrySetResult(value) && value is IAsyncDisposable resource)
+                        await resource.DisposeAsync().ConfigureAwait(false);
+                }
+                finally { await draining.ConfigureAwait(false); }
             }, token).ConfigureAwait(false);
         }
-        catch (Exception ex) { delivery.TrySetException(ex); }
+        catch (Exception ex)
+        {
+            if (session.IsCancellationRequested) delivery.TrySetCanceled(session);
+            else if (token.IsCancellationRequested) delivery.TrySetCanceled(token);
+            else delivery.TrySetException(ex);
+        }
     }
 
     internal async Task SerializeAsync(string bus, Func<Task> work, CancellationToken token)
