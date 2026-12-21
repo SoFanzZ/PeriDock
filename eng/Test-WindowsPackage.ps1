@@ -1,0 +1,119 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+Checks the exact PeriDock x64 ZIP and optionally an already extracted trusted copy.
+.DESCRIPTION
+The default has no hardware or application side effects. Supply the documented SHA-256 from a trusted
+source. -LaunchSmoke requires -Directory and verifies the complete directory before starting a single
+hidden desktop smoke test. No setup, extraction, policy changes, startup registration or network access.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Package,
+    [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
+    [string]$Directory,
+    [switch]$LaunchSmoke
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+    throw 'This validation targets Windows x64.'
+}
+if ($LaunchSmoke -and !$Directory) { throw 'Smoke requires a separately extracted directory.' }
+$expected = $ExpectedSha256.ToUpperInvariant()
+$zipPath = (Resolve-Path -LiteralPath $Package).Path
+if ((Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch.' }
+$root = if ($Directory) { (Resolve-Path -LiteralPath $Directory).Path }
+$paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$appSet = @('PeriDock.exe','PeriDock.dll','PeriDock.Probe.exe','PeriDock.Probe.dll',
+    'PeriDock.Windows.dll','PeriDock.Adapters.dll','PeriDock.Application.dll','PeriDock.Core.dll')
+$archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    foreach ($entry in $archive.Entries) {
+        if (!$entry.FullName.StartsWith('PeriDock/', [StringComparison]::Ordinal) -or
+            $entry.FullName -match '[:\\]|(^|/)\.\.?(/|$)|//') { throw 'Unexpected archive path.' }
+        $name = $entry.FullName.Substring(9)
+        if ($name.EndsWith('/')) { continue }
+        if (!$paths.Add($name)) { throw 'Duplicate file in ZIP.' }
+        if ($name -match '(\.pdb|\.log|\.trx|settings\.json|history-v1.json|tests\.dll)$|xunit|testhost|/fixtures/') {
+            throw 'Unexpected development files in ZIP.'
+        }
+        if ($name -in @('PeriDock.exe','PeriDock.Probe.exe')) {
+            $stream = $entry.Open()
+            $buffer = [IO.MemoryStream]::new()
+            try {
+                if ($entry.Length -gt 4MB) { throw 'Unexpected executable size.' }
+                $stream.CopyTo($buffer)
+                $data = $buffer.ToArray()
+                $offset = [BitConverter]::ToInt32($data, 60)
+                if ([BitConverter]::ToUInt16($data, 0) -ne 0x5A4D -or
+                    [BitConverter]::ToUInt32($data, $offset) -ne 0x4550 -or
+                    [BitConverter]::ToUInt16($data, $offset + 4) -ne 0x8664 -or
+                    [Text.Encoding]::UTF8.GetString($data) -notmatch 'requestedExecutionLevel\s+level="asInvoker"') {
+                    throw 'Expected x64 asInvoker application.'
+                }
+            } finally { $buffer.Dispose(); $stream.Dispose() }
+        }
+        if (!$root) { continue }
+        $path = Join-Path $root $name
+        $item = Get-Item -LiteralPath $path -Force
+        if ($item.Length -ne $entry.Length -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Extracted file has unexpected attributes or length.'
+        }
+        $stream = $entry.Open()
+        try {
+            if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne
+                (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash) { throw 'Extracted file mismatch.' }
+        } finally { $stream.Dispose() }
+    }
+    foreach ($required in $appSet + @('README.md','PeriDock.deps.json','PeriDock.runtimeconfig.json',
+        'PeriDock.Probe.runtimeconfig.json','WinRT.Runtime.dll','notices/WinRT-LICENSE.txt')) {
+        if (!$paths.Contains($required)) { throw "Missing file $required" }
+    }
+    $selfContained = $paths.Contains('coreclr.dll')
+    if ($selfContained) {
+        foreach ($required in 'PresentationFramework.dll','notices/dotnet-LICENSE.txt',
+            'notices/dotnet-THIRD-PARTY.txt','notices/desktop-LICENSE.txt') {
+            if (!$paths.Contains($required)) { throw "Missing file $required" }
+        }
+    }
+} finally { $archive.Dispose() }
+
+$version = $null
+if ($root) {
+    foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -Force) {
+        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+        if ($file.PSIsContainer) { continue }
+        $relative = [IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/')
+        if (!$paths.Contains($relative) -and $relative -notmatch '^measurements/\d{8}-\d{6}/(summary\.json|samples\.csv|monitor\.json(\.tmp)?)$') {
+            throw 'Use a clean expanded directory without extra files.'
+        }
+    }
+    $versions = @($appSet | ForEach-Object { (Get-Item -LiteralPath (Join-Path $root $_)).VersionInfo.ProductVersion } | Sort-Object -Unique)
+    if ($versions.Count -ne 1 -or $versions[0] -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?(\+[a-f0-9]{40})?$') {
+        throw 'Inconsistent assembly versions.'
+    }
+    $version = $versions[0]
+}
+$exitCode = $null
+if ($LaunchSmoke) {
+    if (Get-Process -Name PeriDock -ErrorAction SilentlyContinue) { throw 'Existing PeriDock session detected. No launch.' }
+    $app = Start-Process -FilePath (Join-Path $root 'PeriDock.exe') -ArgumentList '--smoke' -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    try {
+        if (!$app.WaitForExit(45000)) { throw 'Smoke timed out. No process was forcibly stopped.' }
+        $exitCode = $app.ExitCode
+    } finally { $app.Dispose() }
+}
+[pscustomobject]@{
+    Windows = [Environment]::OSVersion.Version.ToString()
+    Architecture = 'x64'
+    ProductVersion = $version
+    Sha256 = $expected
+    Files = $paths.Count
+    SelfContained = $selfContained
+    DirectoryCompared = [bool]$root
+    AsInvokerManifest = $true
+    SmokeRequested = [bool]$LaunchSmoke
+    SmokeExitCode = $exitCode
+}
+if ($null -ne $exitCode -and $exitCode -ne 0) { throw "Desktop smoke returned $exitCode" }

@@ -46,6 +46,17 @@ PowerShell 7.7 的采样和汇总均已执行。Windows PowerShell 5.1 对两个
 
 0.3.0-preview.2 把 .NET Recommended 分析设为默认，保留 CA1416 和警告视为错误。Debug 与 Release 各构建成功，0 警告、0 错误。每种配置运行相同的 109 个 xUnit 用例，99 个无硬件测试、10 个 Windows 契约或 WPF 测试，全部通过。资源计数器脚本的合成校验另计。自动化已覆盖通知服务抛错。另加强启动失败和注销时的资源回收，真实 Windows 注销仍需手动复测。
 
+### 0.3.0-preview.2 验收候选
+
+[源代码 aeb8f49](https://github.com/SoFanzZ/PeriDock/commit/aeb8f49bfa0cccf10a199e7b715a27336907ca50) 的 [GitHub Actions](https://github.com/SoFanzZ/PeriDock/actions/runs/50808219516) 还原、分析构建、测试、资源统计脚本和自包含打包均通过。以下 SHA-256 仅对应本地 ZIP。两包均已核对压缩数据完整性、x64、asInvoker、解压后逐文件内容和版本。桌面、探测器与库合计 8 个项目 EXE / DLL 在两种包中逐字节相同，运行时依赖方式不同。
+
+| 本地验收样本 | SHA-256 | 结果 |
+| --- | --- | --- |
+| self-contained，291 文件，74.05 MiB | 285FAA8E0B72736500F15F234E6BE3EC0903EC926E6BD1719ADD37FD60EC1DC1 | Win10 解压自测返回 0，Probe 参数检查通过 |
+| desktop-runtime，24 文件，7.02 MiB | DD1DA8B4B8ADDF949C52ADF03306C592CCC7A29329D80E1841AD6F67800A73B2 | Probe 参数检查通过，桌面本次启动待复测 |
+
+打包检查脚本在 6 份本地构建样本上均通过，同时逐份验证错误校验值和缺少解压目录时拒绝启动。两台机器的同包命令和测试步骤见[验收说明](acceptance.md)。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

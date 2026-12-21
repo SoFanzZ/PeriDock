@@ -39,6 +39,10 @@ jobs:
         run: ./eng/Test-MeasurementReport.ps1
       - name: Publish and inspect x64 portable package
         run: ./eng/Publish-Portable.ps1 -NoRestore
+      - name: Publish compact desktop runtime variant
+        run: ./eng/Publish-Portable.ps1 -NoRestore -FrameworkDependent
+      - name: Verify packaged entry points and checksums
+        run: ./eng/Test-PackageChecks.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

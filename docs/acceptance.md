@@ -16,6 +16,22 @@
 | A10 | 3–5 台真实设备运行 8 小时，确认空闲平均 CPU 小于 0.5%，私有内存和句柄无持续增长 | 待测 | 待测 |
 | A11 | 关自启、退出、移除解压目录，检查无启动项与后台进程，保留或按用户选择移除配置 | 待测 | 待测 |
 
+## 同包核验
+
+仓库中的 [Test-WindowsPackage.ps1](https://github.com/SoFanzZ/PeriDock/blob/main/eng/Test-WindowsPackage.ps1) 使用 PowerShell 7。默认只读核对 ZIP 的 SHA-256、x64 程序头、asInvoker 清单、运行时及声明文件。指定 Directory 会核对解压后逐文件哈希、项目程序集版本与额外文件。只有额外传入 LaunchSmoke 才会隐藏创建托盘、运行一轮发现和白名单读取，再请求正常退出。运行前应从可信渠道取得校验值，完全退出已有 PeriDock。若要保留原始记录，可将返回对象用 ConvertTo-Json 保存到解压目录外。
+
+以下命令适用于本地验收样本。将原始 ZIP 和整个解压目录复制到第二台机器，使用同一个散列。其他发布包请使用该次构建单独公布的校验值。相同源代码重新打包后时间戳和元数据可能不同，不可将单独构建的文件混入这对跨平台记录。
+
+```powershell
+$zip = '.\artifacts\distribution\PeriDock-0.3.0-preview.2-win-x64-self-contained.zip'
+$folder = '.\artifacts\local-x64\PeriDock'
+$sha = '285FAA8E0B72736500F15F234E6BE3EC0903EC926E6BD1719ADD37FD60EC1DC1'
+.\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder
+.\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder -LaunchSmoke
+```
+
+AsInvokerManifest 只证明程序未要求主动提权。需在真实标准用户会话核验权限。SmokeExitCode 为空表示未运行，0 表示这轮启动、发现和退出自检正常，不能推断出硬件兼容或桌面交互通过。
+
 ## 每款设备与每种模式
 
 1. 记录品牌、完整型号、固件、接收器版本、系统构建号和连接方式。依次只开蓝牙、只插接收器、只连数据线。星闪独立建行，特殊串口独立评审。不能实现的模式说明原因。
