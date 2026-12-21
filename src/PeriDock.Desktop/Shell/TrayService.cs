@@ -9,17 +9,16 @@ using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop.Shell;
 
-internal sealed class TrayService : INotifications, IDisposable
+internal sealed class TrayService : IDisposable
 {
     private readonly Forms.NotifyIcon notify;
     private readonly Forms.ContextMenuStrip menu;
     private readonly Forms.ToolStripMenuItem pause;
     private Icon? icon;
     private (int? Percent, bool Warning, bool Critical, bool Paused)? last;
-    private string? lastAlert;
+    public TrayAlerts Notifications { get; }
     private bool disposed;
     public event Action<string, string?>? Requested;
-    public bool MayInterrupt => !disposed && WindowsIntegration.MayInterrupt();
 
     public TrayService()
     {
@@ -32,7 +31,9 @@ internal sealed class TrayService : INotifications, IDisposable
         Item("退出", "exit");
         notify = new Forms.NotifyIcon { ContextMenuStrip = menu, Text = "PeriDock" };
         notify.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Requested?.Invoke("toggle", null); };
-        notify.BalloonTipClicked += (_, _) => Requested?.Invoke("device", lastAlert);
+        Notifications = new TrayAlerts(TimeProvider.System, () => !disposed && WindowsIntegration.MayInterrupt(), ShowAlert);
+        notify.BalloonTipClicked += (_, _) => Requested?.Invoke("device", Notifications.Finish());
+        notify.BalloonTipClosed += (_, _) => Notifications.Finish();
         Update([], false);
         notify.Visible = true;
     }
@@ -65,18 +66,11 @@ internal sealed class TrayService : INotifications, IDisposable
         pause.Text = paused ? "恢复全部监控" : "暂停全部监控";
     }
 
-    public bool TryNotify(Alert alert)
+    private void ShowAlert(Alert alert)
     {
-        if (!MayInterrupt) return false;
-        try
-        {
-            string part = alert.Part == Core.Cell.Main ? "" : " · " + DeviceRow.PartName(alert.Part, alert.Position, alert.Kind);
-            lastAlert = alert.DeviceId;
-            notify.ShowBalloonTip(8000, alert.Severity == AlertSeverity.Critical ? "电量紧急" : "电量偏低",
-                $"{alert.Name}{part} 剩余 {alert.Percent}%，请及时充电。", Forms.ToolTipIcon.Warning);
-            return true;
-        }
-        catch (Exception) { return false; }
+        string part = alert.Part == Core.Cell.Main ? "" : " · " + DeviceRow.PartName(alert.Part, alert.Position, alert.Kind);
+        notify.ShowBalloonTip(8000, alert.Severity == AlertSeverity.Critical ? "电量紧急" : "电量偏低",
+            $"{alert.Name}{part} 剩余 {alert.Percent}%，请及时充电。", Forms.ToolTipIcon.Warning);
     }
 
     private static Icon MakeIcon(int? percent, bool warning, bool critical, bool paused)

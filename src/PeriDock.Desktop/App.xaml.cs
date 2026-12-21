@@ -137,7 +137,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void Render()
     {
         var (now, cards, order, days) = !smoke && !gate.Paused && tray is not null
-            ? monitor.ReviewReminders(tray) : monitor.Capture();
+            ? monitor.ReviewReminders(tray.Notifications) : monitor.Capture();
         if (history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
         if (smoke || panel?.IsVisible == true) model.Display(cards, now, order == ListOrder.Custom);
         tray?.Update(cards, gate.Paused);

@@ -34,7 +34,11 @@ public static class Alerts
     }
 
     // Only fresh cells of the selected route enter here. A hidden card still receives alerts.
-    public static bool Review(DeviceCard card, Preferences preferences, INotifications sink, DateTimeOffset now)
+    public static bool Review(DeviceCard card, Preferences preferences, INotifications sink, DateTimeOffset now) =>
+        Review(card, preferences, sink, now, criticalOnly: null);
+
+    internal static bool Review(DeviceCard card, Preferences preferences, INotifications sink, DateTimeOffset now,
+        bool? criticalOnly)
     {
         if (card.Paused || card.Active.State != LinkState.Online || card.Active.Error != Failure.None) return false;
         bool changed = false;
@@ -43,6 +47,7 @@ public static class Alerts
         foreach (var record in card.Active.Current.OrderBy(x => x.Value.Percent))
         {
             var cell = record.Value;
+            if (criticalOnly.HasValue && criticalOnly.Value != (cell.Percent <= card.Options.Critical)) continue;
             var key = card.Id + "/" + cell.Part;
             var previous = preferences.Alerts.GetValueOrDefault(key);
             var severity = Evaluate(cell, card.Options, previous, now, true, out var next);

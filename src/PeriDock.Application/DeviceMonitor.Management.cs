@@ -218,11 +218,16 @@ public sealed partial class DeviceMonitor
             var snapshot = Capture();
             if (suspended || disposed) return snapshot;
             bool changed = false;
-            foreach (var card in snapshot.Cards)
+            void Review(DeviceCard card, bool criticalOnly)
             {
-                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt); }
+                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt, criticalOnly); }
                 catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
             }
+            // The shell can replace the previous balloon. Deliver urgent parts before any ordinary
+            // parts, independent of custom display order, including on multi-battery devices.
+            foreach (var card in snapshot.Cards)
+                if (card.IsCritical) Review(card, true);
+            foreach (var card in snapshot.Cards) Review(card, false);
             if (changed) Save();
             return snapshot;
         }

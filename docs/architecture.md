@@ -107,6 +107,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 调用方的限时令牌只控制排队、交付和取消转发。适配器接收独立令牌。转发时异步请求取消，驱动回调阻塞或抛出异常不会延迟调用方看到超时。真实操作仍持有原总线，先退还迟到的订阅资源，再等取消回调结束，最后交接队列。一个始终不返回的驱动仍会占用自身通道。不能提前关闭并重用未知状态的句柄。
 
+## ADR 017 · 同时低电的多台设备
+
+[NotifyIcon.ShowBalloonTip](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.notifyicon.showballoontip?view=windowsdesktop-10.0) 可能替换同一应用的上一条气泡。提醒在一次快照内分两次检查，先检查紧急部件，再处理普通部件与恢复计数。列表排序不影响此优先级。
+
+桌面只保留一个已交给系统的气泡目标。关闭或点击可腾出位置，最短间隔 10 秒。若系统没有发出关闭事件，满 60 秒后可以重试其他提醒。没有单独的等待列表，暂缓的设备在下一次状态检查中重新判断低电、静音、充电和过期条件，未交给系统的提醒不写入已提醒记录。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。
