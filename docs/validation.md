@@ -57,6 +57,12 @@ PowerShell 7.7 的采样和汇总均已执行。Windows PowerShell 5.1 对两个
 
 打包检查脚本在 6 份本地构建样本上均通过，同时逐份验证错误校验值和缺少解压目录时拒绝启动。两台机器的同包命令和测试步骤见[验收说明](acceptance.md)。
 
+[双包 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50809713863) 已通过，后续每次推送都会检查自包含和精简产物。补充五通道逻辑时钟用例后，本机 Debug 和 Release 各通过 110 项测试，0 失败、0 跳过。应用与探测工具的源代码相对 aeb8f49 不变。
+
+### 多通道调度回放
+
+[ScheduleScenarioTests](https://github.com/SoFanzZ/PeriDock/blob/main/tests/PeriDock.Tests/ScheduleScenarioTests.cs) 以一分钟为步长，模拟第 0 到第 480 分钟。两条通道共用接收器，另有 BLE 键盘、固定 Windows 缓存的经典蓝牙耳机和独立的忙碌接口。健康鼠标按 3 分钟周期共查询 161 次，键盘按 15 分钟周期共 33 次，含起点。第二槽位离线的一小时内只在第 60、63、69、81、96、111 分钟复查。共享接收器并发冲突为 0，重复缓存不进入曲线，低电只提醒一次。全部使用合成数据，不能作为 5 台设备 8 小时性能或硬件验收证据。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。
