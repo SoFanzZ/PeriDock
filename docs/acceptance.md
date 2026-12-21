@@ -4,9 +4,9 @@
 
 | 编号 | 用普通账户执行并留证 | Windows 10 22H2 x64 | Windows 11 25H2 x64 |
 | --- | --- | --- | --- |
-| A1 | 干净环境解压同包，无 SDK、无手动补依赖。启动、退出及二次启动，无 UAC 提权 | 已安装运行时的开发机冒烟通过，干净环境待测 | 待测 |
+| A1 | 干净环境解压同包，无 SDK、无手动补依赖。启动、退出及二次启动，无 UAC 提权 | 开发机双包启动及退出通过，测量进程未提升。干净环境待测 | 待测 |
 | A2 | 左击托盘、右键菜单、关闭收起、双启动单实例、100/150/200% 缩放及负坐标屏幕 | 隐藏创建托盘和 WPF 渲染已测，真实交互待测 | 待测 |
-| A3 | 关闭厂商工具与网页，蓝牙和接收器同屏各取得两次独立新读数，分别断开时另一台仍可刷新 | 接收器另有两次不同时间的观测，蓝牙仅离线枚举，未核对网页状态 | 待测 |
+| A3 | 关闭厂商工具与网页，蓝牙和接收器同屏各取得两次独立新读数，分别断开时另一台仍可刷新 | 接收器有 95% 与 80% 两个电量点，蓝牙仅离线枚举，未核对网页状态 | 待测 |
 | A4 | 按设备确认类型、别名、排序、固定、隐藏、暂停、恢复、静音、合并与撤销，重启配置仍在 | 待测 | 待测 |
 | A5 | 系统允许通知时实测低电及紧急。全屏、锁屏、静音或禁用通知时不打扰，恢复时复核状态。点击通知回到对应设备 | 待测 | 待测 |
 | A6 | 开启登录启动，注销后登录验证托盘单实例，再关闭并重登验证不自启 | 待测 | 待测 |
@@ -23,9 +23,9 @@
 以下命令适用于本地验收样本。将原始 ZIP 和整个解压目录复制到第二台机器，使用同一个散列。其他发布包请使用该次构建单独公布的校验值。相同源代码重新打包后时间戳和元数据可能不同，不可将单独构建的文件混入这对跨平台记录。
 
 ```powershell
-$zip = '.\artifacts\distribution\PeriDock-0.3.0-preview.2-win-x64-self-contained.zip'
-$folder = '.\artifacts\local-x64\PeriDock'
-$sha = '285FAA8E0B72736500F15F234E6BE3EC0903EC926E6BD1719ADD37FD60EC1DC1'
+$zip = '.\artifacts\distribution\PeriDock-0.3.0-preview.3-win-x64-self-contained.zip'
+$folder = '.\artifacts\candidate3-x64\PeriDock'
+$sha = 'C5B5477AB1312B9A0F298F02CF30D867A1EF26A98BE52C2EC9074AC798EF95EE'
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder -LaunchSmoke
 ```

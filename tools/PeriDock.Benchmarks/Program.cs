@@ -16,12 +16,16 @@ internal static class Program
                 case ["--panel"]:
                     PanelBenchmark.Run();
                     return 0;
+                case ["--soak"]:
+                case ["--soak", "--real-time"]:
+                    MonitorSoak.RunAsync(args.Length == 2).GetAwaiter().GetResult();
+                    return 0;
                 case ["--workers"]:
                 case ["--workers", "--hour"]:
                     WorkersAsync(args.Length == 1 ? 8 : 41).GetAwaiter().GetResult();
                     return 0;
                 default:
-                    Console.WriteLine("PeriDock.Benchmarks --panel | --workers [--hour]");
+                    Console.WriteLine("PeriDock.Benchmarks --panel | --workers [--hour] | --soak [--real-time]");
                     return args is [] or ["--help"] ? 0 : 2;
             }
         }

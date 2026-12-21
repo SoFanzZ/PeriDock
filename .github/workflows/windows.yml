@@ -41,6 +41,8 @@ jobs:
         run: dotnet test PeriDock.slnx --configuration Release --no-build --verbosity quiet
       - name: Exercise synthetic WPF panel updates
         run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel
+      - name: Replay five synthetic channels with reconnects and suspension
+        run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --soak
       - name: Validate resource report on synthetic counters
         run: ./eng/Test-MeasurementReport.ps1
       - name: Publish and inspect x64 portable package

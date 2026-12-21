@@ -75,6 +75,10 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 测量功能只在指定 --measure 时启用。应用发布匿名心跳，采样脚本独立读取进程资源。用可见性切换计数剔除两个采样点之间短暂打开面板的时段。即使没有结束摘要，仍可只读统计剩余 CSV。缺失的退出、权限和界面状态不会推定为成功、普通权限或空闲。
 
+## ADR 010 · 独立计时对照
+
+开发工具的五通道回放固定逻辑时钟，使默认线程池和 Windows 线程池接收相同的输入。快速模式在构建时验证不变量，按分钟执行的版本另外记录进程资源、回收和订阅次数。回放程序只在工具目录运行，不随便携包分发。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

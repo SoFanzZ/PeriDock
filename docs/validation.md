@@ -133,6 +133,29 @@ $env:DOTNET_ThreadPool_UseWindowsThreadPool = '1'
 
 先用总时长 8 小时且只有 3 个点的合成记录复现预热期空档遗漏。修复后会识别 28,740 秒空档，标明覆盖不足。新增中断模式只读取 CSV，不创建退出摘要。4 种组合分别通过 170 项 xUnit 测试（128 项业务、42 项 Windows），合成统计测试通过。实机中断段按上方的部分数据单列。
 
+### 0.3.0-preview.3 · Win10 便携包核对
+
+[提交 4e1273c](https://github.com/SoFanzZ/PeriDock/commit/4e1273cc17fced735045a8511dae994ea6b79c47) 的 [Windows CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50840072561) 通过。预览包由本地已同步工作树构建。两种归档逐文件校验通过，桌面、探测器与四个库共 8 份项目二进制散列相同。在 Windows 10 Pro 22H2 x64 开发机上分别隐式创建面板和托盘、执行一次发现与读取、正常退出。两包 Probe 帮助可执行。本地归档与 CI 归档应分别核对校验值。
+
+| 本地 ZIP | SHA-256 | 文件数 | 自测退出码 |
+| --- | --- | --- | --- |
+| 自包含，74.08 MiB | C5B5477AB1312B9A0F298F02CF30D867A1EF26A98BE52C2EC9074AC798EF95EE | 291 | 0 |
+| 依赖 Desktop Runtime，7.04 MiB | 656D7E8E3F5DEE9B194C943C2F9A522113309330B1DDCC7343CB1EEFC0586E19 | 24 | 0 |
+
+2026-12-21 23:58:56（UTC+8）单独执行自包含 Probe --read。USB、经典蓝牙、BLE 枚举正常。接收器报告外设在线，实读 **80%，未充电**，供电来源未知。该协议的时间由主机在查询后记录，无法据此推断传感器内部更新时间。经典耳机和 BLE 键盘均离线，系统缓存未计为当前读数。未确认品牌工具是否同时运行。桌面长期测量启动时 Elevated 为 false。
+
+### 五通道恢复对照
+
+[MonitorSoak](../tools/PeriDock.Benchmarks/MonitorSoak.cs) 限开发工具，使用固定逻辑时钟、内存中的虚拟设备和无系统弹窗的通知接收器。每次运行 481 个步骤，涵盖同一接收器的两个槽位、支持订阅的键盘、只有系统缓存的耳机和间歇占用的独立接收器。每 48 步插入一次键盘移除和一次全局暂停，向已注销的回调注入过期值。检验当前值、独立通道、低电提醒次数、互斥和订阅回收。
+
+快速模式在两种线程池分别通过 10 次重连、10 次恢复、10 次提醒、21 个订阅回收和 0 个并发冲突。CI 只跑快速模式。慢速模式在逻辑步骤之间按实际分钟节奏等待，用于观察运行时回收。两种模式都不访问设备、不使用真实用户配置、不计入实机 A9 或 A10。
+
+```powershell
+dotnet run --project tools/PeriDock.Benchmarks -c Release -- --soak
+dotnet publish tools/PeriDock.Benchmarks -c Release -r win-x64 --self-contained false -o artifacts/soak
+./artifacts/soak/PeriDock.Benchmarks.exe --soak --real-time
+```
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。
