@@ -37,6 +37,9 @@ try {
     if (!$result.NeedsMoreCoverage -or $result.PausedSamples -ne 1 -or $result.MissingHeartbeat -ne 1 -or
         $result.ThreeToFiveDeviceSamples -ne 7 -or $result.BluetoothAndReceiverSamples -ne 7 -or
         $null -ne $result.TrayOnlyCpuPercent -or $null -ne $result.TrayOnlySeconds -or
+        $null -ne $result.OsMedianThreads -or $null -ne $result.PoolPeakThreads -or
+        $result.SteadyMedianHandles -ne 505.5 -or $result.SteadyMedianPrivateMiB -ne 35 -or
+        $result.SteadyMedianWorkingSetMiB -ne 90 -or
         $null -ne $result.VisiblePanelSamples -or $null -ne $result.Gen0Delta -or $result.SteadyMinHandles -ne 501 -or $result.SteadyMaxHandles -ne 510 -or
         $result.ActiveCpuPercent -ne 0.25 -or $result.EarlyMedianHandles -ne 502 -or $result.LateMedianHandles -ne 509) {
         throw 'Synthetic coverage or resource aggregation mismatch.'
@@ -46,6 +49,8 @@ try {
         $rows[$i] | Add-Member NoteProperty ReceiverEvidence 25
         $rows[$i] | Add-Member NoteProperty PanelVisible ($i -eq 6)
         $rows[$i] | Add-Member NoteProperty PanelTransitions (@(0,0,0,0,0,0,1,2,2,4,4)[$i])
+        $rows[$i] | Add-Member NoteProperty Threads (8 + $i)
+        $rows[$i] | Add-Member NoteProperty PoolThreads ($i * 5)
         $rows[$i] | Add-Member NoteProperty Gen0 ([math]::Floor($i/2))
         $rows[$i] | Add-Member NoteProperty Gen2 ([math]::Floor($i/8))
         $rows[$i] | Add-Member NoteProperty ManagedMiB (10 + $i)
@@ -53,6 +58,8 @@ try {
     $rows | Export-Csv -LiteralPath $csv
     $new = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
     if ($new.Partial -or $new.BluetoothEvidenceTimes -ne 2 -or $new.ReceiverEvidenceTimes -ne 1 -or
+        $new.OsMedianThreads -ne 13.5 -or $new.OsPeakThreads -ne 18 -or
+        $new.PoolMedianThreads -ne 27.5 -or $new.PoolPeakThreads -ne 50 -or
         $new.Gen0Delta -ne 5 -or $new.Gen2Delta -ne 1 -or $new.ManagedMedianMiB -ne 15.5) {
         throw 'Runtime counter aggregation mismatch.'
     }

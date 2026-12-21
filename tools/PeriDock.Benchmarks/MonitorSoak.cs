@@ -137,7 +137,7 @@ internal static class MonitorSoak
 
         try
         {
-            Console.WriteLine("mode,step,elapsedSeconds,cpuSeconds,logical,handles,privateBytes,workingSetBytes,managedBytes,gen0,gen2,opened,closed,collisions,alerts");
+            Console.WriteLine("mode,step,elapsedSeconds,cpuSeconds,logical,handles,privateBytes,workingSetBytes,managedBytes,gen0,gen2,opened,closed,collisions,alerts,osThreads,poolThreads");
             await using (var monitor = new DeviceMonitor(inventory, [adapter], new(), clock))
             {
                 for (int minute = 0; minute <= Steps; minute++)
@@ -180,7 +180,7 @@ internal static class MonitorSoak
                     {
                         process.Refresh();
                         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                            $"{(realTime ? "paced" : "quick")},{minute},{timer.Elapsed.TotalSeconds:F3},{process.TotalProcessorTime.TotalSeconds:F5},{Environment.ProcessorCount},{process.HandleCount},{process.PrivateMemorySize64},{process.WorkingSet64},{GC.GetTotalMemory(false)},{GC.CollectionCount(0)},{GC.CollectionCount(2)},{adapter.Opened},{adapter.Closed},{adapter.Collisions},{notifications.Count}"));
+                            $"{(realTime ? "paced" : "quick")},{minute},{timer.Elapsed.TotalSeconds:F3},{process.TotalProcessorTime.TotalSeconds:F5},{Environment.ProcessorCount},{process.HandleCount},{process.PrivateMemorySize64},{process.WorkingSet64},{GC.GetTotalMemory(false)},{GC.CollectionCount(0)},{GC.CollectionCount(2)},{adapter.Opened},{adapter.Closed},{adapter.Collisions},{notifications.Count},{process.Threads.Count},{ThreadPool.ThreadCount}"));
                     }
                 }
             }

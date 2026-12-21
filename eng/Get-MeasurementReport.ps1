@@ -161,6 +161,15 @@ if ($rows[0].PSObject.Properties['Gen0'] -and $rows[0].PSObject.Properties['Gen2
     $rows[0].PSObject.Properties['ManagedMiB']) {
     $runtime = @($steady | Where-Object { $_.Gen0 -ne '' -and $_.Gen2 -ne '' -and $_.ManagedMiB -ne '' })
 }
+# The runtime counter need not equal the number of live OS threads on a Windows pool.
+$threads = @()
+$pool = @()
+if ($rows[0].PSObject.Properties['Threads']) {
+    $threads = @($steady | Where-Object { $_.Threads -match '^\d+$' })
+}
+if ($rows[0].PSObject.Properties['PoolThreads']) {
+    $pool = @($steady | Where-Object { $_.PoolThreads -match '^\d+$' })
+}
 $handles = $steady | Measure-Object -Property Handles -Minimum -Maximum
 $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
 [pscustomobject]@{
@@ -191,6 +200,13 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     VisiblePanelSamples = if ($panelSamples) { $visibleSamples } else { $null }
     TrayOnlySeconds = if ($panelSamples) { [math]::Round($traySeconds, 2) } else { $null }
     TrayOnlyCpuPercent = if ($traySeconds -gt 0) { [math]::Round(100 * $trayCpu / $traySeconds / $summary.LogicalProcessors, 6) } else { $null }
+    SteadyMedianHandles = Get-PeriDockMedian $steady Handles
+    SteadyMedianPrivateMiB = Get-PeriDockMedian $steady PrivateMiB
+    SteadyMedianWorkingSetMiB = Get-PeriDockMedian $steady WorkingSetMiB
+    OsMedianThreads = if ($threads.Count) { Get-PeriDockMedian $threads Threads } else { $null }
+    OsPeakThreads = if ($threads.Count) { ($threads | Measure-Object -Property Threads -Maximum).Maximum } else { $null }
+    PoolMedianThreads = if ($pool.Count) { Get-PeriDockMedian $pool PoolThreads } else { $null }
+    PoolPeakThreads = if ($pool.Count) { ($pool | Measure-Object -Property PoolThreads -Maximum).Maximum } else { $null }
     SteadyMinHandles = $handles.Minimum
     SteadyMaxHandles = $handles.Maximum
     SteadyMinPrivateMiB = $private.Minimum

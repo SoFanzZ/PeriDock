@@ -53,12 +53,12 @@ internal static class Program
 
         try
         {
-            Console.WriteLine("step,phase,utc,handles,workers,privateBytes,managedBytes,gen0,gen2");
+            Console.WriteLine("step,phase,utc,handles,workers,privateBytes,managedBytes,gen0,gen2,osThreads");
             void Record(int step, string phase)
             {
                 process.Refresh();
                 Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                    $"{step},{phase},{DateTimeOffset.UtcNow:O},{process.HandleCount},{ThreadPool.ThreadCount},{process.PrivateMemorySize64},{GC.GetTotalMemory(false)},{GC.CollectionCount(0)},{GC.CollectionCount(2)}"));
+                    $"{step},{phase},{DateTimeOffset.UtcNow:O},{process.HandleCount},{ThreadPool.ThreadCount},{process.PrivateMemorySize64},{GC.GetTotalMemory(false)},{GC.CollectionCount(0)},{GC.CollectionCount(2)},{process.Threads.Count}"));
             }
 
             for (int round = 0; round < rounds; round++)

@@ -93,6 +93,10 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 每条总线有独立信号量，所有者和排队者各持一个引用。队列交接时，释放信号量与移除前一位使用者的引用都在同一把短锁内。等待被取消的调用只退还引用。真正的设备 I/O 和等待都在锁外进行。已经超时的调用在原生工作完成前仍占用该总线。
 
+## ADR 014 · 线程与资源测量
+
+按进程同时记录操作系统线程数与运行时线程池计数。两项来自不同接口，生命周期也可能不同。工作集可能随系统内存压力变化，判断常驻开销时同时观察私有内存、句柄和自然回收前后的水平。保持正常进程的回收策略，不强制回收，不修改机器全局配置。对照实验按子进程设置[线程池选项](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/threading)，相同时间表分别回放。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。
