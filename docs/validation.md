@@ -206,6 +206,14 @@ Debug 和 Release 在默认及 Windows 线程池均通过相同 200 项测试（
 
 [蓝牙缓存 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50846850381) 已通过。本机运行新版 Probe --platform，Win10 19045、.NET 10.0.12、X64 宿主与 X64 进程，未提升。8 份旧包均通过静态校验，错配校验值、缺少解压目录和 x64 误作 ARM64 主机的反例均被拒绝。Win11 兼容性作业另列。
 
+### 2026-12-22 · Win11 ARM64 补充记录
+
+[首次同工作流取包自检](https://github.com/SoFanzZ/PeriDock/actions/runs/50847849509/job/156938018608) 通过。构建作业使用 Windows Server，第二个作业使用 Windows 11 Enterprise 客户端 26200、ARM64 宿主、x64 进程，.NET 10.0.16。进程已提升。归档与解压目录 292 个文件逐个比对通过，桌面 --smoke 退出 0。未以此替代原生 x64 及普通用户验收。
+
+- 提交 1d465f2，工作流归档 PeriDock-win-x64-20，自包含 ZIP SHA-256 为 05E995084049E104D23D636988D0C378FF01D4A5FD26328869B45902BA356980。精简 ZIP 为 B8B525D83FB254F4DE5886A9CFACDAF734C0E6B552DAB58755473BCA8BA02E6C。
+- 本机 Win10 从 GitHub 取回同一归档，核对总长度、外层与内层 SHA-256、逐文件内容及提交号。两种包的 8 个项目二进制文件完全一致。两边 Probe --platform 均启动，未提权，宿主与进程为 x64。自包含包报告运行时 10.0.16，精简包使用本机 10.0.12。此处尚未运行同包 Win10 桌面自检。
+- 后续 Win11 作业在原始便携包自检完成后，另外使用 x64 SDK 还原和执行源码测试。源码测试和原压缩包的启动结果分别记录。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。
