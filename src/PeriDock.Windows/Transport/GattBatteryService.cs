@@ -13,6 +13,8 @@ public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider 
     private static readonly Guid ServiceId = new("0000180f-0000-1000-8000-00805f9b34fb");
     private static readonly Guid LevelId = new("00002a19-0000-1000-8000-00805f9b34fb");
 
+    private static readonly Guid StatusId = new("00002bed-0000-1000-8000-00805f9b34fb");
+
     public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
         try
@@ -31,8 +33,35 @@ public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider 
                     failure = Map(result.Status);
                     continue;
                 }
-                if (Decode(result.Value, part, time.GetUtcNow()) is { } cell) cells.Add(cell);
-                else failure = Failure.InvalidReport;
+                if (Decode(result.Value, part, time.GetUtcNow()) is not { } cell)
+                {
+                    failure = Failure.InvalidReport;
+                    continue;
+                }
+                if (session.Status.TryGetValue(part, out var status))
+                {
+                    session.EnsureConnected();
+                    var detail = await status.ReadValueAsync(BluetoothCacheMode.Uncached)
+                        .AsTask(cancellationToken).ConfigureAwait(false);
+                    if (detail.Status == GattCommunicationStatus.Success)
+                    {
+                        if (detail.Value?.Length is not (>= 3 and <= 7))
+                        {
+                            failure = Failure.InvalidReport;
+                            continue;
+                        }
+                        using var reader = DataReader.FromBuffer(detail.Value);
+                        byte[] bytes = new byte[detail.Value.Length];
+                        reader.ReadBytes(bytes);
+                        if (BatteryServiceCodec.WithStatus(cell, bytes) is not { } combined)
+                        {
+                            failure = Failure.InvalidReport;
+                            continue;
+                        }
+                        cell = combined;
+                    }
+                }
+                cells.Add(cell);
             }
             session.EnsureConnected();
             return cells.Count != 0 ? new Observation(LinkState.Online, cells) : Observation.Fault(failure, LinkState.Online);
@@ -84,12 +113,19 @@ public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider 
             foreach (var service in session.Services)
             {
                 session.EnsureConnected();
-                var result = await service.GetCharacteristicsForUuidAsync(LevelId, BluetoothCacheMode.Cached)
+                var result = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached)
                     .AsTask(ct).ConfigureAwait(false);
                 if (result.Status != GattCommunicationStatus.Success) throw new DeviceException(Map(result.Status));
-                foreach (var value in result.Characteristics)
-                    session.Characteristics[value] = session.Services.Count == 1 && result.Characteristics.Count == 1
+                var levels = result.Characteristics.Where(c => c.Uuid == LevelId).ToArray();
+                var details = result.Characteristics.Where(c => c.Uuid == StatusId &&
+                    c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)).ToArray();
+                foreach (var value in levels)
+                {
+                    string part = session.Services.Count == 1 && levels.Length == 1
                         ? Cell.Main : $"bas-{value.AttributeHandle:X4}";
+                    session.Characteristics[value] = part;
+                    if (levels.Length == 1 && details.Length == 1) session.Status[part] = details[0];
+                }
             }
             if (session.Characteristics.Count == 0) throw new DeviceException(Failure.Unsupported);
             return session;
@@ -120,6 +156,7 @@ public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider 
     {
         public List<GattDeviceService> Services { get; } = [];
         public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
+        public Dictionary<string, GattCharacteristic> Status { get; } = [];
         private readonly List<GattCharacteristic> subscribed = [];
         private Action<Observation>? callback;
         private int disposed;

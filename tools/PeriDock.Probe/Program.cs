@@ -5,10 +5,11 @@ using PeriDock.Windows.Transport;
 using PeriDock.Windows.Discovery;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
-if (args.Any(a => a is not "--names" and not "--interfaces" and not "--read"))
+if (args.Contains("--help") || args.Any(a => a is not "--names" and not "--interfaces" and not "--read" and not "--fresh"))
 {
-    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read]");
-    return 2;
+    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh]");
+    Console.WriteLine("--fresh also asks already connected BLE devices for an uncached BAS measurement.");
+    return args.Contains("--help") ? 0 : 2;
 }
 
 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -17,21 +18,30 @@ await using var inventory = new WindowsDiscovery();
 try
 {
     var scan = await inventory.ScanAsync(stop.Token);
-    Console.WriteLine($"Windows {Environment.OSVersion.Version} | Bluetooth={scan.BluetoothError} USB={scan.UsbError}");
+    Console.WriteLine($"Windows {Environment.OSVersion.Version} | Bluetooth={scan.BluetoothError} BLE={scan.LowEnergyError} USB={scan.UsbError}");
     await using var bluetooth = new BluetoothAdapter(TimeProvider.System, new GattBatteryService(inventory, TimeProvider.System));
     await using var hid = new HidBatteryAdapter(new WindowsHid(inventory), TimeProvider.System);
+    var runner = new PeriDock.Application.QueryRunner(TimeSpan.FromSeconds(6));
     int index = 0;
     foreach (var device in scan.Endpoints)
     {
         var display = args.Contains("--names") ? device.Name : $"{device.Kind}";
         Console.WriteLine($"#{++index} {device.Link} {display} | {device.Connection} | WindowsCache={device.SystemPercent?.ToString() ?? "--"} | {device.DiscoveryError}");
         IDeviceAdapter? adapter = device.IsBluetooth ? bluetooth : hid.Matches(device) ? hid : null;
-        if (args.Contains("--read") && adapter is not null)
+        bool requested = args.Contains("--read") || args.Contains("--fresh");
+        if (device.PreviewProtocol) Console.WriteLine("  PreviewDisabled (desktop opt-in only)");
+        if (requested && !device.PreviewProtocol && adapter is not null)
         {
-            var observation = await adapter.ReadAsync(device, stop.Token);
+            Observation observation;
+            try
+            {
+                observation = await runner.RunAsync(device.BusId, ct => args.Contains("--fresh")
+                    ? adapter.ReadFreshAsync(device, ct) : adapter.ReadAsync(device, ct), stop.Token);
+            }
+            catch (Exception ex) when (!stop.IsCancellationRequested) { observation = Observation.Fault(DeviceErrors.From(ex)); }
             Console.WriteLine($"  {adapter.Protocol} {observation.State} {observation.Error}");
             foreach (var cell in observation.Cells)
-                Console.WriteLine($"  {cell.Part}: {cell.Percent}% {cell.Charge} {cell.Source} {cell.ReadAt:O}");
+                Console.WriteLine($"  {cell.Part}: {(cell.Percent is int n ? $"{n}%" : "--")} {cell.Charge} {cell.Power} {cell.Source} read={cell.ReadAt:O} sensor={cell.SampledAt?.ToString("O") ?? "--"}");
         }
         if (!args.Contains("--interfaces")) continue;
         foreach (var i in device.Interfaces ?? [])

@@ -19,6 +19,7 @@ public sealed record Preferences
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];
+    public Dictionary<string, string> Bindings { get; init; } = [];
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
@@ -26,7 +27,7 @@ public sealed record Preferences
 
     public Preferences Copy() => this with
     {
-        Devices = new(Devices), Groups = new(Groups), Alerts = new(Alerts), Last = new(Last)
+        Devices = new(Devices), Groups = new(Groups), Bindings = new(Bindings), Alerts = new(Alerts), Last = new(Last)
     };
 }
 
@@ -53,11 +54,12 @@ public static class DeviceLayout
         {
             var options = settings.For(group.Key);
             var ordered = group.OrderByDescending(x => x.Current.Count > 0)
-                .ThenByDescending(x => x.State == LinkState.Online)
+                .ThenByDescending(x => !x.Paused && x.State == LinkState.Online)
+                .ThenByDescending(x => x.Current.Any(c => c.Value.SampledAt.HasValue))
                 .ThenByDescending(x => x.LastSuccess)
                 .ThenBy(x => x.Device.Id, StringComparer.Ordinal).ToArray();
             var active = ordered[0];
-            return new DeviceCard(group.Key, string.IsNullOrWhiteSpace(options.Alias) ? active.Device.Name : options.Alias,
+            return new DeviceCard(group.Key, string.IsNullOrWhiteSpace(options.Alias) ? active.Device.Label ?? active.Device.Name : options.Alias,
                 options, active, ordered, settings.Pinned == group.Key);
         });
         return (settings.Sort == ListOrder.Custom

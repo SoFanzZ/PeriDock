@@ -7,7 +7,7 @@ public enum Origin { Windows, Gatt, VendorHid, PassiveHid, StandardHid }
 public enum PowerSource { Unknown, Battery, External }
 public enum ChargeState { Unknown, Discharging, Charging, Full, NotCharging }
 public enum BatteryTier { Empty, Low, Medium, High, Full }
-public enum Failure { None, Unsupported, AccessDenied, Busy, Timeout, Disconnected, InvalidReport, Unavailable, Pending, SystemError }
+public enum Failure { None, Unsupported, AccessDenied, Busy, Timeout, Disconnected, InvalidReport, Unavailable, Pending, SystemError, PreviewDisabled }
 public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei }
 
 [Flags]
@@ -31,7 +31,7 @@ public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, usho
 
 public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, LinkState Connection,
     Vendor Vendor = Vendor.Other, int? SystemPercent = null, IReadOnlyList<HidInterface>? Interfaces = null,
-    string? ConfirmedIdentity = null, Failure DiscoveryError = Failure.None)
+    string? ConfirmedIdentity = null, Failure DiscoveryError = Failure.None, string? Label = null, bool PreviewProtocol = false)
 {
     public string Id => Key.Id;
     public string BusId => Key.Instance;
@@ -49,7 +49,8 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
         && (Volts is null or > 0) && (SampledAt is null || SampledAt <= ReadAt);
 }
 
-public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Failure Error = Failure.None)
+public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Failure Error = Failure.None,
+    string? BindingToken = null, DeviceFeatures? Features = null)
 {
     public static Observation Fault(Failure error, LinkState state = LinkState.Unknown) => new(state, [], error);
     public static Observation Report(params Cell[] cells) => new(LinkState.Online, cells);

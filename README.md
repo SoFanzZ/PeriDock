@@ -29,4 +29,4 @@ Probe 默认仅检查系统属性和 USB 描述符。加 --names 在本机查看
 
 输出在 artifacts/distribution，默认包含运行时。可加 -FrameworkDependent 生成需要 .NET 10 Desktop Runtime 的小包。另见[安装与卸载](docs/portable.md)。
 
-[技术决策](docs/architecture.md) · [计划与进度](docs/roadmap.md) · [验证记录](docs/validation.md) · [实机兼容性](docs/compatibility.md) · [已知问题](docs/known-issues.md) · [参考与许可](docs/references.md)
+[双系统验收](docs/acceptance.md) · [适配器开发](docs/adapters.md) · [技术决策](docs/architecture.md) · [计划与进度](docs/roadmap.md) · [验证记录](docs/validation.md) · [实机兼容性](docs/compatibility.md) · [已知问题](docs/known-issues.md) · [参考与许可](docs/references.md)

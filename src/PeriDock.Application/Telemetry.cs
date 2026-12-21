@@ -9,7 +9,7 @@ public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt)
 }
 
 public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error, IReadOnlyList<RecordedCell> Last,
-    IReadOnlyList<RecordedCell> Current, bool Paused)
+    IReadOnlyList<RecordedCell> Current, bool Paused, bool PreviewEnabled = false)
 {
     public DateTimeOffset? LastSuccess => Last.Select(x => x.EvidenceAt).Max();
     public int? Percent => Current.Select(c => c.Value.Percent).Min();
@@ -21,6 +21,7 @@ public sealed class Telemetry
 {
     private readonly Dictionary<string, RecordedCell> accepted = new(StringComparer.Ordinal);
     private readonly HashSet<string> pendingZeros = new(StringComparer.Ordinal);
+    private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;
     private Failure error = Failure.Unavailable;
     public IReadOnlyList<RecordedCell> Last => accepted.Values.ToArray();
@@ -36,6 +37,7 @@ public sealed class Telemetry
         state = next;
         error = reason;
         pendingZeros.Clear();
+        live.Clear();
     }
 
     public void RememberCache(int percent, DateTimeOffset readAt)
@@ -72,6 +74,7 @@ public sealed class Telemetry
                 continue;
             }
             pendingZeros.Remove(cell.Part);
+            live.Add(cell.Part);
             if (cell.SampledAt is null && last?.Value.Source == cell.Source &&
                 cell.Percent == last.Value.Percent && cell.Tier == last.Value.Tier && cell.Volts == last.Value.Volts &&
                 cell.Charge == last.Value.Charge && cell.Power == last.Value.Power && last.EvidenceAt is not null)
@@ -80,6 +83,10 @@ public sealed class Telemetry
             accepted[cell.Part] = new RecordedCell(cell, cell.SampledAt ?? cell.ReadAt);
             changed = true;
         }
+        if (report.Cells.Any(c => c.Source == Origin.Gatt && c.Part != Cell.Main))
+            live.Remove(Cell.Main);
+        if (report.Cells.Any(c => c.Source == Origin.Windows))
+            live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source == Origin.Gatt);
         state = LinkState.Online;
         error = pending ? Failure.Pending : Failure.None;
         return changed;
@@ -89,7 +96,7 @@ public sealed class Telemetry
     {
         var maxAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
         var current = paused || state != LinkState.Online || error != Failure.None
-            ? [] : accepted.Values.Where(x => x.IsFresh(now, maxAge)).ToArray();
+            ? [] : accepted.Values.Where(x => live.Contains(x.Value.Part) && x.IsFresh(now, maxAge)).ToArray();
         return new(endpoint, state, error, Last, current, paused);
     }
 }

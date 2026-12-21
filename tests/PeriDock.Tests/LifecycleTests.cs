@@ -1,0 +1,156 @@
+using PeriDock.Application;
+using PeriDock.Core;
+
+namespace PeriDock.Tests;
+
+public sealed class LifecycleTests
+{
+    private static readonly Endpoint Mouse = new(new("m", LinkKind.Receiver, 1), "测试", DeviceKind.Mouse, LinkState.Unknown);
+    private static readonly Endpoint Headset = new(new("bt", LinkKind.Bluetooth), "测试", DeviceKind.Headset, LinkState.Online);
+    private readonly Clock clock = new();
+
+    [Fact]
+    public void WakeDoesNotResumeWhileScreenLockedOrPaused()
+    {
+        var gate = new MonitoringGate();
+        Assert.True(gate.Set(PauseCause.ScreenLock, true));
+        Assert.False(gate.Set(PauseCause.Sleep, true));
+        Assert.False(gate.Set(PauseCause.Sleep, false));
+        Assert.True(gate.Paused);
+        Assert.False(gate.Set(PauseCause.User, true));
+        Assert.False(gate.Set(PauseCause.ScreenLock, false));
+        Assert.True(gate.Manual);
+        Assert.True(gate.Set(PauseCause.User, false));
+        Assert.False(gate.Set(PauseCause.User, false));
+        Assert.False(gate.Paused);
+    }
+
+    [Fact]
+    public async Task SnoozeWaitsForExpiryAndCurrentEvidence()
+    {
+        var output = new Notifications();
+        var brand = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(7))));
+        await using var monitor = new DeviceMonitor(new Inventory(Mouse), [brand], new(), clock);
+        await monitor.RefreshAsync();
+        monitor.ReviewReminders(output);
+        Assert.Single(output.Sent);
+        monitor.Snooze(Mouse.Id, TimeSpan.FromHours(1));
+        clock.Advance(30);
+        await monitor.RefreshAsync();
+        monitor.ReviewReminders(output);
+        clock.Advance(31);
+        monitor.ReviewReminders(output);
+        Assert.Single(output.Sent);
+        await monitor.RefreshAsync();
+        monitor.ReviewReminders(output);
+        monitor.ReviewReminders(output);
+        Assert.Equal(2, output.Sent.Count);
+        Assert.Throws<ArgumentOutOfRangeException>(() => monitor.Snooze(Mouse.Id, TimeSpan.Zero));
+    }
+
+    private sealed class FailingMatch : IDeviceAdapter
+    {
+        public string Protocol => "test-only";
+        public bool Matches(Endpoint endpoint) => endpoint.IsBluetooth ? false : throw new UnauthorizedAccessException();
+        public Capability Capabilities(Endpoint endpoint) => Capability.None;
+        public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken ct) => throw new InvalidOperationException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task BrokenAdapterMatchIsLocalToOneChannel()
+    {
+        var normal = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(67))));
+        await using var monitor = new DeviceMonitor(new Inventory(Mouse, Headset), [new FailingMatch(), normal], new(), clock);
+        await monitor.RefreshAsync();
+        var cards = monitor.Snapshot();
+        Assert.Equal(Failure.AccessDenied, cards.Single(c => c.Id == Mouse.Id).Active.Error);
+        Assert.Equal(67, cards.Single(c => c.Id == Headset.Id).Percent);
+        Assert.Equal(Failure.None, monitor.BluetoothError);
+    }
+
+    [Fact]
+    public async Task RefreshedPropertySupersedesAnInflightSnapshot()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inventory = new Inventory(Headset with { SystemPercent = 20 });
+        var brand = new TestBrand(async (endpoint, token) =>
+        {
+            if (endpoint.SystemPercent == 20)
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            return Observation.Report(clock.Cell(endpoint.SystemPercent, source: Origin.Windows));
+        });
+        await using var monitor = new DeviceMonitor(inventory, [brand], new(), clock);
+        var read = monitor.RefreshAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        inventory.Items = [Headset with { SystemPercent = 54 }];
+        await monitor.RefreshAsync();
+        await read;
+        Assert.Equal(54, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public void EnumerationFailureDoesNotMarkOtherRadiosAsFailed()
+    {
+        var scan = new ScanResult([Headset], Failure.None, Failure.None, Failure.Timeout);
+        Assert.False(scan.Complete);
+        Assert.Equal(Failure.Timeout, scan.ErrorFor(LinkKind.BluetoothLE));
+        Assert.Equal(Failure.None, scan.ErrorFor(LinkKind.Bluetooth));
+        Assert.Equal(Failure.None, scan.ErrorFor(LinkKind.Receiver));
+        Assert.Equal(Failure.Timeout, scan.CombinedBluetoothError);
+    }
+
+    [Fact]
+    public async Task CandidateRequiresApprovalPerConnectionEvenAfterManualRefreshOrMerge()
+    {
+        var first = Mouse with { PreviewProtocol = true };
+        var second = first with { Key = new("second", LinkKind.Cable) };
+        var inventory = new Inventory(first, second);
+        var reads = new List<string>();
+        var brand = new TestBrand((ep, _) =>
+        {
+            lock (reads) reads.Add(ep.Id);
+            return Task.FromResult(Observation.Report(clock.Cell(51)));
+        });
+        await using var monitor = new DeviceMonitor(inventory, [brand], new(), clock);
+        await monitor.RefreshAsync(true);
+        Assert.All(monitor.Snapshot(), card => Assert.Equal(Failure.PreviewDisabled, card.Active.Error));
+        Assert.Empty(reads);
+        monitor.SetPreview(first.Id, true);
+        monitor.Merge(first.Id, second.Id);
+        await monitor.RefreshAsync(true);
+        Assert.Equal(first.Id, Assert.Single(reads));
+        Assert.Equal(51, Assert.Single(monitor.Snapshot()).Percent);
+        inventory.Items = [second];
+        await monitor.RefreshAsync();
+        inventory.Items = [first, second];
+        await monitor.RefreshAsync(true);
+        Assert.Single(reads);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task RepeatedSyntheticDisconnectionsKeepOneChannelAndNeverReviveStaleReadings()
+    {
+        int reads = 0;
+        var inventory = new Inventory(Mouse);
+        var adapter = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(++reads % 60 + 30))));
+        await using var monitor = new DeviceMonitor(inventory, [adapter], new(), clock);
+        for (int cycle = 0; cycle < 1000; cycle++)
+        {
+            clock.Advance();
+            inventory.Items = [Mouse];
+            await monitor.RefreshAsync();
+            Assert.Equal((cycle + 1) % 60 + 30, Assert.Single(monitor.Snapshot()).Percent);
+            inventory.Items = [];
+            await monitor.RefreshAsync();
+            Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+            Assert.Null(DeviceLayout.TrayCard(monitor.Snapshot()));
+        }
+        Assert.Single(monitor.Settings.Last);
+        Assert.Equal(1000, reads);
+    }
+}

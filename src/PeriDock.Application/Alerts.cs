@@ -37,12 +37,15 @@ public static class Alerts
     {
         if (card.Paused || card.Active.State != LinkState.Online || card.Active.Error != Failure.None) return false;
         bool changed = false;
+        // Check the OS only if a cell reaches an actionable threshold.
+        bool? allowed = null;
         foreach (var record in card.Active.Current.OrderBy(x => x.Value.Percent))
         {
             var cell = record.Value;
             var key = card.Id + "/" + cell.Part;
             var previous = preferences.Alerts.GetValueOrDefault(key);
-            var severity = Evaluate(cell, card.Options, previous, now, sink.MayInterrupt, out var next);
+            var severity = Evaluate(cell, card.Options, previous, now, true, out var next);
+            if (severity != AlertSeverity.None && !(allowed ??= sink.MayInterrupt)) continue;
             if (next == previous) continue;
             if (severity != AlertSeverity.None && !sink.TryNotify(
                 new Alert(card.Id, card.Title, cell.Part, cell.Percent!.Value, severity))) continue;

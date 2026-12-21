@@ -84,6 +84,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort)
         && settings.Devices is { Count: <= 500 } && settings.Devices.Values.All(x => x is { IsValid: true })
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
+        && settings.Bindings is { Count: <= 500 } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
         && settings.Alerts is { Count: <= 2000 } && settings.Alerts.Values.All(Enum.IsDefined)
         && settings.Last is { Count: <= 500 } && settings.Last.Values.All(cells => cells is { Count: <= 32 }
             && cells.All(x => x?.Value is { IsValid: true } v && Enum.IsDefined(v.Source) && Enum.IsDefined(v.Power)

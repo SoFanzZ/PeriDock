@@ -24,6 +24,16 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
             LinkState.Online);
     }
 
+    public async Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    {
+        if (endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online, SystemPercent: not null } && service != null)
+        {
+            var direct = await service.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
+            if (direct.Error != Failure.Unsupported) return direct;
+        }
+        return await ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
+    }
+
     public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken token) =>
         endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online } && service is not null
             ? service.SubscribeAsync(endpoint, update, token)

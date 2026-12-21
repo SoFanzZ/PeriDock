@@ -25,7 +25,8 @@ public partial class App : System.Windows.Application
     private MainWindow? panel;
     private SettingsWriter? writer;
     private TrayService? tray;
-    private bool paused, sleeping, stopping;
+    private readonly MonitoringGate gate = new();
+    private bool stopping;
     private int refreshes, renderPending;
     private DateTimeOffset nextScan;
     private bool smoke;
@@ -86,14 +87,14 @@ public partial class App : System.Windows.Application
             if (!platform.Discovery.StartWatching()) log?.Write(LogEvent.Watcher, Failure.Unavailable);
             poll.Tick += (_, _) =>
             {
-                if (sleeping || paused) return;
+                if (gate.Paused) return;
                 ScheduleRender();
                 if (DateTimeOffset.UtcNow >= nextScan && refreshes == 0) _ = RefreshAsync();
             };
             rescan.Tick += (_, _) =>
             {
                 rescan.Stop();
-                if (!sleeping && !paused) _ = RefreshAsync();
+                if (!gate.Paused) _ = RefreshAsync();
             };
             poll.Start();
             _ = RefreshAsync();
@@ -136,14 +137,14 @@ public partial class App : System.Windows.Application
     {
         var cards = monitor.Snapshot();
         model.Display(cards, DateTimeOffset.UtcNow, monitor.Settings.Sort == ListOrder.Custom);
-        tray?.Update(cards, paused || sleeping);
-        measurement?.Sample(cards, paused || sleeping);
-        if (!smoke && !paused && !sleeping && tray is not null) monitor.ReviewReminders(tray);
+        tray?.Update(cards, gate.Paused);
+        measurement?.Sample(cards, gate.Paused);
+        if (!smoke && !gate.Paused && tray is not null) monitor.ReviewReminders(tray);
     }
 
     private async Task RefreshAsync(bool force = false, string? id = null)
     {
-        if (stopping || paused || sleeping) return;
+        if (stopping || gate.Paused) return;
         refreshes++;
         model.Working(true);
         try
@@ -180,7 +181,7 @@ public partial class App : System.Windows.Application
 
     private void DeviceChanged() => Dispatcher.InvokeAsync(() =>
     {
-        if (stopping || paused || sleeping) return;
+        if (stopping || gate.Paused) return;
         rescan.Stop();
         rescan.Start();
     });
@@ -192,8 +193,8 @@ public partial class App : System.Windows.Application
 
     private void SessionChanged(object sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionLock) Dispatch("sleep");
-        if (e.Reason == SessionSwitchReason.SessionUnlock) Dispatch("wake");
+        if (e.Reason == SessionSwitchReason.SessionLock) Dispatch("lock");
+        if (e.Reason == SessionSwitchReason.SessionUnlock) Dispatch("unlock");
     }
 
     private async Task StopAsync(int code = 0)

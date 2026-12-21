@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "provenance": "synthetic",
+  "protocol": "compx",
+  "query": "Battery",
+  "cases": [
+    {
+      "replyHex": "080400000002280000000000000000001F",
+      "error": "None",
+      "percent": 40,
+      "charge": "NotCharging"
+    },
+    {
+      "replyHex": "0804000000020001000000000000000046",
+      "error": "None",
+      "percent": 0,
+      "charge": "Charging"
+    },
+    {
+      "replyHex": "0804000000020000000000000000000047",
+      "error": "Pending",
+      "percent": null,
+      "charge": null
+    },
+    {
+      "replyHex": "080400000002C90100000000000000007D",
+      "error": "InvalidReport",
+      "percent": null,
+      "charge": null
+    },
+    {
+      "replyHex": "08040000000263020000000000000000E2",
+      "error": "InvalidReport",
+      "percent": null,
+      "charge": null
+    },
+    {
+      "replyHex": "08040000000237010000000000000000F0",
+      "error": "InvalidReport",
+      "percent": null,
+      "charge": null
+    }
+  ]
+}

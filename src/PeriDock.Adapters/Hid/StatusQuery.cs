@@ -36,7 +36,25 @@ public static class HidCatalog
             && device.Name.Equals("Wireless mouse 8k dongle-M", StringComparison.OrdinalIgnoreCase)
             && Unique(0xff04, 2) is { Interface: 1, FeatureLength: 8 }
             && Unique(0xff02, 2) is { Interface: 1, InputLength: 17, OutputLength: 17, FeatureLength: 0 } channel)
-            return new(HidProtocol.CompX, channel, "ATK 8K 接收器 M", Vendor.Atk, DeviceKind.Mouse, LinkKind.Receiver);
+            return new(HidProtocol.CompX, channel, "无线鼠标 · ATK 接收器 M", Vendor.Atk, DeviceKind.Mouse, LinkKind.Receiver);
+
+        if (first is { Vid: 0x373E, Pid: 0x001E or 0x001C } &&
+            device.Name.Contains("LAMZU", StringComparison.OrdinalIgnoreCase) &&
+            device.Name.Contains("MAYA", StringComparison.OrdinalIgnoreCase) &&
+            Unique(0xffff, 0) is { Interface: 2, FeatureLength: 65 } aurora)
+            return new(HidProtocol.Aurora, aurora, "LAMZU Maya X", Vendor.Lamzu, DeviceKind.Mouse,
+                first.Pid == 0x001E ? LinkKind.Receiver : LinkKind.Cable);
+
+        if (first is { Vid: 0x19F5, Pid: 0xA011, Revision: 0x0116 } &&
+            device.Name.Contains("WH80", StringComparison.OrdinalIgnoreCase) &&
+            Unique(1, 0) is { Interface: 1, InputLength: 65, OutputLength: 65 } wh80)
+            return new(HidProtocol.NuPhy, wh80, "NuPhy WH80", Vendor.NuPhy, DeviceKind.Keyboard, LinkKind.Cable);
+
+        if (first is { Vid: 0x373B, Pid: 0x108B or 0x108C } &&
+            device.Name.Contains("X1", StringComparison.OrdinalIgnoreCase) &&
+            Unique(first.Pid == 0x108C ? 0xffb3 : 0xffb2, 1) is { InputLength: 64, OutputLength: 64 } x1)
+            return new(HidProtocol.Evision, x1, "ATK X1 Ultimate", Vendor.Atk, DeviceKind.Mouse,
+                first.Pid == 0x108C ? LinkKind.NearLink : LinkKind.Cable);
 
         return null;
     }
@@ -47,13 +65,17 @@ public static class HidCatalog
         return device with
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
-            Vendor = target.Vendor, Kind = target.Kind
+            Vendor = target.Vendor, Kind = target.Kind, Label = target.Model,
+            PreviewProtocol = target.Protocol != HidProtocol.CompX
         };
     }
 
     public static StatusRequest Request(HidTarget target, StatusQuery query) => target.Protocol switch
     {
         HidProtocol.CompX => CompX.Request(query),
+        HidProtocol.Aurora when query == StatusQuery.Battery => Aurora.Request(),
+        HidProtocol.NuPhy when query == StatusQuery.Battery => NuPhyWh80.Request(),
+        HidProtocol.Evision when query == StatusQuery.Battery => Evision.Request(target.Link),
         _ => throw new DeviceException(Failure.Unsupported)
     };
 }

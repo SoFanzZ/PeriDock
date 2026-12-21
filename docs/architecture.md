@@ -22,6 +22,14 @@
 - Desktop 负责生命周期、托盘和视图模型。Probe 为独立命令行入口。
 - Tests 分为无硬件业务测试和 Windows 平台契约测试。只有真实设备记录可提升兼容等级。
 
+## ADR 002 · 故障隔离与能耗
+
+经典蓝牙、BLE 和 USB 分别执行有截止时间的发现，共享一次蓝牙 PnP 属性快照。局部失败保持其他通道可用。DeviceWatcher 事件合并 650 毫秒，约一分钟兜底发现，发现不等同于发厂商命令。正常鼠标 3 分钟、键盘 15 分钟，已订阅的短周期设备降到 8 分钟。离线蓝牙无主动查询。接收器子设备离线只复查链路，3–15 分钟退避。忙碌、拒绝与未响应独立退避，最长 60 分钟。
+
+Application 为每条连接维护会话，每个实际接收器共享一把异步锁。查询 6 秒上限，HID 单次交换另有 800 毫秒预算。即使原生工作延迟结束，仍持有接收器锁，过期回复不写入新会话。强制刷新、系统属性变化、订阅推送、移除和换绑分别校验来源。交接给官方工具先等待旧任务退出，只暂停对应接口。锁屏、睡眠和手动暂停独立计数。
+
+显示值只来自当前有效部件，失联继续显示带原时间的历史。键盘 35 分钟、其他设备 10 分钟过期。系统属性不冒充传感器时间。低电与紧急按设备和部件去重，状态未知时静默。设置、提醒阶段和最近证据经容量 1 的合并队列保存，原子替换并保留上一版，未来版本只读。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

@@ -43,19 +43,18 @@ public partial class App
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
                 case "refresh":
-                    if (paused) model.Message("全部监控已暂停，可从托盘右键菜单恢复。");
+                    if (gate.Paused) model.Message("全部监控已暂停，可从托盘右键菜单恢复。");
                     else if (refreshes == 0) await RefreshAsync(true);
                     return;
                 case "pause-all":
-                    paused = !paused;
-                    if (paused) Suspend();
-                    else if (!sleeping) await WakeAsync();
-                    model.Message(paused ? "全部监控已暂停。" : "已恢复监控。");
+                    await SetPauseAsync(PauseCause.User, !gate.Manual);
+                    model.Message(gate.Paused ? "全部监控已暂停。" : "已恢复监控。");
                     return;
-                case "sleep": sleeping = true; Suspend(); return;
-                case "wake":
-                    sleeping = false;
-                    if (!paused) await WakeAsync();
+                case "sleep": case "wake":
+                    await SetPauseAsync(PauseCause.Sleep, action == "sleep");
+                    return;
+                case "lock": case "unlock":
+                    await SetPauseAsync(PauseCause.ScreenLock, action == "lock");
                     return;
             }
             if (id == null || monitor.Snapshot().FirstOrDefault(x => x.Id == id) is not { } card) return;
@@ -70,13 +69,18 @@ public partial class App
                     monitor.Configure(id, changed);
                     model.Navigate();
                     return;
+                case "preview":
+                    monitor.SetPreview(card.Device.Id, !card.Active.PreviewEnabled);
+                    if (!card.Active.PreviewEnabled) await RefreshAsync(true, id);
+                    return;
                 case "retry":
                     if (card.Paused) model.Message("请先恢复监控。");
                     else await RefreshAsync(true, id);
                     return;
                 case "pause":
-                    monitor.Configure(id, card.Options with { Paused = !card.Options.Paused });
-                    if (card.Options.Paused) await RefreshAsync(true, id);
+                    if (card.Paused) monitor.RestoreBus(card.Device.BusId);
+                    monitor.Configure(id, card.Options with { Paused = !card.Paused });
+                    if (card.Paused) await RefreshAsync(true, id);
                     return;
                 case "visibility":
                     monitor.Configure(id, card.Options with { Hidden = !card.Options.Hidden });
@@ -87,7 +91,7 @@ public partial class App
                     monitor.Pin(card.Pinned ? null : id);
                     return;
                 case "snooze":
-                    monitor.Configure(id, card.Options with { SnoozeUntil = DateTimeOffset.UtcNow.AddHours(1) });
+                    monitor.Snooze(id, TimeSpan.FromHours(1));
                     model.Message("此设备的提醒已延后 1 小时。");
                     return;
                 case "merge":
@@ -103,11 +107,19 @@ public partial class App
                     model.Navigate(manage: true);
                     await RefreshAsync();
                     return;
+                case "restore-buses":
+                    foreach (var channel in card.Channels.Where(c => c.Paused)) monitor.RestoreBus(channel.Device.BusId);
+                    await RefreshAsync(true, id);
+                    return;
                 case "official":
-                    if (!card.Device.IsBluetooth)
+                    if (!card.Device.IsBluetooth && card.Device.Vendor != Vendor.Other)
                     {
-                        monitor.Configure(id, card.Options with { Paused = true });
-                        model.Message("已暂停本设备。关闭官方工具后，可点击恢复监控。");
+                        if (!await monitor.ReleaseBusAsync(card.Device.BusId))
+                        {
+                            model.Message("接口尚未释放，暂未打开官方工具。请稍后重试。");
+                            return;
+                        }
+                        model.Message("已让出本接口。关闭官方工具后可恢复监控。");
                     }
                     WindowsIntegration.OpenOfficial(card.Device.Vendor);
                     return;
@@ -120,16 +132,17 @@ public partial class App
         }
     }
 
-    private void Suspend()
+    private async Task SetPauseAsync(PauseCause cause, bool active)
     {
-        rescan.Stop();
-        monitor.Suspend();
-        platform.Discovery.StopWatching();
-    }
-
-    private async Task WakeAsync()
-    {
-        platform.Discovery.StartWatching();
+        if (!gate.Set(cause, active)) return;
+        if (gate.Paused)
+        {
+            rescan.Stop();
+            monitor.Suspend();
+            platform.Discovery.StopWatching();
+            return;
+        }
+        if (!platform.Discovery.StartWatching()) log?.Write(LogEvent.Watcher, Failure.Unavailable);
         await monitor.ResumeAsync();
         nextScan = DateTimeOffset.UtcNow.AddMinutes(1);
     }

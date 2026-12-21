@@ -35,6 +35,8 @@
             <TextBlock Text="{Binding Selected.LastSuccess,StringFormat=最近成功  {0}}" Style="{StaticResource Body}"/>
             <TextBlock Text="{Binding Selected.CellDetails}" Style="{StaticResource Body}" Visibility="{Binding Selected.ManyParts,Converter={StaticResource Show}}"/>
             <TextBlock Text="{Binding Selected.Explanation}" Style="{StaticResource Body}" Margin="0,8,0,0" Foreground="#526A74"/>
+            <Button Content="{Binding Selected.PreviewAction}" Visibility="{Binding Selected.Preview,Converter={StaticResource Show}}"
+                Command="{Binding Do}" CommandParameter="preview" HorizontalAlignment="Left" Margin="0,9,0,0"/>
             <WrapPanel Margin="0,12,0,0">
               <Button Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pause" Content="{Binding Selected.PauseText}"/>
               <Button Command="{Binding Do}" CommandParameter="retry" Content="重试" Margin="4,0"/>
@@ -93,6 +95,10 @@
                 </ComboBox>
               </DockPanel>
             </StackPanel>
+            <TextBlock Visibility="{Binding Selected.Combined,Converter={StaticResource Show}}" Text="{Binding Selected.ChannelDetails}"
+                Style="{StaticResource Body}" Margin="0,12,0,0"/>
+            <Button Visibility="{Binding Selected.HasReleasedChannel,Converter={StaticResource Show}}" HorizontalAlignment="Left"
+                Content="恢复已让出的接口" Command="{Binding Do}" CommandParameter="restore-buses" Margin="0,9,0,0"/>
             <Button Visibility="{Binding Selected.Combined,Converter={StaticResource Show}}" HorizontalAlignment="Left"
                 Content="拆分关联的连接" Command="{Binding Do}" CommandParameter="split" Margin="0,9,0,0"/>
           </StackPanel>

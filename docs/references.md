@@ -14,10 +14,16 @@
 
 [ATK HUB 3.2.37 设备目录](https://bpcdn.atkgear.com/hub-v3/production/3.2.37/static/filter-WLBxHWcC.js)（SHA-256 为 001C4BD14CDD68622450AA1DD35527939802BF2D91A1BCA48D30E1BB341E925A）列出了 14139:4867、接收器标志、FF04:0002 和 Wireless mouse 8k dongle-M。该系列 CompX 的在线及电量命令为 03、04。结合 [BatteryTray 协议说明](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/docs/zh/how-it-works.md) 与 [HaloBattery HID 约束](https://github.com/HeyOkay/HaloBattery/blob/e7422626ed0975726244cb2f3108bfaf81d2d02c/docs/protocols.md)，区分识别集合和 FF02:0002 的 17 字节状态交换集合。仅允许实测描述符组合，收发前复核版本与长度，在线判断成功后才问电量。未复制或执行厂商网页脚本；应用运行时不抓取网页。
 
+### 蓝牙与新协议
+
+- [Bluetooth SIG BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 与 [GATT Specification Supplement 中的 Battery Level Status](https://btprodspecificationrefs.blob.core.windows.net/gatt-specification-supplement/GATT_Specification_Supplement.pdf#page=38) 用于核对电池服务、单字节电量、可选字段和状态掩码。外接供电与实际充电分开处理。
+- [HaloBattery 设备表](https://github.com/HeyOkay/HaloBattery/blob/e7422626ed0975726244cb2f3108bfaf81d2d02c/docs/devices.md) 仅作为 LAMZU Maya X 和 X1 Ultimate 的型号、连接方式及协议线索。WH80 的 USB 请求和校验结合上表第五项核对。三者的 Windows 报告长度与严格回显条件应以本项目后续采样复核。只实现状态查询和纯解析，默认关闭这些未实测路径。
+- 厂商入口固定到 [ATK HUB](https://hub.atk.pro/)、[LAMZU 下载页](https://lamzu.com/pages/download)公布的 [Mouse Web Driver](https://www.lamzu.net/)、[NuPhy](https://drive.nuphy.io/) 和[华为支持说明](https://consumer.huawei.com/cn/support/content/zh-cn00759662/)，不接受从设备或设置注入链接。
+
 ### 发布包运行时
 
 - 自包含包从实际使用的 Microsoft.NETCore.App.Runtime.win-x64 与 Microsoft.WindowsDesktop.App.Runtime.win-x64 包复制 LICENSE 和 .NET 第三方声明。依赖版本以 PeriDock.deps.json 为准。
-- Microsoft.Windows.SDK.NET.Ref 是 Windows 桌面 WinRT 目标包，随应用保留必要的投影程序集。参见 [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL) 与 [CsWinRT MIT](https://github.com/microsoft/CsWinRT/blob/master/LICENSE)。对应声明位于 notices/WinRT-LICENSE.txt。
+- Microsoft.Windows.SDK.NET.Ref 是 Windows 桌面 WinRT 目标包，随应用保留必要的投影程序集。参见 [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL) 与 [CsWinRT MIT](https://github.com/microsoft/CsWinRT/blob/8649ee3eeb2445ca2a36d80d878ef60b96a6c65d/LICENSE)。对应声明位于 notices/WinRT-LICENSE.txt。
 - xUnit、Microsoft.NET.Test.Sdk、测试运行器和测试数据仅用于开发与 CI，不进入发布目录。
 
 如后续实际复用代码，先锁定提交和文件，逐项复核作者、许可证、依赖与素材声明，按要求提供来源、变更、相应源码或声明；不明确时不合并。参考协议事实与复制实现分开登记。

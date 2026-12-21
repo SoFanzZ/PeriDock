@@ -8,21 +8,26 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
 {
     public DeviceCard Card => card;
     public string Id => card.Id;
-    public string Title => card.Options.Alias ?? (card.Device.Vendor == Vendor.Atk && card.Device.Link == LinkKind.Receiver
-        ? "无线鼠标 · ATK 接收器 M" : card.Title);
+    public string Title => card.Title;
     public string SystemName => card.Device.Name;
     public int? Percent => card.Percent;
     public bool ShowProgress => Percent != null;
     public int BarValue => Percent ?? 0;
     public bool Hidden => card.Options.Hidden;
-    public bool Paused => card.Options.Paused;
+    public bool Paused => card.Paused;
     public bool Pinned => card.Pinned;
     public string PauseText => Paused ? "恢复监控" : "暂停监控";
     public string HideText => Hidden ? "取消隐藏" : "隐藏设备";
     public string PinText => Pinned ? "取消固定" : "固定到托盘";
+    public bool Preview => card.Device.PreviewProtocol;
+    public string PreviewAction => card.Active.PreviewEnabled ? "停用试验协议" : "本次连接启用试验协议";
     public bool Online => !Paused && card.Active.State == LinkState.Online;
     public bool IsLow => card.IsLow;
     public bool Combined => card.Channels.Count > 1;
+    public bool HasReleasedChannel => Combined && !card.Options.Paused && card.Channels.Any(c => c.Paused);
+    public string ChannelDetails => string.Join(Environment.NewLine, card.Channels.Select(c =>
+        $"{LinkName(c.Device.Link)}  ·  {(c.Paused ? "已让出接口" : c.Percent is int n ? $"{n}%" :
+            c.Stale ? "已过期" : FailureText(c.Error))}  ·  {Age(c.LastSuccess)}"));
     public string Value => Percent is int n ? $"{n}%" : FormatValue(Current);
     public string Link => LinkName(card.Device.Link);
     public string Kind => card.Device.Kind switch
@@ -44,7 +49,7 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
         Failure.Busy => "接口被占用", Failure.Timeout => "暂未响应",
         Failure.Disconnected => "未连接", Failure.InvalidReport => "读数异常",
         Failure.Pending => "读数待确认", Failure.Unavailable => "等待更新",
-        Failure.SystemError => "系统读取失败", _ => "未知"
+        Failure.PreviewDisabled => "试验协议", Failure.SystemError => "系统读取失败", _ => "未知"
     };
 
     public static string SourceName(Origin source) => source switch
@@ -99,6 +104,7 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
     public string Explanation => Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
         card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
         {
+            Failure.PreviewDisabled => "此协议仅通过报文回放。请先核对型号与连接方式，启用后只查询状态，拔出后自动停用。",
             Failure.AccessDenied => "请检查蓝牙授权和设备访问权限。其他设备仍会更新。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
             Failure.Unsupported => "尚无匹配的电量接口。未对未知 USB 设备发送查询。",
@@ -113,11 +119,7 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
     public string CellDetails => string.Join("   ", card.Active.Last.Select(x =>
         $"{(x.Value.Part == Cell.Main ? "电池" : x.Value.Part)}  {FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
     public bool ManyParts => card.Active.Last.Count > 1;
-    public string ToolLabel => card.Device.Vendor switch
-    {
-        Vendor.Atk => "打开 ATK HUB", Vendor.Lamzu => "打开 LAMZU Aurora",
-        Vendor.NuPhy => "打开 NuPhyIO", Vendor.Huawei => "华为官方说明", _ => "蓝牙设置"
-    };
+    public string ToolLabel => Windows.Shell.WindowsIntegration.OfficialLabel(card.Device.Vendor);
 
     private string Age(DateTimeOffset? at)
     {

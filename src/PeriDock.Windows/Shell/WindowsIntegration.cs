@@ -27,10 +27,16 @@ public static partial class WindowsIntegration
         else if (AutoStartEnabled()) key.DeleteValue(Entry, false);
     }
 
+    public static string OfficialLabel(Vendor vendor) => vendor switch
+    {
+        Vendor.Atk => "打开 ATK HUB", Vendor.Lamzu => "打开 LAMZU 驱动",
+        Vendor.NuPhy => "打开 NuPhyIO", Vendor.Huawei => "华为官方说明", _ => "蓝牙设置"
+    };
+
     public static string OfficialUrl(Vendor vendor) => vendor switch
     {
         Vendor.Atk => "https://hub.atk.pro/",
-        Vendor.Lamzu => "https://lamzu.com/blogs/faq/what-is-aurora",
+        Vendor.Lamzu => "https://www.lamzu.net/",
         Vendor.NuPhy => "https://drive.nuphy.io/",
         Vendor.Huawei => "https://consumer.huawei.com/cn/support/content/zh-cn00759662/",
         _ => "ms-settings:bluetooth"
@@ -46,6 +52,10 @@ public static partial class WindowsIntegration
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
     [LibraryImport("user32.dll")]
+    private static partial nint GetShellWindow();
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    private static unsafe partial int GetClassName(nint window, char* name, int length);
+    [LibraryImport("user32.dll")]
     private static partial nint MonitorFromWindow(nint hwnd, uint flags);
     [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
     private static partial int GetMonitorInfo(nint monitor, ref MonitorInfo info);
@@ -58,11 +68,16 @@ public static partial class WindowsIntegration
     private struct MonitorInfo { public int Size; public Rect Screen, Work; public uint Flags; }
 
     // Respect quiet time, presentation mode, exclusive games, lock and borderless fullscreen windows.
-    public static bool MayInterrupt()
+    public static unsafe bool MayInterrupt()
     {
         if (SHQueryUserNotificationState(out int state) != 0 || state != 5) return false;
         var window = GetForegroundWindow();
         if (window == 0 || GetWindowRect(window, out var r) == 0) return false;
+        // The shell desktop spans a monitor but is not a fullscreen game.
+        if (window == GetShellWindow()) return true;
+        char* name = stackalloc char[80];
+        int count = GetClassName(window, name, 80);
+        if (count > 0 && new string(name, 0, count) is "WorkerW" or "Progman") return true;
         var monitor = MonitorFromWindow(window, 2);
         MonitorInfo info = new() { Size = Marshal.SizeOf<MonitorInfo>() };
         if (GetMonitorInfo(monitor, ref info) == 0) return false;

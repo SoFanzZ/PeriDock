@@ -16,19 +16,24 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
             return Observation.Fault(Failure.Unsupported);
         try
         {
+            string? binding = null;
             if (target.Protocol == HidProtocol.CompX && target.Link == LinkKind.Receiver)
             {
                 var link = await transport.QueryAsync(endpoint, StatusQuery.ReceiverLink, cancellationToken).ConfigureAwait(false);
                 var online = CompX.Connected(link.Span);
                 if (online is null) return Observation.Fault(Failure.InvalidReport);
                 if (!online.Value) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+                binding = CompX.Binding(link.Span, endpoint.BusId);
             }
             cancellationToken.ThrowIfCancellationRequested();
             var reply = await transport.QueryAsync(endpoint, StatusQuery.Battery, cancellationToken).ConfigureAwait(false);
             var now = time.GetUtcNow();
             return target.Protocol switch
             {
-                HidProtocol.CompX => CompX.Decode(reply.Span, now),
+                HidProtocol.CompX => CompX.Decode(reply.Span, now) with { BindingToken = binding },
+                HidProtocol.Aurora => Aurora.Decode(reply.Span, now),
+                HidProtocol.NuPhy => NuPhyWh80.Decode(reply.Span, now),
+                HidProtocol.Evision => Evision.Decode(reply.Span, target.Link, now),
                 _ => Observation.Fault(Failure.Unsupported)
             };
         }

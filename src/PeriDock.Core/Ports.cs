@@ -1,9 +1,16 @@
 namespace PeriDock.Core;
 
 public sealed record ScanResult(IReadOnlyList<Endpoint> Endpoints, Failure BluetoothError = Failure.None,
-    Failure UsbError = Failure.None)
+    Failure UsbError = Failure.None, Failure? LowEnergyError = null)
 {
-    public bool Complete => BluetoothError == Failure.None && UsbError == Failure.None;
+    public Failure CombinedBluetoothError => BluetoothError != Failure.None ? BluetoothError : LowEnergyError ?? Failure.None;
+    public bool Complete => CombinedBluetoothError == Failure.None && UsbError == Failure.None;
+    public Failure ErrorFor(LinkKind kind) => kind switch
+    {
+        LinkKind.Bluetooth => BluetoothError,
+        LinkKind.BluetoothLE => LowEnergyError ?? BluetoothError,
+        _ => UsbError
+    };
 }
 
 public interface IDiscovery : IAsyncDisposable
@@ -19,6 +26,8 @@ public interface IDeviceAdapter : IAsyncDisposable
     bool Matches(Endpoint endpoint);
     Capability Capabilities(Endpoint endpoint);
     Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken);
+    Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken) =>
+        ReadAsync(endpoint, cancellationToken);
     ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update,
         CancellationToken cancellationToken) => ValueTask.FromResult<IAsyncDisposable?>(null);
 }

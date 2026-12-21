@@ -25,7 +25,7 @@ public sealed class DesktopTests
             else
             {
                 Assert.Equal("https", uri.Scheme);
-                Assert.Contains(uri.Host, new[] { "hub.atk.pro", "lamzu.com", "drive.nuphy.io", "consumer.huawei.com" });
+                Assert.Contains(uri.Host, new[] { "hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com" });
             }
         }
         Assert.Equal("\"C:\\A B\\PeriDock.exe\" --background", WindowsIntegration.StartupCommand(@"C:\A B\PeriDock.exe"));
