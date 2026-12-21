@@ -32,6 +32,12 @@ $sha = 'C5B5477AB1312B9A0F298F02CF30D867A1EF26A98BE52C2EC9074AC798EF95EE'
 
 AsInvokerManifest 只证明程序未要求主动提权。需在真实标准用户会话核验权限。SmokeExitCode 为空表示未运行，0 表示这轮启动、发现和退出自检正常，不能推断出硬件兼容或桌面交互通过。
 
+## Win11 ARM64 补充检查
+
+Windows 构建作业保留验证过的 ZIP，并向后续作业传递散列。另一个作业从同一工作流取包，调用 [Test-Windows11Arm.ps1](https://github.com/SoFanzZ/PeriDock/blob/main/eng/Test-Windows11Arm.ps1)。核验 Windows 客户端、ARM64 宿主、进程 x64、归档哈希、提取结果和提交版本，再运行 --smoke。默认核验脚本依旧只接受 x64 宿主，显式传入 RequireArm64Emulation 则仅接受 ARM64 兼容性环境。
+
+该任务只能补充启动和依赖兼容证据。记录实际系统构建与权限，另列 ARM64 仿真，不能填写原生 x64 通过、真实托盘点击、通知或蓝牙及接收器的结果。
+
 ## 每款设备与每种模式
 
 1. 记录品牌、完整型号、固件、接收器版本、系统构建号和连接方式。依次只开蓝牙、只插接收器、只连数据线。星闪独立建行，特殊串口独立评审。不能实现的模式说明原因。

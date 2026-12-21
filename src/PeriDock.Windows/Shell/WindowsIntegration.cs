@@ -17,7 +17,7 @@ public static partial class WindowsIntegration
     private static partial int GetTokenInformation(SafeAccessTokenHandle handle, int informationClass,
         out uint elevated, int length, out int returned);
 
-    // Only the measurement entry point needs this bit. A failed query is unknown, never a pass.
+    // Only used for explicit local verification. A failed query is unknown, never a pass.
     public static bool? IsElevated()
     {
         const int tokenElevation = 20;

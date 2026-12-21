@@ -21,6 +21,11 @@
 - [HaloBattery 设备表](https://github.com/HeyOkay/HaloBattery/blob/e7422626ed0975726244cb2f3108bfaf81d2d02c/docs/devices.md) 仅作为 LAMZU Maya X 和 X1 Ultimate 的型号、连接方式及协议线索。WH80 的 USB 请求和校验结合上表第五项核对。三者的 Windows 报告长度与严格回显条件应以本项目后续采样复核。只实现状态查询和纯解析，默认关闭这些未实测路径。
 - 厂商入口固定到 [ATK HUB](https://hub.atk.pro/)、[LAMZU 下载页](https://lamzu.com/pages/download)公布的 [Mouse Web Driver](https://www.lamzu.net/)、[NuPhy](https://drive.nuphy.io/) 和[华为支持说明](https://consumer.huawei.com/cn/support/content/zh-cn00759662/)，不接受从设备或设置注入链接。
 
+### 持续集成
+
+- [GitHub 托管环境](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)、[Windows 11 ARM64 镜像](https://github.com/actions/runner-images/blob/main/images/windows/Windows11-VS2026-Arm64-Readme.md)和[微软的 x64 仿真说明](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation)用于设计补充检查。具体版本以每次作业返回值为准。
+- 跨作业复用 ZIP 使用 [actions/download-artifact 8.0.2](https://github.com/actions/download-artifact/tree/9000827ccba6bdab643e8b6fd33ac0654aef8333)，固定到发布提交，已核对 [MIT 声明](https://github.com/actions/download-artifact/blob/9000827ccba6bdab643e8b6fd33ac0654aef8333/LICENSE)。仅构建环境使用，不随产品分发。
+
 ### 发布包运行时
 
 - 自包含包从实际使用的 Microsoft.NETCore.App.Runtime.win-x64 与 Microsoft.WindowsDesktop.App.Runtime.win-x64 包复制 LICENSE 和 .NET 第三方声明。依赖版本以 PeriDock.deps.json 为准。

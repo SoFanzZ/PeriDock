@@ -202,6 +202,10 @@ Debug 和 Release 在两类线程池各通过相同 194 项测试（151 项业�
 
 Debug 和 Release 在默认及 Windows 线程池均通过相同 200 项测试（156 项业务、44 项 Windows），Release 零警告、零错误。快速五通道回放在两种线程池下均通过。
 
+### 0.3.0-preview.4 · 平台核验入口
+
+[蓝牙缓存 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50846850381) 已通过。本机运行新版 Probe --platform，Win10 19045、.NET 10.0.12、X64 宿主与 X64 进程，未提升。8 份旧包均通过静态校验，错配校验值、缺少解压目录和 x64 误作 ARM64 主机的反例均被拒绝。Win11 兼容性作业另列。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

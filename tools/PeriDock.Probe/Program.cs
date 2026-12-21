@@ -1,4 +1,7 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using PeriDock.Application;
+using PeriDock.Windows.Shell;
 using PeriDock.Core;
 using PeriDock.Adapters;
 using PeriDock.Adapters.Hid;
@@ -6,6 +9,20 @@ using PeriDock.Windows.Transport;
 using PeriDock.Windows.Discovery;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+if (args is ["--platform"])
+{
+    // Resolve the actual process architecture independently of the host and of the archive name.
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        app = AppVersion.Current,
+        windows = Environment.OSVersion.Version.ToString(),
+        osArchitecture = RuntimeInformation.OSArchitecture.ToString(),
+        processArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
+        runtime = Environment.Version.ToString(),
+        elevated = WindowsIntegration.IsElevated()
+    }));
+    return 0;
+}
 if (args is ["--version"])
 {
     Console.WriteLine($"PeriDock.Probe {AppVersion.Current}");
@@ -13,7 +30,8 @@ if (args is ["--version"])
 }
 if (args.Contains("--help") || args.Any(a => a is not "--names" and not "--interfaces" and not "--read" and not "--fresh"))
 {
-    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh] | --version");
+    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh] | --version | --platform");
+    Console.WriteLine("--platform reports Windows, .NET, host/process architectures and elevation without scanning devices.");
     Console.WriteLine("--fresh also asks already connected BLE devices for an uncached BAS measurement.");
     Console.WriteLine("hostSample is a host observation time. No device-internal clock is implied.");
     return args.Contains("--help") ? 0 : 2;

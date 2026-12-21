@@ -16,7 +16,15 @@ foreach ($archive in $archives) {
     $result = & "$PSScriptRoot/Test-WindowsPackage.ps1" @verification
     if ($result.SmokeRequested -or $null -ne $result.SmokeExitCode -or
         $result.SelfContained -ne $archive.Name.EndsWith('-self-contained.zip') -or
-        !$result.AsInvokerManifest) { throw 'Unexpected package metadata.' }
+        !$result.AsInvokerManifest -or $result.EmulatedTarget -or $result.HostArchitecture -ne 'X64') {
+        throw 'Unexpected package metadata.'
+    }
+    try {
+        $null = & "$PSScriptRoot/Test-WindowsPackage.ps1" @verification -RequireArm64Emulation
+        throw 'Unexpected acceptance of an x64 host as ARM64.'
+    } catch {
+        if ($_.Exception.Message -ne 'Expected a Windows 11 ARM64 compatibility host.') { throw }
+    }
     $result | ConvertTo-Json -Compress
     $verification.ExpectedSha256 = '0' * 64
     try {

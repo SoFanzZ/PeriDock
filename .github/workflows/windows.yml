@@ -16,6 +16,8 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 20
+    outputs:
+      package_sha: ${{ steps.package.outputs.package_sha }}
     defaults:
       run:
         shell: pwsh
@@ -53,7 +55,13 @@ jobs:
       - name: Publish compact desktop runtime variant
         run: ./eng/Publish-Portable.ps1 -NoRestore -FrameworkDependent
       - name: Verify packaged entry points and checksums
-        run: ./eng/Test-PackageChecks.ps1
+        id: package
+        run: |
+          ./eng/Test-PackageChecks.ps1
+          $archives = @(Get-ChildItem artifacts/distribution -File -Filter '*-win-x64-self-contained.zip')
+          if ($archives.Count -ne 1) { throw 'One self-contained ZIP is required.' }
+          $sha = (Get-FileHash -LiteralPath $archives[0].FullName -Algorithm SHA256).Hash
+          "package_sha=$sha" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -65,3 +73,23 @@ jobs:
             artifacts/distribution/*.zip
             artifacts/distribution/*.sha256
             artifacts/test-results/*.trx
+
+  windows11-emulation:
+    name: Windows 11 ARM64 / x64 package smoke
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: PeriDock-win-x64-${{ github.run_number }}
+          path: artifacts/incoming
+      - name: Check host and launch the exact archived x64 build
+        shell: pwsh
+        env:
+          PACKAGE_SHA: ${{ needs.windows.outputs.package_sha }}
+        run: |
+          ./eng/Test-Windows11Arm.ps1 -PackageDirectory artifacts/incoming -ExpectedSha256 $env:PACKAGE_SHA -ExpectedCommit $env:GITHUB_SHA

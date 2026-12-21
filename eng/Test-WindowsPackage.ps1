@@ -6,6 +6,8 @@ Checks the exact PeriDock x64 ZIP and optionally an already extracted trusted co
 The default has no hardware or application side effects. Supply the documented SHA-256 from a trusted
 source. -LaunchSmoke requires -Directory and verifies the complete directory before starting a single
 hidden desktop smoke test. No setup, extraction, policy changes, startup registration or network access.
+The default host must be x64. -RequireArm64Emulation accepts only an ARM64 compatibility host,
+retains the x64 executable checks and reports the actual host separately.
 #>
 [CmdletBinding()]
 param(
@@ -13,11 +15,17 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
     [string]$Directory,
     [ValidatePattern('^\d{8}-\d{6}$')][string]$MeasurementId,
+    [switch]$RequireArm64Emulation,
     [switch]$LaunchSmoke
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+$hostArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+if ($RequireArm64Emulation) {
+    if (!$IsWindows -or $hostArch -ne 'Arm64' -or [Environment]::OSVersion.Version.Build -lt 22000) {
+        throw 'Expected a Windows 11 ARM64 compatibility host.'
+    }
+} elseif (!$IsWindows -or $hostArch -ne 'X64') {
     throw 'This validation targets Windows x64.'
 }
 if ($LaunchSmoke -and !$Directory) { throw 'Smoke requires a separately extracted directory.' }
@@ -114,6 +122,8 @@ if ($LaunchSmoke) {
 [pscustomobject]@{
     Windows = [Environment]::OSVersion.Version.ToString()
     Architecture = 'x64'
+    HostArchitecture = $hostArch
+    EmulatedTarget = [bool]$RequireArm64Emulation
     ProductVersion = $version
     Sha256 = $expected
     Files = $paths.Count
