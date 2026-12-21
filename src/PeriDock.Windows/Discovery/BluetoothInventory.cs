@@ -30,7 +30,7 @@ internal static partial class BluetoothInventory
     }
 
     internal static async Task<IReadOnlyList<Endpoint>> EnumerateAsync(bool le,
-        Task<(List<Node> Items, Failure Error)> levelsTask, Dictionary<string, string> paths, CancellationToken token)
+        Task<LevelSnapshot> levelsTask, Dictionary<string, string> paths, CancellationToken token)
     {
         var result = new List<Endpoint>();
         token.ThrowIfCancellationRequested();
@@ -59,13 +59,7 @@ internal static partial class BluetoothInventory
         return result;
     }
 
-    internal static (List<Node> Items, Failure Error) TryReadLevels(CancellationToken token)
-    {
-        try { return (ReadLevels(token), Failure.None); }
-        catch (Exception ex) when (!token.IsCancellationRequested) { return ([], DeviceErrors.From(ex)); }
-    }
-
-    private static List<Node> ReadLevels(CancellationToken token)
+    internal static IReadOnlyList<Node> ReadLevels(CancellationToken token)
     {
         var nodes = new List<Node>();
         foreach (var name in new[] { "BTHENUM", "BTHLE", "BTHLEDEVICE", "BTHHFENUM" })

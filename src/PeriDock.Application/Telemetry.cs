@@ -2,7 +2,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
-public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt)
+public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt, int? SupersededWindowsPercent = null)
 {
     public bool IsFresh(DateTimeOffset now, TimeSpan maxAge) =>
         EvidenceAt is { } when && when <= now && now - when <= maxAge;
@@ -21,7 +21,8 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
 public sealed class Telemetry
 {
     private readonly Dictionary<string, RecordedCell> accepted = new(StringComparer.Ordinal);
-    private readonly HashSet<string> pendingZeros = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> pendingZeros = new(StringComparer.Ordinal);
+    internal bool HasPendingZero => pendingZeros.Count != 0;
     private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;
     private DeviceFeatures? features;
@@ -50,31 +51,48 @@ public sealed class Telemetry
             accepted[Cell.Main] = new(new(Cell.Main, percent, null, Origin.Windows, readAt, null), null);
     }
 
-    public bool Apply(Observation report, DateTimeOffset now)
+    public bool Apply(Observation report, DateTimeOffset now, int? systemPercent = null)
     {
         if (report.Error != Failure.None || report.State != LinkState.Online)
         {
             Invalidate(report.State, report.Error);
             return false;
         }
-        if (report.Cells.Count == 0 || report.Cells.Any(c => !c.IsValid || c.ReadAt > now) ||
-            report.Cells.Select(c => c.Part).Distinct().Count() != report.Cells.Count)
+        if (!report.HasValidCells(now) ||
+            accepted.Count + report.Cells.Count(c => !accepted.ContainsKey(c.Part)) > Observation.MaxParts)
         {
             Invalidate(report.State, Failure.InvalidReport);
             return false;
         }
 
         bool changed = false;
-        bool pending = false;
+        bool processed = false;
+        bool shadowed = false;
+        var aggregate = accepted.GetValueOrDefault(Cell.Main);
         foreach (var cell in report.Cells)
         {
             var last = accepted.GetValueOrDefault(cell.Part);
             if (last is not null && (cell.ReadAt < last.Value.ReadAt || cell.SampledAt < last.EvidenceAt)) continue;
-            if (cell.Percent == 0 && last?.Value.Percent > 20 && cell.Charge != ChargeState.Charging &&
-                pendingZeros.Add(cell.Part))
+            // A fallback to an unchanged Windows property must not undo a newer direct measurement,
+            // even after restart or when a device temporarily stops exposing its GATT service.
+            if (cell.Source == Origin.Windows && cell.Percent.HasValue && accepted.Values.Any(x =>
+                    x.Value.Source == Origin.Gatt && x.SupersededWindowsPercent == cell.Percent &&
+                    (last?.EvidenceAt == null || x.EvidenceAt >= last.EvidenceAt)))
             {
-                pending = true;
+                shadowed = true;
                 continue;
+            }
+            processed = true;
+            var evidence = cell.SampledAt ?? cell.ReadAt;
+            if (cell.Percent == 0 && last?.Value.Percent > 20 && cell.Charge != ChargeState.Charging)
+            {
+                if (!pendingZeros.TryGetValue(cell.Part, out var first) || evidence <= first)
+                {
+                    pendingZeros.TryAdd(cell.Part, evidence);
+                    live.Remove(cell.Part);
+                    continue;
+                }
+                if (cell.SampledAt == null) evidence = first;
             }
             pendingZeros.Remove(cell.Part);
             live.Add(cell.Part);
@@ -83,8 +101,15 @@ public sealed class Telemetry
                 cell.Charge == last.Value.Charge && cell.Power == last.Value.Power && last.EvidenceAt is not null)
                 continue;
             // A Windows property has a first observation time but no sensor sampling timestamp.
-            accepted[cell.Part] = new RecordedCell(cell, cell.SampledAt ?? cell.ReadAt);
+            int? shadow = cell.Source != Origin.Gatt ? null : systemPercent ??
+                (aggregate?.Value.Source == Origin.Windows ? aggregate.Value.Percent : last?.SupersededWindowsPercent);
+            accepted[cell.Part] = new RecordedCell(cell, evidence, shadow);
             changed = true;
+        }
+        if (!processed)
+        {
+            if (shadowed && live.Count == 0) Invalidate(LinkState.Online, Failure.None);
+            return false;
         }
         if (report.Cells.Any(c => c.Source == Origin.Gatt && c.Part != Cell.Main))
             live.Remove(Cell.Main);
@@ -92,7 +117,7 @@ public sealed class Telemetry
             live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source == Origin.Gatt);
         if (changed) features = report.Features;
         state = LinkState.Online;
-        error = pending ? Failure.Pending : Failure.None;
+        error = HasPendingZero && live.Count == 0 ? Failure.Pending : Failure.None;
         return changed;
     }
 

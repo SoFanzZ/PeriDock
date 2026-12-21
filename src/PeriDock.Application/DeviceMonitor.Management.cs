@@ -208,9 +208,18 @@ public sealed partial class DeviceMonitor
             if (disposed || suspended) return;
             suspended = true;
             generation++;
+            var previous = discoveryEpoch;
+            discoveryEpoch = new();
+            Track(CancelDiscoveryAsync(previous));
             foreach (var route in routes.Values) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
         }
         Changed?.Invoke();
+    }
+
+    private static async Task CancelDiscoveryAsync(CancellationTokenSource epoch)
+    {
+        try { await epoch.CancelAsync().ConfigureAwait(false); }
+        finally { epoch.Dispose(); }
     }
 
     public async Task ResumeAsync()
@@ -235,11 +244,10 @@ public sealed partial class DeviceMonitor
             foreach (var route in routes.Values) Track(EndSessionAsync(route.Session));
             work = pending.ToArray();
         }
-        await lifetime.CancelAsync().ConfigureAwait(false);
+        await CancelDiscoveryAsync(discoveryEpoch).ConfigureAwait(false);
         try { await Task.WhenAll(work).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
         catch (Exception) { Fault?.Invoke(Failure.Timeout); }
         foreach (var adapter in adapters) await ReleaseAsync(adapter).ConfigureAwait(false);
         await ReleaseAsync(discovery).ConfigureAwait(false);
-        lifetime.Dispose();
     }
 }

@@ -39,6 +39,13 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 - 桌面和 Probe 使用会话内命名互斥对象保护同一个物理 HID 接收器，涵盖整段链路和电量查询。最后一个等待者和实际工作者退出后释放调度锁。保留最近 64 条未管理的离线连接，已配置的设备独立保留。只在窗口可见时重绘设备列表。
 - 托盘面板使用 [GetDpiForWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow) 和 [SetWindowPos](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos) 按物理像素在目标屏幕工作区定位。跨屏后重新计算 DPI，失败时回退主屏幕。
 
+## ADR 004 · 隔离系统枚举和读数证据
+
+- 系统属性、USB、经典蓝牙和 BLE 的原生调用各有独立互斥范围，沿用与设备读取相同的 QueryRunner。属性最多等待 3 秒，超时后仍可返回已配对端点，在线 BLE 仍可尝试 BAS。其他来源各 6 秒。即使原生调用无法立即中止，下一次扫描也不会在同一来源再开一个实际调用。迟到的路径表不对外发布。
+- 扫描中收到连续事件时保留一次后续发现，保留显式刷新目标。暂停时取消发现，旧结果不进入新会话。
+- 适配器上报的在线帧在更改接收器绑定前检查部件数量、时间、值域以及部件名的唯一性。一条通道累计最多 32 个部件，与配置校验一致。高电量突降至 0 时，复核需有更新的时间依据。单个部件待确认不影响其他部件。
+- GATT 直读会记住当时被替代的系统电量。后续系统仍返回这一数值时，不让它覆盖较新的直接读数或刷新证据时间。该信息随最后一次读数保存在可选字段中，兼容旧配置，无需迁移。历史和诊断不记录该字段。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

@@ -44,7 +44,9 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
     PowerSource Power = PowerSource.Unknown, decimal? Volts = null)
 {
     public const string Main = "main";
-    public bool IsValid => !string.IsNullOrWhiteSpace(Part) && Part.Length <= 40
+    public bool IsValid => !string.IsNullOrWhiteSpace(Part) && Part.Length <= 40 && !Part.Any(char.IsControl)
+        && Enum.IsDefined(Source) && Enum.IsDefined(Charge) && Enum.IsDefined(Power)
+        && (Tier is null || Enum.IsDefined(Tier.Value))
         && (Percent is >= 0 and <= 100 || (Percent is null && (Tier is not null || Volts is > 0)))
         && (Volts is null or > 0) && (SampledAt is null || SampledAt <= ReadAt);
 }
@@ -52,6 +54,11 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
 public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Failure Error = Failure.None,
     string? BindingToken = null, DeviceFeatures? Features = null)
 {
+    public const int MaxParts = 32;
+    public bool HasValidCells(DateTimeOffset now) => Cells is { Count: > 0 and <= MaxParts }
+        && Cells.All(c => c is { IsValid: true } && c.ReadAt <= now)
+        && Cells.Select(c => c.Part).Distinct(StringComparer.Ordinal).Count() == Cells.Count;
+
     public static Observation Fault(Failure error, LinkState state = LinkState.Unknown) => new(state, [], error);
     public static Observation Report(params Cell[] cells) => new(LinkState.Online, cells);
 }

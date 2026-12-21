@@ -35,7 +35,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     private readonly HashSet<Task> pending = [];
     private readonly HashSet<string> releasedBuses = [];
     private readonly SemaphoreSlim scanning = new(1, 1);
-    private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource discoveryEpoch = new();
+    private bool queuedAutomaticScan;
     private readonly IDiscovery discovery;
     private readonly IReadOnlyList<IDeviceAdapter> adapters;
     private readonly TimeProvider time;
@@ -92,12 +93,18 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         CancellationToken token;
         lock (sync)
         {
-            if (disposed || suspended) return;
+            if (disposed || suspended || (!force && queuedAutomaticScan)) return;
+            // Keep one trailing discovery after an event burst. Explicit user requests keep their target.
+            if (!force) queuedAutomaticScan = true;
             epoch = generation;
-            token = lifetime.Token;
+            token = discoveryEpoch.Token;
         }
         try { await scanning.WaitAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
+        finally
+        {
+            if (!force) lock (sync) queuedAutomaticScan = false;
+        }
         List<Task> jobs = [];
         try
         {
@@ -318,16 +325,20 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         var now = time.GetUtcNow();
         bool rebound = false;
         if (route.Device.Key.Slot.HasValue && report.State == LinkState.Online && report.Error == Failure.None &&
-            report.BindingToken is { Length: 32 } child && child.All(char.IsAsciiHexDigit) &&
-            route.Device.Key.Child != child)
+            report.BindingToken is { } child && route.Device.Key.Child != child)
         {
-            preferences.Bindings[route.DiscoveryId] = child;
-            route.Device = route.Device with { Key = route.Device.Key with { Child = child } };
-            route.Samples = new Telemetry(preferences.Last.GetValueOrDefault(route.Device.Id));
-            route.Session.Extra = null;
-            rebound = true;
+            if (child.Length != 32 || !child.All(char.IsAsciiHexDigit) || !report.HasValidCells(now))
+                report = Observation.Fault(Failure.InvalidReport);
+            else
+            {
+                preferences.Bindings[route.DiscoveryId] = child;
+                route.Device = route.Device with { Key = route.Device.Key with { Child = child } };
+                route.Samples = new Telemetry(preferences.Last.GetValueOrDefault(route.Device.Id));
+                route.Session.Extra = null;
+                rebound = true;
+            }
         }
-        bool stored = route.Samples.Apply(report, now);
+        bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent);
         var error = route.Samples.View(route.Device, false, now).Error;
         route.Failures = error == Failure.None ? 0 : Math.Min(route.Failures + 1, 10);
         SetDue(route, error);
@@ -340,6 +351,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
 
     private void SetDue(Route route, Failure error)
     {
+        if (error == Failure.None && route.Samples.HasPendingZero) error = Failure.Pending;
         var span = PollPolicy.Next(route.Device, error, route.Failures, route.Session.Subscription is not null);
         route.Due = span == TimeSpan.MaxValue ? DateTimeOffset.MaxValue : time.GetUtcNow() + span;
     }

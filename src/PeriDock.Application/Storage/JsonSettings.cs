@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PeriDock.Core;
 
 namespace PeriDock.Application.Storage;
 
@@ -86,9 +87,9 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
         && settings.Bindings is { Count: <= 500 } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
         && settings.Alerts is { Count: <= 2000 } && settings.Alerts.Values.All(Enum.IsDefined)
-        && settings.Last is { Count: <= 500 } && settings.Last.Values.All(cells => cells is { Count: <= 32 }
-            && cells.All(x => x?.Value is { IsValid: true } v && Enum.IsDefined(v.Source) && Enum.IsDefined(v.Power)
-                && Enum.IsDefined(v.Charge) && (v.Tier is null || Enum.IsDefined(v.Tier.Value)) && !(x.EvidenceAt > v.ReadAt)));
+        && settings.Last is { Count: <= 500 } && settings.Last.Values.All(cells => cells is { Count: <= Observation.MaxParts }
+            && cells.All(x => x?.Value is { IsValid: true } v && !(x.EvidenceAt > v.ReadAt)
+                && x.SupersededWindowsPercent is null or (>= 0 and <= 100)));
 
     public void Save(Preferences value)
     {

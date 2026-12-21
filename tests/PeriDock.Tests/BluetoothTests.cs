@@ -133,6 +133,40 @@ public sealed class BluetoothTests
     }
 
     [Fact]
+    public async Task AnUnchangedPropertyMustNotReplaceADirectReadingWithFreshEvidence()
+    {
+        var battery = new BatteryService(time);
+        var device = new Endpoint(new("peer", LinkKind.BluetoothLE), "fixture", DeviceKind.Headset,
+            LinkState.Online, SystemPercent: 75);
+        var inventory = new Inventory(device);
+        Preferences saved;
+        await using (var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, battery)], new(), time))
+        {
+            await monitor.RefreshAsync();
+            Assert.Equal(75, Assert.Single(monitor.Snapshot()).Percent);
+            time.Advance();
+            await monitor.RefreshAsync(true);
+            Assert.Equal(61, Assert.Single(monitor.Snapshot()).Percent);
+            saved = monitor.Settings;
+        }
+        time.Advance(20);
+        battery.Failure = Failure.Unsupported;
+        await using var restored = new DeviceMonitor(inventory, [new BluetoothAdapter(time, battery)], saved, time);
+        await restored.RefreshAsync();
+        var stale = Assert.Single(restored.Snapshot());
+        Assert.Null(stale.Percent);
+        Assert.True(stale.Active.Stale);
+        Assert.Equal(61, Assert.Single(stale.Active.Last).Value.Percent);
+        Assert.Equal(saved.Last[device.Id][0].EvidenceAt, stale.Active.LastSuccess);
+        inventory.Items = [device with { SystemPercent = 58 }];
+        time.Advance();
+        await restored.RefreshAsync();
+        var current = Assert.Single(restored.Snapshot());
+        Assert.Equal(58, current.Percent);
+        Assert.Null(Assert.Single(current.Active.Current).Value.SampledAt);
+    }
+
+    [Fact]
     public void SwitchingToSeparateBatteriesRemovesTheAggregateFromScoring()
     {
         var device = new Endpoint(new("test", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset, LinkState.Online);

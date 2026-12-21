@@ -9,6 +9,25 @@ public sealed class StorageTests : IDisposable
     public void Dispose() => Directory.Delete(path, recursive: true);
 
     [Fact]
+    public void WindowsPropertySuppressionSurvivesJsonRoundTripWithoutChangingTheSchema()
+    {
+        var clock = new Clock();
+        var store = new JsonSettings(path);
+        var settings = new Preferences();
+        var cell = clock.Cell(52, source: Core.Origin.Gatt);
+        settings.Last["channel"] = [new(cell, clock.GetUtcNow(), 87)];
+        store.Save(settings);
+        var restored = store.Load();
+        Assert.Equal(LoadStatus.Loaded, restored.Status);
+        var sample = Assert.Single(restored.Value.Last["channel"]);
+        Assert.Equal(87, sample.SupersededWindowsPercent);
+        Assert.Equal(cell, sample.Value);
+        settings.Last["channel"] = [sample with { SupersededWindowsPercent = 101 }];
+        Assert.Throws<InvalidDataException>(() => store.Save(settings));
+        Assert.Equal(sample, Assert.Single(store.Load().Value.Last["channel"]));
+    }
+
+    [Fact]
     public void V1MigrationAndCorruptPrimaryRecoverPriorSnapshot()
     {
         var store = new JsonSettings(path);

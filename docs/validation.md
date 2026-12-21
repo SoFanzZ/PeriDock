@@ -63,6 +63,18 @@ PowerShell 7.7 的采样和汇总均已执行。Windows PowerShell 5.1 对两个
 
 [ScheduleScenarioTests](https://github.com/SoFanzZ/PeriDock/blob/main/tests/PeriDock.Tests/ScheduleScenarioTests.cs) 以一分钟为步长，模拟第 0 到第 480 分钟。两条通道共用接收器，另有 BLE 键盘、固定 Windows 缓存的经典蓝牙耳机和独立的忙碌接口。健康鼠标按 3 分钟周期共查询 161 次，键盘按 15 分钟周期共 33 次，含起点。第二槽位离线的一小时内只在第 60、63、69、81、96、111 分钟复查。共享接收器并发冲突为 0，重复缓存不进入曲线，低电只提醒一次。全部使用合成数据，不能作为 5 台设备 8 小时性能或硬件验收证据。
 
+### 0.3.0-preview.3 · 数据可靠性复查
+
+[上一轮 110 项 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50811121286) 通过。本轮先在旧代码复现 7 个失败用例。分别涉及损坏帧改变子设备、同一零值报文重复确认、其他部件更新使待确认值回到面板、累计部件超过持久化上限、重启后系统缓存盖过直读、设备变化事件积压、暂停未取消发现。修复后再补配置往返和 Windows 来源隔离。Debug 与 Release 均通过 121 项（108 项无硬件业务测试、13 项 Windows 契约与界面测试），0 警告、0 错误。脚本统计回归通过。
+
+在进程范围设置 `DOTNET_PROCESSOR_COUNT=2`，再分别设置 `DOTNET_ThreadPool_UseWindowsThreadPool=0` 和 `1`，对下列子集各重复 3 轮，全部通过。
+
+```powershell
+dotnet test PeriDock.slnx -c Release --no-build --filter "FullyQualifiedName~Discovery|FullyQualifiedName~IsolationTests|FullyQualifiedName~EvidenceTests"
+```
+
+故障测试替换原生入口，覆盖属性源挂起、取消后的 HID 工作、蓝牙经典通道拒绝访问。它们只证明调度和兜底逻辑，实机兼容等级不变。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

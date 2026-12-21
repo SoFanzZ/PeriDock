@@ -4,6 +4,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="PeriDock.Windows.Tests" />
     <ProjectReference Include="../PeriDock.Application/PeriDock.Application.csproj" />
     <ProjectReference Include="../PeriDock.Adapters/PeriDock.Adapters.csproj" />
   </ItemGroup>
