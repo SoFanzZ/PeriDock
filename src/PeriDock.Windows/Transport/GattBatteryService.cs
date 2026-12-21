@@ -160,8 +160,8 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         GattClientCharacteristicConfigurationDescriptorValue.None;
 
     // Windows timestamps the arrival at the host. A queued event must not acquire a new measurement time.
-    internal static Cell? Notification(Cell value, DateTimeOffset timestamp, DateTimeOffset sessionStart) =>
-        timestamp < sessionStart || timestamp > value.ReadAt ? null : value with { SampledAt = timestamp };
+    internal static Cell? Notification(Cell value, DateTimeOffset timestamp, TimeSpan sessionAge) =>
+        timestamp > value.ReadAt || value.ReadAt - timestamp > sessionAge ? null : value with { SampledAt = timestamp };
 
     private static Failure Map(GattCommunicationStatus status) => status switch
     {
@@ -185,7 +185,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
         public Dictionary<string, GattCharacteristic> Status { get; } = [];
         private readonly List<GattCharacteristic> subscribed = [];
-        private readonly DateTimeOffset started = time.GetUtcNow();
+        private readonly long started = time.GetTimestamp();
         private Action<Observation>? callback;
         private int disposed;
 
@@ -219,7 +219,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             {
                 EnsureConnected();
                 if (Decode(args.CharacteristicValue, part, time.GetUtcNow()) is { } value &&
-                    Notification(value, args.Timestamp, started) is { } notification)
+                    Notification(value, args.Timestamp, time.GetElapsedTime(started)) is { } notification)
                     callback?.Invoke(Observation.Report(notification));
             }
             catch (Exception) { /* Ignore a late callback during radio teardown. */ }

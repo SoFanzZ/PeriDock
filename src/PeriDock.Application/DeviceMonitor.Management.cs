@@ -19,9 +19,9 @@ public sealed partial class DeviceMonitor
                     card.Device.Link != LinkKind.Receiver || card.Active.State != LinkState.Offline ||
                     card.Active.Error != Failure.Disconnected) continue;
                 var route = routes.Values.FirstOrDefault(r => r.Device.Id == card.Device.Id);
-                if (route == null || !route.Present || route.Session.Running || route.Due == default ||
-                    snapshot.CapturedAt - route.LastAttempt < TimeSpan.FromMinutes(1)) continue;
-                route.Due = default;
+                if (route == null || !route.Present || route.Session.Running || !route.Poll.Scheduled ||
+                    !route.LinkCooldown.Due) continue;
+                route.Poll = default;
                 requested = true;
             }
             return requested;
@@ -70,7 +70,7 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             if (!releasedBuses.Remove(busId)) return;
-            foreach (var route in routes.Values.Where(r => r.Device.BusId == busId)) route.Due = default;
+            foreach (var route in routes.Values.Where(r => r.Device.BusId == busId)) route.Poll = default;
         }
         Changed?.Invoke();
     }

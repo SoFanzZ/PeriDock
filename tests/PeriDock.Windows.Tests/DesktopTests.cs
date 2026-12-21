@@ -78,6 +78,14 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public void FutureReadingsAreNotPresentedAsARecentSuccess()
+    {
+        var row = new DeviceRow(Fixture()[0], Now.AddHours(-1));
+        Assert.Equal("时间异常", row.LastSuccess);
+        Assert.Contains("时间异常", row.Detail);
+    }
+
+    [Fact]
     public void RoutinePollsRefreshCellsWithoutReplacingTheListOrLosingDraftEdits()
     {
         var vm = new PanelViewModel();

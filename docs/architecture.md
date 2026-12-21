@@ -65,6 +65,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 - 主面板打开时，可以提前复查接收器在位且子设备明确离线的可见普通通道。离上次尝试至少一分钟，暂停、隐藏、未授权、试验通道和蓝牙不触发。后台退避不变。
 - 一个订阅尝试对应一个回调身份。确认前最多暂存最近 32 个事件，只有拿到有效订阅才依序应用。中途拒绝、超时或移除都丢弃。多个声明可通知的电池部件有一项配置失败就撤销本次配置，退回正常轮询。暂时失败允许手动重试。只读特征不写 CCCD，同一连接不反复试探缺失的通知能力。
 
+## ADR 008 · 调度和时间戳
+
+应用使用 [TimeProvider 计时器](https://learn.microsoft.com/en-us/dotnet/api/system.timeprovider.getelapsedtime?view=net-10.0)计算实际经过时长。扫描间隔、查询退避、面板复查冷却和蓝牙订阅时长与系统日期分开。所有展示、诊断和跨进程数据仍使用原始读数的绝对时间。
+
+已取得的读数同时检查绝对时间和本进程中经过的时长。时钟回拨后，未来的数据不参与排序和提醒，不能挡住新的实测值。重复系统属性保留首次证据，断连后重新读到同一缓存也不能延长有效期。单调计时器只在本进程使用，不写入配置文件。重新启动时仍需依赖系统时钟与实际读取。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

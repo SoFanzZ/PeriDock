@@ -26,11 +26,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public string DiscoveryId = device.Id;
         public Session Session = new();
         public bool Present = true;
-        public DateTimeOffset LastSeen;
-        public DateTimeOffset LastAttempt;
+        public long LastSeen;
+        public PollDelay LinkCooldown;
         public bool PreviewEnabled;
         public int Failures;
-        public DateTimeOffset Due;
+        public PollDelay Poll;
         public long UpdateNumber;
     }
 
@@ -133,12 +133,12 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 {
                     if (!route.Present || Paused(route) || route.Session.Running) continue;
                     bool requested = force && (only == null || Group(route) == only);
-                    if (!requested && route.Due > time.GetUtcNow()) continue;
+                    if (!requested && !route.Poll.Due) continue;
                     if (route.Device.IsBluetooth && route.Device.Connection != LinkState.Online) continue;
                     if (route.Device.PreviewProtocol && !route.PreviewEnabled)
                     {
                         route.Samples.Invalidate(LinkState.Unknown, Failure.PreviewDisabled);
-                        route.Due = DateTimeOffset.MaxValue;
+                        route.Poll = PollDelay.Disabled;
                         continue;
                     }
                     IDeviceAdapter? adapter;
@@ -159,13 +159,13 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     if (adapter is null)
                     {
                         route.Samples.Invalidate(LinkState.Unknown, Failure.Unsupported);
-                        route.Due = DateTimeOffset.MaxValue;
+                        route.Poll = PollDelay.Disabled;
                         continue;
                     }
                     if (requested && route.Session.Subscription == null && route.Session.Registration?.RetryOnRequest == true)
                         route.Session.Registration = null;
                     route.Session.Running = true;
-                    route.LastAttempt = time.GetUtcNow();
+                    route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
                     bool fresh = requested || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
                         route.Samples.Last.Any(c => c.Value.Source == Origin.Gatt);
                     var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh);
@@ -227,7 +227,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 ? original with { Key = original.Key with { Child = token } } : original;
             if (!routes.TryGetValue(original.Id, out var route))
             {
-                var telemetry = new Telemetry(preferences.Last.GetValueOrDefault(device.Id));
+                var telemetry = new Telemetry(preferences.Last.GetValueOrDefault(device.Id), time);
                 route = new Route(device, telemetry) { DiscoveryId = original.Id };
                 routes.Add(original.Id, route);
             }
@@ -245,13 +245,13 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 {
                     // A completed property read may still refer to an older discovery snapshot.
                     if (route.Session.Running) Invalidate(route, device.Connection, Failure.Unavailable);
-                    route.Due = default;
+                    route.Poll = default;
                 }
                 route.Device = device;
                 route.Present = true;
             }
 
-            route.LastSeen = time.GetUtcNow();
+            route.LastSeen = time.GetTimestamp();
             if (device.IsBluetooth && device.Connection != LinkState.Online)
             {
                 if (device.SystemPercent is int cached) route.Samples.RememberCache(cached, time.GetUtcNow());
@@ -348,7 +348,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             {
                 preferences.Bindings[route.DiscoveryId] = child;
                 route.Device = route.Device with { Key = route.Device.Key with { Child = child } };
-                route.Samples = new Telemetry(preferences.Last.GetValueOrDefault(route.Device.Id));
+                route.Samples = new Telemetry(preferences.Last.GetValueOrDefault(route.Device.Id), time);
                 route.Session.Extra = null;
                 rebound = true;
             }
@@ -368,7 +368,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     {
         if (error == Failure.None && route.Samples.HasPendingZero) error = Failure.Pending;
         var span = PollPolicy.Next(route.Device, error, route.Failures, route.Session.Subscription is not null);
-        route.Due = span == TimeSpan.MaxValue ? DateTimeOffset.MaxValue : time.GetUtcNow() + span;
+        route.Poll = new(time, span);
     }
 
     private Task Invalidate(Route route, LinkState state, Failure reason)
@@ -376,7 +376,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         var previous = route.Session;
         route.Session = new Session();
         route.Failures = 0;
-        route.Due = default;
+        route.Poll = default;
         route.Samples.Invalidate(state, reason);
         var task = EndSessionAsync(previous, route.Device.BusId);
         Track(task);

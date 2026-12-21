@@ -2,6 +2,15 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
+// Relative delays must survive corrections to the wall clock. A default delay is immediately due.
+public readonly struct PollDelay(TimeProvider clock, TimeSpan interval)
+{
+    private readonly long start = clock.GetTimestamp();
+    public static PollDelay Disabled { get; } = new(TimeProvider.System, TimeSpan.MaxValue);
+    public bool Scheduled => interval > TimeSpan.Zero;
+    public bool Due => !Scheduled || (interval != TimeSpan.MaxValue && clock.GetElapsedTime(start) >= interval);
+}
+
 public static class PollPolicy
 {
     public static TimeSpan Next(Endpoint device, Failure error, int failures, bool subscribed)

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -12,7 +13,8 @@ public partial class MainWindow : Window
 {
     private readonly PanelViewModel viewModel;
     public bool AllowClose { get; set; }
-    public DateTimeOffset LastHidden { get; private set; }
+    private long? hiddenAt;
+    internal bool CanReopen => hiddenAt is not long stamp || Stopwatch.GetElapsedTime(stamp) >= TimeSpan.FromMilliseconds(300);
     public MainWindow(PanelViewModel model)
     {
         InitializeComponent();
@@ -39,7 +41,7 @@ public partial class MainWindow : Window
 
     public void Dismiss()
     {
-        LastHidden = DateTimeOffset.UtcNow;
+        hiddenAt = Stopwatch.GetTimestamp();
         Hide();
     }
 

@@ -18,7 +18,7 @@ public partial class App
                 case "open": Reveal(); return;
                 case "toggle":
                     if (panel?.IsVisible == true) panel.Dismiss();
-                    else if (panel == null || DateTimeOffset.UtcNow - panel.LastHidden > TimeSpan.FromMilliseconds(300))
+                    else if (panel == null || panel.CanReopen)
                         Reveal();
                     return;
                 case "hide": panel?.Dismiss(); return;
@@ -175,6 +175,6 @@ public partial class App
         }
         if (!platform.Discovery.StartWatching()) log?.Write(LogEvent.Watcher, Failure.Unavailable);
         await monitor.ResumeAsync();
-        nextScan = DateTimeOffset.UtcNow.AddMinutes(1);
+        nextScan = new(TimeProvider.System, TimeSpan.FromMinutes(1));
     }
 }

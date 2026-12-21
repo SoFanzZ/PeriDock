@@ -5,7 +5,7 @@ namespace PeriDock.Application;
 public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt, int? SupersededWindowsPercent = null)
 {
     public bool IsFresh(DateTimeOffset now, TimeSpan maxAge) =>
-        EvidenceAt is { } when && when <= now && now - when <= maxAge;
+        Value.ReadAt <= now && EvidenceAt is { } when && when <= now && now - when <= maxAge;
 }
 
 public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error, IReadOnlyList<RecordedCell> Last,
@@ -20,6 +20,10 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
 /// <summary>Only touched by the monitor under its state lock. Failed samples never overwrite accepted data.</summary>
 public sealed class Telemetry
 {
+    // Elapsed time is process-local and never serialized. Keep one counter per accepted battery part,
+    // including across a reconnect that repeats the same Windows property.
+    private readonly TimeProvider clock;
+    private readonly Dictionary<string, (long Start, TimeSpan InitialAge)> ages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RecordedCell> accepted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> pendingZeros = new(StringComparer.Ordinal);
     internal bool HasPendingZero => pendingZeros.Count != 0;
@@ -29,8 +33,9 @@ public sealed class Telemetry
     private Failure error = Failure.Unavailable;
     public IReadOnlyList<RecordedCell> Last => accepted.Values.ToArray();
 
-    public Telemetry(IEnumerable<RecordedCell>? saved = null)
+    public Telemetry(IEnumerable<RecordedCell>? saved = null, TimeProvider? time = null)
     {
+        clock = time ?? TimeProvider.System;
         foreach (var cell in saved ?? [])
             if (cell.Value.IsValid) accepted[cell.Value.Part] = cell;
     }
@@ -72,7 +77,10 @@ public sealed class Telemetry
         foreach (var cell in report.Cells)
         {
             var last = accepted.GetValueOrDefault(cell.Part);
-            if (last is not null && (cell.ReadAt < last.Value.ReadAt || cell.SampledAt < last.EvidenceAt)) continue;
+            // A local clock correction can put persisted evidence in the future. It cannot block a
+            // newly measured level. An unchanged system property still keeps its original evidence.
+            if (last is not null && last.Value.ReadAt <= now &&
+                (cell.ReadAt < last.Value.ReadAt || cell.SampledAt < last.EvidenceAt)) continue;
             // A fallback to an unchanged Windows property must not undo a newer direct measurement,
             // even after restart or when a device temporarily stops exposing its GATT service.
             if (cell.Source == Origin.Windows && cell.Percent.HasValue && accepted.Values.Any(x =>
@@ -86,9 +94,10 @@ public sealed class Telemetry
             var evidence = cell.SampledAt ?? cell.ReadAt;
             if (cell.Percent == 0 && last?.Value.Percent > 20 && cell.Charge != ChargeState.Charging)
             {
-                if (!pendingZeros.TryGetValue(cell.Part, out var first) || evidence <= first)
+                bool pending = pendingZeros.TryGetValue(cell.Part, out var first) && first <= now;
+                if (!pending || evidence <= first)
                 {
-                    pendingZeros.TryAdd(cell.Part, evidence);
+                    if (!pending) pendingZeros[cell.Part] = evidence;
                     live.Remove(cell.Part);
                     continue;
                 }
@@ -98,11 +107,17 @@ public sealed class Telemetry
             live.Add(cell.Part);
             if (cell.SampledAt is null && last?.Value.Source == cell.Source &&
                 cell.Percent == last.Value.Percent && cell.Tier == last.Value.Tier && cell.Volts == last.Value.Volts &&
-                cell.Charge == last.Value.Charge && cell.Power == last.Value.Power && last.EvidenceAt is not null)
+                cell.Charge == last.Value.Charge && cell.Power == last.Value.Power && last.EvidenceAt is { } firstSeen)
+            {
+                if (firstSeen > now) live.Remove(cell.Part);
+                else ages.TryAdd(cell.Part, (clock.GetTimestamp(), now - firstSeen));
                 continue;
+            }
             // A Windows property has a first observation time but no sensor sampling timestamp.
             int? shadow = cell.Source != Origin.Gatt ? null : systemPercent ??
                 (aggregate?.Value.Source == Origin.Windows ? aggregate.Value.Percent : last?.SupersededWindowsPercent);
+            if (last?.EvidenceAt != evidence || !ages.ContainsKey(cell.Part))
+                ages[cell.Part] = (clock.GetTimestamp(), now - evidence);
             accepted[cell.Part] = new RecordedCell(cell, evidence, shadow);
             changed = true;
         }
@@ -124,8 +139,11 @@ public sealed class Telemetry
     public ChannelView View(Endpoint endpoint, bool paused, DateTimeOffset now)
     {
         var maxAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
+        var timestamp = clock.GetTimestamp();
         var current = paused || state != LinkState.Online || error != Failure.None
-            ? [] : accepted.Values.Where(x => live.Contains(x.Value.Part) && x.IsFresh(now, maxAge)).ToArray();
+            ? [] : accepted.Values.Where(x => live.Contains(x.Value.Part) && x.IsFresh(now, maxAge) &&
+                ages.TryGetValue(x.Value.Part, out var age) &&
+                clock.GetElapsedTime(age.Start, timestamp) <= maxAge - age.InitialAge).ToArray();
         return new(endpoint, state, error, Last, current, paused, Features: current.Length > 0 ? features : null);
     }
 }

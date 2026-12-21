@@ -85,14 +85,26 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public void AClockCorrectionAllowsNewNotificationsButRejectsFutureDelivery()
+    {
+        var original = DateTimeOffset.UnixEpoch.AddDays(2);
+        var corrected = original.AddHours(-2);
+        var decoded = BatteryServiceCodec.Parse([39], Cell.Main, corrected)!;
+        var age = TimeSpan.FromMinutes(5);
+        Assert.Null(GattBatteryService.Notification(decoded, original, age));
+        Assert.Null(GattBatteryService.Notification(decoded, corrected.AddMinutes(-6), age));
+        Assert.Equal(corrected, GattBatteryService.Notification(decoded, corrected, age)?.SampledAt);
+    }
+
+    [Fact]
     public void DelayedDeliveryCannotRenewAnOldLevelOrCrossSessions()
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(5);
-        var start = now.AddHours(-1);
+        var age = TimeSpan.FromHours(1);
         var decoded = BatteryServiceCodec.Parse([17], Cell.Main, now)!;
-        Assert.Null(GattBatteryService.Notification(decoded, start.AddSeconds(-1), start));
-        Assert.Null(GattBatteryService.Notification(decoded, now.AddSeconds(1), start));
-        var notified = GattBatteryService.Notification(decoded, now.AddMinutes(-12), start);
+        Assert.Null(GattBatteryService.Notification(decoded, now.Subtract(age).AddSeconds(-1), age));
+        Assert.Null(GattBatteryService.Notification(decoded, now.AddSeconds(1), age));
+        var notified = GattBatteryService.Notification(decoded, now.AddMinutes(-12), age);
         Assert.NotNull(notified);
         Assert.Equal(now, notified.ReadAt);
         Assert.Equal(now.AddMinutes(-12), notified.SampledAt);

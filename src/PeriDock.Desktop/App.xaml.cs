@@ -28,7 +28,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private readonly MonitoringGate gate = new();
     private bool stopping;
     private int refreshes, renderPending;
-    private DateTimeOffset nextScan;
+    private PollDelay nextScan;
     private bool smoke;
     private Measurement? measurement;
 
@@ -90,7 +90,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             {
                 if (gate.Paused) return;
                 ScheduleRender();
-                if (DateTimeOffset.UtcNow >= nextScan && refreshes == 0) _ = RefreshAsync();
+                if (nextScan.Due && refreshes == 0) _ = RefreshAsync();
             };
             rescan.Tick += (_, _) =>
             {
@@ -152,7 +152,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         try
         {
             await monitor.RefreshAsync(force, id);
-            nextScan = DateTimeOffset.UtcNow.AddMinutes(1);
+            nextScan = new(TimeProvider.System, TimeSpan.FromMinutes(1));
             if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None)
             {
                 string area = monitor.BluetoothError != Failure.None ? "蓝牙" : "USB";

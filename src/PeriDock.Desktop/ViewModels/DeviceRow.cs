@@ -121,8 +121,8 @@ public sealed class DeviceRow : INotifyPropertyChanged
     {
         PowerSource.External => "外接电源", PowerSource.Battery => "电池供电", _ => "供电来源未知"
     };
-    public string LastSuccess => card.Active.LastSuccess is { } date
-        ? date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "暂无记录";
+    public string LastSuccess => card.Active.LastSuccess is not { } date ? "暂无记录" : date > now ? "时间异常" :
+        date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     public string Source => Current is { } c ? SourceName(c.Source) : Previous is { } p ? SourceName(p.Value.Source) + "（历史）" : "--";
 
     public string Explanation => Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :

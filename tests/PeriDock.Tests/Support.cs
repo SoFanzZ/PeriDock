@@ -7,7 +7,15 @@ internal sealed class Clock : TimeProvider
 {
     private DateTimeOffset now = new(2026, 10, 1, 1, 0, 0, TimeSpan.Zero);
     public override DateTimeOffset GetUtcNow() => now;
-    public void Advance(int minutes = 1) => now = now.AddMinutes(minutes);
+    private long elapsedTicks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => elapsedTicks;
+    public void AdjustClock(int minutes) => now = now.AddMinutes(minutes);
+    public void Advance(int minutes = 1)
+    {
+        now = now.AddMinutes(minutes);
+        elapsedTicks += TimeSpan.FromMinutes(minutes).Ticks;
+    }
     public Cell Cell(int? percent, string part = Core.Cell.Main, ChargeState charge = ChargeState.NotCharging,
         Origin source = Origin.VendorHid) => new(part, percent, null, source, now, source == Origin.Windows ? null : now, charge);
 }
