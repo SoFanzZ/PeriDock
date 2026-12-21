@@ -29,6 +29,7 @@ public partial class App : System.Windows.Application
     private int refreshes, renderPending;
     private DateTimeOffset nextScan;
     private bool smoke;
+    private Measurement? measurement;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,6 +37,7 @@ public partial class App : System.Windows.Application
         try
         {
             smoke = e.Args.Contains("--smoke");
+            if (e.Args.Contains("--measure")) measurement = new Measurement();
             if (!smoke)
             {
                 instance = new SingleInstance();
@@ -135,6 +137,7 @@ public partial class App : System.Windows.Application
         var cards = monitor.Snapshot();
         model.Display(cards, DateTimeOffset.UtcNow, monitor.Settings.Sort == ListOrder.Custom);
         tray?.Update(cards, paused || sleeping);
+        measurement?.Sample(cards, paused || sleeping);
         if (!smoke && !paused && !sleeping && tray is not null) monitor.ReviewReminders(tray);
     }
 

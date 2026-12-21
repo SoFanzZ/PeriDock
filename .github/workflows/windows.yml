@@ -1,0 +1,50 @@
+name: Windows build and tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: peridock-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore and audit
+        run: dotnet restore PeriDock.slnx --runtime win-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all
+      - name: Release build
+        run: dotnet build PeriDock.slnx --configuration Release --no-restore
+      - name: Unit tests and WPF smoke tests
+        run: dotnet test PeriDock.slnx --configuration Release --no-build --logger "trx" --results-directory artifacts/test-results
+      - name: Publish and inspect x64 portable package
+        run: ./eng/Publish-Portable.ps1 -NoRestore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: PeriDock-win-x64-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            artifacts/distribution/*.zip
+            artifacts/distribution/*.sha256
+            artifacts/test-results/*.trx

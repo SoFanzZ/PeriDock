@@ -21,4 +21,12 @@ dotnet run --project src/PeriDock.Desktop -c Release --no-build
 
 Probe 默认仅检查系统属性和 USB 描述符。加 --names 在本机查看名称，加 --read 才进行白名单状态查询。请勿分享可能含个人信息的名称。桌面版用 --background 隐藏启动，--exit 正常退出。启动项默认关闭，设置位于当前用户 LocalAppData 下的 PeriDock 目录。
 
+### 生成便携包
+
+```powershell
+./eng/Publish-Portable.ps1
+```
+
+输出在 artifacts/distribution，默认包含运行时。可加 -FrameworkDependent 生成需要 .NET 10 Desktop Runtime 的小包。另见[安装与卸载](docs/portable.md)。
+
 [技术决策](docs/architecture.md) · [计划与进度](docs/roadmap.md) · [验证记录](docs/validation.md) · [实机兼容性](docs/compatibility.md) · [已知问题](docs/known-issues.md) · [参考与许可](docs/references.md)

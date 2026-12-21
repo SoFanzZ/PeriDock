@@ -1,0 +1,86 @@
+#Requires -Version 5.1
+[CmdletBinding()]
+param(
+    [ValidateRange(5, 172800)][int]$DurationSeconds = 28800,
+    [ValidateRange(5, 600)][int]$IntervalSeconds = 60,
+    [string]$Exe = (Join-Path $PSScriptRoot 'PeriDock.exe')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$exePath = (Resolve-Path -LiteralPath $Exe).Path
+if ((Split-Path -Leaf $exePath) -ne 'PeriDock.exe') { throw 'Use the PeriDock desktop executable.' }
+if (Get-Process -Name PeriDock -ErrorAction SilentlyContinue) {
+    throw 'Exit the existing PeriDock instance first. It will not be stopped by this script.'
+}
+$folder = Join-Path (Split-Path -Parent $exePath) ('measurements\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$null = New-Item -ItemType Directory -Path $folder
+$csv = Join-Path $folder 'samples.csv'
+$state = Join-Path $folder 'monitor.json'
+$started = [DateTimeOffset]::UtcNow
+$app = Start-Process -FilePath $exePath -WorkingDirectory $folder -ArgumentList '--background','--measure' -WindowStyle Hidden -PassThru
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$csvArgs = @{ LiteralPath = $csv; Append = $true; Encoding = 'UTF8' }
+if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs.NoTypeInformation = $true }
+$samples = 0
+$firstCpu = 0
+$lastCpu = 0
+$firstSecond = 0
+$seconds = 0
+$logicalCpus = [Environment]::ProcessorCount
+try {
+    while ($true) {
+        if ($app.HasExited) { throw "PeriDock exited before sampling completed, exit code $($app.ExitCode)" }
+        $app.Refresh()
+        $seconds = $timer.Elapsed.TotalSeconds
+        $lastCpu = $app.TotalProcessorTime.TotalSeconds
+        if (!$samples) { $firstCpu = $lastCpu; $firstSecond = $seconds }
+        $health = $null
+        if (Test-Path -LiteralPath $state) {
+            try { $health = Get-Content -LiteralPath $state -Raw -Encoding utf8 | ConvertFrom-Json } catch { $health = $null }
+        }
+        $row = [pscustomobject]@{
+            Utc = [DateTimeOffset]::UtcNow.ToString('O')
+            ElapsedSeconds = [math]::Round($seconds, 3)
+            ProcessorSeconds = [math]::Round($lastCpu, 4)
+            WorkingSetMiB = [math]::Round($app.WorkingSet64/1MB, 3)
+            PrivateMiB = [math]::Round($app.PrivateMemorySize64/1MB, 3)
+            Handles = $app.HandleCount
+            Threads = $app.Threads.Count
+            FreshDevices = if ($health) { $health.fresh } else { $null }
+            BluetoothFresh = if ($health) { $health.bluetooth } else { $null }
+            ReceiverFresh = if ($health) { $health.receiver } else { $null }
+            LastUpdatedUtc = if ($health) { ([DateTimeOffset]$health.utc).ToUniversalTime().ToString("O") } else { $null }
+            Paused = if ($health) { $health.paused } else { $null }
+        }
+        $row | Export-Csv @csvArgs
+        $samples++
+        if ($seconds -ge $DurationSeconds) { break }
+        $remaining = [math]::Min($IntervalSeconds, $DurationSeconds - $seconds)
+        if ($app.WaitForExit([int][math]::Ceiling(1000 * $remaining))) { throw 'Desktop was closed during sampling.' }
+    }
+} finally {
+    if (!$app.HasExited) {
+        $quit = Start-Process -FilePath $exePath -ArgumentList '--exit' -WindowStyle Hidden -PassThru
+        $null = $quit.WaitForExit(10000)
+        $quit.Dispose()
+        if (!$app.WaitForExit(12000)) { Write-Warning 'Graceful exit timeout. The application was not killed.' }
+    }
+    $success = $app.HasExited -and $app.ExitCode -eq 0
+    $app.Dispose()
+    if ($samples -gt 1 -and $seconds -gt $firstSecond) {
+        $cpu = 100 * ($lastCpu - $firstCpu) / ($seconds - $firstSecond) / $logicalCpus
+        $summary = [pscustomobject]@{
+            StartedUtc = $started.ToString('O')
+            TargetSeconds = $DurationSeconds
+            MeasuredSeconds = [math]::Round($seconds - $firstSecond, 2)
+            Samples = $samples
+            LogicalProcessors = $logicalCpus
+            AverageCpuPercent = [math]::Round($cpu, 5)
+            OperatingSystem = [Environment]::OSVersion.Version.ToString()
+            CleanExit = $success
+        }
+        $summary | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'summary.json') -Encoding UTF8
+        $summary
+        Write-Output "Measurements: $csv"
+    }
+}

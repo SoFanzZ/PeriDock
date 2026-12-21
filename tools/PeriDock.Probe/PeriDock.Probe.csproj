@@ -4,6 +4,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Match the desktop runtime pack so both executables can share a portable directory. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <ProjectReference Include="../../src/PeriDock.Windows/PeriDock.Windows.csproj" />
   </ItemGroup>
 </Project>
