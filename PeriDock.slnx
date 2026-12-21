@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PeriDock.Core/PeriDock.Core.csproj" />
+    <Project Path="src/PeriDock.Application/PeriDock.Application.csproj" />
+    <Project Path="src/PeriDock.Adapters/PeriDock.Adapters.csproj" />
+    <Project Path="src/PeriDock.Windows/PeriDock.Windows.csproj" />
+    <Project Path="src/PeriDock.Desktop/PeriDock.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/PeriDock.Probe/PeriDock.Probe.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PeriDock.Tests/PeriDock.Tests.csproj" />
+    <Project Path="tests/PeriDock.Windows.Tests/PeriDock.Windows.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../PeriDock.Core/PeriDock.Core.csproj" />
+  </ItemGroup>
+</Project>

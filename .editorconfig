@@ -1,0 +1,19 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,ps1}]
+indent_style = space
+indent_size = 4
+
+[*.{csproj,slnx,xaml,props,json,yml}]
+indent_style = space
+indent_size = 2
+
+[*.cs]
+dotnet_diagnostic.CA1416.severity = error
+csharp_style_namespace_declarations = file_scoped:suggestion
+dotnet_sort_system_directives_first = true

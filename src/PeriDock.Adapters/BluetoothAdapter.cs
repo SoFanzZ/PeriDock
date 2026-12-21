@@ -1,0 +1,33 @@
+using PeriDock.Core;
+
+namespace PeriDock.Adapters;
+
+public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service = null) : IDeviceAdapter
+{
+    public string Protocol => "windows-bluetooth";
+    public bool Matches(Endpoint endpoint) => endpoint.IsBluetooth;
+    public Capability Capabilities(Endpoint endpoint) => endpoint.Link == LinkKind.BluetoothLE
+        ? Capability.Percent | Capability.Notifications | Capability.MultipleCells : Capability.Percent;
+
+    public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Matches(endpoint)) return Observation.Fault(Failure.Unsupported);
+        if (endpoint.Connection != LinkState.Online)
+            return Observation.Fault(endpoint.Connection == LinkState.Offline ? Failure.Disconnected : Failure.Unavailable,
+                endpoint.Connection);
+        if (endpoint.SystemPercent is >= 0 and <= 100)
+            return Observation.Report(new Cell(Cell.Main, endpoint.SystemPercent, null, Origin.Windows, time.GetUtcNow(), null));
+        if (endpoint.Link == LinkKind.BluetoothLE && service is not null)
+            return await service.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        return Observation.Fault(endpoint.DiscoveryError == Failure.None ? Failure.Unsupported : endpoint.DiscoveryError,
+            LinkState.Online);
+    }
+
+    public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken token) =>
+        endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online } && service is not null
+            ? service.SubscribeAsync(endpoint, update, token)
+            : ValueTask.FromResult<IAsyncDisposable?>(null);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

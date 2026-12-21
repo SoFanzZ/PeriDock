@@ -1,0 +1,59 @@
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+// The platform accepts only named, catalogued status queries; there is no "send arbitrary bytes" API.
+public enum StatusQuery { ReceiverLink, Battery }
+public enum HidExchange { Output, Feature }
+public enum HidProtocol { CompX, Aurora, NuPhy, Evision }
+public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, string Model,
+    Vendor Vendor, DeviceKind Kind, LinkKind Link);
+public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int ReplyLength,
+    Func<ReadOnlyMemory<byte>, bool> IsReply);
+
+public interface IStatusTransport
+{
+    Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token);
+}
+
+public static class HidCatalog
+{
+    public static HidTarget? Match(Endpoint device)
+    {
+        var all = device.Interfaces;
+        if (device.IsBluetooth || all is null || all.Count == 0) return null;
+        var first = all[0];
+        if (all.Any(i => i.Vid != first.Vid || i.Pid != first.Pid || i.Revision != first.Revision)) return null;
+
+        // A second matching collection is ambiguous. Never fall back to another endpoint.
+        HidInterface? Unique(int page, int usage)
+        {
+            var matches = all.Where(c => c.Page == page && c.Usage == usage).ToArray();
+            return matches.Length == 1 ? matches[0] : null;
+        }
+
+        if (first is { Vid: 0x373B, Pid: 0x1303, Revision: 0x0120 }
+            && device.Name.Equals("Wireless mouse 8k dongle-M", StringComparison.OrdinalIgnoreCase)
+            && Unique(0xff04, 2) is { Interface: 1, FeatureLength: 8 }
+            && Unique(0xff02, 2) is { Interface: 1, InputLength: 17, OutputLength: 17, FeatureLength: 0 } channel)
+            return new(HidProtocol.CompX, channel, "ATK 8K 接收器 M", Vendor.Atk, DeviceKind.Mouse, LinkKind.Receiver);
+
+        return null;
+    }
+
+    public static Endpoint Classify(Endpoint device)
+    {
+        if (Match(device) is not { } target) return device;
+        return device with
+        {
+            Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
+            Vendor = target.Vendor, Kind = target.Kind
+        };
+    }
+
+    public static StatusRequest Request(HidTarget target, StatusQuery query) => target.Protocol switch
+    {
+        HidProtocol.CompX => CompX.Request(query),
+        _ => throw new DeviceException(Failure.Unsupported)
+    };
+}

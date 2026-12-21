@@ -1,0 +1,86 @@
+using PeriDock.Application;
+using PeriDock.Application.Storage;
+
+namespace PeriDock.Tests;
+
+public sealed class StorageTests : IDisposable
+{
+    private readonly string path = Directory.CreateTempSubdirectory("PeriDock-test-").FullName;
+    public void Dispose() => Directory.Delete(path, recursive: true);
+
+    [Fact]
+    public void V1MigrationAndCorruptPrimaryRecoverPriorSnapshot()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """{"version":1,"aliases":{"dev":"键盘"}}""");
+        var old = store.Load();
+        Assert.Equal(LoadStatus.Migrated, old.Status);
+        Assert.Equal("键盘", old.Value.For("dev").Alias);
+        var value = old.Value;
+        value.Alerts["dev/main"] = AlertSeverity.Critical;
+        var clock = new Clock();
+        value.Last["dev"] = [new(clock.Cell(0), clock.GetUtcNow())];
+        store.Save(value);
+        store.Save(value with { Sort = ListOrder.Custom });
+        File.WriteAllText(store.FilePath, "bad data");
+        var recovery = store.Load();
+        Assert.Equal(LoadStatus.Restored, recovery.Status);
+        Assert.Equal("bad data", File.ReadAllText(Assert.Single(Directory.GetFiles(path, "*.broken-*"))));
+        Assert.Equal(0, Assert.Single(recovery.Value.Last["dev"]).Value.Percent);
+        Assert.Equal(AlertSeverity.Critical, recovery.Value.Alerts["dev/main"]);
+        Assert.Equal(ListOrder.Battery, recovery.Value.Sort);
+        store.Save(recovery.Value);
+        Assert.Equal(LoadStatus.Loaded, store.Load().Status);
+        Assert.Empty(Directory.GetFiles(path, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"schema":2,"devices":null}""")]
+    [InlineData("""{"schema":2,"last":{"dev":[null]}}""")]
+    [InlineData("""{"schema":2,"devices":{"dev":{"low":0}}}""")]
+    [InlineData("""{"schema":2,"groups":{"dev":null}}""")]
+    public void DamagedFilesAreKept(string broken)
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, broken);
+        Assert.Equal(LoadStatus.Reset, store.Load().Status);
+        Assert.Equal(broken, File.ReadAllText(Assert.Single(Directory.GetFiles(path))));
+    }
+
+    [Fact]
+    public void NewerSchemaIsNeverOverwritten()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """{"schema":123}""");
+        Assert.Equal(LoadStatus.ReadOnly, store.Load().Status);
+        Assert.Throws<UnauthorizedAccessException>(() => store.Save(new()));
+        Assert.Equal("""{"schema":123}""", File.ReadAllText(store.FilePath));
+    }
+
+    [Fact]
+    public async Task LastScheduledSnapshotSurvivesShutdown()
+    {
+        var store = new JsonSettings(path);
+        await using (var writer = new SettingsWriter(store))
+        {
+            for (int i = 0; i < 50; i++) writer.Schedule(new Preferences { Pinned = i.ToString() });
+        }
+        Assert.Equal("49", store.Load().Value.Pinned);
+    }
+
+    [Fact]
+    public void BoundedLogHasOnlyEventCodes()
+    {
+        var log = new LocalLog(path, 512);
+        for (var i = 0; i < 100; i++) log.Write(LogEvent.Read, Core.Failure.Busy);
+        Assert.Equal(2, Directory.GetFiles(path).Length);
+        foreach (var file in Directory.GetFiles(path))
+        {
+            Assert.InRange(new FileInfo(file).Length, 1, 512);
+            Assert.All(File.ReadLines(file), line => Assert.EndsWith(" Read Busy", line));
+        }
+    }
+}

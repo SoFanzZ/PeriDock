@@ -1,0 +1,294 @@
+using PeriDock.Core;
+
+namespace PeriDock.Application;
+
+public sealed partial class DeviceMonitor : IAsyncDisposable
+{
+    private sealed class Session
+    {
+        public CancellationTokenSource Stop { get; } = new();
+        public bool Running;
+        public bool TriedSubscription;
+        public IAsyncDisposable? Subscription;
+    }
+
+    private sealed class Route(Endpoint device, Telemetry telemetry)
+    {
+        public Endpoint Device = device;
+        public readonly Telemetry Samples = telemetry;
+        public Session Session = new();
+        public bool Present = true;
+        public int Failures;
+        public DateTimeOffset Due;
+        public long UpdateNumber;
+    }
+
+    private readonly object sync = new();
+    private readonly Dictionary<string, Route> routes = [];
+    private readonly HashSet<Task> pending = [];
+    private readonly SemaphoreSlim scanning = new(1, 1);
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly IDiscovery discovery;
+    private readonly IReadOnlyList<IDeviceAdapter> adapters;
+    private readonly TimeProvider time;
+    private readonly QueryRunner runner;
+    private Preferences preferences;
+    private bool suspended, disposed;
+    private int generation;
+
+    public event Action? Changed;
+    public event Action<Preferences>? SaveRequested;
+    public event Action<Failure>? Fault;
+    public Failure BluetoothError { get; private set; }
+    public Failure UsbError { get; private set; }
+
+    public DeviceMonitor(IDiscovery discovery, IEnumerable<IDeviceAdapter> adapters, Preferences preferences,
+        TimeProvider time, TimeSpan? timeout = null)
+    {
+        this.discovery = discovery;
+        this.adapters = adapters.ToArray();
+        this.preferences = preferences.Copy();
+        this.time = time;
+        runner = new QueryRunner(timeout ?? TimeSpan.FromSeconds(6));
+    }
+
+    public Preferences Settings { get { lock (sync) return preferences.Copy(); } }
+
+    public IReadOnlyList<DeviceCard> Snapshot()
+    {
+        lock (sync)
+        {
+            var now = time.GetUtcNow();
+            return DeviceLayout.Cards(routes.Values.Select(r => r.Samples.View(r.Device, Paused(r), now)), preferences);
+        }
+    }
+
+    private string Group(Route route) => DeviceLayout.GroupOf(route.Device, preferences);
+    private bool Paused(Route route) => preferences.For(Group(route)).Paused;
+    private void Save() => SaveRequested?.Invoke(preferences.Copy());
+
+    // Scans serialize independently of channel queries. A slow mouse cannot delay publishing a Bluetooth result.
+    public async Task RefreshAsync(bool force = false, string? only = null)
+    {
+        int epoch;
+        CancellationToken token;
+        lock (sync)
+        {
+            if (disposed || suspended) return;
+            epoch = generation;
+            token = lifetime.Token;
+        }
+        try { await scanning.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        List<Task> jobs = [];
+        try
+        {
+            lock (sync) if (disposed || suspended || epoch != generation) return;
+            var scan = await discovery.ScanAsync(token).ConfigureAwait(false);
+            lock (sync)
+            {
+                if (disposed || suspended || epoch != generation) return;
+                BluetoothError = scan.BluetoothError;
+                UsbError = scan.UsbError;
+                Reconcile(scan);
+                foreach (var route in routes.Values)
+                {
+                    if (!route.Present || Paused(route) || route.Session.Running) continue;
+                    bool requested = force && (only == null || Group(route) == only);
+                    if (!requested && route.Due > time.GetUtcNow()) continue;
+                    if (route.Device.IsBluetooth && route.Device.Connection != LinkState.Online) continue;
+                    var adapter = adapters.FirstOrDefault(x => x.Matches(route.Device));
+                    if (adapter is null)
+                    {
+                        route.Samples.Invalidate(LinkState.Unknown, Failure.Unsupported);
+                        route.Due = DateTimeOffset.MaxValue;
+                        continue;
+                    }
+                    route.Session.Running = true;
+                    var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber);
+                    Track(job);
+                    jobs.Add(job);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            var failure = DeviceErrors.From(ex);
+            lock (sync)
+            {
+                if (disposed || suspended || epoch != generation) return;
+                BluetoothError = UsbError = failure;
+                foreach (var route in routes.Values) Invalidate(route, LinkState.Unknown, failure);
+            }
+            Fault?.Invoke(failure);
+        }
+        finally { scanning.Release(); }
+        Changed?.Invoke();
+        await Task.WhenAll(jobs).ConfigureAwait(false);
+    }
+
+    private void Reconcile(ScanResult scan)
+    {
+        var seen = new HashSet<string>();
+        foreach (var device in scan.Endpoints)
+        {
+            if (!seen.Add(device.Id)) continue;
+            if (!routes.TryGetValue(device.Id, out var route))
+            {
+                var telemetry = new Telemetry(preferences.Last.GetValueOrDefault(device.Id));
+                route = new Route(device, telemetry);
+                routes.Add(device.Id, route);
+            }
+            else
+            {
+                var previous = route.Device;
+                if (!route.Present || previous.Connection != device.Connection ||
+                    previous.ConfirmedIdentity != device.ConfirmedIdentity ||
+                    !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []))
+                    Invalidate(route, device.Connection, Failure.Unavailable);
+                if (previous.SystemPercent != device.SystemPercent || previous.DiscoveryError != device.DiscoveryError)
+                    route.Due = default;
+                route.Device = device;
+                route.Present = true;
+            }
+
+            if (device.IsBluetooth && device.Connection != LinkState.Online)
+            {
+                if (device.SystemPercent is int cached) route.Samples.RememberCache(cached, time.GetUtcNow());
+                route.Samples.Invalidate(device.Connection,
+                    device.Connection == LinkState.Offline ? Failure.Disconnected : Failure.Unavailable);
+            }
+        }
+        foreach (var pair in routes)
+        {
+            if (seen.Contains(pair.Key) || !pair.Value.Present) continue;
+            var error = pair.Value.Device.IsBluetooth ? scan.BluetoothError : scan.UsbError;
+            pair.Value.Present = false;
+            Invalidate(pair.Value, error == Failure.None ? LinkState.Offline : LinkState.Unknown,
+                error == Failure.None ? Failure.Disconnected : error);
+        }
+    }
+
+    private async Task ReadAsync(Route route, Session active, Endpoint endpoint, IDeviceAdapter adapter, long start)
+    {
+        var token = active.Stop.Token;
+        try
+        {
+            var report = await runner.RunAsync(endpoint.BusId, ct => adapter.ReadAsync(endpoint, ct), token)
+                .ConfigureAwait(false);
+            lock (sync)
+            {
+                if (!IsActive(route, active)) return;
+                if (start == route.UpdateNumber) Accept(route, report);
+            }
+            Changed?.Invoke();
+            if (!active.TriedSubscription && report.State == LinkState.Online && report.Error == Failure.None &&
+                adapter.Capabilities(endpoint).HasFlag(Capability.Notifications))
+            {
+                active.TriedSubscription = true;
+                var lease = await runner.RunAsync(endpoint.BusId, ct =>
+                    adapter.SubscribeAsync(endpoint, update => Received(route, active, update), ct).AsTask(), token)
+                    .ConfigureAwait(false);
+                lock (sync)
+                {
+                    if (IsActive(route, active))
+                    {
+                        active.Subscription = lease;
+                        if (lease is not null) SetDue(route, Failure.None);
+                    }
+                    else if (lease is not null) Track(ReleaseAsync(lease));
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            var reason = DeviceErrors.From(ex);
+            lock (sync)
+            {
+                if (!IsActive(route, active)) return;
+                // A missing optional notification service must not invalidate a valid system property.
+                if (route.UpdateNumber == start) Accept(route, Observation.Fault(reason,
+                    reason == Failure.Timeout ? LinkState.NoResponse : LinkState.Unknown));
+            }
+            Fault?.Invoke(reason);
+            Changed?.Invoke();
+        }
+        finally
+        {
+            lock (sync) active.Running = false;
+        }
+    }
+
+    private bool IsActive(Route route, Session active) =>
+        !disposed && !suspended && route.Session == active && route.Present && !Paused(route);
+
+    private void Received(Route route, Session active, Observation update)
+    {
+        lock (sync)
+        {
+            if (!IsActive(route, active)) return;
+            Accept(route, update);
+        }
+        Changed?.Invoke();
+    }
+
+    private void Accept(Route route, Observation report)
+    {
+        route.UpdateNumber++;
+        var now = time.GetUtcNow();
+        bool stored = route.Samples.Apply(report, now);
+        var error = route.Samples.View(route.Device, false, now).Error;
+        route.Failures = error == Failure.None ? 0 : Math.Min(route.Failures + 1, 10);
+        SetDue(route, error);
+        if (stored)
+        {
+            preferences.Last[route.Device.Id] = route.Samples.Last;
+            Save();
+        }
+    }
+
+    private void SetDue(Route route, Failure error)
+    {
+        var span = PollPolicy.Next(route.Device, error, route.Failures, route.Session.Subscription is not null);
+        route.Due = span == TimeSpan.MaxValue ? DateTimeOffset.MaxValue : time.GetUtcNow() + span;
+    }
+
+    private void Invalidate(Route route, LinkState state, Failure reason)
+    {
+        var previous = route.Session;
+        route.Session = new Session();
+        route.Failures = 0;
+        route.Due = default;
+        route.Samples.Invalidate(state, reason);
+        Track(EndSessionAsync(previous));
+    }
+
+    private static async Task EndSessionAsync(Session previous)
+    {
+        try { await previous.Stop.CancelAsync().ConfigureAwait(false); }
+        finally
+        {
+            if (previous.Subscription is { } subscription) await ReleaseAsync(subscription).ConfigureAwait(false);
+            previous.Stop.Dispose();
+        }
+    }
+
+    private static async Task ReleaseAsync(IAsyncDisposable resource)
+    {
+        try { await resource.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception) { /* Device removal can invalidate an outstanding native subscription. */ }
+    }
+
+    private void Track(Task work)
+    {
+        if (work.IsCompletedSuccessfully) return;
+        pending.Add(work);
+        _ = work.ContinueWith(t =>
+        {
+            lock (sync) pending.Remove(t);
+            if (t.Exception is not null) Fault?.Invoke(Failure.SystemError);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+}

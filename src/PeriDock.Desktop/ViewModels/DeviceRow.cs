@@ -1,0 +1,140 @@
+using System.Globalization;
+using PeriDock.Application;
+using PeriDock.Core;
+
+namespace PeriDock.Desktop.ViewModels;
+
+public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
+{
+    public DeviceCard Card => card;
+    public string Id => card.Id;
+    public string Title => card.Options.Alias ?? (card.Device.Vendor == Vendor.Atk && card.Device.Link == LinkKind.Receiver
+        ? "无线鼠标 · ATK 接收器 M" : card.Title);
+    public string SystemName => card.Device.Name;
+    public int? Percent => card.Percent;
+    public bool ShowProgress => Percent != null;
+    public int BarValue => Percent ?? 0;
+    public bool Hidden => card.Options.Hidden;
+    public bool Paused => card.Options.Paused;
+    public bool Pinned => card.Pinned;
+    public string PauseText => Paused ? "恢复监控" : "暂停监控";
+    public string HideText => Hidden ? "取消隐藏" : "隐藏设备";
+    public string PinText => Pinned ? "取消固定" : "固定到托盘";
+    public bool Online => !Paused && card.Active.State == LinkState.Online;
+    public bool IsLow => card.IsLow;
+    public bool Combined => card.Channels.Count > 1;
+    public string Value => Percent is int n ? $"{n}%" : FormatValue(Current);
+    public string Link => LinkName(card.Device.Link);
+    public string Kind => card.Device.Kind switch
+    {
+        DeviceKind.Mouse => "鼠标", DeviceKind.Keyboard => "键盘", DeviceKind.Headset => "耳机",
+        DeviceKind.Receiver => "接收器", _ => "设备"
+    };
+
+    public static string LinkName(LinkKind link) => link switch
+    {
+        LinkKind.Bluetooth => "蓝牙", LinkKind.BluetoothLE => "低功耗蓝牙",
+        LinkKind.Receiver => "2.4G", LinkKind.Cable => "USB 有线",
+        LinkKind.NearLink => "星闪", _ => "USB HID"
+    };
+
+    public static string FailureText(Failure error) => error switch
+    {
+        Failure.Unsupported => "暂未适配", Failure.AccessDenied => "权限不足",
+        Failure.Busy => "接口被占用", Failure.Timeout => "暂未响应",
+        Failure.Disconnected => "未连接", Failure.InvalidReport => "读数异常",
+        Failure.Pending => "读数待确认", Failure.Unavailable => "等待更新",
+        Failure.SystemError => "系统读取失败", _ => "未知"
+    };
+
+    public static string SourceName(Origin source) => source switch
+    {
+        Origin.Windows => "系统报告", Origin.Gatt => "蓝牙电池服务", Origin.PassiveHid => "被动报告",
+        Origin.StandardHid => "标准 HID", _ => "厂商 HID"
+    };
+
+    private static string FormatValue(Cell? cell) => cell switch
+    {
+        { Percent: int n } => $"{n}%",
+        { Tier: BatteryTier.Empty } => "耗尽", { Tier: BatteryTier.Low } => "低",
+        { Tier: BatteryTier.Medium } => "中", { Tier: BatteryTier.High } => "高",
+        { Tier: BatteryTier.Full } => "满", { Volts: decimal v } => $"{v:0.##} V", _ => "--"
+    };
+
+    private static string ChargeName(ChargeState charge) => charge switch
+    {
+        ChargeState.Charging => "充电中", ChargeState.NotCharging => "未充电",
+        ChargeState.Discharging => "放电中", ChargeState.Full => "已充满", _ => "充电状态未知"
+    };
+
+    private Cell? Current => card.Active.Current.OrderBy(x => x.Value.Percent ?? 101).FirstOrDefault()?.Value;
+    private RecordedCell? Previous => card.Active.Last.OrderByDescending(x => x.EvidenceAt).FirstOrDefault();
+
+    public string Status => Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
+        card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
+        !Online ? "状态未知" : Current?.Charge == ChargeState.Charging ? "充电中" :
+        card.IsCritical ? "电量紧急" : card.IsLow ? "电量偏低" : "已连接";
+
+    public string StatusColor => Paused || !Online ? "#637288" : card.IsCritical ? "#C53843" :
+        card.IsLow ? "#AD5708" : "#007B66";
+    public string StatusFill => Paused || !Online ? "#EBEEF3" : card.IsCritical ? "#FFEBEC" :
+        card.IsLow ? "#FEF1DB" : "#DAF5EC";
+
+    public string ValueColor => Current is null ? "#738397" : card.IsCritical ? "#C53843" :
+        card.IsLow ? "#BB5800" : "#00775F";
+
+    public string Detail => Current is { } cell
+        ? $"{Link}  ·  {SourceName(cell.Source)}  ·  {Age(card.Active.LastSuccess)}"
+        : Previous is { } sample ? $"{Link}  ·  {(sample.EvidenceAt is null ? "系统缓存" : "上次")} {FormatValue(sample.Value)}{(sample.EvidenceAt is null ? "" : "  ·  " + Age(sample.EvidenceAt))}"
+        : $"{Link}  ·  {Kind}";
+    public string Charge => Current is { } value ? ChargeName(value.Charge) : "充电状态未知";
+    public string Power => Current?.Power switch
+    {
+        PowerSource.External => "外接电源", PowerSource.Battery => "电池供电", _ => "供电来源未知"
+    };
+    public string LastSuccess => card.Active.LastSuccess is { } date
+        ? date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "暂无记录";
+    public string Source => Current is { } c ? SourceName(c.Source) : Previous is { } p ? SourceName(p.Value.Source) + "（历史）" : "--";
+
+    public string Explanation => Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
+        card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
+        {
+            Failure.AccessDenied => "请检查蓝牙授权和设备访问权限。其他设备仍会更新。",
+            Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
+            Failure.Unsupported => "尚无匹配的电量接口。未对未知 USB 设备发送查询。",
+            Failure.Disconnected => "连接断开，缓存仅供参考。重新连接后将自动检查。",
+            Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
+            Failure.Timeout => "设备可能正在休眠。可在唤醒后重试。",
+            _ when Current?.Source == Origin.Windows => "Windows 未提供测量时刻。显示首次观察到这一读数的时间。",
+            _ when card.Device.Link == LinkKind.Receiver => "接收器已识别。鼠标的具体型号需单独确认。",
+            _ => "仅读取状态。硬件配置请使用官方工具。"
+        };
+
+    public string CellDetails => string.Join("   ", card.Active.Last.Select(x =>
+        $"{(x.Value.Part == Cell.Main ? "电池" : x.Value.Part)}  {FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
+    public bool ManyParts => card.Active.Last.Count > 1;
+    public string ToolLabel => card.Device.Vendor switch
+    {
+        Vendor.Atk => "打开 ATK HUB", Vendor.Lamzu => "打开 LAMZU Aurora",
+        Vendor.NuPhy => "打开 NuPhyIO", Vendor.Huawei => "华为官方说明", _ => "蓝牙设置"
+    };
+
+    private string Age(DateTimeOffset? at)
+    {
+        if (at is null) return "时间未知";
+        var age = now - at.Value;
+        if (age < TimeSpan.Zero) return "时间异常";
+        if (age.TotalMinutes < 1) return "刚刚";
+        if (age.TotalHours < 1) return $"{(int)age.TotalMinutes} 分钟前";
+        if (age.TotalDays < 1) return $"{(int)age.TotalHours} 小时前";
+        return $"{(int)age.TotalDays} 天前";
+    }
+
+    public string Glyph => card.Device.Kind switch
+    {
+        DeviceKind.Mouse => "M12 2 C7.2 2 5 5 5 10 L5 14 C5 19.2 8 22 12 22 C16 22 19 19.2 19 14 L19 10 C19 5 16.8 2 12 2 Z M5 10 H19 M12 2 V10 M12 5 V7",
+        DeviceKind.Keyboard => "M3 5 H21 Q23 5 23 7 V17 Q23 19 21 19 H3 Q1 19 1 17 V7 Q1 5 3 5 Z M5 9 H5.5 M9 9 H9.5 M13 9 H13.5 M17 9 H18 M5 12 H5.5 M9 12 H9.5 M13 12 H13.5 M17 12 H18 M8 15 H16",
+        DeviceKind.Headset => "M3 15 V11 A9 9 0 0 1 21 11 V15 M5 12 H7 Q8 12 8 14 V19 Q8 21 6 21 H5 Q3 21 3 19 V14 Q3 12 5 12 Z M19 12 H17 Q16 12 16 14 V19 Q16 21 18 21 H19 Q21 21 21 19 V14 Q21 12 19 12 Z",
+        _ => "M7 10 H17 V19 Q17 22 14 22 H10 Q7 22 7 19 Z M9 10 V2 H15 V10 M10 5 V6 M14 5 V6 M10 15 H14"
+    };
+}

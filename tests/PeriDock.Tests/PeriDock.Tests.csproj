@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../eng/Tests.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../src/PeriDock.Application/PeriDock.Application.csproj" />
+    <ProjectReference Include="../../src/PeriDock.Adapters/PeriDock.Adapters.csproj" />
+  </ItemGroup>
+</Project>

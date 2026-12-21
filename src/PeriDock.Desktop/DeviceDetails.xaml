@@ -1,0 +1,107 @@
+<UserControl x:Class="PeriDock.Desktop.DeviceDetails"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel Margin="10,4,16,8">
+      <Button DockPanel.Dock="Left" Command="{Binding Do}" CommandParameter="back" ToolTip="返回" AutomationProperties.Name="返回">
+        <TextBlock Style="{StaticResource Symbol}" Text="&#xE72B;"/>
+      </Button>
+      <TextBlock DockPanel.Dock="Right" Text="{Binding Selected.Value}" FontSize="20" FontWeight="Bold" Foreground="{Binding Selected.ValueColor}"/>
+      <TextBlock Text="{Binding Selected.Title}" FontSize="17" FontWeight="Bold" Margin="4,0,10,0"/>
+    </DockPanel>
+    <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
+      <StackPanel>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Selected.Status}" Foreground="{Binding Selected.StatusColor}" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Selected.SystemName}" ToolTip="{Binding Selected.SystemName}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+            </DockPanel>
+            <WrapPanel Margin="0,8,0,0">
+              <TextBlock Text="{Binding Selected.Kind}" Style="{StaticResource Body}"/>
+              <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
+              <TextBlock Text="{Binding Selected.Link}" Style="{StaticResource Body}"/>
+              <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
+              <TextBlock Text="{Binding Selected.Source}" Style="{StaticResource Body}"/>
+            </WrapPanel>
+            <WrapPanel>
+              <TextBlock Text="{Binding Selected.Charge}" Style="{StaticResource Body}"/>
+              <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
+              <TextBlock Text="{Binding Selected.Power}" Style="{StaticResource Body}"/>
+            </WrapPanel>
+            <TextBlock Text="{Binding Selected.LastSuccess,StringFormat=最近成功  {0}}" Style="{StaticResource Body}"/>
+            <TextBlock Text="{Binding Selected.CellDetails}" Style="{StaticResource Body}" Visibility="{Binding Selected.ManyParts,Converter={StaticResource Show}}"/>
+            <TextBlock Text="{Binding Selected.Explanation}" Style="{StaticResource Body}" Margin="0,8,0,0" Foreground="#526A74"/>
+            <WrapPanel Margin="0,12,0,0">
+              <Button Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pause" Content="{Binding Selected.PauseText}"/>
+              <Button Command="{Binding Do}" CommandParameter="retry" Content="重试" Margin="4,0"/>
+              <Button Command="{Binding Do}" CommandParameter="official" Content="{Binding Selected.ToolLabel}" Foreground="{StaticResource Teal}"/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Section}" Text="设备与提醒"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,10,0">
+                <TextBlock Style="{StaticResource Body}" Text="别名"/>
+                <TextBox Text="{Binding Alias,UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Margin="0,4,0,0" AutomationProperties.Name="设备别名"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1">
+                <TextBlock Style="{StaticResource Body}" Text="顺序"/>
+                <TextBox Text="{Binding Order,UpdateSourceTrigger=PropertyChanged}" MaxLength="4" Margin="0,4,0,0" AutomationProperties.Name="显示顺序"/>
+              </StackPanel>
+            </Grid>
+            <UniformGrid Columns="2" Margin="0,10,0,0">
+              <StackPanel Margin="0,0,5,0">
+                <TextBlock Style="{StaticResource Body}" Text="低电量提醒 (%)"/>
+                <TextBox Text="{Binding Low,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="低电量阈值"/>
+              </StackPanel>
+              <StackPanel Margin="5,0,0,0">
+                <TextBlock Style="{StaticResource Body}" Text="紧急提醒 (%)"/>
+                <TextBox Text="{Binding Critical,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="紧急阈值"/>
+              </StackPanel>
+            </UniformGrid>
+            <DockPanel Margin="0,10,0,0">
+              <Button DockPanel.Dock="Right" Content="稍后提醒 1 小时" Command="{Binding Do}" CommandParameter="snooze" Foreground="{StaticResource Teal}"/>
+              <CheckBox IsChecked="{Binding Muted}" Content="静音此设备"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Body}" Text="充电、离线和过期时不提醒。电量回升到低电阈值以上 5 个百分点后重新计数。"/>
+          </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Section}" Text="显示与关联"/>
+            <WrapPanel>
+              <Button Content="{Binding Selected.PinText}" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pin"/>
+              <Button Content="{Binding Selected.HideText}" Command="{Binding Do}" CommandParameter="visibility" Margin="5,0,0,0"/>
+            </WrapPanel>
+            <TextBlock Text="隐藏仅改变展示。暂停还会停止查询和提醒。" Style="{StaticResource Body}" Margin="0,6,0,0"/>
+            <StackPanel Visibility="{Binding CanMerge,Converter={StaticResource Show}}">
+              <TextBlock Text="仅在确认是同一台外设时合并，保留本页设置。" Margin="0,14,0,6" Style="{StaticResource Body}"/>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Command="{Binding Do}" CommandParameter="merge" Content="合并" Style="{StaticResource Quiet}" Margin="8,0,0,0"/>
+                <ComboBox ItemsSource="{Binding Others}" SelectedValuePath="Id" SelectedValue="{Binding MergeId,Mode=TwoWay}"
+                    VerticalContentAlignment="Center" AutomationProperties.Name="关联其他连接">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate><TextBlock><Run Text="{Binding Title,Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Link,Mode=OneWay}"/></TextBlock></DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </DockPanel>
+            </StackPanel>
+            <Button Visibility="{Binding Selected.Combined,Converter={StaticResource Show}}" HorizontalAlignment="Left"
+                Content="拆分关联的连接" Command="{Binding Do}" CommandParameter="split" Margin="0,9,0,0"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <DockPanel Grid.Row="2" Margin="16,10,16,12">
+      <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="保存设置" Command="{Binding Do}" CommandParameter="save"/>
+      <Button HorizontalAlignment="Left" Content="返回设备列表" Command="{Binding Do}" CommandParameter="back"/>
+    </DockPanel>
+  </Grid>
+</UserControl>

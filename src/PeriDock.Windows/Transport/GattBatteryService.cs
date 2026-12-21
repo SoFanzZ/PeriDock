@@ -1,0 +1,181 @@
+using PeriDock.Adapters;
+using PeriDock.Core;
+using PeriDock.Windows.Discovery;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Storage.Streams;
+
+namespace PeriDock.Windows.Transport;
+
+/// <summary>Standard Battery Service (180F / 2A19). No pairing, background connection or vendor writes.</summary>
+public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider time) : IBatteryService
+{
+    private static readonly Guid ServiceId = new("0000180f-0000-1000-8000-00805f9b34fb");
+    private static readonly Guid LevelId = new("00002a19-0000-1000-8000-00805f9b34fb");
+
+    public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var session = await OpenAsync(endpoint, cancellationToken).ConfigureAwait(false);
+            List<Cell> cells = [];
+            var failure = Failure.Unsupported;
+            foreach (var (characteristic, part) in session.Characteristics)
+            {
+                if (!characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)) continue;
+                session.EnsureConnected();
+                var result = await characteristic.ReadValueAsync(BluetoothCacheMode.Uncached)
+                    .AsTask(cancellationToken).ConfigureAwait(false);
+                if (result.Status != GattCommunicationStatus.Success)
+                {
+                    failure = Map(result.Status);
+                    continue;
+                }
+                if (Decode(result.Value, part, time.GetUtcNow()) is { } cell) cells.Add(cell);
+                else failure = Failure.InvalidReport;
+            }
+            session.EnsureConnected();
+            return cells.Count != 0 ? new Observation(LinkState.Online, cells) : Observation.Fault(failure, LinkState.Online);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Observation.Fault(DeviceErrors.From(ex));
+        }
+    }
+
+    public async ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update,
+        CancellationToken cancellationToken)
+    {
+        var session = await OpenAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var (characteristic, _) in session.Characteristics)
+            {
+                if (!characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify)) continue;
+                session.EnsureConnected();
+                await session.ListenAsync(characteristic, update, cancellationToken).ConfigureAwait(false);
+            }
+            if (session.HasSubscriptions) return session;
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        await session.DisposeAsync().ConfigureAwait(false);
+        return null;
+    }
+
+    private async Task<Session> OpenAsync(Endpoint endpoint, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (endpoint is not { Link: LinkKind.BluetoothLE, Connection: LinkState.Online })
+            throw new DeviceException(Failure.Disconnected);
+        var device = await BluetoothLEDevice.FromIdAsync(discovery.ResolveBluetooth(endpoint.Id))
+            .AsTask(ct).ConfigureAwait(false) ?? throw new DeviceException(Failure.Unavailable);
+        var session = new Session(device, time);
+        try
+        {
+            session.EnsureConnected();
+            var services = await device.GetGattServicesForUuidAsync(ServiceId, BluetoothCacheMode.Cached)
+                .AsTask(ct).ConfigureAwait(false);
+            session.Services.AddRange(services.Services);
+            if (services.Status != GattCommunicationStatus.Success) throw new DeviceException(Map(services.Status));
+            foreach (var service in session.Services)
+            {
+                session.EnsureConnected();
+                var result = await service.GetCharacteristicsForUuidAsync(LevelId, BluetoothCacheMode.Cached)
+                    .AsTask(ct).ConfigureAwait(false);
+                if (result.Status != GattCommunicationStatus.Success) throw new DeviceException(Map(result.Status));
+                foreach (var value in result.Characteristics)
+                    session.Characteristics[value] = session.Services.Count == 1 && result.Characteristics.Count == 1
+                        ? Cell.Main : $"bas-{value.AttributeHandle:X4}";
+            }
+            if (session.Characteristics.Count == 0) throw new DeviceException(Failure.Unsupported);
+            return session;
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static Failure Map(GattCommunicationStatus status) => status switch
+    {
+        GattCommunicationStatus.AccessDenied => Failure.AccessDenied,
+        GattCommunicationStatus.Unreachable => Failure.Disconnected,
+        GattCommunicationStatus.ProtocolError => Failure.InvalidReport,
+        _ => Failure.Unavailable
+    };
+
+    private static Cell? Decode(IBuffer? buffer, string part, DateTimeOffset now)
+    {
+        if (buffer?.Length != 1) return null;
+        using var reader = DataReader.FromBuffer(buffer);
+        return BatteryServiceCodec.Parse([reader.ReadByte()], part, now);
+    }
+
+    private sealed class Session(BluetoothLEDevice device, TimeProvider time) : IAsyncDisposable
+    {
+        public List<GattDeviceService> Services { get; } = [];
+        public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
+        private readonly List<GattCharacteristic> subscribed = [];
+        private Action<Observation>? callback;
+        private int disposed;
+        public bool HasSubscriptions => subscribed.Count > 0;
+
+        public void EnsureConnected()
+        {
+            if (device.ConnectionStatus != BluetoothConnectionStatus.Connected)
+                throw new DeviceException(Failure.Disconnected);
+        }
+
+        public async Task ListenAsync(GattCharacteristic characteristic, Action<Observation> update, CancellationToken ct)
+        {
+            callback = update;
+            characteristic.ValueChanged += OnValue;
+            subscribed.Add(characteristic);
+            var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
+                GattClientCharacteristicConfigurationDescriptorValue.Notify).AsTask(ct).ConfigureAwait(false);
+            if (status != GattCommunicationStatus.Success)
+            {
+                characteristic.ValueChanged -= OnValue;
+                subscribed.Remove(characteristic);
+            }
+        }
+
+        private void OnValue(GattCharacteristic sender, GattValueChangedEventArgs args)
+        {
+            if (Volatile.Read(ref disposed) != 0 || !Characteristics.TryGetValue(sender, out var part)) return;
+            try
+            {
+                EnsureConnected();
+                if (Decode(args.CharacteristicValue, part, time.GetUtcNow()) is { } value)
+                    callback?.Invoke(Observation.Report(value));
+            }
+            catch (Exception) { /* Ignore a late callback during radio teardown. */ }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            callback = null;
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            foreach (var characteristic in subscribed)
+            {
+                try
+                {
+                    characteristic.ValueChanged -= OnValue;
+                    if (device.ConnectionStatus == BluetoothConnectionStatus.Connected && !deadline.IsCancellationRequested)
+                        await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
+                            GattClientCharacteristicConfigurationDescriptorValue.None).AsTask(deadline.Token)
+                            .WaitAsync(deadline.Token).ConfigureAwait(false);
+                }
+                catch (Exception) { /* Link may be gone. Always close the local service handles. */ }
+            }
+            foreach (var service in Services) service.Dispose();
+            device.Dispose();
+        }
+    }
+}

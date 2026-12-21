@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../eng/Windows.props" />
+  <Import Project="../../eng/Tests.props" />
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PeriDock.Desktop/PeriDock.Desktop.csproj" />
+  </ItemGroup>
+</Project>

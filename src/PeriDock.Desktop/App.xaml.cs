@@ -1,0 +1,227 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using PeriDock.Application;
+using PeriDock.Application.Storage;
+using PeriDock.Core;
+using PeriDock.Desktop.Shell;
+using PeriDock.Desktop.ViewModels;
+using PeriDock.Windows;
+using PeriDock.Windows.Shell;
+
+namespace PeriDock.Desktop;
+
+public partial class App : System.Windows.Application
+{
+    private readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock");
+    private readonly PanelViewModel model = new();
+    private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer rescan = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    private SingleInstance? instance;
+    private LocalLog? log;
+    private WindowsPlatform platform = null!;
+    private DeviceMonitor monitor = null!;
+    private MainWindow? panel;
+    private SettingsWriter? writer;
+    private TrayService? tray;
+    private bool paused, sleeping, stopping;
+    private int refreshes, renderPending;
+    private DateTimeOffset nextScan;
+    private bool smoke;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        try
+        {
+            smoke = e.Args.Contains("--smoke");
+            if (!smoke)
+            {
+                instance = new SingleInstance();
+                bool exit = e.Args.Contains("--exit");
+                if (!instance.Owner || exit)
+                {
+                    if (!instance.Owner && (exit || !e.Args.Contains("--background"))) instance.Signal(exit);
+                    Shutdown();
+                    return;
+                }
+                instance.Listen(exitRequested => Dispatch(exitRequested ? "exit" : "open"));
+                log = new LocalLog(home);
+                log.Write(LogEvent.Startup);
+            }
+            platform = new WindowsPlatform(TimeProvider.System);
+            var store = new JsonSettings(home);
+            var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();
+            monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System);
+            if (!smoke && loaded.Status != LoadStatus.ReadOnly)
+            {
+                writer = new SettingsWriter(store);
+                writer.Failed += () => PostMessage("设置保存失败，当前修改仅在本次运行有效。");
+                monitor.SaveRequested += writer.Schedule;
+                if (loaded.Status is LoadStatus.Migrated or LoadStatus.Restored) writer.Schedule(loaded.Value);
+            }
+            monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
+            monitor.Changed += ScheduleRender;
+            model.Requested += Handle;
+            tray = new TrayService();
+            tray.Requested += Dispatch;
+            if (loaded.Status is LoadStatus.Restored or LoadStatus.Reset or LoadStatus.ReadOnly)
+                model.Message(loaded.Status == LoadStatus.ReadOnly ? "配置版本更高或无法访问，本次不会写入。"
+                    : "原始异常配置已保留，已从备份或默认值恢复。");
+            if (!e.Args.Contains("--background") && !smoke) Reveal();
+            if (smoke)
+            {
+                panel = new MainWindow(model);
+                _ = new System.Windows.Interop.WindowInteropHelper(panel).EnsureHandle();
+                _ = SmokeAsync();
+                return;
+            }
+
+            SystemEvents.PowerModeChanged += PowerChanged;
+            SystemEvents.SessionSwitch += SessionChanged;
+            platform.Discovery.Changed += DeviceChanged;
+            if (!platform.Discovery.StartWatching()) log?.Write(LogEvent.Watcher, Failure.Unavailable);
+            poll.Tick += (_, _) =>
+            {
+                if (sleeping || paused) return;
+                ScheduleRender();
+                if (DateTimeOffset.UtcNow >= nextScan && refreshes == 0) _ = RefreshAsync();
+            };
+            rescan.Tick += (_, _) =>
+            {
+                rescan.Stop();
+                if (!sleeping && !paused) _ = RefreshAsync();
+            };
+            poll.Start();
+            _ = RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            log?.Write(LogEvent.Startup, DeviceErrors.From(ex));
+            if (!smoke) MessageBox.Show("启动失败。请检查系统组件和本地配置权限。", "PeriDock");
+            Shutdown(1);
+        }
+    }
+
+    private async Task SmokeAsync()
+    {
+        int code = 0;
+        try
+        {
+            await monitor.RefreshAsync();
+            Render();
+            panel!.Measure(new Size(430, 570));
+            panel.Arrange(new Rect(0, 0, 430, 570));
+            panel.UpdateLayout();
+            if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None) code = 2;
+        }
+        catch (Exception ex) { code = ex.HResult == 0 ? 1 : ex.HResult; }
+        await StopAsync(code);
+    }
+
+    private void ScheduleRender()
+    {
+        if (Interlocked.Exchange(ref renderPending, 1) == 0)
+            Dispatcher.InvokeAsync(() =>
+            {
+                Interlocked.Exchange(ref renderPending, 0);
+                if (!stopping) Render();
+            }, DispatcherPriority.Background);
+    }
+
+    private void Render()
+    {
+        var cards = monitor.Snapshot();
+        model.Display(cards, DateTimeOffset.UtcNow, monitor.Settings.Sort == ListOrder.Custom);
+        tray?.Update(cards, paused || sleeping);
+        if (!smoke && !paused && !sleeping && tray is not null) monitor.ReviewReminders(tray);
+    }
+
+    private async Task RefreshAsync(bool force = false, string? id = null)
+    {
+        if (stopping || paused || sleeping) return;
+        refreshes++;
+        model.Working(true);
+        try
+        {
+            await monitor.RefreshAsync(force, id);
+            nextScan = DateTimeOffset.UtcNow.AddMinutes(1);
+            if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None)
+            {
+                string area = monitor.BluetoothError != Failure.None ? "蓝牙" : "USB";
+                model.Message($"{area} 枚举失败，其他通道仍可用。可稍后重试。");
+            }
+            else if (force) model.Message("已重新检查连接状态。");
+        }
+        catch (Exception ex)
+        {
+            log?.Write(LogEvent.Scan, DeviceErrors.From(ex));
+            model.Message("设备刷新失败，请稍后重试。");
+        }
+        finally
+        {
+            refreshes--;
+            model.Working(refreshes > 0);
+            if (!stopping) Render();
+        }
+    }
+
+    private void PostMessage(string text) => Dispatcher.InvokeAsync(() => { if (!stopping) model.Message(text); });
+    private void Dispatch(string action, string? id = null) => Dispatcher.InvokeAsync(() => Handle(action, id));
+    private void Reveal()
+    {
+        panel ??= new MainWindow(model);
+        panel.Reveal();
+    }
+
+    private void DeviceChanged() => Dispatcher.InvokeAsync(() =>
+    {
+        if (stopping || paused || sleeping) return;
+        rescan.Stop();
+        rescan.Start();
+    });
+
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode is PowerModes.Suspend or PowerModes.Resume) Dispatch(e.Mode == PowerModes.Suspend ? "sleep" : "wake");
+    }
+
+    private void SessionChanged(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason == SessionSwitchReason.SessionLock) Dispatch("sleep");
+        if (e.Reason == SessionSwitchReason.SessionUnlock) Dispatch("wake");
+    }
+
+    private async Task StopAsync(int code = 0)
+    {
+        if (stopping) return;
+        stopping = true;
+        poll.Stop();
+        rescan.Stop();
+        if (!smoke)
+        {
+            SystemEvents.PowerModeChanged -= PowerChanged;
+            SystemEvents.SessionSwitch -= SessionChanged;
+        }
+        platform.Discovery.Changed -= DeviceChanged;
+        monitor.Changed -= ScheduleRender;
+        tray?.Dispose();
+        if (panel is not null)
+        {
+            panel.AllowClose = true;
+            panel.Close();
+        }
+        await monitor.DisposeAsync();
+        if (writer != null) await writer.DisposeAsync();
+        log?.Write(LogEvent.Shutdown);
+        Shutdown(code);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        tray?.Dispose();
+        instance?.Dispose();
+        base.OnExit(e);
+    }
+}
