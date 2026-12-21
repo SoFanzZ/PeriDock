@@ -74,7 +74,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
         Failure.Busy => "接口被占用", Failure.Timeout => "暂未响应",
         Failure.Disconnected => "未连接", Failure.InvalidReport => "读数异常",
         Failure.Pending => "读数待确认", Failure.Unavailable => "等待更新",
-        Failure.PreviewDisabled => "试验协议", Failure.SystemError => "系统读取失败", _ => "未知"
+        Failure.Cached => "等系统更新", Failure.PreviewDisabled => "试验协议", Failure.SystemError => "系统读取失败", _ => "未知"
     };
 
     public static string SourceName(Origin source) => source switch
@@ -128,6 +128,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string Explanation => Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
         card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
         {
+            Failure.Cached => "设备已连接，Windows 返回的数值仍与离线缓存相同。等待系统更新，暂不参与最低电量和提醒。",
             Failure.PreviewDisabled => "此协议仅通过报文回放。请先核对型号与连接方式，启用后只查询状态。拔出、锁屏或暂停全部监控后需重新启用。",
             Failure.AccessDenied => "请检查蓝牙授权和设备访问权限。其他设备仍会更新。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",

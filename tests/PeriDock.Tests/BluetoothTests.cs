@@ -11,6 +11,7 @@ public sealed class BluetoothTests
     private sealed class BatteryService(Clock time) : IBatteryService, IFirmwareReader
     {
         public int Reads, Watches, Details;
+        public int Level { get; set; } = 61;
         public Task<string?> ReadFirmwareAsync(Endpoint endpoint, CancellationToken cancellationToken)
         {
             Details++;
@@ -21,7 +22,7 @@ public sealed class BluetoothTests
         public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
         {
             Reads++;
-            return Task.FromResult(Failure == Failure.None ? Observation.Report(time.Cell(61, source: Origin.Gatt)) :
+            return Task.FromResult(Failure == Failure.None ? Observation.Report(time.Cell(Level, source: Origin.Gatt)) :
                 Observation.Fault(Failure, LinkState.Online));
         }
         public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update,
@@ -116,6 +117,122 @@ public sealed class BluetoothTests
         Assert.Equal(1, battery.Reads);
         Assert.Equal(1, battery.Watches);
         Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task ReconnectingAtTheOfflineValueMustWaitForANewWindowsReport()
+    {
+        var offline = new Endpoint(new("radio", LinkKind.Bluetooth), "模拟耳机", DeviceKind.Headset,
+            LinkState.Offline, SystemPercent: 60);
+        var inventory = new Inventory(offline);
+        var adapter = new BluetoothAdapter(time);
+        await using var monitor = new DeviceMonitor(inventory, [adapter], new(), time);
+        await monitor.RefreshAsync();
+        var online = offline with { Connection = LinkState.Online };
+        inventory.Items = [online];
+        time.Advance();
+        await monitor.RefreshAsync();
+        var previous = Assert.Single(monitor.Snapshot());
+        Assert.Equal(LinkState.Online, previous.Active.State);
+        Assert.Equal(Failure.Cached, previous.Active.Error);
+        Assert.Null(previous.Percent);
+        Assert.Null(previous.Active.LastSuccess);
+        Assert.Equal(60, Assert.Single(previous.Active.Last).Value.Percent);
+        Assert.Null(DeviceLayout.TrayCard(monitor.Snapshot()));
+        await monitor.RefreshAsync(true);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        inventory.Items = [online with { SystemPercent = 100 }];
+        time.Advance();
+        await monitor.RefreshAsync();
+        var refreshed = Assert.Single(monitor.Snapshot());
+        Assert.Equal(100, refreshed.Percent);
+        Assert.Equal(time.GetUtcNow(), refreshed.Active.LastSuccess);
+        Assert.Null(Assert.Single(refreshed.Active.Current).Value.SampledAt);
+        inventory.Items = [online];
+        time.Advance();
+        await monitor.RefreshAsync();
+        Assert.Equal(60, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task ARemovalEventAndRestartCannotLendAnOldWindowsPropertyToANewSession()
+    {
+        var ep = new Endpoint(new("peer", LinkKind.Bluetooth), "同款", DeviceKind.Headset, LinkState.Online, SystemPercent: 15);
+        var inventory = new Inventory(ep);
+        Preferences saved;
+        var previous = time.GetUtcNow();
+        await using (var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time)], new(), time))
+        {
+            await monitor.RefreshAsync();
+            Assert.Equal(15, Assert.Single(monitor.Snapshot()).Percent);
+            inventory.Remove(new DeviceRemoval(ep.BusId));
+            time.Advance();
+            await monitor.RefreshAsync(true);
+            Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+            saved = monitor.Settings;
+        }
+        time.Advance();
+        var restart = new Inventory(ep);
+        await using var resumed = new DeviceMonitor(restart, [new BluetoothAdapter(time)], saved, time);
+        await resumed.RefreshAsync();
+        var cached = Assert.Single(resumed.Snapshot());
+        Assert.Equal(previous, cached.Active.LastSuccess);
+        Assert.Equal(Failure.Cached, cached.Active.Error);
+        Assert.Null(cached.Percent);
+        restart.Items = [ep with { SystemPercent = 0 }];
+        await resumed.RefreshAsync();
+        Assert.Equal(0, Assert.Single(resumed.Snapshot()).Percent);
+        Assert.Empty(resumed.Settings.OfflineLevels);
+    }
+
+    [Fact]
+    public async Task BleConfirmsAnUnchangedZeroOnlyWhileOnline()
+    {
+        var ep = new Endpoint(new("keyboard", LinkKind.BluetoothLE), "模拟键盘", DeviceKind.Keyboard,
+            LinkState.Offline, SystemPercent: 0);
+        var inventory = new Inventory(ep);
+        var service = new BatteryService(time) { Level = 0 };
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, service)], new(), time);
+        int saves = 0;
+        monitor.SaveRequested += _ => saves++;
+        await monitor.RefreshAsync();
+        await monitor.RefreshAsync(true);
+        Assert.Equal(1, saves);
+        Assert.Equal(0, service.Reads);
+        Assert.Equal(0, service.Watches);
+        inventory.Items = [ep with { Connection = LinkState.Online }];
+        await monitor.RefreshAsync();
+        var cell = Assert.Single(Assert.Single(monitor.Snapshot()).Active.Current);
+        Assert.Equal(0, cell.Value.Percent);
+        Assert.Equal(Origin.Gatt, cell.Value.Source);
+        Assert.Equal(1, service.Reads);
+        Assert.Equal(1, service.Watches);
+        Assert.Empty(monitor.Settings.OfflineLevels);
+    }
+
+    [Fact]
+    public async Task AnOfflineChangeDoesNotReplaceTheLastReadingOrBlockAnActualLevelTransition()
+    {
+        var ep = new Endpoint(new("bt", LinkKind.Bluetooth), "模拟设备", DeviceKind.Other, LinkState.Online, SystemPercent: 58);
+        var inventory = new Inventory(ep);
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time)], new(), time);
+        await monitor.RefreshAsync();
+        var first = Assert.Single(monitor.Snapshot()).Active.LastSuccess;
+        time.Advance();
+        inventory.Items = [ep with { Connection = LinkState.Offline, SystemPercent = 12 }];
+        await monitor.RefreshAsync();
+        time.Advance();
+        inventory.Items = [ep with { SystemPercent = 12 }];
+        await monitor.RefreshAsync();
+        var cached = Assert.Single(monitor.Snapshot());
+        Assert.Null(cached.Percent);
+        Assert.Equal(first, cached.Active.LastSuccess);
+        Assert.Equal(58, Assert.Single(cached.Active.Last).Value.Percent);
+        time.Advance();
+        inventory.Items = [ep];
+        await monitor.RefreshAsync();
+        Assert.Equal(time.GetUtcNow(), Assert.Single(monitor.Snapshot()).Active.LastSuccess);
+        Assert.Empty(monitor.Settings.OfflineLevels);
     }
 
     [Fact]

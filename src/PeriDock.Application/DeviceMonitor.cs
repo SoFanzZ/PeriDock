@@ -166,7 +166,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                         route.Session.Registration = null;
                     route.Session.Running = true;
                     route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
-                    bool fresh = requested || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
+                    bool fresh = requested || MatchesOfflineCache(route.Device) || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
                         route.Samples.Last.Any(c => c.Value.Source == Origin.Gatt);
                     var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh);
                     Track(job);
@@ -215,6 +215,23 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         if (changed) Changed?.Invoke();
     }
 
+    // A connected Windows endpoint can expose its offline level for a while before the property changes.
+    private int? OfflineLevel(Endpoint device) => device.IsBluetooth &&
+        preferences.OfflineLevels.TryGetValue(device.Id, out int cached) ? cached : null;
+
+    private bool MatchesOfflineCache(Endpoint device) =>
+        device.SystemPercent.HasValue && OfflineLevel(device) == device.SystemPercent;
+
+    private void RememberOffline(Route route)
+    {
+        if (!route.Device.IsBluetooth || route.Device.SystemPercent is not (>= 0 and <= 100)) return;
+        int level = route.Device.SystemPercent.Value;
+        route.Samples.RememberCache(level, time.GetUtcNow());
+        if (MatchesOfflineCache(route.Device)) return;
+        preferences.OfflineLevels[route.Device.Id] = level;
+        Save();
+    }
+
     private void Reconcile(ScanResult scan)
     {
         var seen = new HashSet<string>();
@@ -240,7 +257,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []);
                 if (replaced) route.PreviewEnabled = false;
                 if (replaced || previous.Connection != device.Connection)
-                    Invalidate(route, device.Connection, Failure.Unavailable);
+                    Invalidate(route, device.Connection, Failure.Unavailable, rememberPrevious: device.SystemPercent == null);
                 if (previous.SystemPercent != device.SystemPercent || previous.DiscoveryError != device.DiscoveryError)
                 {
                     // A completed property read may still refer to an older discovery snapshot.
@@ -254,7 +271,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             route.LastSeen = time.GetTimestamp();
             if (device.IsBluetooth && device.Connection != LinkState.Online)
             {
-                if (device.SystemPercent is int cached) route.Samples.RememberCache(cached, time.GetUtcNow());
+                RememberOffline(route);
                 route.Samples.Invalidate(device.Connection,
                     device.Connection == LinkState.Offline ? Failure.Disconnected : Failure.Unavailable);
             }
@@ -353,9 +370,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 rebound = true;
             }
         }
-        bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent);
+        bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent, OfflineLevel(route.Device));
+        if (stored && route.Device.IsBluetooth) preferences.OfflineLevels.Remove(route.Device.Id);
         var error = route.Samples.View(route.Device, false, now).Error;
-        route.Failures = error == Failure.None ? 0 : Math.Min(route.Failures + 1, 10);
+        route.Failures = error is Failure.None or Failure.Cached ? 0 : Math.Min(route.Failures + 1, 10);
         SetDue(route, error);
         if (stored || rebound)
         {
@@ -371,8 +389,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.Poll = new(time, span);
     }
 
-    private Task Invalidate(Route route, LinkState state, Failure reason)
+    private Task Invalidate(Route route, LinkState state, Failure reason, bool rememberPrevious = true)
     {
+        if (state == LinkState.Offline && rememberPrevious) RememberOffline(route);
         var previous = route.Session;
         route.Session = new Session();
         route.Failures = 0;

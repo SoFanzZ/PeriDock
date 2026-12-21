@@ -52,11 +52,13 @@ public sealed class Telemetry
     public void RememberCache(int percent, DateTimeOffset readAt)
     {
         // An offline property has no measurement timestamp. Only display it as an unverified cache.
-        if (percent is >= 0 and <= 100 && accepted.Count == 0)
+        if (percent is >= 0 and <= 100 && (accepted.Count == 0 || (accepted.Count == 1 &&
+            accepted.GetValueOrDefault(Cell.Main) is { EvidenceAt: null, Value.Source: Origin.Windows } previous &&
+            previous.Value.Percent != percent)))
             accepted[Cell.Main] = new(new(Cell.Main, percent, null, Origin.Windows, readAt, null), null);
     }
 
-    public bool Apply(Observation report, DateTimeOffset now, int? systemPercent = null)
+    public bool Apply(Observation report, DateTimeOffset now, int? systemPercent = null, int? offlineLevel = null)
     {
         if (report.Error != Failure.None || report.State != LinkState.Online)
         {
@@ -67,6 +69,14 @@ public sealed class Telemetry
             accepted.Count + report.Cells.Count(c => !accepted.ContainsKey(c.Part)) > Observation.MaxParts)
         {
             Invalidate(report.State, Failure.InvalidReport);
+            return false;
+        }
+
+        if (offlineLevel.HasValue && report.Cells is [{ Source: Origin.Windows, Percent: int value }] &&
+            value == offlineLevel)
+        {
+            RememberCache(value, now);
+            Invalidate(LinkState.Online, Failure.Cached);
             return false;
         }
 
@@ -105,7 +115,8 @@ public sealed class Telemetry
             }
             pendingZeros.Remove(cell.Part);
             live.Add(cell.Part);
-            if (cell.SampledAt is null && last?.Value.Source == cell.Source &&
+            bool switched = cell.Source == Origin.Windows && offlineLevel.HasValue && cell.Percent != offlineLevel;
+            if (!switched && cell.SampledAt is null && last?.Value.Source == cell.Source &&
                 cell.Percent == last.Value.Percent && cell.Tier == last.Value.Tier && cell.Volts == last.Value.Volts &&
                 cell.Charge == last.Value.Charge && cell.Power == last.Value.Power && last.EvidenceAt is { } firstSeen)
             {

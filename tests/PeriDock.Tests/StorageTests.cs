@@ -16,11 +16,13 @@ public sealed class StorageTests : IDisposable
         var settings = new Preferences();
         var cell = clock.Cell(52, source: Core.Origin.Gatt);
         settings.Last["channel"] = [new(cell, clock.GetUtcNow(), 87)];
+        settings.OfflineLevels["test-earbuds"] = 0;
         store.Save(settings);
         var restored = store.Load();
         Assert.Equal(LoadStatus.Loaded, restored.Status);
         var sample = Assert.Single(restored.Value.Last["channel"]);
         Assert.Equal(87, sample.SupersededWindowsPercent);
+        Assert.Equal(0, restored.Value.OfflineLevels["test-earbuds"]);
         Assert.Equal(cell, sample.Value);
         settings.Last["channel"] = [sample with { SupersededWindowsPercent = 101 }];
         Assert.Throws<InvalidDataException>(() => store.Save(settings));
@@ -64,6 +66,7 @@ public sealed class StorageTests : IDisposable
     [InlineData("""{"schema":2,"devices":{"dev":{"paused":true,"paused":false}}}""")]
     [InlineData("""{"schema":2,"devices":null}""")]
     [InlineData("""{"schema":2,"last":{"dev":[null]}}""")]
+    [InlineData("""{"schema":2,"offlineLevels":{"dev":101}}""")]
     [InlineData("""{"schema":2,"devices":{"dev":{"low":0}}}""")]
     [InlineData("""{"schema":2,"groups":{"dev":null}}""")]
     public void DamagedFilesAreKept(string broken)

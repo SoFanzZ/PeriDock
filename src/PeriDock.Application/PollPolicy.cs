@@ -19,7 +19,7 @@ public static class PollPolicy
         if (error == Failure.Unsupported) return TimeSpan.MaxValue;
         if (error == Failure.Pending) return TimeSpan.FromSeconds(30);
         var normal = device.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(15) : TimeSpan.FromMinutes(3);
-        if (error == Failure.None) return subscribed && normal.TotalMinutes < 8 ? TimeSpan.FromMinutes(8) : normal;
+        if (error is Failure.None or Failure.Cached) return subscribed && normal.TotalMinutes < 8 ? TimeSpan.FromMinutes(8) : normal;
         // A receiver can stay plugged in as its mouse sleeps. Recheck the link but never force a BLE connection.
         if (device.Link == LinkKind.Receiver && error == Failure.Disconnected)
             return TimeSpan.FromMinutes(Math.Min(15, 3 * (1 << Math.Clamp(failures - 1, 0, 3))));

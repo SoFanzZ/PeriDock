@@ -86,6 +86,26 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public void AReconnectedBluetoothPeerCanBeOnlineWithoutACurrentLevel()
+    {
+        var card = Fixture().Single(x => x.Device.Kind == DeviceKind.Headset);
+        var samples = new Telemetry();
+        samples.RememberCache(60, Now);
+        var at = Now.AddMinutes(1);
+        var report = Observation.Report(new Cell(Cell.Main, 60, null, Origin.Windows, at, null));
+        Assert.False(samples.Apply(report, at, systemPercent: 60, offlineLevel: 60));
+        var view = samples.View(card.Device, false, at);
+        var row = new DeviceRow(card with { Active = view, Channels = [view] }, at);
+        Assert.True(row.Online);
+        Assert.Equal("--", row.Value);
+        Assert.False(row.ShowProgress);
+        Assert.Equal("等系统更新", row.Status);
+        Assert.Contains("系统缓存 60%", row.Detail);
+        Assert.Equal("暂无记录", row.LastSuccess);
+        Assert.Contains("暂不参与", row.Explanation);
+    }
+
+    [Fact]
     public void RoutinePollsRefreshCellsWithoutReplacingTheListOrLosingDraftEdits()
     {
         var vm = new PanelViewModel();

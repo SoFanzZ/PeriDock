@@ -20,6 +20,7 @@ public sealed record Preferences
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];
     public Dictionary<string, string> Bindings { get; init; } = [];
+    public Dictionary<string, int> OfflineLevels { get; init; } = [];
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
@@ -28,7 +29,8 @@ public sealed record Preferences
 
     public Preferences Copy() => this with
     {
-        Devices = new(Devices), Groups = new(Groups), Bindings = new(Bindings), Alerts = new(Alerts), Last = new(Last)
+        Devices = new(Devices), Groups = new(Groups), Bindings = new(Bindings), OfflineLevels = new(OfflineLevels),
+        Alerts = new(Alerts), Last = new(Last)
     };
 }
 
