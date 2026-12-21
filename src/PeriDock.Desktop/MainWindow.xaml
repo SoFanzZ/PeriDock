@@ -7,7 +7,7 @@
     ShowInTaskbar="False" WindowStartupLocation="Manual" FontFamily="Microsoft YaHei UI, Segoe UI"
     FontSize="13" Foreground="{StaticResource Ink}" UseLayoutRounding="True"
     TextOptions.TextFormattingMode="Display" SnapsToDevicePixels="True"
-    KeyDown="OnKeyDown" Closing="OnClosing" Deactivated="OnDeactivated">
+    KeyboardNavigation.TabNavigation="Cycle" KeyDown="OnKeyDown" Closing="OnClosing" Deactivated="OnDeactivated">
   <Border Margin="10" CornerRadius="18" Background="#F5F8FA" BorderThickness="1" BorderBrush="#CDDCE2">
     <Border.Effect>
       <DropShadowEffect Color="#102E45" BlurRadius="14" ShadowDepth="2" Opacity="0.2"/>
@@ -36,44 +36,61 @@
                   Visibility="{Binding MonitoringPaused,Converter={StaticResource Show}}"/>
             </StackPanel>
           </Button>
-          <Button Command="{Binding Do}" CommandParameter="refresh" IsEnabled="{Binding CanRefresh}" ToolTip="刷新设备 (F5)" AutomationProperties.Name="刷新" Padding="8">
+          <Button Command="{Binding Do}" CommandParameter="refresh" IsEnabled="{Binding CanRefresh}" ToolTip="刷新设备 (F5)"
+              AutomationProperties.Name="刷新" AutomationProperties.AcceleratorKey="F5" Padding="8">
             <TextBlock Style="{StaticResource Symbol}" Text="&#xE72C;" Foreground="{StaticResource Teal}"/>
           </Button>
-          <Button Command="{Binding Do}" CommandParameter="hide" ToolTip="收起到托盘 (Esc)" AutomationProperties.Name="收起面板" Padding="8">
+          <Button Command="{Binding Do}" CommandParameter="hide" ToolTip="收起到托盘" AutomationProperties.Name="收起面板" Padding="8">
             <TextBlock Style="{StaticResource Symbol}" Text="&#xE711;" Foreground="{StaticResource Secondary}"/>
           </Button>
         </StackPanel>
       </Grid>
-      <Border Grid.Row="1" Visibility="{Binding HasNotice,Converter={StaticResource Show}}" Margin="18,5,18,5"
-          Background="#FFF1D9" CornerRadius="8" Padding="10,7">
-        <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="12" Foreground="#844510"/>
+      <Border Grid.Row="1" Visibility="{Binding HasNotice,Converter={StaticResource Show}}" Margin="16,5"
+          Background="#E7EFF6" CornerRadius="9" Padding="10,4,4,4">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Command="{Binding DismissNotice}" Padding="6" MinHeight="26" Margin="6,0,0,0"
+              ToolTip="关闭此提示" AutomationProperties.Name="关闭此提示">
+            <TextBlock Style="{StaticResource Symbol}" FontSize="11" Text="&#xE711;"/>
+          </Button>
+          <TextBlock DockPanel.Dock="Left" Style="{StaticResource Symbol}" FontSize="14" Text="&#xE946;" Margin="0,0,8,0" Foreground="#315679"/>
+          <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="12" Foreground="#254562"
+              AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
       </Border>
       <Grid Grid.Row="2" Visibility="{Binding Home,Converter={StaticResource Show}}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid Margin="20,12,16,16">
-          <StackPanel>
-            <TextBlock Text="{Binding Heading}" FontWeight="Bold" FontSize="23"/>
-            <TextBlock Text="{Binding Summary}" Foreground="{StaticResource Secondary}" Margin="0,5,0,0" FontSize="12"/>
-          </StackPanel>
-          <Button HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding Do}" CommandParameter="sort"
-              Background="White" BorderBrush="{StaticResource Rule}" Padding="9,6" ToolTip="切换电量与自定义顺序">
+        <Grid Margin="20,10,16,14">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBlock Text="{Binding Heading}" FontWeight="Bold" FontSize="22"/>
+          <Button Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,4,0"
+              Padding="8,3" MinHeight="25" Command="{Binding OpenLowest}" Background="{Binding Lowest.StatusFill}"
+              Visibility="{Binding HasLowest,Converter={StaticResource Show}}" ToolTip="{Binding LowestHint}"
+              AutomationProperties.Name="{Binding LowestHint}">
+            <TextBlock Text="{Binding Lowest.Value,StringFormat=最低 {0}}" Foreground="{Binding Lowest.StatusColor}"
+                FontSize="12" FontWeight="SemiBold"/>
+          </Button>
+          <Button Grid.Column="2" Command="{Binding Do}" CommandParameter="sort" AutomationProperties.Name="{Binding SortLabel}"
+              Background="White" BorderBrush="{StaticResource Rule}" Padding="8,5" ToolTip="切换电量与自定义顺序">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Symbol}" Text="&#xE8CB;" FontSize="13" Margin="0,0,6,0"/>
               <TextBlock Text="{Binding SortLabel}" FontSize="12"/>
             </StackPanel>
           </Button>
+          <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Summary}" Foreground="{StaticResource Secondary}"
+              Margin="0,5,0,0" FontSize="12"/>
         </Grid>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-            Padding="16,0,16,0" CanContentScroll="False">
+            Padding="16,0,16,0" CanContentScroll="False" IsTabStop="False">
           <ItemsControl ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Background="White"
+                <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Style="{StaticResource DeviceTile}"
                     BorderBrush="{StaticResource Rule}" Margin="0,0,0,8" Padding="13,10"
                     Command="{Binding DataContext.SelectDevice,RelativeSource={RelativeSource AncestorType=Window}}"
-                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}">
+                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Detail}">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="51"/><ColumnDefinition/><ColumnDefinition Width="72"/></Grid.ColumnDefinitions>
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Width="40">
@@ -87,7 +104,7 @@
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="已隐藏" Margin="5,0,0,0" FontSize="10"
                             Visibility="{Binding Hidden,Converter={StaticResource Show}}" Foreground="{StaticResource Secondary}"/>
-                        <TextBlock DockPanel.Dock="Right" Text="&#xE718;" Margin="5,0" FontSize="12" Style="{StaticResource Symbol}"
+                        <TextBlock DockPanel.Dock="Right" Text="&#xE718;" Margin="5,0" FontSize="12" Style="{StaticResource Symbol}" ToolTip="已固定到托盘"
                             Visibility="{Binding Pinned,Converter={StaticResource Show}}" Foreground="{StaticResource Teal}"/>
                         <TextBlock Text="{Binding Title}" ToolTip="{Binding SystemName}" FontSize="14" FontWeight="SemiBold"/>
                       </DockPanel>
@@ -96,9 +113,10 @@
                           Visibility="{Binding ShowProgress,Converter={StaticResource Show}}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="21" FontWeight="SemiBold"
-                          HorizontalAlignment="Right" Foreground="{Binding ValueColor}"/>
-                      <TextBlock Text="{Binding Status}" FontSize="11" HorizontalAlignment="Right" Foreground="{Binding StatusColor}"/>
+                      <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="22" FontWeight="SemiBold"
+                          HorizontalAlignment="Right" Foreground="{Binding ValueColor}" ToolTip="{Binding Value}"/>
+                      <TextBlock Text="{Binding Status}" FontSize="11.5" HorizontalAlignment="Right" Foreground="{Binding StatusColor}"
+                          ToolTip="{Binding Explanation}"/>
                       <TextBlock Text="{Binding CompactCharge}" FontSize="10.5" HorizontalAlignment="Right"
                           Visibility="{Binding ShowCharge,Converter={StaticResource Show}}" Foreground="{StaticResource Secondary}"/>
                     </StackPanel>
@@ -108,20 +126,35 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
-        <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="15" Visibility="{Binding Empty,Converter={StaticResource Show}}">
-          <TextBlock Text="{Binding EmptyTitle}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-          <TextBlock Text="{Binding EmptyHint}" Margin="0,8,0,18" Foreground="{StaticResource Secondary}" HorizontalAlignment="Center"/>
-          <Button Content="{Binding EmptyAction}" HorizontalAlignment="Center" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="{Binding EmptyCommand}"/>
-        </StackPanel>
-        <TextBlock Grid.Row="1" Text="正在检查设备连接…" Visibility="{Binding Starting,Converter={StaticResource Show}}"
-            Foreground="{StaticResource Secondary}" HorizontalAlignment="Center"/>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsTabStop="False"
+            Visibility="{Binding ShowPlaceholder,Converter={StaticResource Show}}">
+          <StackPanel VerticalAlignment="Center" Margin="12">
+            <Canvas Width="96" Height="54" Margin="0,0,0,12" HorizontalAlignment="Center" IsHitTestVisible="False">
+              <Ellipse Width="94" Height="50" Fill="#DFF2EC" Canvas.Top="3"/>
+              <Path Stroke="{StaticResource Teal}" Fill="White" StrokeThickness="2"
+                  Data="M9,22 Q9,18 13,18 H60 Q64,18 64,22 V40 Q64,44 60,44 H13 Q9,44 9,40 Z
+                        M71,23 C71,9 90,9 90,23 V32 C90,46 71,46 71,32 Z"/>
+              <Path Stroke="{StaticResource Teal}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M17,25 H20 M26,25 H29 M35,25 H38 M44,25 H47 M53,25 H56
+                        M17,31 H20 M26,31 H29 M35,31 H38 M44,31 H47 M53,31 H56 M26,37 H47 M80,18 V23"/>
+            </Canvas>
+            <StackPanel Visibility="{Binding Empty,Converter={StaticResource Show}}">
+              <TextBlock Text="{Binding EmptyTitle}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+              <TextBlock Text="{Binding EmptyHint}" Margin="0,6,0,16" Style="{StaticResource Body}" TextAlignment="Center"/>
+              <Button Content="{Binding EmptyAction}" HorizontalAlignment="Center" Style="{StaticResource Quiet}"
+                  Command="{Binding Do}" CommandParameter="{Binding EmptyCommand}"/>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
         <Border Grid.Row="2" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="13,9" Margin="0,6,0,0">
           <Grid>
-            <Button HorizontalAlignment="Left" Command="{Binding Do}" CommandParameter="manage" Foreground="{StaticResource Teal}">
+            <Button HorizontalAlignment="Left" Command="{Binding Do}" CommandParameter="manage" Foreground="{StaticResource Teal}"
+                AutomationProperties.Name="{Binding ManageLabel}" AutomationProperties.AcceleratorKey="Ctrl+M" ToolTip="切换设备管理 (Ctrl+M)">
               <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE772;"/>
                 <TextBlock Text="{Binding ManageLabel}" Margin="8,0,0,0" FontWeight="SemiBold"/></StackPanel>
             </Button>
-            <Button HorizontalAlignment="Right" Command="{Binding Do}" CommandParameter="settings">
+            <Button HorizontalAlignment="Right" Command="{Binding Do}" CommandParameter="settings" ToolTip="打开设置 (Ctrl+,)"
+                AutomationProperties.Name="设置" AutomationProperties.AcceleratorKey="Ctrl+,">
               <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE713;"/>
                 <TextBlock Text="设置" Margin="8,0,0,0"/></StackPanel>
             </Button>

@@ -28,6 +28,8 @@ public sealed class DeviceRow : INotifyPropertyChanged
         now = at;
         minimum = card.Active.Current.MinBy(x => x.Value.Percent ?? 101);
         Previous = card.Active.Last.MaxBy(x => x.EvidenceAt);
+        IsLow = card.IsLow;
+        IsCritical = card.IsCritical;
         PropertyChanged?.Invoke(this, AllProperties);
     }
 
@@ -35,7 +37,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string Id => card.Id;
     public string Title => card.Title;
     public string SystemName => card.Device.Name;
-    public int? Percent => card.Percent;
+    public int? Percent => minimum?.Value.Percent;
     public bool ShowProgress => Percent != null;
     public int BarValue => Percent ?? 0;
     public bool Hidden => card.Options.Hidden;
@@ -49,7 +51,8 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool ShowCharge => Current != null && Current.Charge != ChargeState.Charging;
     public string CompactCharge => Current?.Charge == ChargeState.Unknown ? "充电未知" : Charge;
     public bool Online => !Paused && card.Active.State == LinkState.Online;
-    public bool IsLow => card.IsLow;
+    public bool IsLow { get; private set; }
+    private bool IsCritical { get; set; }
     public bool Combined => card.CanSplit;
     public bool HasReleasedChannel => card.Channels.Any(c => c.BusReleased);
     public IEnumerable<ReleasedInterface> ReleasedInterfaces => card.Channels.Where(c => c.BusReleased)
@@ -115,15 +118,18 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string Status => !card.Options.Paused && card.Active.BusReleased ? "已让出接口" : Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
         !Online ? "状态未知" : Current?.Charge == ChargeState.Charging ? "充电中" :
-        card.IsCritical ? "电量紧急" : card.IsLow ? "电量偏低" : "已连接";
+        IsCritical ? "电量紧急" : IsLow ? "电量偏低" : "已连接";
 
-    public string StatusColor => Paused || !Online ? "#637288" : card.IsCritical ? "#C53843" :
-        card.IsLow ? "#AD5708" : "#007B66";
-    public string StatusFill => Paused || !Online ? "#EBEEF3" : card.IsCritical ? "#FFEBEC" :
-        card.IsLow ? "#FEF1DB" : "#DAF5EC";
+    public string StatusColor => !Online || Current is null ? "#586B80" : IsCritical ? "#AF2636" :
+        IsLow ? "#984707" : "#006C59";
+    public string StatusFill => !Online || Current is null ? "#EBEEF3" : IsCritical ? "#FFEBEC" :
+        IsLow ? "#FEF1DB" : "#DAF5EC";
 
-    public string ValueColor => Current is null ? "#738397" : card.IsCritical ? "#C53843" :
-        card.IsLow ? "#BB5800" : "#00775F";
+    public string ValueColor => Current is null ? "#63768D" : IsCritical ? "#C53843" :
+        IsLow ? "#AF5100" : "#00775F";
+
+    public string AccessibleName => $"{Title}，{Kind}，{Link}，{(Current == null ? "暂无有效电量" : Value)}，{Status}" +
+        (ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定到托盘" : "") + (Hidden ? "，已隐藏" : "");
 
     public string Detail => Current is { } cell
         ? $"{Link}  ·  {SourceName(cell.Source)}  ·  {Age(minimum?.EvidenceAt)}"

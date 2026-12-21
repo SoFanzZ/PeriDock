@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows;
 using Microsoft.Win32;
 using PeriDock.Application;
 using PeriDock.Application.Storage;
@@ -31,6 +32,18 @@ public partial class App
             historyWriter.Failed += () => PostMessage("历史文件操作失败，请检查本机目录权限。");
         }
         historyWriter.Publish(snapshot);
+    }
+
+    private bool ConfirmHistoryChange(bool clear)
+    {
+        if (writer == null) return true; // ConfigureHistory restores read-only controls.
+        string question = clear ? "关闭后会清空所有设备的本机电量历史。确定关闭吗？"
+            : "只保留最近 24 小时会清理更早的电量记录。确定缩短保留时间吗？";
+        if (panel != null && MessageBox.Show(panel, question, "电量历史",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+            return true;
+        model.SetHistory(history, model.HistoryEnabled, monitor.Settings.HistoryDays);
+        return false;
     }
 
     private void ConfigureHistory(bool enabled, int days)

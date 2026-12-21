@@ -1,0 +1,53 @@
+# 预览版制作与发布
+
+目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。开发分支可以生成未签名预览文件。正式发布前需单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
+
+## 制作预览文件
+
+在 Windows x64 的 PowerShell 7 中执行，安装 .NET 10 SDK。先提交代码并使用干净工作树，核对 `Directory.Build.props` 的版本与 `docs/preview.md` 首行。以下过程不运行桌面程序或安装包。
+
+```powershell
+dotnet restore PeriDock.slnx -r win-x64
+dotnet build PeriDock.slnx -c Release --no-restore
+./eng/Publish-Portable.ps1 -NoRestore
+./eng/Publish-Portable.ps1 -NoRestore -FrameworkDependent
+./eng/Publish-Installer.ps1
+./eng/New-ReleaseDraft.ps1
+```
+
+在本地已有 [NSIS 3.13 原版便携 ZIP](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/) 时，可将安装包构建命令改为 `./eng/Publish-Installer.ps1 -CompilerArchive 'D:\cache\nsis-3.13.zip'`。脚本先核对固定的 SHA-256，再提取并调用编译器。更换编译器前应复核官方归档、许可和校验值。普通应用用户无需安装 NSIS。
+
+输出目录为 `artifacts/distribution`。只取目标版本前缀匹配的一组文件，保留其他历史包作为独立证据。
+
+| 文件名后缀 | 用途 |
+| --- | --- |
+| `-setup.exe` | 当前用户安装包。输入为同次构建的自包含 ZIP |
+| `-self-contained.zip` | 包含运行时的完整便携版，作为双系统同包验收基准 |
+| `-desktop-runtime.zip` | 依赖外部 .NET 10 Desktop Runtime x64 的便携版 |
+| `.sha256` 和 `-SHA256SUMS.txt` | 各包对应的校验文件与三包汇总 |
+| `-guide.html` | 自包含 ZIP 内离线手册的副本 |
+| `-release.md` | 本次预览版说明和实际文件散列，可用于撰写 GitHub Release 草稿 |
+
+每次重新构建都需重新生成安装包、清单和说明，记录提交号以及实际下载文件的散列。备份旧文件后再重做同一版本，避免覆盖已有的实机验收依据。安装包的版本资源会记录输入 ZIP 的散列。散列相符仅能检查文件一致性，不能代替代码签名或实机验证。
+
+## 安装程序维护
+
+- 应用安装于 `%LOCALAPPDATA%\Programs\PeriDock\app`。开始菜单指向这一固定路径，数据目录仍为 `%LOCALAPPDATA%\PeriDock`。便携版和安装版共用设置，迁移时需手动转移登录启动项。
+- 版本 `A.B.C-preview.N` 排序为 `A.B.C.N`，正式版使用保留值 65535。新向导拒绝直接覆盖为更低版本。升级的旧文件与新文件分开存放，文件切换失败时尝试恢复旧目录。
+- 安装中断、掉电或杀毒软件占用可能留下 `incoming` 或 `previous`。出现冲突先关闭所有相关程序并备份三个目录及个人设置。若 `app` 缺失而 `previous` 完整，应先核对旧版来源、卸载记录和版本，再恢复旧目录。不要混合两套运行时。无法核实时保留原状并记录故障。
+- 新版按自身清单清理旧目录，用户文件及新版已移除的旧组件可能留下。核对后将残余目录移出安装路径保存。卸载不清空数据目录。
+
+## 恢复测试后
+
+本轮测试已暂停。以下命令仅供后续恢复验证时使用。Windows 工作流在推送主分支或创建拉取请求时运行常规测试。手动运行时还会在两项现有作业成功后复用归档，生成独立预览附件，仅保留 14 天。该工作流没有发布权限。
+
+```powershell
+dotnet test PeriDock.slnx -c Release --no-build
+./eng/Test-PackageChecks.ps1
+./eng/Test-PreviewAssets.ps1
+```
+
+1. 保留源提交、两套 ZIP、安装包、说明及对应散列。对同一安装包分别执行 P2-1 至 P2-5，异常路径使用可还原的独立环境。为升级准备两个版本，确认快捷方式、版本、数据、卸载入口和登录启动指向。
+2. 两套原生系统各完成 A1 至 A11。安装版还需单独核对桌面交互与权限。若换包、换签名或改动运行时，重新核对受影响的验收项。
+3. 对照实测结果修订预览说明与兼容清单。确定分发许可及签名策略。签名会改变文件散列，签名后再打包、生成散列和验收。
+4. 发布时仅选已审核的版本文件。GitHub 上先准备带目标提交的 Release 草稿，核对标签与资产，预览版标记为 pre-release。不得把原始日志、诊断、个人配置、测试报告或整个 CI 附件上传为下载包。本次未创建远端标签或发布条目。

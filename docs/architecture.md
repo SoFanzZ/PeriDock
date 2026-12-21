@@ -125,6 +125,14 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 长测脚本对照单调计时和 UTC，相邻样本差异超过两秒就标记中断。设备数量以当前有有效读数的卡片为准。采样点数量、两点之间的可用区间和完整发布验收分别记录。归档检查独立拒绝测试程序集、回放文件、配置及其备份、测量目录和原始日志。
 
+## ADR 020 · 桌面安装与分发
+
+安装版直接使用该构建的自包含 ZIP。构建脚本将其 SHA-256 写入安装包版本资源，生成发布说明时再次比对。NSIS 只用于构建，使用 zlib 压缩，安装和卸载仅操作当前用户的程序目录、开始菜单和 HKCU。升级在同一卷内先解包，再切换目录，保持 PeriDock.exe 路径稳定。安装向导借用桌面的单实例互斥量，避免同一会话内桌面程序与安装操作并行。探测工具单独退出。
+
+安装与个人数据分目录。卸载按编译期固化的文件列表操作，不递归删除程序目录。登录启动命令与本安装位置完全匹配时才清理。升级只承诺在常见的重命名和登记失败时尝试回退，掉电及异常占用可能留下目录，见[发布流程](distribution.md)。
+
+界面复用当前设备快照计算可见设备的最低电量，托盘固定逻辑独立。快捷键直接复用已有命令。离线手册在构建时从同一份 Markdown 渲染。项目链接固定，只有用户主动点击发布页才打开网页，不引入后台联网、下载或更新服务。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

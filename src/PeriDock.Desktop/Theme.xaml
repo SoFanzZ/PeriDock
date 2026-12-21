@@ -72,6 +72,17 @@
     <Setter Property="Background" Value="{StaticResource Pale}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
+  <Style x:Key="DeviceTile" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Background" Value="White"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="#F7FCFB"/>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter Property="Background" Value="#ECF8F4"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
   <Style x:Key="Symbol" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
     <Setter Property="FontSize" Value="15"/>

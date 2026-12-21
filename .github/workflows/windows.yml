@@ -124,3 +124,43 @@ jobs:
           DOTNET_ThreadPool_UseWindowsThreadPool: "1"
         shell: pwsh
         run: dotnet test PeriDock.slnx -c Release --no-build -- RunConfiguration.TargetPlatform=x64
+
+  preview-assets:
+    name: Prepare preview files without publishing
+    if: github.event_name == 'workflow_dispatch'
+    needs: [windows, windows11-emulation]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: PeriDock-win-x64-${{ github.run_number }}
+          path: artifacts/incoming
+      - name: Use the archived ZIPs and prepare an unsigned preview
+        shell: pwsh
+        env:
+          PACKAGE_SHA: ${{ needs.windows.outputs.package_sha }}
+        run: |
+          $out = New-Item -ItemType Directory -Path artifacts/distribution
+          $files = @(Get-ChildItem artifacts/incoming -Recurse -File -Filter 'PeriDock-*-win-x64-*.zip')
+          if ($files.Count -ne 2) { throw 'Expected the two portable variants.' }
+          foreach ($file in $files) {
+            if ($file.Name.EndsWith('-self-contained.zip') -and
+                (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -cne $env:PACKAGE_SHA) {
+              throw 'Unexpected source archive.'
+            }
+            Copy-Item -LiteralPath $file.FullName, ($file.FullName + '.sha256') -Destination $out.FullName
+          }
+          ./eng/Publish-Installer.ps1
+          ./eng/New-ReleaseDraft.ps1
+          ./eng/Test-PreviewAssets.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PeriDock-preview-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: artifacts/distribution/

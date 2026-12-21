@@ -36,6 +36,15 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public void HelpLinksUseTheInstalledCopyAndDoNotSendAnyDeviceData()
+    {
+        Assert.Equal(@"C:\我的程序\PeriDock\guide.html", ProductLinks.GuidePath(@"C:\我的程序\PeriDock"));
+        Assert.Equal("https://github.com/SoFanzZ/PeriDock/releases", ProductLinks.Releases);
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock"),
+            ProductLinks.DataFolder);
+    }
+
+    [Fact]
     public void OfficialEntrypointsAreAllowListedAndStartupIsQuoted()
     {
         foreach (var vendor in Enum.GetValues<Vendor>())
@@ -451,6 +460,9 @@ public sealed class DesktopTests
                 vm.SetDiagnostic(DiagnosticReport.Create(cards, new(10, 0, 19045),
                     Failure.None, Failure.None, Now));
                 var settings = Assert.Single(Descendants<SettingsView>(root));
+                Request(settings, "guide");
+                Request(settings, "data-folder");
+                Request(settings, "releases");
                 Request(settings, "diagnostic");
                 Assert.Contains(Descendants<TextBlock>(settings), block =>
                     block.Text.Contains(AppVersion.Current, StringComparison.Ordinal));

@@ -66,9 +66,25 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F5) viewModel.Do.Execute("refresh");
-        if (e.Key != Key.Escape) return;
-        if (viewModel.Home) Dismiss();
-        else viewModel.Navigate();
+        if (e.IsRepeat) return;
+        switch (Keyboard.Modifiers, e.Key)
+        {
+            case (ModifierKeys.None, Key.F5) when viewModel.CanRefresh:
+                viewModel.Do.Execute("refresh");
+                break;
+            case (ModifierKeys.Control, Key.M) when viewModel.Home:
+                viewModel.Do.Execute("manage");
+                break;
+            case (ModifierKeys.Control, Key.OemComma) when viewModel.Home:
+                viewModel.Do.Execute("settings");
+                break;
+            case (ModifierKeys.None, Key.Escape):
+                if (!viewModel.Home) viewModel.Navigate();
+                else if (viewModel.Manage) viewModel.Navigate(manage: false);
+                else Dismiss();
+                break;
+            default: return;
+        }
+        e.Handled = true;
     }
 }

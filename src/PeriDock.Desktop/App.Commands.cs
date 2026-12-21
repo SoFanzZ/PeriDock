@@ -40,9 +40,11 @@ public partial class App
                     Reveal();
                     return;
                 case "history":
+                    if (model.HistoryEnabled && !ConfirmHistoryChange(clear: true)) return;
                     ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
                     return;
                 case "retention":
+                    if (model.HistoryEnabled && model.AllowWeek && !ConfirmHistoryChange(clear: false)) return;
                     ConfigureHistory(model.HistoryEnabled, model.AllowWeek ? 1 : 7);
                     return;
                 case "range": model.ChangeTrend(false); return;
@@ -65,6 +67,15 @@ public partial class App
                     monitor.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
+                case "guide":
+                    if (!ProductLinks.OpenGuide())
+                        model.Message("找不到随包手册，请重新解压完整程序包。源码用户可查看 docs/portable.md。");
+                    return;
+                case "releases": ProductLinks.OpenReleases(); return;
+                case "data-folder":
+                    if (!ProductLinks.OpenDataFolder())
+                        model.Message("本机数据目录尚未创建或无法访问。");
+                    return;
                 case "refresh":
                     if (gate.Paused) model.Message("请先恢复全部监控。");
                     else if (refreshes == 0) await RefreshAsync(true);

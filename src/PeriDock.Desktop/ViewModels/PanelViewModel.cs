@@ -19,11 +19,15 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public event Action<string, string?>? Requested;
     public ICommand Do { get; }
     public ICommand SelectDevice { get; }
+    public ICommand OpenLowest { get; }
+    public ICommand DismissNotice { get; }
     public ICommand RestoreInterface { get; }
     public PanelViewModel()
     {
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
+        OpenLowest = new ActionCommand(_ => { if (Home && Lowest is { } row) Open(row.Id); });
+        DismissNotice = new ActionCommand(_ => Message(""));
         RestoreInterface = new ActionCommand(o =>
         {
             if (o is ReleasedInterface item && Selected?.ReleasedInterfaces.Any(x => x.ChannelId == item.ChannelId) == true)
@@ -39,22 +43,30 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool Details => Selected is not null;
     public bool SettingsOpen { get; private set; }
     public bool Manage { get; private set; }
-    public bool Empty => Rows.Count == 0 && !Busy;
-    public bool Starting => Rows.Count == 0 && Busy;
+    public bool ShowPlaceholder => Rows.Count == 0;
+    public bool Empty => ShowPlaceholder && (!Busy || MonitoringPaused);
     public bool Busy { get; private set; } = true;
     public bool CanRefresh => !Busy && !MonitoringPaused;
-    public string EmptyTitle => MonitoringPaused ? "外设监控已暂停" : "还没有可显示的外设";
-    public string EmptyHint => MonitoringPaused ? "恢复后将重新检查设备连接。" : "连接蓝牙外设或插入接收器，再试一次。";
-    public string EmptyAction => MonitoringPaused ? "恢复监控" : "打开蓝牙设置";
-    public string EmptyCommand => MonitoringPaused ? "pause-all" : "bluetooth";
+    private bool HasHiddenRows => !Manage && Rows.Count == 0 && all.Any(row => row.Hidden);
+    public string EmptyTitle => MonitoringPaused ? "外设监控已暂停" :
+        HasHiddenRows ? "列表里没有可见设备" : "还没有可显示的外设";
+    public string EmptyHint => MonitoringPaused ? "恢复后将重新检查设备连接。" :
+        HasHiddenRows ? "有设备已隐藏，可在管理页取消隐藏。" : "连接蓝牙外设或插入接收器，按 F5 刷新。";
+    public string EmptyAction => MonitoringPaused ? "恢复监控" : HasHiddenRows ? "查看隐藏设备" : "打开蓝牙设置";
+    public string EmptyCommand => MonitoringPaused ? "pause-all" : HasHiddenRows ? "all" : "bluetooth";
     public bool Startup { get; set; }
     public bool CustomOrder { get; set; }
     public string SortLabel => CustomOrder ? "自定义顺序" : "电量优先";
     public string Heading => Manage ? "管理设备" : "我的外设";
     public string ManageLabel => Manage ? "返回面板" : "管理设备";
-    private string summary = "正在检查连接…";
+    private string summary = "尚未发现设备";
+    private DeviceRow? lowest;
+    public DeviceRow? Lowest => MonitoringPaused || Manage ? null : lowest;
+    public bool HasLowest => Lowest != null;
+    public string LowestHint => Lowest is { } row ? $"查看最低电量设备 · {row.Title} {row.Value}" : "";
     public bool MonitoringPaused { get; private set; }
-    public string Summary => MonitoringPaused ? $"{Rows.Count} 台设备  ·  全部监控已暂停" : summary;
+    public string Summary => MonitoringPaused ? $"{Rows.Count} 台设备  ·  全部监控已暂停" :
+        Busy ? "正在检查设备连接…" : summary;
     public string PauseLabel => MonitoringPaused ? "恢复监控" : "暂停全部";
     public string PauseGlyph => MonitoringPaused ? "M3,1 L13,7 L3,13 Z" : "M2,1 H6 V13 H2 Z M9,1 H13 V13 H9 Z";
     public string Notice { get; private set; } = "";
@@ -82,8 +94,10 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
+        if (paused) lowest = null;
         Raise(nameof(MonitoringPaused)); Raise(nameof(Summary)); Raise(nameof(PauseLabel)); Raise(nameof(PauseGlyph));
-        Raise(nameof(CanRefresh)); Raise(nameof(EmptyTitle)); Raise(nameof(EmptyHint)); Raise(nameof(EmptyAction)); Raise(nameof(EmptyCommand));
+        Raise(nameof(CanRefresh)); Raise(nameof(Empty));
+        RefreshListActions();
     }
 
     public void SetDiagnostic(string value)
@@ -152,7 +166,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         if (Busy == value) return;
         Busy = value;
-        Raise(nameof(Busy)); Raise(nameof(CanRefresh)); Raise(nameof(Empty)); Raise(nameof(Starting));
+        Raise(nameof(Busy)); Raise(nameof(CanRefresh)); Raise(nameof(Empty)); Raise(nameof(Summary));
     }
 
     private void UpdateRows()
@@ -164,11 +178,27 @@ public sealed class PanelViewModel : INotifyPropertyChanged
             Rows = visible;
             Raise(nameof(Rows));
         }
-        int connected = Rows.Count(x => x.Online);
-        int low = Rows.Count(x => x.IsLow);
+        // This shortcut follows the visible list, even when the user has pinned a different tray device.
+        lowest = null;
+        int connected = 0, low = 0;
+        foreach (var row in Rows)
+        {
+            if (!row.Online) continue;
+            connected++;
+            if (row.Percent is not int level) continue;
+            if (!MonitoringPaused && (lowest == null || level < lowest.Percent)) lowest = row;
+            if (row.IsLow) low++;
+        }
         summary = Manage ? $"共 {Rows.Count} 台  ·  含隐藏及未适配的 USB 设备" :
             $"{Rows.Count} 台设备  ·  {connected} 台已连接" + (low > 0 ? $"  ·  {low} 台低电量" : "");
-        Raise(nameof(Summary)); Raise(nameof(Empty)); Raise(nameof(Starting));
+        Raise(nameof(Summary)); Raise(nameof(Empty)); Raise(nameof(ShowPlaceholder));
+        RefreshListActions();
+    }
+
+    private void RefreshListActions()
+    {
+        Raise(nameof(Lowest)); Raise(nameof(HasLowest)); Raise(nameof(LowestHint));
+        Raise(nameof(EmptyTitle)); Raise(nameof(EmptyHint)); Raise(nameof(EmptyAction)); Raise(nameof(EmptyCommand));
     }
 
     public void Message(string message)

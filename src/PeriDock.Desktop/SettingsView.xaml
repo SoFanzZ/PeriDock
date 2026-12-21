@@ -7,6 +7,8 @@
       <Button DockPanel.Dock="Left" Command="{Binding Do}" CommandParameter="back" ToolTip="返回" AutomationProperties.Name="返回">
         <TextBlock Style="{StaticResource Symbol}" Text="&#xE72B;"/>
       </Button>
+      <Button DockPanel.Dock="Right" Content="使用手册" Style="{StaticResource Quiet}"
+              ToolTip="在默认浏览器中打开随包附带的离线手册" Command="{Binding Do}" CommandParameter="guide"/>
       <TextBlock Text="设置" FontWeight="Bold" FontSize="18" Margin="4,0,0,0"/>
     </DockPanel>
     <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
@@ -18,7 +20,7 @@
                 Command="{Binding Do}" CommandParameter="startup"/>
             <CheckBox Content="使用自定义设备顺序" IsChecked="{Binding CustomOrder,Mode=OneWay}"
                 Command="{Binding Do}" CommandParameter="sort"/>
-            <TextBlock Text="默认显示最低有效电量。点击设备可以调整顺序、固定到托盘或修改提醒阈值。" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+            <TextBlock Text="托盘默认显示最低有效电量。可在设备详情里固定一台设备，或调整顺序和提醒阈值。" Style="{StaticResource Body}" Margin="0,4,0,0"/>
           </StackPanel>
         </Border>
         <Border Style="{StaticResource Box}">
@@ -32,9 +34,9 @@
               <CheckBox Content="记录本机电量历史" IsChecked="{Binding HistoryEnabled, Mode=OneWay}"
                   Command="{Binding Do}" CommandParameter="history"/>
             </DockPanel>
-            <TextBlock Text="只记录实测百分比。缩短期限会清理过期样本，关闭会清空曲线。" Style="{StaticResource Body}"/>
+            <TextBlock Text="仅记录直接读取的百分比。缩短期限会清理过期样本，关闭会清空曲线。" Style="{StaticResource Body}"/>
             <WrapPanel Margin="0,12,0,0">
-              <Button Content="Windows 蓝牙设置" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="bluetooth"/>
+              <Button Content="蓝牙设置" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="bluetooth"/>
               <Button Content="管理全部设备" Command="{Binding Do}" CommandParameter="all" Margin="6,0,0,0"/>
             </WrapPanel>
           </StackPanel>
@@ -58,10 +60,24 @@
             </StackPanel>
           </StackPanel>
         </Border>
-        <DockPanel Margin="6,4,2,12">
-          <Button DockPanel.Dock="Right" Content="退出 PeriDock" Command="{Binding Do}" CommandParameter="exit" Foreground="#AA3941"/>
-          <TextBlock Text="{Binding Version,StringFormat=PeriDock  {0}}" Style="{StaticResource Body}"/>
-        </DockPanel>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="GitHub 发布页 ↗" Foreground="{StaticResource Teal}"
+                      Command="{Binding Do}" CommandParameter="releases" ToolTip="打开浏览器查看已发布的版本"/>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="关于 PeriDock" FontSize="15" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Version}" Style="{StaticResource Body}"/>
+              </StackPanel>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Body}" Margin="0,9,0,6"
+                       Text="不会自动检查更新。升级前请退出托盘程序，备份时只需保存本机数据目录。"/>
+            <WrapPanel>
+              <Button Content="打开数据目录" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="data-folder"/>
+              <Button Content="退出 PeriDock" Margin="6,0,0,0" Command="{Binding Do}" CommandParameter="exit" Foreground="#AA3941"/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
       </StackPanel>
     </ScrollViewer>
   </Grid>

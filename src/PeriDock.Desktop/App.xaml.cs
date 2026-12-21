@@ -1,4 +1,3 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -14,7 +13,7 @@ namespace PeriDock.Desktop;
 
 public sealed partial class App : System.Windows.Application, IAsyncDisposable
 {
-    private readonly string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock");
+    private readonly string home = ProductLinks.DataFolder;
     private readonly PanelViewModel model = new();
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer rescan = new() { Interval = TimeSpan.FromMilliseconds(650) };

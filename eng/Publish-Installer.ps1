@@ -1,0 +1,86 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param([string]$CompilerArchive)
+
+# Use the exact self-contained release ZIP. Never republish the desktop application here.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path "$PSScriptRoot/..").Path
+$artifacts = Join-Path $root 'artifacts'
+$output = Join-Path $artifacts 'distribution'
+$version = ([xml](Get-Content "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
+if ($version -notmatch '^(\d+\.\d+\.\d+)(?:-preview\.([1-9]\d{0,4}))?$') { throw 'Unsupported installer version.' }
+$revision = if ($Matches[2]) { [int]$Matches[2] } else { 65535 }
+if ($Matches[2] -and $revision -ge 65535) { throw 'Out of range preview number.' }
+$build = "$($Matches[1]).$revision"
+$base = "PeriDock-$version-win-x64"
+$package = Get-Item -LiteralPath "$output/$base-self-contained.zip"
+$checksum = (Get-Content -LiteralPath "$package.sha256" -Raw).Trim()
+$hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash
+if ($checksum -cne "$hash  $($package.Name)") { throw 'Self-contained ZIP checksum or filename mismatch.' }
+
+$stage = Join-Path $artifacts ('setup-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $stage
+try {
+    # Pin the full portable compiler archive. Do not install it or use machine-local configuration.
+    $tools = Join-Path $stage 'nsis.zip'
+    if ($CompilerArchive) {
+        Copy-Item -LiteralPath $CompilerArchive -Destination $tools
+    } else {
+        $source = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+        Invoke-WebRequest -Uri $source -OutFile $tools -TimeoutSec 90 -MaximumRetryCount 2
+    }
+    if ((Get-FileHash -LiteralPath $tools -Algorithm SHA256).Hash -cne
+        'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') {
+        throw 'Unexpected NSIS archive. Compiler not executed.'
+    }
+    [IO.Compression.ZipFile]::ExtractToDirectory($tools, $stage)
+    $payload = Join-Path $stage 'payload'
+    [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $payload)
+    $app = Join-Path $payload 'PeriDock'
+    $product = (Get-Item -LiteralPath "$app/PeriDock.exe").VersionInfo.ProductVersion
+    if ($product.Split('+')[0] -cne $version) { throw 'Installer and application versions differ.' }
+    foreach ($file in 'coreclr.dll','guide.html','PeriDock.dll','notices/dotnet-LICENSE.txt') {
+        if (!(Test-Path -LiteralPath "$app/$file" -PathType Leaf)) { throw "Missing $file in the self-contained package." }
+    }
+    Copy-Item -LiteralPath "$stage/nsis-3.13/COPYING" -Destination "$app/notices/NSIS-COPYING.txt"
+    Copy-Item -LiteralPath "$root/src/PeriDock.Desktop/PeriDock.ico", "$PSScriptRoot/PeriDock.nsi" -Destination $stage
+
+    # Compile exact Delete statements, never parse a user-writable removal list at uninstall time.
+    $removal = [Collections.Generic.List[string]]::new()
+    $folders = [Collections.Generic.List[string]]::new()
+    $guards = [Collections.Generic.List[string]]::new()
+    foreach ($entry in (Get-ChildItem -LiteralPath $app -Force -Recurse | Sort-Object FullName -Descending)) {
+        $name = [IO.Path]::GetRelativePath($app, $entry.FullName)
+        if ($name -notmatch '^[a-zA-Z0-9_ .\\-]+$' -or $name -in 'Uninstall.exe','.peridock-install' -or
+            $entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unsupported package path $name" }
+        if ($entry.PSIsContainer) {
+            $guards.Add('!insertmacro RefuseLink "$Tree\' + $name + '"')
+            $folders.Add('RMDir "$Tree\' + $name + '"')
+        } else {
+            $removal.Add('Delete "$Tree\' + $name + '"')
+        }
+    }
+    @($guards.ToArray() + $removal.ToArray()) |
+        Set-Content -LiteralPath "$stage/RemovePayload.nsh" -Encoding utf8BOM
+    $folders | Set-Content -LiteralPath "$stage/RemoveFolders.nsh" -Encoding utf8BOM
+
+    $name = "$base-setup.exe"
+    Push-Location -LiteralPath $stage
+    try {
+        & "$stage/nsis-3.13/Bin/makensis.exe" /NOCONFIG /INPUTCHARSET UTF8 /WX /V2 "/DVERSION=$version" "/DBUILD=$build" "/DOUTPUT=$name" "/DZIPHASH=$hash" 'PeriDock.nsi'
+        if ($LASTEXITCODE) { throw "NSIS failed ($LASTEXITCODE)" }
+    } finally { Pop-Location }
+    $exe = Join-Path $output $name
+    Copy-Item -LiteralPath "$stage/$name" -Destination $exe -Force
+    $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    Set-Content -LiteralPath "$exe.sha256" -Value "$sha  $name" -Encoding ascii
+    Write-Output "$exe ($([math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 2)) MiB)"
+    Write-Output "SHA256 $sha"
+} finally {
+    $folder = Get-Item -LiteralPath $stage -Force
+    if ($folder.Parent.FullName -eq (Resolve-Path -LiteralPath $artifacts).Path -and
+        $folder.Name -match '^setup-[a-f0-9]{32}$' -and !($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+    }
+}

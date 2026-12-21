@@ -66,6 +66,7 @@ try {
     }
     Copy-Item -LiteralPath 'docs/references.md' -Destination $notices
     Copy-Item -LiteralPath 'docs/portable.md' -Destination "$app/README.md"
+    & "$PSScriptRoot/New-UserGuide.ps1" -Source "$root/docs/portable.md" -Destination "$app/guide.html" -Version $version
     Copy-Item -LiteralPath 'docs/compatibility.md','docs/known-issues.md','docs/validation.md','docs/references.md' -Destination $app
     Copy-Item -LiteralPath 'eng/Measure-PeriDock.ps1','eng/Get-MeasurementReport.ps1','eng/ProgramIdentity.ps1','docs/acceptance.md' -Destination $app
     Copy-Item -LiteralPath 'eng/WinRT-LICENSE.txt' -Destination $notices
