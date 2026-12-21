@@ -21,6 +21,8 @@ public sealed class QueryRunner(TimeSpan timeout)
             {
                 try
                 {
+                    // CancelAsync marks the parent immediately. Its linked deadline callback can run later.
+                    session.ThrowIfCancellationRequested();
                     token.ThrowIfCancellationRequested();
                     return await work(token).ConfigureAwait(false);
                 }

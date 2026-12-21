@@ -79,6 +79,39 @@ public sealed class IsolationTests
     }
 
     [Fact]
+    public async Task ParentCancellationStopsQueuedIoBeforeLinkedTokenCallbacksFinish()
+    {
+        var runner = new QueryRunner(TimeSpan.FromSeconds(10));
+        using var session = new CancellationTokenSource();
+        using var drained = new ManualResetEventSlim();
+        var held = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var enteringCancel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int writes = 0;
+        var first = runner.RunAsync("bus", _ => held.Task, CancellationToken.None);
+        var second = runner.RunAsync("bus", _ => Task.FromResult(Interlocked.Increment(ref writes)), session.Token);
+        // CancelAsync marks the session canceled immediately but runs registered callbacks in the background.
+        using var blockPropagation = session.Token.Register(() =>
+        {
+            enteringCancel.SetResult();
+            drained.Wait(TimeSpan.FromSeconds(8));
+        });
+        var cancellation = session.CancelAsync();
+        try
+        {
+            await enteringCancel.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            held.SetResult(true);
+            await first;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromSeconds(4)));
+            Assert.Equal(0, writes);
+        }
+        finally
+        {
+            drained.Set();
+            await cancellation;
+        }
+    }
+
+    [Fact]
     public void PartialReconnectDoesNotReactivateCachedCase()
     {
         var telemetry = new Telemetry();

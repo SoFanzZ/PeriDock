@@ -26,6 +26,10 @@ CI 使用 GitHub 托管 Windows Server 2025 执行还原与 NuGet 审计、Relea
 - 0.2.0-preview.1 依赖运行时的 ZIP 6.95 MiB，SHA-256 校验通过。解压目录执行 --smoke 返回 0。本机已装 .NET 10 Desktop Runtime。
 - 仍需完成[双系统验收](acceptance.md)和[实物逐项核对](compatibility.md)。
 
+### 接口交接的竞态修复
+
+[提交 b9d4503 的首轮远端测试](https://github.com/SoFanzZ/PeriDock/actions/runs/50803868865) 有 1 项失败。共享接收器交接时第二个排队请求偶尔仍可进入。根因是异步取消已经标记父会话，关联令牌的回调尚未运行。新增确定性用例先阻断回调，修改前在本机重现了取消后仍进队执行。修复后取得总线锁时同时检查父令牌和当前会话归属，读取和订阅均受约束。保留原失败断言和新的时序回归。另补 BAS 状态保留位校验。限制 .NET 看到的处理器数量为 2 后，IsolationTests 连续 12 轮全部通过。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

@@ -207,9 +207,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         var token = active.Stop.Token;
         try
         {
-            var report = await runner.RunAsync(endpoint.BusId, ct => fresh ?
-                adapter.ReadFreshAsync(endpoint, ct) : adapter.ReadAsync(endpoint, ct), token)
-                .ConfigureAwait(false);
+            var report = await runner.RunAsync(endpoint.BusId, ct =>
+            {
+                CheckAdmission(route, active, token);
+                return fresh ? adapter.ReadFreshAsync(endpoint, ct) : adapter.ReadAsync(endpoint, ct);
+            }, token).ConfigureAwait(false);
             lock (sync)
             {
                 if (!IsActive(route, active)) return;
@@ -221,8 +223,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             {
                 active.TriedSubscription = true;
                 var lease = await runner.RunAsync(endpoint.BusId, ct =>
-                    adapter.SubscribeAsync(endpoint, update => Received(route, active, update), ct).AsTask(), token)
-                    .ConfigureAwait(false);
+                {
+                    CheckAdmission(route, active, token);
+                    return adapter.SubscribeAsync(endpoint, update => Received(route, active, update), ct).AsTask();
+                }, token).ConfigureAwait(false);
                 lock (sync)
                 {
                     if (IsActive(route, active))
@@ -252,6 +256,13 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         {
             lock (sync) active.Running = false;
         }
+    }
+
+    // Recheck after waiting for the receiver lock. A handoff invalidates several routes under one state lock.
+    private void CheckAdmission(Route route, Session active, CancellationToken token)
+    {
+        lock (sync)
+            if (!IsActive(route, active)) throw new OperationCanceledException(token);
     }
 
     private bool IsActive(Route route, Session active) =>
