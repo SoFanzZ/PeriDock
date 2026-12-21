@@ -170,6 +170,14 @@ dotnet publish tools/PeriDock.Benchmarks -c Release -r win-x64 --self-contained 
 
 用原 ZIP 重新解压 preview.1，120 秒真实采样只通过 DesktopDllOnly 核对。把相同记录指向 preview.3 目录时被拒绝。未改动原始数据或补写结束摘要。
 
+### 0.3.0-preview.4 · 配置和拆分回归
+
+[记录归属 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50843666147) 通过。使用临时目录和模拟设备复现以下问题，未更改用户设置。
+
+- 旧版别名或键包含截断的 UTF-16 字符会导致迁移异常。版本字段大小写和重复声明可能使新版配置被替换。修复后验证原件保留、备份不被改写及旧版大小写兼容，存储测试 23 项通过。
+- 模拟设备两个连接，暂停后拆分并强制刷新，修复前读取次数从 2 增到 4。修复后保持 2 次，重建监控并调换发现顺序后仍暂停，固定项和别名各只有一个。手动合并撤销仍恢复独立设置。此用例不证明真实设备具备可跨连接识别的身份。
+- Debug 和 Release 分别在默认与 Windows 线程池通过相同的 183 项测试（141 项业务、42 项 Windows）。Release 构建零警告，资源报告反例通过。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

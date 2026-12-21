@@ -57,6 +57,11 @@ public sealed class StorageTests : IDisposable
     [InlineData("null")]
     [InlineData("[]")]
     [InlineData("{}")]
+    [InlineData("""{"version":1,"aliases":{"dev":"\uD800"}}""")]
+    [InlineData("""{"version":1,"aliases":{"\uDC00":"设备"}}""")]
+    [InlineData("""{"schema":2,"version":1}""")]
+    [InlineData("""{"schema":2,"schema":2}""")]
+    [InlineData("""{"schema":2,"devices":{"dev":{"paused":true,"paused":false}}}""")]
     [InlineData("""{"schema":2,"devices":null}""")]
     [InlineData("""{"schema":2,"last":{"dev":[null]}}""")]
     [InlineData("""{"schema":2,"devices":{"dev":{"low":0}}}""")]
@@ -70,13 +75,32 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
-    public void NewerSchemaIsNeverOverwritten()
+    public void MigrationHandlesAliasAndVersionCaseConsistently()
     {
         var store = new JsonSettings(path);
-        File.WriteAllText(store.FilePath, """{"schema":123}""");
+        File.WriteAllText(store.FilePath, """{"Version":1,"Aliases":{"dev":"键盘"}}""");
+        var loaded = store.Load();
+        Assert.Equal(LoadStatus.Migrated, loaded.Status);
+        Assert.Equal("键盘", loaded.Value.For("dev").Alias);
+    }
+
+    [Theory]
+    [InlineData("""{"schema":123}""")]
+    [InlineData("""{"Schema":123}""")]
+    [InlineData("""{"VERSION":123}""")]
+    [InlineData("""{"version":123,"schema":2}""")]
+    [InlineData("""{"schema":123,"schema":2}""")]
+    [InlineData("""{"schema":2,"Schema":123}""")]
+    public void NewerSchemaIsNeverOverwritten(string future)
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, future);
+        File.WriteAllText(store.BackupPath, """{"schema":2}""");
         Assert.Equal(LoadStatus.ReadOnly, store.Load().Status);
         Assert.Throws<UnauthorizedAccessException>(() => store.Save(new()));
-        Assert.Equal("""{"schema":123}""", File.ReadAllText(store.FilePath));
+        Assert.Equal(future, File.ReadAllText(store.FilePath));
+        Assert.Equal("""{"schema":2}""", File.ReadAllText(store.BackupPath));
+        Assert.Empty(Directory.GetFiles(path, "*.broken-*"));
     }
 
     [Fact]

@@ -23,6 +23,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
+        AllowDuplicateProperties = false,
         WriteIndented = true,
         MaxDepth = 24,
         Converters = { new JsonStringEnumConverter() }
@@ -36,27 +37,26 @@ public sealed class JsonSettings(string directory) : ISettingsStore
             if (!File.Exists(path)) continue;
             try
             {
-                if (new FileInfo(path).Length > MaxBytes) throw new JsonException();
-                var data = File.ReadAllBytes(path);
-                using var doc = JsonDocument.Parse(data, new() { MaxDepth = 24 });
-                var root = doc.RootElement;
-                if (root.ValueKind != JsonValueKind.Object ||
-                    (!root.TryGetProperty("schema", out var schema) && !root.TryGetProperty("version", out schema)) ||
-                    schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int version) || version < 1)
-                    throw new JsonException();
+                byte[] data;
+                using (var stream = File.OpenRead(path))
+                {
+                    if (stream.Length > MaxBytes) throw new JsonException();
+                    data = new byte[stream.Length];
+                    stream.ReadExactly(data);
+                }
+                using var doc = JsonDocument.Parse(data, new() { MaxDepth = Format.MaxDepth });
+                var (version, aliases) = ReadHeader(doc.RootElement);
                 if (version > Preferences.CurrentSchema) return ReadOnly();
                 var value = JsonSerializer.Deserialize<Preferences>(data, Format) ?? throw new JsonException();
                 if (version == 1)
                 {
                     // v1 stored a flat map from channel IDs to aliases.
-                    if (root.TryGetProperty("aliases", out var aliases))
+                    if (aliases.ValueKind != JsonValueKind.Undefined)
                     {
                         if (aliases.ValueKind != JsonValueKind.Object || value.Devices is null) throw new JsonException();
-                        foreach (var alias in aliases.EnumerateObject())
-                        {
-                            if (alias.Value.ValueKind != JsonValueKind.String) throw new JsonException();
-                            value.Devices[alias.Name] = value.For(alias.Name) with { Alias = alias.Value.GetString() };
-                        }
+                        var names = aliases.Deserialize<Dictionary<string, string?>>(Format) ?? throw new JsonException();
+                        foreach (var (id, name) in names)
+                            value.Devices[id] = value.For(id) with { Alias = name ?? throw new JsonException() };
                     }
                     value = value with { Schema = Preferences.CurrentSchema };
                 }
@@ -73,6 +73,35 @@ public sealed class JsonSettings(string directory) : ISettingsStore
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return ReadOnly(); }
         }
         return new(new(), damaged ? LoadStatus.Reset : LoadStatus.New);
+    }
+
+    // Scan every version declaration before binding. A duplicate must never hide a newer schema.
+    private static (int Version, JsonElement Aliases) ReadHeader(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+        int declarations = 0, version = 0, aliasMaps = 0;
+        JsonElement aliases = default;
+        foreach (var property in root.EnumerateObject())
+        {
+            string key;
+            try { key = property.Name; }
+            catch (InvalidOperationException ex) { throw new JsonException("Invalid settings key.", ex); }
+            if (key.Equals("schema", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals("version", StringComparison.OrdinalIgnoreCase))
+            {
+                declarations++;
+                if (property.Value.ValueKind == JsonValueKind.Number &&
+                    property.Value.TryGetInt32(out version) && version > Preferences.CurrentSchema)
+                    return (version, default);
+            }
+            else if (key.Equals("aliases", StringComparison.OrdinalIgnoreCase))
+            {
+                aliasMaps++;
+                aliases = property.Value;
+            }
+        }
+        if (declarations != 1 || version < 1 || (version == 1 && aliasMaps > 1)) throw new JsonException();
+        return (version, aliases);
     }
 
     private LoadedSettings ReadOnly()

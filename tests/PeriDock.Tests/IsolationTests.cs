@@ -38,6 +38,44 @@ public sealed class IsolationTests
     }
 
     [Fact]
+    public async Task SplittingConfirmedLinksRetainsOnePinnedAliasAndDoesNotResumePausedReads()
+    {
+        var radio = Receiver with { ConfirmedIdentity = "same-unit" };
+        var cable = radio with { Key = new("cable", LinkKind.Cable) };
+        int events = 0;
+        var brand = new TestBrand((_, _) =>
+        {
+            Interlocked.Increment(ref events);
+            return Task.FromResult(Observation.Report(clock.Cell(13)));
+        });
+        var inventory = new Inventory(radio, cable);
+        await using var monitor = new DeviceMonitor(inventory, [brand], new(), clock);
+        await monitor.RefreshAsync();
+        var joined = Assert.Single(monitor.Snapshot());
+        Assert.Equal(2, joined.Channels.Count);
+        monitor.Pin(joined.Id);
+        monitor.Configure(joined.Id, new(Alias: "工作鼠标", Paused: true, Muted: true, Low: 30));
+        monitor.Split(joined.Id);
+        await monitor.RefreshAsync(force: true);
+        Assert.Equal(2, events);
+        var cards = monitor.Snapshot();
+        Assert.Equal(2, cards.Count);
+        Assert.All(cards, card =>
+        {
+            Assert.True(card.Paused);
+            Assert.True(card.Options.Muted);
+            Assert.Equal(30, card.Options.Low);
+        });
+        Assert.Equal("工作鼠标", Assert.Single(cards, card => card.Pinned).Title);
+        Assert.Single(cards, card => card.Title == "工作鼠标");
+        await using var restart = new DeviceMonitor(new Inventory(cable, radio), [brand], monitor.Settings, clock);
+        await restart.RefreshAsync();
+        Assert.Equal(2, events);
+        Assert.Equal(2, restart.Snapshot().Count);
+        Assert.Equal("工作鼠标", Assert.Single(restart.Snapshot(), card => card.Pinned).Title);
+    }
+
+    [Fact]
     public async Task VendorHandoffWaitsForIoAndStopsOnlySharedBus()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

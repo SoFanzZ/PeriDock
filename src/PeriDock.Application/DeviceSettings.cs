@@ -46,8 +46,10 @@ public static class DeviceLayout
 {
     // Only protocol-confirmed identity may join distinct transports automatically.
     public static string GroupOf(Endpoint endpoint, Preferences settings) =>
-        settings.Groups.GetValueOrDefault(endpoint.Id) ??
-        (endpoint.ConfirmedIdentity is { Length: > 0 } identity ? "confirmed-" + identity : endpoint.Id);
+        settings.Groups.GetValueOrDefault(endpoint.Id) ?? DefaultGroup(endpoint);
+
+    private static string DefaultGroup(Endpoint endpoint) =>
+        endpoint.ConfirmedIdentity is { Length: > 0 } identity ? "confirmed-" + identity : endpoint.Id;
 
     public static IReadOnlyList<DeviceCard> Cards(IEnumerable<ChannelView> channels, Preferences settings)
     {
@@ -89,8 +91,25 @@ public static class DeviceLayout
 
     public static void Split(Preferences settings, DeviceCard card)
     {
-        foreach (var channel in card.Channels) settings.Groups[channel.Device.Id] = channel.Device.Id;
         foreach (var id in settings.Groups.Where(x => x.Value == card.Id).Select(x => x.Key).ToArray())
             settings.Groups[id] = id;
+
+        // Keep one channel under a protocol-confirmed key so that its pin, alias and alert state survive.
+        // Previously independent channels keep their own preferences when a manual merge is undone.
+        bool retained = false;
+        foreach (var channel in card.Channels)
+        {
+            var device = channel.Device;
+            var original = DefaultGroup(device);
+            if (original != device.Id && original == card.Id && !retained)
+            {
+                settings.Groups.Remove(device.Id);
+                retained = true;
+                continue;
+            }
+            settings.Groups[device.Id] = device.Id;
+            if (original != device.Id && settings.Devices.TryGetValue(original, out var inherited))
+                settings.Devices.TryAdd(device.Id, inherited with { Alias = null });
+        }
     }
 }
