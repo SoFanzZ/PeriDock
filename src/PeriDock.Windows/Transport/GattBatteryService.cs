@@ -34,7 +34,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                     failure = Map(result.Status);
                     continue;
                 }
-                if (Decode(result.Value, part, time.GetUtcNow()) is not { } cell)
+                if (session.Decode(result.Value, part) is not { } cell)
                 {
                     failure = Failure.InvalidReport;
                     continue;
@@ -65,7 +65,8 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 cells.Add(cell);
             }
             session.EnsureConnected();
-            return cells.Count != 0 ? new Observation(LinkState.Online, cells) : Observation.Fault(failure, LinkState.Online);
+            return cells.Count != 0 ? new Observation(LinkState.Online, cells, IsSnapshot: true) :
+                Observation.Fault(failure, LinkState.Online);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -145,6 +146,12 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 }
             }
             if (session.Characteristics.Count == 0) throw new DeviceException(Failure.Unsupported);
+            if (session.Characteristics.Count > Observation.MaxParts ||
+                session.Characteristics.Values.Distinct(StringComparer.Ordinal).Count() != session.Characteristics.Count)
+                throw new DeviceException(Failure.InvalidReport);
+            if (session.Characteristics.Count > 1)
+                session.Positions = BatteryServiceCodec.Positions(session.Characteristics.Select(
+                    entry => (entry.Value, ReadDescription(entry.Key))));
             return session;
         }
         catch
@@ -172,11 +179,18 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         _ => Failure.Unavailable
     };
 
-    private static Cell? Decode(IBuffer? buffer, string part, DateTimeOffset now)
+    // Inspect only metadata Windows has exposed. Do not request extra descriptor reads or infer from order.
+    private static ushort? ReadDescription(GattCharacteristic level)
     {
-        if (buffer?.Length != 1) return null;
-        using var reader = DataReader.FromBuffer(buffer);
-        return BatteryServiceCodec.Parse([reader.ReadByte()], part, now);
+        try
+        {
+            var formats = level.PresentationFormats;
+            if (formats.Count != 1) return null;
+            var format = formats[0];
+            return BatteryServiceCodec.Description(format.Namespace == GattPresentationFormat.BluetoothSigAssignedNumbers,
+                format.FormatType, format.Exponent, format.Unit, format.Description);
+        }
+        catch (Exception) { return null; } // Presentation is optional. Retain the attribute handle label.
     }
 
     private sealed class Session(BluetoothLEDevice device, TimeProvider time) : IAsyncDisposable
@@ -184,10 +198,20 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         public List<GattDeviceService> Services { get; } = [];
         public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
         public Dictionary<string, GattCharacteristic> Status { get; } = [];
+        public IReadOnlyDictionary<string, BatteryPosition>? Positions { get; set; }
         private readonly List<GattCharacteristic> subscribed = [];
         private readonly long started = time.GetTimestamp();
         private Action<Observation>? callback;
         private int disposed;
+
+        public Cell? Decode(IBuffer? buffer, string part)
+        {
+            if (buffer?.Length != 1) return null;
+            using var reader = DataReader.FromBuffer(buffer);
+            var cell = BatteryServiceCodec.Parse([reader.ReadByte()], part, time.GetUtcNow());
+            return cell != null && Positions != null && Positions.TryGetValue(part, out var position)
+                ? cell with { Position = position } : cell;
+        }
 
         public void EnsureConnected()
         {
@@ -218,7 +242,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             try
             {
                 EnsureConnected();
-                if (Decode(args.CharacteristicValue, part, time.GetUtcNow()) is { } value &&
+                if (Decode(args.CharacteristicValue, part) is { } value &&
                     Notification(value, args.Timestamp, time.GetElapsedTime(started)) is { } notification)
                     callback?.Invoke(Observation.Report(notification));
             }

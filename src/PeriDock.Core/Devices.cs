@@ -7,6 +7,7 @@ public enum Origin { Windows, Gatt, VendorHid, PassiveHid, StandardHid }
 public enum PowerSource { Unknown, Battery, External }
 public enum ChargeState { Unknown, Discharging, Charging, Full, NotCharging }
 public enum BatteryTier { Empty, Low, Medium, High, Full }
+public enum BatteryPosition { Unspecified, Main, Left, Right }
 public enum Failure { None, Unsupported, AccessDenied, Busy, Timeout, Disconnected, InvalidReport, Unavailable, Pending, SystemError, PreviewDisabled }
 public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei }
 
@@ -41,18 +42,19 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
 
 public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin Source,
     DateTimeOffset ReadAt, DateTimeOffset? SampledAt, ChargeState Charge = ChargeState.Unknown,
-    PowerSource Power = PowerSource.Unknown, decimal? Volts = null)
+    PowerSource Power = PowerSource.Unknown, decimal? Volts = null,
+    BatteryPosition Position = BatteryPosition.Unspecified)
 {
     public const string Main = "main";
     public bool IsValid => !string.IsNullOrWhiteSpace(Part) && Part.Length <= 40 && !Part.Any(char.IsControl)
-        && Enum.IsDefined(Source) && Enum.IsDefined(Charge) && Enum.IsDefined(Power)
+        && Enum.IsDefined(Source) && Enum.IsDefined(Charge) && Enum.IsDefined(Power) && Enum.IsDefined(Position)
         && (Tier is null || Enum.IsDefined(Tier.Value))
         && (Percent is >= 0 and <= 100 || (Percent is null && (Tier is not null || Volts is > 0)))
         && (Volts is null or > 0) && (SampledAt is null || SampledAt <= ReadAt);
 }
 
 public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Failure Error = Failure.None,
-    string? BindingToken = null, DeviceFeatures? Features = null)
+    string? BindingToken = null, DeviceFeatures? Features = null, bool IsSnapshot = false)
 {
     public const int MaxParts = 32;
     public bool HasValidCells(DateTimeOffset now) => Cells is { Count: > 0 and <= MaxParts }

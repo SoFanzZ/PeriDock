@@ -126,6 +126,16 @@ public sealed class Telemetry
             if (shadowed && live.Count == 0) Invalidate(LinkState.Online, Failure.None);
             return false;
         }
+        if (report.IsSnapshot && (live.Count != 0 || pendingZeros.Count != 0))
+        {
+            // A full read can lose a part independently. Keep its last evidence for display only.
+            // A one-part notification is a delta and must never retire a sibling.
+            var through = report.Cells.Max(c => c.ReadAt);
+            bool Missing(string part) => !report.Cells.Any(c => c.Part == part);
+            live.RemoveWhere(part => accepted[part].Value.ReadAt <= through && Missing(part));
+            foreach (var part in pendingZeros.Where(p => p.Value <= through && Missing(p.Key)).Select(p => p.Key).ToArray())
+                pendingZeros.Remove(part);
+        }
         if (report.Cells.Any(c => c.Source == Origin.Gatt && c.Part != Cell.Main))
             live.Remove(Cell.Main);
         if (report.Cells.Any(c => c.Source == Origin.Windows))

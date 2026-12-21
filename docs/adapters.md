@@ -13,6 +13,10 @@
 5. 切实区分设备在线与接收器存在。子设备离线时返回 Disconnected，停止电量查询。按实际协议返回百分比、档位或电压。真实零可返回 0，协议中的睡眠零需先判别。上次可信值由 Application 保管。多部件各用稳定的 Part，未知左右耳时保留编号。外接电源和充电相互独立。无采样时间填 null，保留 ReadAt，缓存重复读取不会重置时间。
 6. 跑测试后登记 [兼容表](compatibility.md) 和 [验收表](acceptance.md)。新增型号通常无需改动提醒、调度或 UI。模拟品牌的最小注册、显示百分比和触发提醒见 [MonitorTests](../tests/PeriDock.Tests/MonitorTests.cs) 与测试专用的 [TestBrand](../tests/PeriDock.Tests/Support.cs)。
 
+## 多部件更新
+
+只在已完成一轮全量采集时设置 `Observation.IsSnapshot`。这一轮未读到的部件保留上次证据，并退出当前值、排序和提醒。单独部件通知默认按增量处理，不会清除其他部件。协议提供的位置写入可选的 `Cell.Position`，不替换部件键。BLE 上按属性句柄区分多块电池，仅读取系统提供的展示描述。缺失、重复或格式不符时继续以编号显示。已知方向的描述与 2BED 标识不一致时丢弃冲突部件。查看 [位置与快照测试](../tests/PeriDock.Tests/BatteryPositionTests.cs)。
+
 ## 脱敏样本
 
 [compx.synthetic.json](../tests/PeriDock.Tests/Fixtures/compx.synthetic.json) 是内嵌测试资源，用生产解码器读取，完全不经过真实设备。根对象包含 schema、provenance、protocol、query、cases。每条用例只有 replyHex、error、percent 和 charge。十六进制按 Windows 报告布局书写，包含报告号，未编号集合的前导零也须保留。合成数据标为 synthetic，实物脱敏样本标为 sanitized-capture，并单独说明型号、固件、系统、连接方式和观察依据。

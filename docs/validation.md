@@ -178,6 +178,12 @@ dotnet publish tools/PeriDock.Benchmarks -c Release -r win-x64 --self-contained 
 - 模拟设备两个连接，暂停后拆分并强制刷新，修复前读取次数从 2 增到 4。修复后保持 2 次，重建监控并调换发现顺序后仍暂停，固定项和别名各只有一个。手动合并撤销仍恢复独立设置。此用例不证明真实设备具备可跨连接识别的身份。
 - Debug 和 Release 分别在默认与 Windows 线程池通过相同的 183 项测试（141 项业务、42 项 Windows）。Release 构建零警告，资源报告反例通过。
 
+### 0.3.0-preview.4 · 多电池状态一致性
+
+[配置和拆分 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50844487873) 通过。依据[蓝牙规范与 Windows API](references.md)新增 11 项测试。回放覆盖混排、重复、缺失、非 SIG 描述、2BED 标识冲突、标签丢失、历史键、通知去重和详情显示。完整读取缺失低电部件时，保留上次电量与原时间，移出低电提醒及最低值。部分通知不会清掉别的电池。
+
+Debug 和 Release 在两类线程池各通过相同 194 项测试（151 项业务、43 项 Windows），Release 构建零警告、零错误。两种线程池的快速五通道回放均关闭 21 次订阅，未发现同一总线重叠查询。探测工具可输出枚举化的位置，未使用在线耳机核验，不能据此确认具体型号。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

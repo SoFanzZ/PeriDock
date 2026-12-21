@@ -48,7 +48,7 @@ try
             catch (Exception ex) when (!stop.IsCancellationRequested) { observation = Observation.Fault(DeviceErrors.From(ex)); }
             Console.WriteLine($"  {adapter.Protocol} {observation.State} {observation.Error}");
             foreach (var cell in observation.Cells)
-                Console.WriteLine($"  {cell.Part}: {(cell.Percent is int n ? $"{n}%" : "--")} {cell.Charge} {cell.Power} {cell.Source} read={cell.ReadAt:O} hostSample={cell.SampledAt?.ToString("O") ?? "--"}");
+                Console.WriteLine($"  {cell.Part}: {(cell.Percent is int n ? $"{n}%" : "--")} {cell.Charge} {cell.Power} {cell.Source} position={cell.Position} read={cell.ReadAt:O} hostSample={cell.SampledAt?.ToString("O") ?? "--"}");
         }
         if (!args.Contains("--interfaces")) continue;
         foreach (var i in device.Interfaces ?? [])

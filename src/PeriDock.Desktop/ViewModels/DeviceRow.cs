@@ -140,7 +140,16 @@ public sealed class DeviceRow : INotifyPropertyChanged
             _ => "仅读取状态。硬件配置请使用官方工具。"
         };
 
-    public static string PartName(string part) => part switch
+    public static string PartName(string part, BatteryPosition position = BatteryPosition.Unspecified,
+        DeviceKind kind = DeviceKind.Other) => position switch
+    {
+        BatteryPosition.Left => kind == DeviceKind.Headset ? "左耳" : "左侧电池",
+        BatteryPosition.Right => kind == DeviceKind.Headset ? "右耳" : "右侧电池",
+        BatteryPosition.Main => "主电池",
+        _ => DefaultPartName(part)
+    };
+
+    private static string DefaultPartName(string part) => part switch
     {
         Cell.Main => "电池", "left" => "左耳", "right" => "右耳", "case" => "充电盒",
         _ when part.StartsWith("bas-", StringComparison.Ordinal) => "电池 " + part[4..],
@@ -166,7 +175,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool HasFeatures => Features.Length > 0;
 
     public string CellDetails => string.Join("   ", card.Active.Last.Select(x =>
-        $"{PartName(x.Value.Part)}  {(card.Active.Current.Contains(x) ? "" : "上次 ")}{FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
+        $"{PartName(x.Value.Part, x.Value.Position, card.Device.Kind)}  {(card.Active.Current.Contains(x) ? "" : "上次 ")}{FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
     public bool ManyParts => card.Active.Last.Count > 1;
     public string ToolLabel => Windows.Shell.WindowsIntegration.OfficialLabel(card.Device.Vendor);
 

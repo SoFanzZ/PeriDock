@@ -3,7 +3,8 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 public enum AlertSeverity { None, Low, Critical }
-public sealed record Alert(string DeviceId, string Name, string Part, int Percent, AlertSeverity Severity);
+public sealed record Alert(string DeviceId, string Name, string Part, int Percent, AlertSeverity Severity,
+    BatteryPosition Position = BatteryPosition.Unspecified, DeviceKind Kind = DeviceKind.Other);
 public interface INotifications
 {
     bool MayInterrupt { get; }
@@ -48,7 +49,7 @@ public static class Alerts
             if (severity != AlertSeverity.None && !(allowed ??= sink.MayInterrupt)) continue;
             if (next == previous) continue;
             if (severity != AlertSeverity.None && !sink.TryNotify(
-                new Alert(card.Id, card.Title, cell.Part, cell.Percent!.Value, severity))) continue;
+                new Alert(card.Id, card.Title, cell.Part, cell.Percent!.Value, severity, cell.Position, card.Device.Kind))) continue;
             preferences.Alerts[key] = next;
             changed = true;
         }

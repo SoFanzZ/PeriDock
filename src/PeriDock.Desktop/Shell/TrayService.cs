@@ -4,6 +4,7 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
 using PeriDock.Application;
+using PeriDock.Desktop.ViewModels;
 using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop.Shell;
@@ -69,7 +70,7 @@ internal sealed class TrayService : INotifications, IDisposable
         if (!MayInterrupt) return false;
         try
         {
-            string part = alert.Part == Core.Cell.Main ? "" : " · " + alert.Part;
+            string part = alert.Part == Core.Cell.Main ? "" : " · " + DeviceRow.PartName(alert.Part, alert.Position, alert.Kind);
             lastAlert = alert.DeviceId;
             notify.ShowBalloonTip(8000, alert.Severity == AlertSeverity.Critical ? "电量紧急" : "电量偏低",
                 $"{alert.Name}{part} 剩余 {alert.Percent}%，请及时充电。", Forms.ToolTipIcon.Warning);

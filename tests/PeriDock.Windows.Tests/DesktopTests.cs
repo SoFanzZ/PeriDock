@@ -222,6 +222,28 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public void StandardPositionsGiveDetailsAndChartConsistentLabelsWithoutGuessingACase()
+    {
+        var headset = Fixture().Single(x => x.Device.Kind == DeviceKind.Headset);
+        static RecordedCell Sample(string part, BatteryPosition position, int percent) =>
+            new(new Cell(part, percent, null, Origin.Gatt, Now, Now, Position: position), Now);
+        RecordedCell[] parts = [Sample("bas-001F", BatteryPosition.Right, 81),
+            Sample("bas-003A", BatteryPosition.Left, 39), Sample("bas-004A", BatteryPosition.Main, 50)];
+        var active = headset.Active with { Last = parts, Current = parts };
+        var row = new DeviceRow(headset with { Active = active, Channels = [active] }, Now);
+        Assert.Contains("左耳  39%", row.CellDetails);
+        Assert.Contains("右耳  81%", row.CellDetails);
+        Assert.Contains("主电池  50%", row.CellDetails);
+        Assert.DoesNotContain("充电盒", row.CellDetails);
+        Assert.Equal(39, row.Percent);
+        var history = new BatteryHistory(null, Now);
+        Assert.StartsWith("右耳", Trend.Create(history, row, Now, 0, false).PartLabel);
+        Assert.StartsWith("左耳", Trend.Create(history, row, Now, 1, false).PartLabel);
+        Assert.Equal("电池 003A", DeviceRow.PartName("bas-003A"));
+        Assert.Equal("左侧电池", DeviceRow.PartName("bas-003A", BatteryPosition.Left, DeviceKind.Keyboard));
+    }
+
+    [Fact]
     public void PreviewIsClearedOnNavigationAndHistoryScopesTimeRanges()
     {
         var vm = new PanelViewModel();
