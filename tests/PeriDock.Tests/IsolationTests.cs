@@ -139,6 +139,29 @@ public sealed class IsolationTests
     }
 
     [Fact]
+    public async Task CancelingAWaiterCannotReleaseAnOccupiedReceiver()
+    {
+        var runner = new QueryRunner(TimeSpan.FromSeconds(10));
+        var held = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = runner.RunAsync("radio", _ => { started.SetResult(); return held.Task; }, CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var stop = new CancellationTokenSource();
+        int attempts = 0;
+        var waiting = runner.RunAsync("radio", _ => Task.FromResult(Interlocked.Increment(ref attempts)), stop.Token);
+        var after = runner.RunAsync("radio", _ => Task.FromResult(Interlocked.Increment(ref attempts)), CancellationToken.None);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        Assert.Equal(0, attempts);
+        Assert.False(after.IsCompleted);
+        Assert.Equal(1, runner.ActiveBuses);
+        held.SetResult(7);
+        Assert.Equal(7, await owner);
+        Assert.Equal(1, await after);
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public async Task ParentCancellationStopsQueuedIoBeforeLinkedTokenCallbacksFinish()
     {
         var runner = new QueryRunner(TimeSpan.FromSeconds(10));

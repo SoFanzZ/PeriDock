@@ -65,17 +65,20 @@ public sealed class QueryRunner(TimeSpan timeout)
             if (!gates.TryGetValue(bus, out lane!)) gates.Add(bus, lane = new());
             lane.Users++;
         }
+        bool entered = false;
         try
         {
             await lane.Signal.WaitAsync(token).ConfigureAwait(false);
-            try { await Task.Run(work, token).ConfigureAwait(false); }
-            finally { lane.Signal.Release(); }
+            entered = true;
+            await Task.Run(work, token).ConfigureAwait(false);
         }
         finally
         {
-            // The real worker (not the timed-out caller) and all queued jobs retain a reference.
+            // Publish the handoff and retire the former owner atomically. Otherwise a fast waiter
+            // can complete and report the lane as busy before the previous owner decrements Users.
             lock (sync)
             {
+                if (entered) lane.Signal.Release();
                 if (--lane.Users == 0)
                 {
                     gates.Remove(bus);

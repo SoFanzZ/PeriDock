@@ -40,7 +40,14 @@ jobs:
       - name: Repeat tests using the Windows thread pool
         env:
           DOTNET_ThreadPool_UseWindowsThreadPool: "1"
-        run: dotnet test PeriDock.slnx --configuration Release --no-build --verbosity quiet
+        run: dotnet test PeriDock.slnx --configuration Release --no-build --logger "trx" --results-directory artifacts/test-results/windows-pool
+      - name: Exercise queued handoff with both thread pools
+        run: |
+          foreach ($pool in '0', '1') {
+            $env:DOTNET_ThreadPool_UseWindowsThreadPool = $pool
+            dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --handoff
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
       - name: Exercise synthetic WPF panel updates
         run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel
       - name: Replay five synthetic channels with reconnects and suspension
@@ -72,7 +79,7 @@ jobs:
           path: |
             artifacts/distribution/*.zip
             artifacts/distribution/*.sha256
-            artifacts/test-results/*.trx
+            artifacts/test-results/**/*.trx
 
   windows11-emulation:
     name: Windows 11 ARM64 / x64 package and tests
