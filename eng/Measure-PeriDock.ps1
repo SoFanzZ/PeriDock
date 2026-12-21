@@ -45,6 +45,8 @@ try {
         $runtimeCounters = $health -and $health.PSObject.Properties['managedBytes'] -and
             $health.PSObject.Properties['gen0'] -and $health.PSObject.Properties['gen2'] -and
             $health.PSObject.Properties['poolThreads']
+        $panelCounters = $health -and $health.PSObject.Properties['panelVisible'] -and
+            $health.PSObject.Properties['panelTransitions']
         $row = [pscustomobject]@{
             Utc = [DateTimeOffset]::UtcNow.ToString('O')
             ElapsedSeconds = [math]::Round($seconds, 3)
@@ -53,6 +55,8 @@ try {
             PrivateMiB = [math]::Round($app.PrivateMemorySize64/1MB, 3)
             Handles = $app.HandleCount
             Threads = $app.Threads.Count
+            PanelVisible = if ($panelCounters) { $health.panelVisible } else { $null }
+            PanelTransitions = if ($panelCounters) { $health.panelTransitions } else { $null }
             PoolThreads = if ($runtimeCounters) { $health.poolThreads } else { $null }
             ManagedMiB = if ($runtimeCounters) { [math]::Round($health.managedBytes/1MB, 3) } else { $null }
             Gen0 = if ($runtimeCounters) { $health.gen0 } else { $null }

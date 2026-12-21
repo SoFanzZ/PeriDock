@@ -7,7 +7,7 @@ PeriDock 是 Windows 10 / Windows 11 x64 的中文托盘应用。普通用户运
 
 可选本地电量历史、按需 BLE 固件和诊断预览均可在桌面使用。未实测的 HID 试验协议默认关闭，未知设备只枚举。
 
-**仍在开发和实机验证中。** Win10 已完成一次接收器鼠标实际读取和桌面冒烟。离线蓝牙缓存不计入当前值。Win11 和双系统长期验收待测。
+**仍在开发和实机验证中。** Win10 已多次取得接收器外设的真实读数，两种包均有桌面启动记录。离线蓝牙缓存不计入当前值。Win11 和双系统长期验收待测。
 
 自动构建的便携包可从 [GitHub Actions](https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml) 最近一次成功的 Windows 工作流下载。解开工作流附件后，继续解压其中的 self-contained ZIP，运行 PeriDock.exe。归档保留 14 天。校验和、普通权限运行和移除步骤见[使用说明](docs/portable.md)和[双系统验收表](docs/acceptance.md)。
 

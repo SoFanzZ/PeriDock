@@ -177,7 +177,16 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void Dispatch(string action, string? id = null) => Dispatcher.InvokeAsync(() => Handle(action, id));
     private void Reveal()
     {
-        panel ??= new MainWindow(model);
+        if (panel == null)
+        {
+            panel = new MainWindow(model);
+            if (measurement is { } metrics)
+                panel.IsVisibleChanged += (_, e) =>
+                {
+                    metrics.SetPanelVisible((bool)e.NewValue);
+                    ScheduleRender();
+                };
+        }
         bool opening = !panel.IsVisible;
         if (opening)
         {

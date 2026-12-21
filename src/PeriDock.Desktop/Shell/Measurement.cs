@@ -13,8 +13,18 @@ internal sealed class Measurement(string directory, TimeProvider clock)
     private readonly string temporary = Path.Combine(directory, $"monitor.json.tmp-{Guid.NewGuid():N}");
     private readonly bool? elevated = WindowsIntegration.IsElevated();
     private DateTimeOffset last;
-    private (int Count, int Bluetooth, int Receiver, int Measured, bool Paused, long? Bt, long? Radio)? previous;
+    private bool panelVisible;
+    private int panelTransitions;
+    private (int Count, int Bluetooth, int Receiver, int Measured, bool Paused, long? Bt, long? Radio, int Panel)? previous;
     public Measurement() : this(Environment.CurrentDirectory, TimeProvider.System) { }
+
+    // Two hidden samples can bracket an open/close cycle. Count changes without recording UI activity.
+    public void SetPanelVisible(bool visible)
+    {
+        if (panelVisible == visible) return;
+        panelVisible = visible;
+        panelTransitions++;
+    }
 
     private static long? Latest(IEnumerable<DeviceCard> cards) => cards.SelectMany(c => c.Active.Current)
         .Max(cell => cell.EvidenceAt)?.ToUnixTimeSeconds();
@@ -28,13 +38,15 @@ internal sealed class Measurement(string directory, TimeProvider clock)
         var measured = fresh.Count(c => c.Active.Current.Any(x => x.Value.SampledAt.HasValue));
         var bluetoothEvidence = Latest(fresh.Where(c => c.Device.IsBluetooth));
         var receiverEvidence = Latest(fresh.Where(c => c.Device.Link == LinkKind.Receiver));
-        var status = (fresh.Count, bluetooth, receiver, measured, paused, bluetoothEvidence, receiverEvidence);
+        var status = (fresh.Count, bluetooth, receiver, measured, paused, bluetoothEvidence, receiverEvidence, panelTransitions);
         if (previous == status && now >= last && now - last < TimeSpan.FromSeconds(4)) return;
         var metrics = new
         {
             utc = now,
             paused,
             elevated,
+            panelVisible,
+            panelTransitions,
             fresh = fresh.Count,
             bluetooth,
             receiver,

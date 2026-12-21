@@ -60,6 +60,24 @@ public sealed class MeasurementTests : IDisposable
     }
 
     [Fact]
+    public void HiddenSamplesCanDetectAnInterveningOpenAndClose()
+    {
+        var clock = new Clock();
+        var measurement = new Measurement(folder, clock);
+        measurement.Sample([], false);
+        using var initial = JsonDocument.Parse(File.ReadAllText(MonitorPath));
+        Assert.False(initial.RootElement.GetProperty("panelVisible").GetBoolean());
+        Assert.Equal(0, initial.RootElement.GetProperty("panelTransitions").GetInt32());
+        measurement.SetPanelVisible(true);
+        measurement.SetPanelVisible(true);
+        measurement.SetPanelVisible(false);
+        measurement.Sample([], false);
+        using var updated = JsonDocument.Parse(File.ReadAllText(MonitorPath));
+        Assert.False(updated.RootElement.GetProperty("panelVisible").GetBoolean());
+        Assert.Equal(2, updated.RootElement.GetProperty("panelTransitions").GetInt32());
+    }
+
+    [Fact]
     public void APreexistingFileIsNeverReplacedByANewMeasurement()
     {
         File.WriteAllText(MonitorPath, "unrelated");
