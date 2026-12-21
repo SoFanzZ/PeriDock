@@ -156,6 +156,38 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task HidWatcherFailureRevokesOnlyExperimentalSessionsAndRejectsLateData()
+    {
+        int calls = 0;
+        var candidate = Mouse with { PreviewProtocol = true };
+        var known = Mouse with { Key = new("known", LinkKind.Receiver) };
+        var pending = new TaskCompletionSource<Observation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var brand = new TestBrand((endpoint, _) =>
+        {
+            if (endpoint == known) return Task.FromResult(Observation.Report(clock.Cell(40)));
+            Interlocked.Increment(ref calls);
+            starting.TrySetResult();
+            return pending.Task;
+        });
+        await using var monitor = new DeviceMonitor(new Inventory(candidate, known), [brand], new(), clock);
+        await monitor.RefreshAsync();
+        monitor.SetPreview(candidate.Id, true);
+        var force = monitor.RefreshAsync(true);
+        await starting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        monitor.RevokePreviews();
+        await force.WaitAsync(TimeSpan.FromSeconds(5));
+        pending.SetResult(Observation.Report(clock.Cell(7)));
+        await monitor.RefreshAsync(true);
+        Assert.Equal(1, calls);
+        var stopped = monitor.Snapshot().Single(c => c.Id == candidate.Id);
+        Assert.False(stopped.Active.PreviewEnabled);
+        Assert.Equal(Failure.PreviewDisabled, stopped.Active.Error);
+        Assert.Null(stopped.Percent);
+        Assert.Equal(40, monitor.Snapshot().Single(c => c.Id == known.Id).Percent);
+    }
+
+    [Fact]
     public async Task AWatcherGapRevokesUnverifiedProtocolAccess()
     {
         int calls = 0;

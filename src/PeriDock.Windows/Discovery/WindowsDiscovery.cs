@@ -9,20 +9,22 @@ public sealed class WindowsDiscovery : IDiscovery
     private readonly InventorySources sources;
     private readonly QueryRunner scanRunner;
     private readonly QueryRunner propertyRunner;
-    private readonly List<DeviceWatcher> watchers = [];
+    private readonly DeviceWatches watchers;
     private volatile Dictionary<string, string> hidPaths = new();
     private volatile Dictionary<string, string> bluetoothPaths = new();
     private volatile bool disposed;
     public event Action? Changed;
     public event Action<DeviceRemoval>? Removed;
 
-    public WindowsDiscovery() : this(new(), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3)) { }
+    public WindowsDiscovery() : this(TimeProvider.System) { }
+    internal WindowsDiscovery(TimeProvider time) : this(new(), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3), time) { }
 
-    internal WindowsDiscovery(InventorySources sources, TimeSpan timeout, TimeSpan propertyTimeout)
+    internal WindowsDiscovery(InventorySources sources, TimeSpan timeout, TimeSpan propertyTimeout, TimeProvider? time = null)
     {
         this.sources = sources;
         scanRunner = new QueryRunner(timeout);
         propertyRunner = new QueryRunner(propertyTimeout);
+        watchers = new(time ?? TimeProvider.System, CreateWatch);
     }
 
     internal string ResolveBluetooth(string key) => bluetoothPaths.TryGetValue(key, out var value)
@@ -30,36 +32,72 @@ public sealed class WindowsDiscovery : IDiscovery
     internal string ResolveHid(string key) => hidPaths.TryGetValue(key, out var value)
         ? value : throw new DeviceException(Failure.Disconnected);
 
-    public bool StartWatching()
+    public bool StartWatching() => !disposed && watchers.Start();
+    public bool MaintainWatchers() => !disposed && watchers.Maintain();
+    public bool HidWatchReady => !disposed && watchers.HidReady;
+    public WatchReadiness WatchState => disposed ? default : watchers.Readiness;
+    public void StopWatching() => watchers.Stop();
+
+    private NativeWatch CreateWatch(WatchSource source)
     {
-        if (disposed || watchers.Count > 0) return false;
-        bool complete = true;
-        foreach (bool le in new[] { false, true })
-        {
-            try
-            {
-                Watch(DeviceInformation.CreateWatcher(BluetoothInventory.Selector(le),
-                    BluetoothInventory.Properties, DeviceInformationKind.AssociationEndpoint));
-            }
-            catch (Exception) { complete = false; }
-        }
-        try
+        if (source == WatchSource.Hid)
         {
             NativeDevices.HidD_GetHidGuid(out var hid);
-            Watch(DeviceInformation.CreateWatcher($"System.Devices.InterfaceClassGuid:=\"{{{hid}}}\"",
+            return new NativeWatch(this, DeviceInformation.CreateWatcher($"System.Devices.InterfaceClassGuid:=\"{{{hid}}}\"",
                 [], DeviceInformationKind.DeviceInterface));
         }
-        catch (Exception) { complete = false; }
-        return complete;
+        return new NativeWatch(this, DeviceInformation.CreateWatcher(
+            BluetoothInventory.Selector(source == WatchSource.LowEnergy),
+            BluetoothInventory.Properties, DeviceInformationKind.AssociationEndpoint));
     }
 
-    private void Watch(DeviceWatcher watcher)
+    private sealed class NativeWatch(WindowsDiscovery owner, DeviceWatcher watcher) : IDeviceWatch
     {
-        watchers.Add(watcher);
-        watcher.Added += Added;
-        watcher.Removed += OnRemoved;
-        watcher.Updated += Updated;
-        watcher.Start();
+        private volatile bool stopped;
+        public DeviceWatcherStatus Status => watcher.Status;
+
+        public void Start()
+        {
+            watcher.Added += Added;
+            watcher.Removed += Removed;
+            watcher.Updated += Updated;
+            watcher.Start();
+        }
+
+        private void Added(DeviceWatcher sender, DeviceInformation item)
+        {
+            if (!stopped) owner.Added(sender, item);
+        }
+
+        private void Updated(DeviceWatcher sender, DeviceInformationUpdate update)
+        {
+            if (!stopped) owner.OnChange(sender, update, false);
+        }
+
+        private void Removed(DeviceWatcher sender, DeviceInformationUpdate update)
+        {
+            if (!stopped) owner.OnChange(sender, update, true);
+        }
+
+        public void Dispose()
+        {
+            stopped = true;
+            // A single failed WinRT unsubscribe must not prevent the other detachments.
+            TryDetach(() => watcher.Added -= Added);
+            TryDetach(() => watcher.Removed -= Removed);
+            TryDetach(() => watcher.Updated -= Updated);
+            TryDetach(() =>
+            {
+                if (Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+                    watcher.Stop();
+            });
+        }
+
+        private static void TryDetach(Action detach)
+        {
+            try { detach(); }
+            catch (Exception) { /* The watcher may already have aborted. */ }
+        }
     }
 
     private void Added(DeviceWatcher watcher, DeviceInformation _)
@@ -75,9 +113,6 @@ public sealed class WindowsDiscovery : IDiscovery
             return DeviceWatcherStatus.Aborted;
         }
     }
-
-    private void Updated(DeviceWatcher watcher, DeviceInformationUpdate update) => OnChange(watcher, update, false);
-    private void OnRemoved(DeviceWatcher watcher, DeviceInformationUpdate update) => OnChange(watcher, update, true);
 
     private void OnChange(DeviceWatcher watcher, DeviceInformationUpdate update, bool gone)
     {
@@ -105,27 +140,6 @@ public sealed class WindowsDiscovery : IDiscovery
             DeviceInformationKind.DeviceInterface when gone => new DeviceRemoval(DeviceNames.Key(id), IsHidCollection: true),
             _ => null
         };
-
-    public void StopWatching()
-    {
-        foreach (var watcher in watchers)
-        {
-            try
-            {
-                watcher.Added -= Added;
-                watcher.Removed -= OnRemoved;
-                watcher.Updated -= Updated;
-            }
-            catch (Exception) { /* Continue closing the watcher even after a radio disappears. */ }
-            try
-            {
-                if (Status(watcher) is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
-                    watcher.Stop();
-            }
-            catch (Exception) { /* A disappearing radio may already have aborted the watcher. */ }
-        }
-        watchers.Clear();
-    }
 
     public async Task<ScanResult> ScanAsync(CancellationToken cancellationToken)
     {
@@ -175,7 +189,7 @@ public sealed class WindowsDiscovery : IDiscovery
     public ValueTask DisposeAsync()
     {
         disposed = true;
-        StopWatching();
+        watchers.Dispose();
         return ValueTask.CompletedTask;
     }
 }

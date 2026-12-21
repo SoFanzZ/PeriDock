@@ -23,7 +23,7 @@ dotnet run --project tools/PeriDock.Probe -c Release --no-build -- --interfaces
 dotnet run --project src/PeriDock.Desktop -c Release --no-build
 ```
 
-使用 Probe 的 --version 可核对设置页显示的版本。--platform 只报告平台、程序与运行时版本、架构和提升状态，不枚举设备。Probe 默认仅检查系统属性和 USB 描述符。加 --names 在本机查看名称，加 --read 才进行白名单状态查询。请勿分享可能含个人信息的名称。桌面版用 --background 隐藏启动，--exit 正常退出。启动项默认关闭，设置位于当前用户 LocalAppData 下的 PeriDock 目录。
+使用 Probe 的 --version 可核对设置页显示的版本。--platform 只报告平台、程序与运行时版本、架构和提升状态，不枚举设备。--watch-check 独立检查两轮设备监听，不请求电量。Probe 默认仅检查系统属性和 USB 描述符。加 --names 在本机查看名称，加 --read 才进行白名单状态查询。请勿分享可能含个人信息的名称。桌面版用 --background 隐藏启动，--exit 正常退出。启动项默认关闭，设置位于当前用户 LocalAppData 下的 PeriDock 目录。
 
 ### 生成便携包
 

@@ -26,7 +26,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private SettingsWriter? writer;
     private TrayService? tray;
     private readonly MonitoringGate gate = new();
-    private bool stopping;
+    private bool stopping, degradedWatch;
     private int refreshes, renderPending;
     private PollDelay nextScan;
     private bool smoke;
@@ -85,10 +85,11 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             SystemEvents.PowerModeChanged += PowerChanged;
             SystemEvents.SessionSwitch += SessionChanged;
             platform.Discovery.Changed += DeviceChanged;
-            if (!platform.Discovery.StartWatching()) log?.Write(LogEvent.Watcher, Failure.Unavailable);
+            MaintainDiscovery(start: true);
             poll.Tick += (_, _) =>
             {
                 if (gate.Paused) return;
+                MaintainDiscovery(start: false);
                 ScheduleRender();
                 if (nextScan.Due && refreshes == 0) _ = RefreshAsync();
             };
@@ -106,6 +107,15 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             if (!smoke) MessageBox.Show("启动失败。请检查系统组件和本地配置权限。", "PeriDock");
             Shutdown(1);
         }
+    }
+
+    private void MaintainDiscovery(bool start)
+    {
+        var discovery = platform.Discovery;
+        bool healthy = start ? discovery.StartWatching() : discovery.MaintainWatchers();
+        if (!healthy && (start || !degradedWatch)) log?.Write(LogEvent.Watcher, Failure.Unavailable);
+        degradedWatch = !healthy;
+        if (!discovery.HidWatchReady) monitor.RevokePreviews();
     }
 
     private async Task SmokeAsync()

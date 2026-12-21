@@ -98,6 +98,11 @@ public partial class App
                         model.Message("请先恢复监控，再启用本次连接的试验协议。");
                         return;
                     }
+                    if (!card.Active.PreviewEnabled && !platform.Discovery.HidWatchReady)
+                    {
+                        model.Message("暂时无法确认 USB 插拔状态。请等待系统监听恢复后再启用试验协议。");
+                        return;
+                    }
                     monitor.SetPreview(card.Device.Id, !card.Active.PreviewEnabled);
                     if (!card.Active.PreviewEnabled) await RefreshAsync(true, id);
                     return;
@@ -177,7 +182,7 @@ public partial class App
             platform.Discovery.StopWatching();
             return;
         }
-        if (!platform.Discovery.StartWatching()) log?.Write(LogEvent.Watcher, Failure.Unavailable);
+        MaintainDiscovery(start: true);
         await monitor.ResumeAsync();
         nextScan = new(TimeProvider.System, TimeSpan.FromMinutes(1));
     }

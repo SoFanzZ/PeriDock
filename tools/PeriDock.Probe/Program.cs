@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using PeriDock.Application;
@@ -28,9 +29,10 @@ if (args is ["--version"])
     Console.WriteLine($"PeriDock.Probe {AppVersion.Current}");
     return 0;
 }
-if (args.Contains("--help") || args.Any(a => a is not "--names" and not "--interfaces" and not "--read" and not "--fresh"))
+if (args.Contains("--help") || (args is not ["--watch-check"] && args.Any(a => a is not "--names" and not "--interfaces" and not "--read" and not "--fresh")))
 {
-    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh] | --version | --platform");
+    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh] | --version | --platform | --watch-check");
+    Console.WriteLine("--watch-check starts and stops Windows device watchers twice. No battery queries or device names.");
     Console.WriteLine("--platform reports Windows, .NET, host/process architectures and elevation without scanning devices.");
     Console.WriteLine("--fresh also asks already connected BLE devices for an uncached BAS measurement.");
     Console.WriteLine("hostSample is a host observation time. No device-internal clock is implied.");
@@ -38,10 +40,12 @@ if (args.Contains("--help") || args.Any(a => a is not "--names" and not "--inter
 }
 
 using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
-await using var inventory = new WindowsDiscovery();
+void Cancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; stop.Cancel(); }
+Console.CancelKeyPress += Cancel;
 try
 {
+    await using var inventory = new WindowsDiscovery();
+    if (args is ["--watch-check"]) return await CheckWatchersAsync(inventory, stop.Token);
     var scan = await inventory.ScanAsync(stop.Token);
     Console.WriteLine($"Windows {Environment.OSVersion.Version} | Bluetooth={scan.BluetoothError} BLE={scan.LowEnergyError} USB={scan.UsbError}");
     await using var bluetooth = new BluetoothAdapter(TimeProvider.System, new GattBatteryService(inventory, TimeProvider.System));
@@ -78,4 +82,33 @@ catch (Exception ex)
 {
     Console.Error.WriteLine(DeviceErrors.From(ex));
     return 1;
+}
+finally { Console.CancelKeyPress -= Cancel; }
+
+static async Task<int> CheckWatchersAsync(WindowsDiscovery discovery, CancellationToken token)
+{
+    bool all = true;
+    for (int cycle = 1; cycle <= 2; cycle++)
+    {
+        token.ThrowIfCancellationRequested();
+        var watch = Stopwatch.StartNew();
+        WatchReadiness state;
+        try
+        {
+            discovery.StartWatching();
+            while (!discovery.WatchState.Complete && watch.Elapsed < TimeSpan.FromSeconds(8))
+                await Task.Delay(TimeSpan.FromMilliseconds(100), token).ConfigureAwait(false);
+            state = discovery.WatchState;
+        }
+        finally { discovery.StopWatching(); }
+
+        var referencesCleared = discovery.WatchState == default;
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            cycle, classic = state.Classic, ble = state.LowEnergy, hid = state.Hid,
+            elapsedMs = watch.ElapsedMilliseconds, referencesCleared
+        }));
+        all &= state.Complete && referencesCleared;
+    }
+    return all ? 0 : 1;
 }

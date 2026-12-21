@@ -113,6 +113,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 桌面只保留一个已交给系统的气泡目标。关闭或点击可腾出位置，最短间隔 10 秒。若系统没有发出关闭事件，满 60 秒后可以重试其他提醒。没有单独的等待列表，暂缓的设备在下一次状态检查中重新判断低电、静音、充电和过期条件，未交给系统的提醒不写入已提醒记录。
 
+## ADR 018 · 设备监听恢复
+
+[DeviceWatcherStatus](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcherstatus) 的 Aborted 状态不会再产生后续事件。经典蓝牙、BLE 和 HID 的监听分别维护。复用桌面 30 秒检查，启动失败、异常退出或两分钟仍未完成初次枚举时，单独释放并重建受影响的监听。连续失败时从 30 秒指数退避到最多 15 分钟。停止应用、锁屏、睡眠、用户暂停全部期间不重建。定期扫描保留。
+
+试验协议要求 HID 初次枚举成功。发送前重新检查协议目录与监听状态。监听失效时撤回本次启用，丢弃在途的旧读数。其余已核验通道仍可按正常周期读取。验证工具 --watch-check 报告两轮事件注册与初始枚举，只检查应用已清空引用，不宣称操作系统已释放所有底层对象。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

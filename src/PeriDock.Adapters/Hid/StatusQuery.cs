@@ -7,7 +7,10 @@ public enum StatusQuery { ReceiverLink, Battery }
 public enum HidExchange { Output, Feature }
 public enum HidProtocol { CompX, Aurora, NuPhy, Evision }
 public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, string Model,
-    Vendor Vendor, DeviceKind Kind, LinkKind Link);
+    Vendor Vendor, DeviceKind Kind, LinkKind Link)
+{
+    public bool RequiresPreview => Protocol != HidProtocol.CompX;
+}
 public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int ReplyLength,
     Func<ReadOnlyMemory<byte>, bool> IsReply);
 
@@ -68,7 +71,7 @@ public static class HidCatalog
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
             Vendor = target.Vendor, Kind = target.Kind, Label = target.Model,
-            PreviewProtocol = target.Protocol != HidProtocol.CompX
+            PreviewProtocol = target.RequiresPreview
         };
     }
 

@@ -47,5 +47,17 @@ $result | ConvertTo-Json -Compress
 if (!$result.DirectoryCompared -or !$result.SmokeRequested -or $result.SmokeExitCode -ne 0) {
     throw 'Desktop check failed.'
 }
+$cycles = @(& $probe --watch-check)
+if ($LASTEXITCODE -ne 0 -or $cycles.Count -ne 2) {
+    $cycles
+    throw 'Two watcher registration cycles are required.'
+}
+for ($index = 0; $index -lt $cycles.Count; $index++) {
+    $cycles[$index]
+    $round = $cycles[$index] | ConvertFrom-Json
+    if ($round.cycle -ne ($index + 1) -or !$round.classic -or !$round.ble -or !$round.hid -or !$round.referencesCleared) {
+        throw 'A watcher was not ready or was retained across a restart.'
+    }
+}
 "Verified x64 package $ExpectedSha256 under Windows 11 ARM64 emulation."
 'No native Windows 11 x64, visual interaction, peripheral, power or endurance acceptance is implied.'

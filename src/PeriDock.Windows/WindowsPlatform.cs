@@ -8,10 +8,11 @@ namespace PeriDock.Windows;
 
 public sealed class WindowsPlatform
 {
-    public WindowsDiscovery Discovery { get; } = new();
+    public WindowsDiscovery Discovery { get; }
     public IReadOnlyList<IDeviceAdapter> Adapters { get; }
     public WindowsPlatform(TimeProvider time)
     {
+        Discovery = new(time);
         Adapters =
         [
             new BluetoothAdapter(time, new GattBatteryService(Discovery, time)),

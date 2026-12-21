@@ -23,6 +23,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
     {
         token.ThrowIfCancellationRequested();
         var target = HidCatalog.Match(endpoint) ?? throw new DeviceException(Failure.Unsupported);
+        if (target.RequiresPreview && (!endpoint.PreviewProtocol || !discovery.HidWatchReady))
+            throw new DeviceException(Failure.PreviewDisabled);
         var request = HidCatalog.Request(target, query);
         var iface = target.Collection;
         bool feature = request.Exchange == HidExchange.Feature;

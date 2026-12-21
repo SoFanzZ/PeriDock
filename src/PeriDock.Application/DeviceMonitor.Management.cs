@@ -89,6 +89,24 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
+    // A failed HID watcher leaves a gap in which a same-path replacement cannot be ruled out.
+    public void RevokePreviews()
+    {
+        bool changed = false;
+        lock (sync)
+        {
+            if (disposed) return;
+            foreach (var route in routes.Values)
+            {
+                if (!route.PreviewEnabled) continue;
+                route.PreviewEnabled = false;
+                Invalidate(route, LinkState.Unknown, Failure.PreviewDisabled);
+                changed = true;
+            }
+        }
+        if (changed) Changed?.Invoke();
+    }
+
     // Extra details are strictly on demand. An unsupported optional field cannot replace valid battery telemetry.
     public Task<Failure> ReadFeaturesAsync(string channelId)
     {
