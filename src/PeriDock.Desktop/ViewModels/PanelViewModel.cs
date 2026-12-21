@@ -110,7 +110,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         Raise(nameof(Chart)); Raise(nameof(ShowHistory));
     }
 
-    public string Version { get; } = typeof(PanelViewModel).Assembly.GetName().Version?.ToString(3) ?? "";
+    public static string Version => AppVersion.Current;
 
     public void Display(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, bool custom)
     {

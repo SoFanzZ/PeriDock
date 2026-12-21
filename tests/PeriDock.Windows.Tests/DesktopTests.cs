@@ -243,6 +243,25 @@ public sealed class DesktopTests
         Assert.False(vm.PreviewVisible);
     }
 
+    // Exercise real WPF bindings in the test process without opening a native window or touching a profile.
+    private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
+    private static void ExecuteBoundCommand(Button button)
+    {
+        Assert.True(button.IsEnabled);
+        Assert.NotNull(button.Command);
+        Assert.True(button.Command.CanExecute(button.CommandParameter));
+        button.Command.Execute(button.CommandParameter);
+    }
+
     [Fact]
     public void WpfRendersEachPageAndRespondsToCommandsOnSta()
     {
@@ -277,17 +296,47 @@ public sealed class DesktopTests
                     encoder.Frames.Add(BitmapFrame.Create(bitmap));
                     encoder.Save(file);
                 }
+                (string? Action, string? Target) last = default;
+                vm.Requested += (action, id) => last = (action, id);
+                void Request(DependencyObject page, string action, string? id = null)
+                {
+                    last = default;
+                    var button = Descendants<Button>(page).First(b => b.CommandParameter as string == action);
+                    ExecuteBoundCommand(button);
+                    Assert.Equal(action, last.Action);
+                    Assert.Equal(id, last.Target);
+                }
                 Layout("empty");
+                Assert.Empty(Descendants<DeviceDetails>(root));
+                Assert.Empty(Descendants<SettingsView>(root));
+                Request(root, "bluetooth");
                 vm.SetPaused(true);
                 Layout("paused");
+                Assert.False(Descendants<Button>(root).Single(b => b.CommandParameter as string == "refresh").IsEnabled);
+                Request(root, "pause-all");
                 vm.SetPaused(false);
                 var cards = Fixture();
                 vm.Display(cards, Now, false);
                 Layout("home");
                 Layout("home-150", 1.5);
-                vm.SelectDevice.Execute(vm.Rows[0]);
+                Request(root, "refresh");
+                Request(root, "settings");
+                var mouse = Descendants<Button>(root).Single(b => b.CommandParameter == vm.Rows[0]);
+                Assert.Same(vm.SelectDevice, mouse.Command);
+                ExecuteBoundCommand(mouse);
                 Layout("details");
                 Assert.True(vm.Details);
+                Assert.Same(vm.Rows[0], vm.Selected);
+                var details = Assert.Single(Descendants<DeviceDetails>(root));
+                Assert.Empty(Descendants<SettingsView>(root));
+                Request(details, "retry", cards[0].Id);
+                Request(details, "save", cards[0].Id);
+                var editor = Descendants<TextBox>(details).Single(box =>
+                    System.Windows.Automation.AutomationProperties.GetName(box) == "设备别名");
+                editor.SetCurrentValue(TextBox.TextProperty, "测试新别名");
+                Assert.Equal("测试新别名", vm.Alias);
+                vm.Display(cards, Now.AddSeconds(30), false);
+                Assert.Equal("测试新别名", editor.Text);
                 var history = new BatteryHistory(null, Now);
                 for (int i = 0; i < 24; i++)
                 {
@@ -302,16 +351,26 @@ public sealed class DesktopTests
                 vm.SetHistory(history, true, 7);
                 Layout("history");
                 Assert.True(vm.Chart!.HasSamples);
+                Request(details, "back", cards[0].Id);
                 vm.Navigate(settings: true);
                 Layout("settings");
-                vm.SetDiagnostic(DiagnosticReport.Create(cards, new(0, 2), new(10, 0, 19045),
+                Assert.Empty(Descendants<DeviceDetails>(root));
+                vm.SetDiagnostic(DiagnosticReport.Create(cards, new(10, 0, 19045),
                     Failure.None, Failure.None, Now));
-                var settings = ((Grid)((Border)root).Child).Children.OfType<SettingsView>().Single();
+                var settings = Assert.Single(Descendants<SettingsView>(root));
+                Request(settings, "diagnostic");
+                Assert.Contains(Descendants<TextBlock>(settings), block =>
+                    block.Text.Contains(AppVersion.Current, StringComparison.Ordinal));
                 var scroll = (ScrollViewer)settings.FindName("SettingsScroll");
                 scroll.ScrollToEnd();
                 Layout("diagnostic");
+                Request(settings, "clear-preview");
+                Request(settings, "all");
                 vm.Navigate(manage: true);
                 Layout("manage");
+                Assert.Empty(Descendants<SettingsView>(root));
+                Assert.False(vm.PreviewVisible);
+                Request(root, "manage");
                 window.AllowClose = true;
                 window.Close();
                 app.Shutdown();

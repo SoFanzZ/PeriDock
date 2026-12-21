@@ -41,7 +41,7 @@ public partial class App
                 case "part": model.ChangeTrend(true); return;
                 case "diagnostic":
                     model.SetDiagnostic(DiagnosticReport.Create(monitor.Snapshot(),
-                        typeof(App).Assembly.GetName().Version!, Environment.OSVersion.Version, monitor.BluetoothError,
+                        Environment.OSVersion.Version, monitor.BluetoothError,
                         monitor.UsbError, DateTimeOffset.UtcNow));
                     return;
                 case "clear-preview": model.SetDiagnostic(""); return;

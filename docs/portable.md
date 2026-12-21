@@ -24,12 +24,13 @@
 
 ```powershell
 .\PeriDock.Probe.exe --interfaces
+.\PeriDock.Probe.exe --version
 .\PeriDock.Probe.exe --read
 .\PeriDock.exe --background
 .\PeriDock.exe --exit
 ```
 
---interfaces 仅枚举，--read 仅访问已连接蓝牙的标准服务或已识别的专用状态接口。--fresh 对已连接 BLE 额外请求一次未缓存的电池服务读数。--names 供本机核对，公开前检查是否包含个人信息。--smoke 是短暂的托盘与枚举自测，不是设备适配证明。
+--version 只显示版本号。结果里的 hostSample 表示主机在读取或接收报告时观察到样本的时间。传感器内部测量时刻未知。--interfaces 仅枚举，--read 仅访问已连接蓝牙的标准服务或已识别的专用状态接口。--fresh 对已连接 BLE 额外请求一次未缓存的电池服务读数。--names 供本机核对，公开前检查是否包含个人信息。--smoke 是短暂的托盘与枚举自测，不是设备适配证明。
 
 试验协议只在设备详情按本次连接开启，断开、锁屏、睡眠或暂停全部监控后自动关闭。命令行工具不启用这些协议。读到电量但没有可靠充电状态时不发提醒。
 

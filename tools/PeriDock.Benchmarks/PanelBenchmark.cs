@@ -41,7 +41,11 @@ internal static class PanelBenchmark
             });
             var vm = new PanelViewModel();
             vm.Working(false);
+            long before = GC.GetAllocatedBytesForCurrentThread();
             var window = new MainWindow(vm);
+            long constructed = GC.GetAllocatedBytesForCurrentThread() - before;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"Synthetic window construction on UI thread: {constructed} bytes allocated."));
             try { Measure(vm, (FrameworkElement)window.Content); }
             finally
             {

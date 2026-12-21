@@ -1,3 +1,4 @@
+using PeriDock.Application;
 using PeriDock.Core;
 using PeriDock.Adapters;
 using PeriDock.Adapters.Hid;
@@ -5,10 +6,16 @@ using PeriDock.Windows.Transport;
 using PeriDock.Windows.Discovery;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+if (args is ["--version"])
+{
+    Console.WriteLine($"PeriDock.Probe {AppVersion.Current}");
+    return 0;
+}
 if (args.Contains("--help") || args.Any(a => a is not "--names" and not "--interfaces" and not "--read" and not "--fresh"))
 {
-    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh]");
+    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--read | --fresh] | --version");
     Console.WriteLine("--fresh also asks already connected BLE devices for an uncached BAS measurement.");
+    Console.WriteLine("hostSample is a host observation time. No device-internal clock is implied.");
     return args.Contains("--help") ? 0 : 2;
 }
 
@@ -41,7 +48,7 @@ try
             catch (Exception ex) when (!stop.IsCancellationRequested) { observation = Observation.Fault(DeviceErrors.From(ex)); }
             Console.WriteLine($"  {adapter.Protocol} {observation.State} {observation.Error}");
             foreach (var cell in observation.Cells)
-                Console.WriteLine($"  {cell.Part}: {(cell.Percent is int n ? $"{n}%" : "--")} {cell.Charge} {cell.Power} {cell.Source} read={cell.ReadAt:O} sensor={cell.SampledAt?.ToString("O") ?? "--"}");
+                Console.WriteLine($"  {cell.Part}: {(cell.Percent is int n ? $"{n}%" : "--")} {cell.Charge} {cell.Power} {cell.Source} read={cell.ReadAt:O} hostSample={cell.SampledAt?.ToString("O") ?? "--"}");
         }
         if (!args.Contains("--interfaces")) continue;
         foreach (var i in device.Interfaces ?? [])

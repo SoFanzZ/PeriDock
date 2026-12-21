@@ -128,8 +128,29 @@
           </Grid>
         </Border>
       </Grid>
-      <local:DeviceDetails Grid.Row="2" Visibility="{Binding Details,Converter={StaticResource Show}}"/>
-      <local:SettingsView Grid.Row="2" Visibility="{Binding SettingsOpen,Converter={StaticResource Show}}"/>
+      <!-- Keep form bindings out of the home screen. One secondary view exists while its page is active. -->
+      <ContentControl Grid.Row="2" Content="{Binding}" Focusable="False" IsTabStop="False"
+          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ContentControl.Style>
+          <Style TargetType="ContentControl">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Details}" Value="True">
+                <Setter Property="Visibility" Value="Visible"/>
+                <Setter Property="ContentTemplate">
+                  <Setter.Value><DataTemplate><local:DeviceDetails/></DataTemplate></Setter.Value>
+                </Setter>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding SettingsOpen}" Value="True">
+                <Setter Property="Visibility" Value="Visible"/>
+                <Setter Property="ContentTemplate">
+                  <Setter.Value><DataTemplate><local:SettingsView/></DataTemplate></Setter.Value>
+                </Setter>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </ContentControl.Style>
+      </ContentControl>
     </Grid>
   </Border>
 </Window>

@@ -60,7 +60,7 @@
         </Border>
         <DockPanel Margin="6,4,2,12">
           <Button DockPanel.Dock="Right" Content="退出 PeriDock" Command="{Binding Do}" CommandParameter="exit" Foreground="#AA3941"/>
-          <TextBlock Text="{Binding Version,StringFormat=PeriDock  {0}  预览版}" Style="{StaticResource Body}"/>
+          <TextBlock Text="{Binding Version,StringFormat=PeriDock  {0}}" Style="{StaticResource Body}"/>
         </DockPanel>
       </StackPanel>
     </ScrollViewer>

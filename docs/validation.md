@@ -156,6 +156,14 @@ dotnet publish tools/PeriDock.Benchmarks -c Release -r win-x64 --self-contained 
 ./artifacts/soak/PeriDock.Benchmarks.exe --soak --real-time
 ```
 
+### 0.3.0-preview.4 · 面板和版本可追溯性
+
+[五通道对照 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50841360363) 已通过。在 Win10 运行中的 preview.3 上，记录到面板可见性切换。自动化工具未返回可操作的独立窗口，无法核实实际鼠标路径或托盘点击，A2 仍待测。
+
+在测试进程内通过真实 WPF 绑定找到设备卡片和按钮，执行其命令并检查参数。未载入的详情、设置控件从主页面的可视树排除。覆盖刷新、暂停、重试、保存、编辑中刷新不丢别名、切换诊断预览和返回。初版对“主页面没有详情控件”的断言失败，改用条件模板后通过。额外检查设置页、脱敏报告和 Probe 呈现同一预览编号，不输出提交元数据。
+
+每组分别启动 3 个进程运行 --panel，含 120 帧 × 4 轮合成布局。创建 MainWindow 时 UI 线程分配字节数的中位数由 2,817,192 降为 1,829,088（约 35.1%）。末轮句柄分别为 516 和 367。该测试只构造一个窗口并离屏渲染，未启动实际托盘或访问硬件，不能据此推断常驻内存。Debug 和 Release 在两类线程池各通过相同 171 项测试（129 项业务、42 项 Windows），0 警告、0 错误。Probe --version 与 --help 返回成功。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

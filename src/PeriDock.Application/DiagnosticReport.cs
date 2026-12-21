@@ -8,13 +8,13 @@ public static class DiagnosticReport
 {
     private static readonly JsonSerializerOptions Format = new() { WriteIndented = true };
 
-    public static string Create(IReadOnlyList<DeviceCard> cards, Version app, Version windows,
+    public static string Create(IReadOnlyList<DeviceCard> cards, Version windows,
         Failure bluetooth, Failure usb, DateTimeOffset now)
     {
         var report = new
         {
             schema = 1,
-            app = app.ToString(),
+            app = AppVersion.Current,
             windows = windows.ToString(),
             bluetooth = bluetooth.ToString(),
             usb = usb.ToString(),
