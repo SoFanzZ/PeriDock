@@ -73,7 +73,7 @@ try {
     foreach ($file in 'PeriDock.exe','PeriDock.Probe.exe','PeriDock.Windows.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll') {
         if (!(Test-Path -LiteralPath "$app/$file")) { throw "Output missing $file" }
     }
-    if (Get-ChildItem -LiteralPath $app -File -Recurse -Include '*.pdb','*.log','settings.json','*Tests.dll') {
+    if (Get-ChildItem -LiteralPath $app -File -Recurse -Include '*.pdb','*.log','settings.json','*Tests.dll','PeriDock.Benchmarks*') {
         throw 'Unexpected debug artifacts or state in package'
     }
     $null = New-Item -ItemType Directory -Path $output -Force

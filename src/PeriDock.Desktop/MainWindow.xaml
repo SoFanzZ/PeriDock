@@ -28,6 +28,14 @@
           <TextBlock Text="PeriDock" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="9,0,0,1"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Command="{Binding Do}" CommandParameter="pause-all" Padding="8"
+              ToolTip="{Binding PauseLabel}" AutomationProperties.Name="{Binding PauseLabel}">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="{Binding PauseGlyph}" Fill="{StaticResource Teal}" Width="15" Height="14" VerticalAlignment="Center"/>
+              <TextBlock Text="恢复监控" FontSize="12" Margin="5,0,0,0" Foreground="{StaticResource Teal}"
+                  Visibility="{Binding MonitoringPaused,Converter={StaticResource Show}}"/>
+            </StackPanel>
+          </Button>
           <Button Command="{Binding Do}" CommandParameter="refresh" ToolTip="刷新设备 (F5)" AutomationProperties.Name="刷新" Padding="8">
             <TextBlock Style="{StaticResource Symbol}" Text="&#xE72C;" Foreground="{StaticResource Teal}"/>
           </Button>

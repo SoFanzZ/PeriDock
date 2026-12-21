@@ -36,6 +36,7 @@ public sealed class MeasurementTests : IDisposable
         Assert.Equal(1, root.GetProperty("fresh").GetInt32());
         Assert.Equal(1, root.GetProperty("receiver").GetInt32());
         Assert.Equal(expected.ToUnixTimeSeconds(), root.GetProperty("receiverEvidence").GetInt64());
+        Assert.True(root.GetProperty("elevated").ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null);
         Assert.True(root.GetProperty("managedBytes").GetInt64() > 0);
         Assert.True(root.GetProperty("gen0").GetInt32() >= 0);
         Assert.True(root.GetProperty("gen2").GetInt32() >= 0);

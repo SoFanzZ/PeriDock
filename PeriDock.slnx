@@ -7,6 +7,7 @@
     <Project Path="src/PeriDock.Desktop/PeriDock.Desktop.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/PeriDock.Benchmarks/PeriDock.Benchmarks.csproj" />
     <Project Path="tools/PeriDock.Probe/PeriDock.Probe.csproj" />
   </Folder>
   <Folder Name="/tests/">

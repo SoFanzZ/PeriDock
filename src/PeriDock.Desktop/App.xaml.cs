@@ -136,14 +136,12 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
 
     private void Render()
     {
-        var cards = monitor.Snapshot();
-        var now = DateTimeOffset.UtcNow;
-        var options = monitor.Settings;
-        if (history != null && history.Observe(cards, now, options.HistoryDays)) PublishHistory(history.Snapshot());
-        if (smoke || panel?.IsVisible == true) model.Display(cards, now, options.Sort == ListOrder.Custom);
+        var (now, cards, order, days) = !smoke && !gate.Paused && tray is not null
+            ? monitor.ReviewReminders(tray) : monitor.Capture();
+        if (history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
+        if (smoke || panel?.IsVisible == true) model.Display(cards, now, order == ListOrder.Custom);
         tray?.Update(cards, gate.Paused);
         measurement?.Sample(cards, gate.Paused);
-        if (!smoke && !gate.Paused && tray is not null) monitor.ReviewReminders(tray);
     }
 
     private async Task RefreshAsync(bool force = false, string? id = null)
@@ -171,7 +169,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         {
             refreshes--;
             model.Working(refreshes > 0);
-            if (!stopping) Render();
+            if (!stopping) ScheduleRender();
         }
     }
 
@@ -180,7 +178,11 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void Reveal()
     {
         panel ??= new MainWindow(model);
-        if (!panel.IsVisible) model.Display(monitor.Snapshot(), DateTimeOffset.UtcNow, monitor.Settings.Sort == ListOrder.Custom);
+        if (!panel.IsVisible)
+        {
+            var state = monitor.Capture();
+            model.Display(state.Cards, state.CapturedAt, state.Order == ListOrder.Custom);
+        }
         panel.Reveal();
     }
 

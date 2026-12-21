@@ -52,6 +52,13 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 优先使用 GATT Notify。设备只提供 Indicate 时按其声明订阅。两者都不支持时回退轮询。Windows [事件时间](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattvaluechangedeventargs)指主机收到变化的时刻，回调执行时间单独记录。无法从此字段推断外设内部采样时钟。早于当前会话或晚于处理时刻的事件被丢弃。
 
+## ADR 006 · 更新边界和界面开销
+
+- 同一刷新内只构造一次设备快照，提醒、托盘、历史和面板使用相同的时间与有效值。后台只在有窗口展示时绑定行。WPF 按稳定设备 ID 保留行对象，只有列表顺序、成员或可见性变化时才重新绑定集合。数值更新走属性通知，保留键入中的编辑。
+- 蓝牙电量先核对地址。按容器兜底时发现地址冲突、容器含多个地址或电量不一致，放弃该系统属性。在线 BLE 仍可按需读取标准服务。HID 只在完整产品名与描述符同时符合时进入相应入口。试验协议不会跨越停止侦听的时段。
+- [权限观测](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-token_elevation)只在显式测量模式启动时查询当前执行身份是否提升，访问范围为 Query。结果可为空。无需记录账户名或身份标识。该值不证明系统中没有预装运行时。
+- 用 [PeriDock.Benchmarks](../tools/PeriDock.Benchmarks) 隔离测试界面布局与空闲工作线程，两种回放都不访问设备，不进入发布包。真实进程测量和回放分开记账。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

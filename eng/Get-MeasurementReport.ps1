@@ -81,6 +81,7 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
 [pscustomobject]@{
     MeasuredSeconds = $summary.MeasuredSeconds
     CleanExit = $summary.CleanExit
+    Elevated = if ($summary.PSObject.Properties['Elevated']) { $summary.Elevated } else { $null }
     Samples = $rows.Count
     WarmupSeconds = [math]::Round($warmup, 2)
     SteadySamples = $total

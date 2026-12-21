@@ -39,20 +39,21 @@ public static class HidCatalog
             && Unique(0xff02, 2) is { Interface: 1, InputLength: 17, OutputLength: 17, FeatureLength: 0 } channel)
             return new(HidProtocol.CompX, channel, "无线鼠标 · ATK 接收器 M", Vendor.Atk, DeviceKind.Mouse, LinkKind.Receiver);
 
+        // A family substring can also match a different model, e.g. X10 or MAYA M.
+        var model = device.Name.ToUpperInvariant();
         if (first is { Vid: 0x373E, Pid: 0x001E or 0x001C } &&
-            device.Name.Contains("LAMZU", StringComparison.OrdinalIgnoreCase) &&
-            device.Name.Contains("MAYA", StringComparison.OrdinalIgnoreCase) &&
+            model is "LAMZU MAYA X" or "LAMZU MAYA X 8K DONGLE" &&
             Unique(0xffff, 0) is { Interface: 2, FeatureLength: 65 } aurora)
             return new(HidProtocol.Aurora, aurora, "LAMZU Maya X", Vendor.Lamzu, DeviceKind.Mouse,
                 first.Pid == 0x001E ? LinkKind.Receiver : LinkKind.Cable);
 
         if (first is { Vid: 0x19F5, Pid: 0xA011, Revision: 0x0116 } &&
-            device.Name.Contains("WH80", StringComparison.OrdinalIgnoreCase) &&
+            model is "NUPHY WH80" or "WH80" &&
             Unique(1, 0) is { Interface: 1, InputLength: 65, OutputLength: 65 } wh80)
             return new(HidProtocol.NuPhy, wh80, "NuPhy WH80", Vendor.NuPhy, DeviceKind.Keyboard, LinkKind.Cable);
 
         if (first is { Vid: 0x373B, Pid: 0x108B or 0x108C } &&
-            device.Name.Contains("X1", StringComparison.OrdinalIgnoreCase) &&
+            model is "ATK X1 ULTIMATE" or "X1 ULTIMATE" or "ATK X1" or "X1" &&
             Unique(first.Pid == 0x108C ? 0xffb3 : 0xffb2, 1) is { InputLength: 64, OutputLength: 64 } x1)
             return new(HidProtocol.Evision, x1, "ATK X1 Ultimate", Vendor.Atk, DeviceKind.Mouse,
                 first.Pid == 0x108C ? LinkKind.NearLink : LinkKind.Cable);

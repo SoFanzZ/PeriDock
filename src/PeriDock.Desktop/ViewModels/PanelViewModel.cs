@@ -25,7 +25,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
     }
 
-    private IReadOnlyList<DeviceRow> all = [];
+    private List<DeviceRow> all = [];
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Others => all.Where(r => r.Id != Selected?.Id).ToList();
     public DeviceRow? Selected { get; private set; }
@@ -41,7 +41,11 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public string SortLabel => CustomOrder ? "自定义顺序" : "电量优先";
     public string Heading => Manage ? "管理设备" : "我的外设";
     public string ManageLabel => Manage ? "返回面板" : "管理设备";
-    public string Summary { get; private set; } = "正在检查连接…";
+    private string summary = "正在检查连接…";
+    public bool MonitoringPaused { get; private set; }
+    public string Summary => MonitoringPaused ? $"{Rows.Count} 台设备  ·  全部监控已暂停" : summary;
+    public string PauseLabel => MonitoringPaused ? "恢复监控" : "暂停全部";
+    public string PauseGlyph => MonitoringPaused ? "M3,1 L13,7 L3,13 Z" : "M2,1 H6 V13 H2 Z M9,1 H13 V13 H9 Z";
     public string Notice { get; private set; } = "";
     public bool HasNotice => Notice.Length > 0;
     public string Alias { get; set; } = "";
@@ -62,6 +66,13 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool ShowHistory => Chart != null;
     public string DiagnosticPreview { get; private set; } = "";
     public bool PreviewVisible => DiagnosticPreview.Length > 0;
+
+    public void SetPaused(bool paused)
+    {
+        if (MonitoringPaused == paused) return;
+        MonitoringPaused = paused;
+        Raise(nameof(MonitoringPaused)); Raise(nameof(Summary)); Raise(nameof(PauseLabel)); Raise(nameof(PauseGlyph));
+    }
 
     public void SetDiagnostic(string value)
     {
@@ -99,8 +110,26 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         renderedAt = now;
         CustomOrder = custom;
-        all = cards.Select(c => new DeviceRow(c, now)).ToList();
-        if (Selected is { } old) Selected = all.FirstOrDefault(r => r.Id == old.Id);
+        // Keep WPF item containers, focus and in-progress edits when only telemetry changes.
+        if (cards.Count == all.Count && all.Select(r => r.Id).SequenceEqual(cards.Select(c => c.Id)))
+        {
+            for (int i = 0; i < cards.Count; i++) all[i].Update(cards[i], now);
+        }
+        else
+        {
+            var existing = all.ToDictionary(row => row.Id, StringComparer.Ordinal);
+            var next = new List<DeviceRow>(cards.Count);
+            foreach (var card in cards)
+            {
+                if (existing.TryGetValue(card.Id, out var row)) row.Update(card, now);
+                else row = new DeviceRow(card, now);
+                next.Add(row);
+            }
+            all = next;
+            if (Selected is { } old) Selected = all.FirstOrDefault(r => r.Id == old.Id);
+            if (MergeId != null && (Selected == null || all.All(r => r.Id != MergeId))) MergeId = null;
+            Raise(nameof(Others)); Raise(nameof(CanMerge)); Raise(nameof(MergeId));
+        }
         UpdateRows();
         DrawHistory();
         Raise(nameof(Selected)); Raise(nameof(CustomOrder)); Raise(nameof(SortLabel));
@@ -109,19 +138,25 @@ public sealed class PanelViewModel : INotifyPropertyChanged
 
     public void Working(bool value)
     {
+        if (Busy == value) return;
         Busy = value;
         Raise(nameof(Busy)); Raise(nameof(Empty)); Raise(nameof(Starting));
     }
 
     private void UpdateRows()
     {
-        Rows = Manage ? all : all.Where(r => !r.Hidden &&
+        IReadOnlyList<DeviceRow> visible = Manage ? all : all.Where(r => !r.Hidden &&
             (r.Card.Device.Link != LinkKind.Usb || r.Card.Device.Kind != DeviceKind.Other || r.Card.Options.Alias is not null)).ToArray();
+        if (!Rows.SequenceEqual(visible))
+        {
+            Rows = visible;
+            Raise(nameof(Rows));
+        }
         int connected = Rows.Count(x => x.Online);
         int low = Rows.Count(x => x.IsLow);
-        Summary = Manage ? $"共 {Rows.Count} 台  ·  含隐藏及未适配的 USB 设备" :
+        summary = Manage ? $"共 {Rows.Count} 台  ·  含隐藏及未适配的 USB 设备" :
             $"{Rows.Count} 台设备  ·  {connected} 台已连接" + (low > 0 ? $"  ·  {low} 台低电量" : "");
-        Raise(nameof(Rows)); Raise(nameof(Summary)); Raise(nameof(Empty)); Raise(nameof(Starting));
+        Raise(nameof(Summary)); Raise(nameof(Empty)); Raise(nameof(Starting));
     }
 
     public void Message(string message)

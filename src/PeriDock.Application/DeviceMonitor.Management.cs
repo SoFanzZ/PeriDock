@@ -57,7 +57,8 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             var route = routes.Values.FirstOrDefault(r => r.Present && r.Device.Id == deviceId);
-            if (disposed || route?.Device.PreviewProtocol != true || route.PreviewEnabled == enabled) return;
+            if (disposed || route?.Device.PreviewProtocol != true || route.PreviewEnabled == enabled ||
+                (enabled && (suspended || Paused(route)))) return;
             route.PreviewEnabled = enabled;
             Invalidate(route, LinkState.Unknown, enabled ? Failure.Unavailable : Failure.PreviewDisabled);
         }
@@ -185,19 +186,21 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
-    public void ReviewReminders(INotifications sink)
+    // The tray and the alert rule use one snapshot, including the same freshness boundary.
+    public DeviceSnapshot ReviewReminders(INotifications sink)
     {
         lock (sync)
         {
-            if (suspended || disposed) return;
-            var now = time.GetUtcNow();
+            var snapshot = Capture();
+            if (suspended || disposed) return snapshot;
             bool changed = false;
-            foreach (var card in Snapshot())
+            foreach (var card in snapshot.Cards)
             {
-                try { changed |= Alerts.Review(card, preferences, sink, now); }
+                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt); }
                 catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
             }
             if (changed) Save();
+            return snapshot;
         }
     }
 
@@ -211,7 +214,12 @@ public sealed partial class DeviceMonitor
             var previous = discoveryEpoch;
             discoveryEpoch = new();
             Track(CancelDiscoveryAsync(previous));
-            foreach (var route in routes.Values) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+            foreach (var route in routes.Values)
+            {
+                // Watching stops during suspension, so a same-path replacement cannot be ruled out.
+                route.PreviewEnabled = false;
+                Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+            }
         }
         Changed?.Invoke();
     }

@@ -22,6 +22,7 @@ $timer = [Diagnostics.Stopwatch]::StartNew()
 $csvArgs = @{ LiteralPath = $csv; Append = $true; Encoding = 'UTF8' }
 if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs.NoTypeInformation = $true }
 $samples = 0
+$wasElevated = $null
 $firstCpu = 0
 $lastCpu = 0
 $firstSecond = 0
@@ -37,6 +38,9 @@ try {
         $health = $null
         if (Test-Path -LiteralPath $state) {
             try { $health = Get-Content -LiteralPath $state -Raw -Encoding utf8 | ConvertFrom-Json } catch { $health = $null }
+        }
+        if ($health -and $health.PSObject.Properties['elevated'] -and $health.elevated -is [bool]) {
+            $wasElevated = $health.elevated
         }
         $runtimeCounters = $health -and $health.PSObject.Properties['managedBytes'] -and
             $health.PSObject.Properties['gen0'] -and $health.PSObject.Properties['gen2'] -and
@@ -89,6 +93,7 @@ try {
             Samples = $samples
             LogicalProcessors = $logicalCpus
             AverageCpuPercent = [math]::Round($cpu, 5)
+            Elevated = $wasElevated
             OperatingSystem = [Environment]::OSVersion.Version.ToString()
             CleanExit = $success
         }

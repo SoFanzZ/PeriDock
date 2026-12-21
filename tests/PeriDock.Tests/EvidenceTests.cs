@@ -10,6 +10,28 @@ public sealed class EvidenceTests
     private readonly Clock time = new();
 
     [Fact]
+    public async Task TheTrayAndRemindersShareOneFreshnessDecision()
+    {
+        var adapter = new TestBrand((_, _) => Task.FromResult(Observation.Report(time.Cell(7))));
+        var options = new Preferences { Sort = ListOrder.Custom, HistoryDays = 1 };
+        var alerts = new Notifications();
+        await using var monitor = new DeviceMonitor(new Inventory(Radio), [adapter], options, time);
+        await monitor.RefreshAsync();
+        time.Advance(10);
+        var current = monitor.ReviewReminders(alerts);
+        Assert.Equal(time.GetUtcNow(), current.CapturedAt);
+        Assert.Equal(ListOrder.Custom, current.Order);
+        Assert.Equal(1, current.HistoryDays);
+        Assert.Equal(7, DeviceLayout.TrayCard(current.Cards)?.Percent);
+        Assert.Equal(7, Assert.Single(alerts.Sent).Percent);
+        time.Advance();
+        var stale = monitor.ReviewReminders(alerts);
+        Assert.Null(DeviceLayout.TrayCard(stale.Cards));
+        Assert.Single(alerts.Sent);
+        Assert.Equal(7, DeviceLayout.TrayCard(current.Cards)?.Percent);
+    }
+
+    [Fact]
     public async Task ACorruptPayloadCannotChangeThePairedChildOrItsPreferences()
     {
         var binding = new string('A', 32);

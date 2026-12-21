@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 using Microsoft.Win32;
 using PeriDock.Core;
 
@@ -9,6 +12,26 @@ public static partial class WindowsIntegration
 {
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Entry = "PeriDock";
+
+    [LibraryImport("advapi32.dll")]
+    private static partial int GetTokenInformation(SafeAccessTokenHandle handle, int informationClass,
+        out uint elevated, int length, out int returned);
+
+    // Only the measurement entry point needs this bit. A failed query is unknown, never a pass.
+    public static bool? IsElevated()
+    {
+        const int tokenElevation = 20;
+        try
+        {
+            using var self = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+            return GetTokenInformation(self.AccessToken, tokenElevation, out var elevated, sizeof(uint), out var size) != 0 &&
+                size == sizeof(uint) ? elevated != 0 : null;
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     public static string StartupCommand(string path) => $"\"{path}\" --background";
     public static bool AutoStartEnabled()

@@ -2,6 +2,9 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
+public readonly record struct DeviceSnapshot(DateTimeOffset CapturedAt, IReadOnlyList<DeviceCard> Cards,
+    ListOrder Order, int HistoryDays);
+
 public sealed partial class DeviceMonitor : IAsyncDisposable
 {
     private sealed class Session
@@ -63,12 +66,14 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
 
     public Preferences Settings { get { lock (sync) return preferences.Copy(); } }
 
-    public IReadOnlyList<DeviceCard> Snapshot()
+    public IReadOnlyList<DeviceCard> Snapshot() => Capture().Cards;
+
+    public DeviceSnapshot Capture()
     {
         lock (sync)
         {
             var now = time.GetUtcNow();
-            return DeviceLayout.Cards(routes.Values.Select(r =>
+            var cards = DeviceLayout.Cards(routes.Values.Select(r =>
             {
                 var view = r.Samples.View(r.Device, Paused(r), now);
                 var extra = !view.Paused && view.State == LinkState.Online ? r.Session.Extra : null;
@@ -79,6 +84,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     PreviewEnabled = r.PreviewEnabled, Capabilities = r.Session.Capabilities, Features = features
                 };
             }), preferences);
+            return new(now, cards, preferences.Sort, preferences.HistoryDays);
         }
     }
 

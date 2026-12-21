@@ -156,6 +156,31 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task AWatcherGapRevokesUnverifiedProtocolAccess()
+    {
+        int calls = 0;
+        var candidate = Mouse with { PreviewProtocol = true };
+        var brand = new TestBrand((_, _) =>
+        {
+            calls++;
+            return Task.FromResult(Observation.Report(clock.Cell(33)));
+        });
+        await using var monitor = new DeviceMonitor(new Inventory(candidate), [brand], new(), clock);
+        await monitor.RefreshAsync();
+        monitor.SetPreview(candidate.Id, true);
+        await monitor.RefreshAsync(true);
+        Assert.Equal(1, calls);
+        monitor.Suspend();
+        monitor.SetPreview(candidate.Id, true);
+        await monitor.ResumeAsync();
+        Assert.Equal(1, calls);
+        Assert.Equal(Failure.PreviewDisabled, Assert.Single(monitor.Snapshot()).Active.Error);
+        monitor.SetPreview(candidate.Id, true);
+        await monitor.RefreshAsync(true);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task InactiveUsbSessionsAreBoundedWithoutLosingManagedCards()
     {
         var inventory = new Inventory(Mouse);

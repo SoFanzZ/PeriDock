@@ -83,6 +83,32 @@ dotnet test PeriDock.slnx -c Release --no-build --filter "FullyQualifiedName~Dis
 - 两项测量测试验证只导出汇总值，更新只看当前有效部件，已有文件不覆盖。脚本检查覆盖新旧格式、托管计数器和不一致的测量时长。旧版 120 秒样本可正常重读，仍标为覆盖不足。
 - 两个独立的无硬件控制台进程各执行 8 轮，间隔 90 秒，每轮 4 个持续 80 毫秒的工作项。默认线程池从首轮后的 236 个句柄到末轮 340 个，Windows 线程池从 232 到 258。均无第 0 代回收。这只说明低频短任务有线程池相关开销，无法证明桌面程序长期表现。
 
+### 0.3.0-preview.3 · 身份、暂停和面板开销
+
+[通知与计数器 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50815971045) 已通过。后续先复现相似型号误匹配、普通轮询反复重建列表、暂停恢复沿用试验权限。加强地址冲突校验、监控中断处理和布局更新后，本机独立输出目录还原、构建及 Debug 和 Release 全部通过。每种配置均在两个线程池下运行相同的 146 项（114 项业务测试，32 项 Windows 测试），0 警告、0 错误。一次原目录重复构建因并行的工作线程基准锁定自身 EXE 而失败，改用独立产物目录后成功。无需停止在测进程。
+
+同机合成布局对照取 4 轮中的后 3 轮中位数。每轮准备 120 帧、每帧 5 张有固定 ID 的测试卡片，调用视图模型和 WPF 布局，未调用设备层。基线每轮更换列表 120 次，优化后 0 次。下表测 UI 线程累计分配和进程 CPU 时间，不能换算成常驻内存或 8 小时 CPU 百分比。
+
+| 版本 | 每轮 UI 线程分配 | 进程 CPU 时间 |
+| --- | --- | --- |
+| 优化前临时测试程序 | 125.609 MiB | 2140.6 ms |
+| 复用卡片后，同一测试程序 | 21.870 MiB | 671.9 ms |
+| 仓库内可重跑的布局工具 | 21.874 MiB | 734.4 ms |
+
+```powershell
+dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel
+```
+
+线程池对照用 `--workers`，每轮间隔 90 秒，共 8 轮。加 `--hour` 改为 41 轮。开发过程中要并行编译时，先把这个工具发布到独立目录再运行。测试结束前保留该目录。计时和分配随运行环境变化，持续集成只断言行身份和最终数据。
+
+```powershell
+dotnet publish tools/PeriDock.Benchmarks -r win-x64 -c Release --self-contained false -o artifacts/workers
+$env:DOTNET_ThreadPool_UseWindowsThreadPool = '1'
+./artifacts/workers/PeriDock.Benchmarks.exe --workers
+```
+
+在新开的 PowerShell 会话中将环境变量改为 `0` 可以对照默认实现。测试只对当前终端的子进程生效。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

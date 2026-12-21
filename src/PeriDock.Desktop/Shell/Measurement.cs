@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using PeriDock.Application;
 using PeriDock.Core;
+using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop.Shell;
 
@@ -10,6 +11,7 @@ internal sealed class Measurement(string directory, TimeProvider clock)
 {
     private readonly string path = Path.Combine(directory, "monitor.json");
     private readonly string temporary = Path.Combine(directory, $"monitor.json.tmp-{Guid.NewGuid():N}");
+    private readonly bool? elevated = WindowsIntegration.IsElevated();
     private DateTimeOffset last;
     private (int Count, int Bluetooth, int Receiver, int Measured, bool Paused, long? Bt, long? Radio)? previous;
     public Measurement() : this(Environment.CurrentDirectory, TimeProvider.System) { }
@@ -32,6 +34,7 @@ internal sealed class Measurement(string directory, TimeProvider clock)
         {
             utc = now,
             paused,
+            elevated,
             fresh = fresh.Count,
             bluetooth,
             receiver,

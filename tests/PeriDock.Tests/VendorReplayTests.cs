@@ -106,6 +106,8 @@ public sealed class VendorReplayTests
     {
         foreach (var device in new[]
         {
+            Fixture("LAMZU MAYA", Lamzu), Fixture("LAMZU MAYA XL", Lamzu), Fixture("LAMZU MAYA M", Lamzu),
+            Fixture("NuPhy WH800", Wh80), Fixture("X10", X1), Fixture("ATK X1 Pro", X1),
             Fixture("Other", X1), Fixture("LAMZU", Lamzu), Fixture("Different", Lamzu), Fixture("LAMZU MAYA X", Lamzu with { Interface = 1 }),
             Fixture("LAMZU MAYA X", Lamzu with { Usage = 1 }), Fixture("LAMZU MAYA X", Lamzu, Lamzu),
             Fixture("NuPhy WH80", Wh80 with { Usage = 6 }), Fixture("NuPhy WH80", Wh80 with { Revision = 0x117 }),

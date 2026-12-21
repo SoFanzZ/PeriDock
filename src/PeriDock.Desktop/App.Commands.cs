@@ -58,12 +58,12 @@ public partial class App
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
                 case "refresh":
-                    if (gate.Paused) model.Message("全部监控已暂停，可从托盘右键菜单恢复。");
+                    if (gate.Paused) model.Message("请先恢复全部监控。");
                     else if (refreshes == 0) await RefreshAsync(true);
                     return;
                 case "pause-all":
                     await SetPauseAsync(PauseCause.User, !gate.Manual);
-                    model.Message(gate.Paused ? "全部监控已暂停。" : "已恢复监控。");
+                    model.Message("");
                     return;
                 case "sleep": case "wake":
                     await SetPauseAsync(PauseCause.Sleep, action == "sleep");
@@ -85,6 +85,11 @@ public partial class App
                     model.Navigate();
                     return;
                 case "preview":
+                    if (!card.Active.PreviewEnabled && (gate.Paused || card.Paused))
+                    {
+                        model.Message("请先恢复监控，再启用本次连接的试验协议。");
+                        return;
+                    }
                     monitor.SetPreview(card.Device.Id, !card.Active.PreviewEnabled);
                     if (!card.Active.PreviewEnabled) await RefreshAsync(true, id);
                     return;
@@ -158,7 +163,9 @@ public partial class App
 
     private async Task SetPauseAsync(PauseCause cause, bool active)
     {
-        if (!gate.Set(cause, active)) return;
+        var transition = gate.Set(cause, active);
+        model.SetPaused(gate.Manual);
+        if (!transition) return;
         if (gate.Paused)
         {
             rescan.Stop();

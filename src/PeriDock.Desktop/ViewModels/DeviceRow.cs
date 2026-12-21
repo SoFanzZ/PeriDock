@@ -1,11 +1,34 @@
+using System.ComponentModel;
 using System.Globalization;
 using PeriDock.Application;
 using PeriDock.Core;
 
 namespace PeriDock.Desktop.ViewModels;
 
-public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
+public sealed class DeviceRow : INotifyPropertyChanged
 {
+    private static readonly PropertyChangedEventArgs AllProperties = new(string.Empty);
+    private DeviceCard card;
+    private DateTimeOffset now;
+    private RecordedCell? minimum;
+    private RecordedCell? Previous { get; set; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public DeviceRow(DeviceCard card, DateTimeOffset now)
+    {
+        this.card = card;
+        Update(card, now);
+    }
+
+    internal void Update(DeviceCard value, DateTimeOffset at)
+    {
+        card = value;
+        now = at;
+        minimum = card.Active.Current.MinBy(x => x.Value.Percent ?? 101);
+        Previous = card.Active.Last.MaxBy(x => x.EvidenceAt);
+        PropertyChanged?.Invoke(this, AllProperties);
+    }
+
     public DeviceCard Card => card;
     public string Id => card.Id;
     public string Title => card.Title;
@@ -74,9 +97,7 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
         ChargeState.Discharging => "放电中", ChargeState.Full => "已充满", _ => "充电状态未知"
     };
 
-    private readonly RecordedCell? minimum = card.Active.Current.MinBy(x => x.Value.Percent ?? 101);
     private Cell? Current => minimum?.Value;
-    private RecordedCell? Previous { get; } = card.Active.Last.MaxBy(x => x.EvidenceAt);
 
     public string Status => Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
@@ -107,7 +128,7 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
     public string Explanation => Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
         card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
         {
-            Failure.PreviewDisabled => "此协议仅通过报文回放。请先核对型号与连接方式，启用后只查询状态，拔出后自动停用。",
+            Failure.PreviewDisabled => "此协议仅通过报文回放。请先核对型号与连接方式，启用后只查询状态。拔出、锁屏或暂停全部监控后需重新启用。",
             Failure.AccessDenied => "请检查蓝牙授权和设备访问权限。其他设备仍会更新。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
             Failure.Unsupported => "尚无匹配的电量接口。未对未知 USB 设备发送查询。",

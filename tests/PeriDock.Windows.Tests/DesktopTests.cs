@@ -78,6 +78,81 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public void RoutinePollsRefreshCellsWithoutReplacingTheListOrLosingDraftEdits()
+    {
+        var vm = new PanelViewModel();
+        var cards = Fixture().ToArray();
+        vm.Display(cards, Now, false);
+        var rows = vm.Rows;
+        var row = rows[0];
+        vm.Open(row.Id);
+        vm.Alias = "尚未保存";
+        vm.MergeId = cards[1].Id;
+        int updates = 0;
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Rows)) updates++; };
+        for (int i = 1; i <= 120; i++)
+        {
+            var view = cards[0].Active;
+            var at = Now.AddSeconds(i);
+            var next = new RecordedCell(new Cell(Cell.Main, i % 50, null, Origin.VendorHid, at, at), at);
+            view = view with { Last = [next], Current = [next] };
+            cards[0] = cards[0] with { Active = view, Channels = [view] };
+            vm.Display(cards, at, false);
+        }
+        Assert.Equal(0, updates);
+        Assert.Same(rows, vm.Rows);
+        Assert.Same(row, vm.Selected);
+        Assert.Equal(20, vm.Selected!.Percent);
+        Assert.Equal("尚未保存", vm.Alias);
+        Assert.Equal(cards[1].Id, vm.MergeId);
+        vm.Display([cards[0]], Now.AddMinutes(3), false);
+        Assert.Null(vm.MergeId);
+        Assert.False(vm.CanMerge);
+        Assert.Single(vm.Rows);
+        Assert.Equal(1, updates);
+    }
+
+    [Fact]
+    public void PauseStatusRemainsVisibleAfterNavigationAndPolls()
+    {
+        var vm = new PanelViewModel();
+        string? action = null;
+        vm.Requested += (name, _) => action = name;
+        vm.Display(Fixture(), Now, false);
+        vm.SetPaused(true);
+        vm.Navigate(settings: true);
+        vm.Display(Fixture(), Now.AddMinutes(1), false);
+        vm.Navigate();
+        Assert.True(vm.MonitoringPaused);
+        Assert.Contains("已暂停", vm.Summary);
+        Assert.Equal("恢复监控", vm.PauseLabel);
+        vm.Do.Execute("pause-all");
+        Assert.Equal("pause-all", action);
+        vm.SetPaused(false);
+        Assert.DoesNotContain("已暂停", vm.Summary);
+        Assert.Equal("暂停全部", vm.PauseLabel);
+    }
+
+    [Fact]
+    public void VisibilityAndOrderChangesKeepEachRowBoundToItsOwnDevice()
+    {
+        var vm = new PanelViewModel();
+        var a = Fixture()[0];
+        var b = Fixture()[1];
+        vm.Display([a, b], Now, false);
+        var first = vm.Rows[0];
+        var second = vm.Rows[1];
+        vm.Display([b, a], Now, true);
+        Assert.Same(first, vm.Rows[1]);
+        Assert.Same(second, vm.Rows[0]);
+        vm.Display([b, a with { Options = a.Options with { Hidden = true } }], Now, true);
+        Assert.Same(second, Assert.Single(vm.Rows));
+        vm.Navigate(manage: true);
+        Assert.True(vm.Rows[1].Hidden);
+        Assert.Same(first, vm.Rows[1]);
+    }
+
+    [Fact]
     public void EditingRejectsAmbiguousThresholdsAndPreservesTextDuringPolls()
     {
         var vm = new PanelViewModel();
@@ -189,6 +264,9 @@ public sealed class DesktopTests
                     encoder.Save(file);
                 }
                 Layout("empty");
+                vm.SetPaused(true);
+                Layout("paused");
+                vm.SetPaused(false);
                 var cards = Fixture();
                 vm.Display(cards, Now, false);
                 Layout("home");

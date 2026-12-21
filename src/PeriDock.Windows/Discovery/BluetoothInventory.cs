@@ -29,6 +29,30 @@ internal static partial class BluetoothInventory
         return match.Success ? match.Groups[1].Value.ToUpperInvariant() : null;
     }
 
+    internal static (int? Percent, Failure Error) MatchLevel(string? address, Guid? container, LevelSnapshot snapshot)
+    {
+        if (snapshot.Error != Failure.None) return (null, snapshot.Error);
+        var normalized = address?.Replace(":", "").Replace("-", "").ToUpperInvariant();
+        if (!IsAddress(normalized)) normalized = null;
+        var matches = snapshot.Items.Where(n => normalized != null && n.Address == normalized).ToArray();
+        if (matches.Length == 0 && container.HasValue && container != Guid.Empty)
+        {
+            matches = snapshot.Items.Where(n => n.Container == container).ToArray();
+            // Containers can be shared by several functions. Never override a contradictory radio identity.
+            var identities = matches.Select(n => n.Address).Where(IsAddress).Distinct().ToArray();
+            if (identities.Length > 1 || (normalized != null && identities.Length == 1 && identities[0] != normalized))
+                return (null, Failure.InvalidReport);
+        }
+
+        var values = matches.Select(n => n.Value).Distinct().ToArray();
+        if (values.Length == 0) return (null, Failure.None);
+        return values.Length == 1 && values[0] is >= 0 and <= 100
+            ? (values[0], Failure.None) : (null, Failure.InvalidReport);
+    }
+
+    private static bool IsAddress(string? value) => value is { Length: 12 } and not ("000000000000" or "FFFFFFFFFFFF")
+        && value.All(char.IsAsciiHexDigit);
+
     internal static async Task<IReadOnlyList<Endpoint>> EnumerateAsync(bool le,
         Task<LevelSnapshot> levelsTask, Dictionary<string, string> paths, CancellationToken token)
     {
@@ -36,25 +60,20 @@ internal static partial class BluetoothInventory
         token.ThrowIfCancellationRequested();
         var peers = await DeviceInformation.FindAllAsync(Selector(le), Properties, DeviceInformationKind.AssociationEndpoint)
             .AsTask(token).ConfigureAwait(false);
-        var (nodes, nodeError) = await levelsTask.WaitAsync(token).ConfigureAwait(false);
+        var snapshot = await levelsTask.WaitAsync(token).ConfigureAwait(false);
         foreach (var item in peers)
         {
             token.ThrowIfCancellationRequested();
             var state = item.Properties.GetValueOrDefault(IsConnected) is bool connected
                 ? (connected ? LinkState.Online : LinkState.Offline) : LinkState.Unknown;
-            var address = (item.Properties.GetValueOrDefault(Address) as string)?
-                .Replace(":", "").Replace("-", "").ToUpperInvariant();
+            var address = item.Properties.GetValueOrDefault(Address) as string;
             var container = item.Properties.GetValueOrDefault(ContainerProperty) as Guid?;
-            var same = nodes.Where(n => address is { Length: 12 } && n.Address == address).ToArray();
-            if (same.Length == 0 && container.HasValue && container != Guid.Empty)
-                same = nodes.Where(n => n.Container == container).ToArray();
-            var levels = same.Select(n => n.Value).Distinct().ToArray();
+            var (level, error) = MatchLevel(address, container, snapshot);
             string name = DeviceNames.Display(item.Name, le ? "低功耗蓝牙设备" : "蓝牙设备");
             var key = new ChannelKey(DeviceNames.Key("bt:" + item.Id), le ? LinkKind.BluetoothLE : LinkKind.Bluetooth);
             paths[key.Id] = item.Id;
             result.Add(new Endpoint(key, name, DeviceNames.Kind(name), state, DeviceNames.Brand(name),
-                levels.Length == 1 ? levels[0] : null,
-                DiscoveryError: levels.Length > 1 ? Failure.InvalidReport : nodeError));
+                level, DiscoveryError: error));
         }
         return result;
     }
