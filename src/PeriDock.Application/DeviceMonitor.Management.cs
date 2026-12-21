@@ -4,6 +4,30 @@ namespace PeriDock.Application;
 
 public sealed partial class DeviceMonitor
 {
+    // A user opening the panel may have just woken a sleeping mouse. Keep normal idle backoff,
+    // and only expedite a visible, still-present receiver whose child actually reported offline.
+    public bool RequestVisibleLinkChecks()
+    {
+        lock (sync)
+        {
+            if (suspended || disposed) return false;
+            var snapshot = Capture();
+            bool requested = false;
+            foreach (var card in snapshot.Cards)
+            {
+                if (card.Paused || card.Options.Hidden || card.Device.PreviewProtocol ||
+                    card.Device.Link != LinkKind.Receiver || card.Active.State != LinkState.Offline ||
+                    card.Active.Error != Failure.Disconnected) continue;
+                var route = routes.Values.FirstOrDefault(r => r.Device.Id == card.Device.Id);
+                if (route == null || !route.Present || route.Session.Running || route.Due == default ||
+                    snapshot.CapturedAt - route.LastAttempt < TimeSpan.FromMinutes(1)) continue;
+                route.Due = default;
+                requested = true;
+            }
+            return requested;
+        }
+    }
+
     public void Configure(string id, DeviceSettings value)
     {
         if (!value.IsValid) throw new ArgumentException("Invalid device settings.", nameof(value));
@@ -248,6 +272,7 @@ public sealed partial class DeviceMonitor
         {
             if (disposed) return;
             disposed = true;
+            discovery.Removed -= OnRemoved;
             generation++;
             foreach (var route in routes.Values) Track(EndSessionAsync(route.Session, route.Device.BusId));
             work = pending.ToArray();

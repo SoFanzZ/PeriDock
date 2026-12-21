@@ -17,6 +17,7 @@ public sealed class SubscriptionTests
     {
         public int Reads { get; private set; }
         public string Protocol => "fixture";
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<IAsyncDisposable?> Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Action<Observation>? Push { get; private set; }
         public bool Matches(Endpoint endpoint) => true;
@@ -29,9 +30,95 @@ public sealed class SubscriptionTests
         public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken token)
         {
             Push = update;
+            Entered.TrySetResult();
             return Reads == 1 ? new(Finish.Task) : ValueTask.FromResult<IAsyncDisposable?>(null);
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class ImmediateUpdate(Clock time) : IDeviceAdapter
+    {
+        public bool Decline { get; set; }
+        public List<Action<Observation>> Callbacks { get; } = [];
+        public string Protocol => "fixture";
+        public bool Matches(Endpoint endpoint) => true;
+        public Capability Capabilities(Endpoint endpoint) => Capability.Notifications | Capability.Percent;
+        public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken ct) =>
+            Task.FromResult(Observation.Report(time.Cell(80)));
+
+        public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken ct)
+        {
+            Callbacks.Add(update);
+            // Some devices send their first battery value before completing the subscription operation.
+            update(Observation.Report(time.Cell(15)));
+            if (Decline) throw new DeviceException(Failure.Busy);
+            return ValueTask.FromResult<IAsyncDisposable?>(new Lease(() => ValueTask.CompletedTask));
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task InitialPushIsPublishedOnlyAfterRegistrationSucceeds()
+    {
+        var adapter = new ImmediateUpdate(time);
+        await using var monitor = new DeviceMonitor(new Inventory(Peer), [adapter], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(15, Assert.Single(monitor.Snapshot()).Percent);
+        var sink = new Notifications();
+        monitor.ReviewReminders(sink);
+        Assert.Equal(15, Assert.Single(sink.Sent).Percent);
+        await monitor.RefreshAsync(true);
+        Assert.Single(adapter.Callbacks);
+    }
+
+    [Fact]
+    public async Task ExplicitRetryCannotReviveCallbacksFromAnEarlierRefusal()
+    {
+        var adapter = new ImmediateUpdate(time) { Decline = true };
+        await using var monitor = new DeviceMonitor(new Inventory(Peer), [adapter], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(80, Assert.Single(monitor.Snapshot()).Percent);
+        time.Advance(10);
+        await monitor.RefreshAsync();
+        Assert.Single(adapter.Callbacks);
+        adapter.Decline = false;
+        await monitor.RefreshAsync(true);
+        Assert.Equal(2, adapter.Callbacks.Count);
+        Assert.Equal(15, Assert.Single(monitor.Snapshot()).Percent);
+        time.Advance();
+        adapter.Callbacks[0](Observation.Report(time.Cell(6)));
+        Assert.Equal(15, Assert.Single(monitor.Snapshot()).Percent);
+        adapter.Callbacks[1](Observation.Report(time.Cell(56)));
+        Assert.Equal(56, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task ARegistrationBurstIsBoundedAndNeverExposesProvisionalData()
+    {
+        var adapter = new LateSubscription(time);
+        await using var monitor = new DeviceMonitor(new Inventory(Peer), [adapter], new(), time);
+        var ready = monitor.RefreshAsync();
+        try
+        {
+            await adapter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            var callback = Assert.IsType<Action<Observation>>(adapter.Push);
+            callback(Observation.Report(time.Cell(1, "discarded")));
+            for (int index = 0; index < Observation.MaxParts; index++)
+                callback(Observation.Report(time.Cell(50 + index)));
+            Assert.Equal(62, Assert.Single(monitor.Snapshot()).Percent);
+            var sink = new Notifications();
+            monitor.ReviewReminders(sink);
+            Assert.Empty(sink.Sent);
+        }
+        finally
+        {
+            adapter.Finish.TrySetResult(new Lease(() => ValueTask.CompletedTask));
+            await ready.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        var card = Assert.Single(monitor.Snapshot());
+        Assert.Equal(50 + Observation.MaxParts - 1, card.Percent);
+        Assert.Single(card.Active.Last);
     }
 
     [Fact]

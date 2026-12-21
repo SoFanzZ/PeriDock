@@ -1,5 +1,6 @@
 using PeriDock.Core;
 using PeriDock.Windows.Discovery;
+using Windows.Devices.Enumeration;
 
 namespace PeriDock.Windows.Tests;
 
@@ -8,6 +9,21 @@ public sealed class IdentityTests
     private static readonly Guid Container = Guid.Parse("56781234-0000-0000-0000-000000000001");
     private static readonly string First = new('A', 12);
     private static readonly string Second = new('B', 12);
+
+    [Fact]
+    public void WatcherRemovalUsesTheSameOpaqueKeyAsEnumeration()
+    {
+        const string id = "private-test-id";
+        var off = WindowsDiscovery.GetRemoval(DeviceInformationKind.AssociationEndpoint, id, false, false);
+        Assert.Equal(new DeviceRemoval(DeviceNames.Key("bt:" + id)), off);
+        Assert.Equal(off, WindowsDiscovery.GetRemoval(DeviceInformationKind.AssociationEndpoint, id, true, null));
+        Assert.Null(WindowsDiscovery.GetRemoval(DeviceInformationKind.AssociationEndpoint, id, false, null));
+        Assert.Null(WindowsDiscovery.GetRemoval(DeviceInformationKind.AssociationEndpoint, id, false, true));
+        var removed = WindowsDiscovery.GetRemoval(DeviceInformationKind.DeviceInterface, id, true, null);
+        Assert.Equal(new DeviceRemoval(DeviceNames.Key(id), true), removed);
+        Assert.Null(WindowsDiscovery.GetRemoval(DeviceInformationKind.DeviceInterface, id, false, false));
+        Assert.NotEqual(off, removed);
+    }
 
     [Fact]
     public void AnExactIdentityWinsEvenInASharedContainer()

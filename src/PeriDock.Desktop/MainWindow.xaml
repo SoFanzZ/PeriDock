@@ -36,7 +36,7 @@
                   Visibility="{Binding MonitoringPaused,Converter={StaticResource Show}}"/>
             </StackPanel>
           </Button>
-          <Button Command="{Binding Do}" CommandParameter="refresh" ToolTip="刷新设备 (F5)" AutomationProperties.Name="刷新" Padding="8">
+          <Button Command="{Binding Do}" CommandParameter="refresh" IsEnabled="{Binding CanRefresh}" ToolTip="刷新设备 (F5)" AutomationProperties.Name="刷新" Padding="8">
             <TextBlock Style="{StaticResource Symbol}" Text="&#xE72C;" Foreground="{StaticResource Teal}"/>
           </Button>
           <Button Command="{Binding Do}" CommandParameter="hide" ToolTip="收起到托盘 (Esc)" AutomationProperties.Name="收起面板" Padding="8">
@@ -109,9 +109,9 @@
           </ItemsControl>
         </ScrollViewer>
         <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="15" Visibility="{Binding Empty,Converter={StaticResource Show}}">
-          <TextBlock Text="还没有可显示的外设" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-          <TextBlock Text="连接蓝牙外设或插入接收器，再试一次。" Margin="0,8,0,18" Foreground="{StaticResource Secondary}" HorizontalAlignment="Center"/>
-          <Button Content="打开蓝牙设置" HorizontalAlignment="Center" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="bluetooth"/>
+          <TextBlock Text="{Binding EmptyTitle}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock Text="{Binding EmptyHint}" Margin="0,8,0,18" Foreground="{StaticResource Secondary}" HorizontalAlignment="Center"/>
+          <Button Content="{Binding EmptyAction}" HorizontalAlignment="Center" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="{Binding EmptyCommand}"/>
         </StackPanel>
         <TextBlock Grid.Row="1" Text="正在检查设备连接…" Visibility="{Binding Starting,Converter={StaticResource Show}}"
             Foreground="{StaticResource Secondary}" HorizontalAlignment="Center"/>

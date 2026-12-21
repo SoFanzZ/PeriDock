@@ -16,7 +16,9 @@ internal sealed class Inventory(params Endpoint[] devices) : IDiscovery
 {
     public Endpoint[] Items { get; set; } = devices;
     public event Action? Changed;
+    public event Action<DeviceRemoval>? Removed;
     public void Signal() => Changed?.Invoke();
+    public void Remove(DeviceRemoval removal) => Removed?.Invoke(removal);
     public Task<ScanResult> ScanAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new ScanResult(Items));
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

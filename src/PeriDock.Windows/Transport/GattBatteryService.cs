@@ -4,6 +4,7 @@ using PeriDock.Windows.Discovery;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Storage.Streams;
+using Mode = Windows.Devices.Bluetooth.GenericAttributeProfile.GattClientCharacteristicConfigurationDescriptorValue;
 
 namespace PeriDock.Windows.Transport;
 
@@ -76,16 +77,31 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         CancellationToken cancellationToken)
     {
         var session = await OpenAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        return await ConfigureAsync(session, session.Characteristics.Keys.Select(c => (c, c.CharacteristicProperties)),
+            (characteristic, mode, ct) => session.ListenAsync(characteristic, mode, update, ct), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // A single lease covers all advertised battery notifications. A partial setup cannot publish callbacks
+    // or extend the polling interval while a different part is silently missing.
+    internal static async ValueTask<IAsyncDisposable?> ConfigureAsync<T>(IAsyncDisposable session,
+        IEnumerable<(T Characteristic, GattCharacteristicProperties Flags)> entries,
+        Func<T, Mode, CancellationToken, Task<GattCommunicationStatus>> listen, CancellationToken cancellationToken)
+    {
         try
         {
-            foreach (var (characteristic, _) in session.Characteristics)
+            bool subscribed = false;
+            foreach (var (characteristic, flags) in entries)
             {
-                var mode = SubscriptionMode(characteristic.CharacteristicProperties);
-                if (mode == GattClientCharacteristicConfigurationDescriptorValue.None) continue;
-                session.EnsureConnected();
-                await session.ListenAsync(characteristic, mode, update, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                var mode = SubscriptionMode(flags);
+                if (mode == Mode.None) continue;
+                var error = Map(await listen(characteristic, mode, cancellationToken).ConfigureAwait(false));
+                if (error != Failure.None) throw new DeviceException(error);
+                subscribed = true;
             }
-            if (session.HasSubscriptions) return session;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (subscribed) return session;
         }
         catch
         {
@@ -149,6 +165,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
 
     private static Failure Map(GattCommunicationStatus status) => status switch
     {
+        GattCommunicationStatus.Success => Failure.None,
         GattCommunicationStatus.AccessDenied => Failure.AccessDenied,
         GattCommunicationStatus.Unreachable => Failure.Disconnected,
         GattCommunicationStatus.ProtocolError => Failure.InvalidReport,
@@ -171,7 +188,6 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         private readonly DateTimeOffset started = time.GetUtcNow();
         private Action<Observation>? callback;
         private int disposed;
-        public bool HasSubscriptions => subscribed.Count > 0;
 
         public void EnsureConnected()
         {
@@ -179,9 +195,10 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 throw new DeviceException(Failure.Disconnected);
         }
 
-        public async Task ListenAsync(GattCharacteristic characteristic,
-            GattClientCharacteristicConfigurationDescriptorValue mode, Action<Observation> update, CancellationToken ct)
+        public async Task<GattCommunicationStatus> ListenAsync(GattCharacteristic characteristic,
+            Mode mode, Action<Observation> update, CancellationToken ct)
         {
+            EnsureConnected();
             callback = update;
             characteristic.ValueChanged += OnValue;
             subscribed.Add(characteristic);
@@ -192,6 +209,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 characteristic.ValueChanged -= OnValue;
                 subscribed.Remove(characteristic);
             }
+            return status;
         }
 
         private void OnValue(GattCharacteristic sender, GattValueChangedEventArgs args)

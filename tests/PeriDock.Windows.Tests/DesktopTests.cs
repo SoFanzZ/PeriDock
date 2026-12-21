@@ -119,7 +119,11 @@ public sealed class DesktopTests
         string? action = null;
         vm.Requested += (name, _) => action = name;
         vm.Display(Fixture(), Now, false);
+        vm.Working(false);
+        Assert.True(vm.CanRefresh);
         vm.SetPaused(true);
+        Assert.False(vm.CanRefresh);
+        Assert.Equal("pause-all", vm.EmptyCommand);
         vm.Navigate(settings: true);
         vm.Display(Fixture(), Now.AddMinutes(1), false);
         vm.Navigate();
@@ -131,6 +135,8 @@ public sealed class DesktopTests
         vm.SetPaused(false);
         Assert.DoesNotContain("已暂停", vm.Summary);
         Assert.Equal("暂停全部", vm.PauseLabel);
+        Assert.Equal("bluetooth", vm.EmptyCommand);
+        Assert.True(vm.CanRefresh);
     }
 
     [Fact]

@@ -15,7 +15,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public IDeviceAdapter? Adapter;
         public Capability Capabilities;
         public DeviceFeatures? Extra;
-        public bool TriedSubscription;
+        public Registration? Registration;
         public IAsyncDisposable? Subscription;
     }
 
@@ -27,6 +27,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public Session Session = new();
         public bool Present = true;
         public DateTimeOffset LastSeen;
+        public DateTimeOffset LastAttempt;
         public bool PreviewEnabled;
         public int Failures;
         public DateTimeOffset Due;
@@ -40,6 +41,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     private readonly SemaphoreSlim scanning = new(1, 1);
     private CancellationTokenSource discoveryEpoch = new();
     private bool queuedAutomaticScan;
+    private HashSet<DeviceRemoval>? removedWhileScanning;
     private readonly IDiscovery discovery;
     private readonly IReadOnlyList<IDeviceAdapter> adapters;
     private readonly TimeProvider time;
@@ -62,6 +64,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         this.preferences = preferences.Copy();
         this.time = time;
         runner = new QueryRunner(timeout ?? TimeSpan.FromSeconds(6));
+        discovery.Removed += OnRemoved;
     }
 
     public Preferences Settings { get { lock (sync) return preferences.Copy(); } }
@@ -114,7 +117,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         List<Task> jobs = [];
         try
         {
-            lock (sync) if (disposed || suspended || epoch != generation) return;
+            lock (sync)
+            {
+                if (disposed || suspended || epoch != generation) return;
+                removedWhileScanning = [];
+            }
             var scan = await discovery.ScanAsync(token).ConfigureAwait(false);
             lock (sync)
             {
@@ -155,7 +162,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                         route.Due = DateTimeOffset.MaxValue;
                         continue;
                     }
+                    if (requested && route.Session.Subscription == null && route.Session.Registration?.RetryOnRequest == true)
+                        route.Session.Registration = null;
                     route.Session.Running = true;
+                    route.LastAttempt = time.GetUtcNow();
                     bool fresh = requested || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
                         route.Samples.Last.Any(c => c.Value.Source == Origin.Gatt);
                     var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh);
@@ -176,9 +186,33 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             }
             Fault?.Invoke(failure);
         }
-        finally { scanning.Release(); }
+        finally
+        {
+            lock (sync) removedWhileScanning = null;
+            scanning.Release();
+        }
         Changed?.Invoke();
         await Task.WhenAll(jobs).ConfigureAwait(false);
+    }
+
+    // Never debounce a disconnection. Even if the same path returns immediately it is a new session.
+    private void OnRemoved(DeviceRemoval removal)
+    {
+        bool changed = false;
+        lock (sync)
+        {
+            if (disposed || suspended) return;
+            removedWhileScanning?.Add(removal);
+            foreach (var route in routes.Values)
+            {
+                if (!route.Present || !removal.Affects(route.Device)) continue;
+                route.Present = false;
+                route.PreviewEnabled = false;
+                Invalidate(route, LinkState.Offline, Failure.Disconnected);
+                changed = true;
+            }
+        }
+        if (changed) Changed?.Invoke();
     }
 
     private void Reconcile(ScanResult scan)
@@ -186,6 +220,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         var seen = new HashSet<string>();
         foreach (var original in scan.Endpoints)
         {
+            if (removedWhileScanning is { Count: > 0 } lost && lost.Any(item => item.Affects(original))) continue;
             if (!seen.Add(original.Id)) continue;
             var device = original.Key is { Slot: not null, Child: null } &&
                 preferences.Bindings.TryGetValue(original.Id, out var token)
@@ -265,30 +300,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (start == route.UpdateNumber) Accept(route, report);
             }
             Changed?.Invoke();
-            if (!active.TriedSubscription && report.State == LinkState.Online && report.Error is Failure.None or Failure.Unsupported &&
+            if (report.State == LinkState.Online && report.Error is Failure.None or Failure.Unsupported &&
                 active.Capabilities.HasFlag(Capability.Notifications))
-            {
-                active.TriedSubscription = true;
-                await runner.RunAsync(endpoint.BusId, async ct =>
-                {
-                    CheckAdmission(route, active, token);
-                    var lease = await adapter.SubscribeAsync(endpoint, update => Received(route, active, update), ct)
-                        .ConfigureAwait(false);
-                    if (lease == null) return false;
-                    lock (sync)
-                    {
-                        if (!ct.IsCancellationRequested && IsActive(route, active))
-                        {
-                            active.Subscription = lease;
-                            SetDue(route, Failure.None);
-                            return true;
-                        }
-                    }
-                    // Never hand the lane to a new connection before a failed registration is undone.
-                    await ReleaseAsync(lease).ConfigureAwait(false);
-                    return false;
-                }, token).ConfigureAwait(false);
-            }
+                await SubscribeAsync(route, active, endpoint, adapter, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -319,16 +333,6 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
 
     private bool IsActive(Route route, Session active) =>
         !disposed && !suspended && route.Session == active && route.Present && !Paused(route);
-
-    private void Received(Route route, Session active, Observation update)
-    {
-        lock (sync)
-        {
-            if (active.Subscription == null || !IsActive(route, active)) return;
-            Accept(route, update);
-        }
-        Changed?.Invoke();
-    }
 
     private void Accept(Route route, Observation report)
     {

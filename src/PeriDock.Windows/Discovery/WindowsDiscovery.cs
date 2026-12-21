@@ -14,6 +14,7 @@ public sealed class WindowsDiscovery : IDiscovery
     private volatile Dictionary<string, string> bluetoothPaths = new();
     private volatile bool disposed;
     public event Action? Changed;
+    public event Action<DeviceRemoval>? Removed;
 
     public WindowsDiscovery() : this(new(), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3)) { }
 
@@ -56,31 +57,69 @@ public sealed class WindowsDiscovery : IDiscovery
     {
         watchers.Add(watcher);
         watcher.Added += Added;
-        watcher.Removed += Updated;
+        watcher.Removed += OnRemoved;
         watcher.Updated += Updated;
         watcher.Start();
     }
 
     private void Added(DeviceWatcher watcher, DeviceInformation _)
     {
-        if (!disposed && watcher.Status == DeviceWatcherStatus.EnumerationCompleted) Changed?.Invoke();
+        if (!disposed && Status(watcher) == DeviceWatcherStatus.EnumerationCompleted) Changed?.Invoke();
     }
 
-    private void Updated(DeviceWatcher watcher, DeviceInformationUpdate _)
+    private static DeviceWatcherStatus Status(DeviceWatcher watcher)
     {
-        if (!disposed && watcher.Status == DeviceWatcherStatus.EnumerationCompleted) Changed?.Invoke();
+        try { return watcher.Status; }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
+        {
+            return DeviceWatcherStatus.Aborted;
+        }
     }
+
+    private void Updated(DeviceWatcher watcher, DeviceInformationUpdate update) => OnChange(watcher, update, false);
+    private void OnRemoved(DeviceWatcher watcher, DeviceInformationUpdate update) => OnChange(watcher, update, true);
+
+    private void OnChange(DeviceWatcher watcher, DeviceInformationUpdate update, bool gone)
+    {
+        if (disposed || Status(watcher) is not (DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted))
+            return;
+        try
+        {
+            bool? connected = !gone && update.Kind == DeviceInformationKind.AssociationEndpoint
+                ? update.Properties.GetValueOrDefault(BluetoothInventory.IsConnected) as bool? : null;
+            if (GetRemoval(update.Kind, update.Id, gone, connected) is { } removal)
+                Removed?.Invoke(removal);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
+        {
+            // The radio may disappear before the change arrives. A new scan still reconciles every source.
+        }
+        if (!disposed) Changed?.Invoke();
+    }
+
+    internal static DeviceRemoval? GetRemoval(DeviceInformationKind kind, string id, bool gone, bool? connected) =>
+        kind switch
+        {
+            DeviceInformationKind.AssociationEndpoint when gone || connected == false =>
+                new DeviceRemoval(DeviceNames.Key("bt:" + id)),
+            DeviceInformationKind.DeviceInterface when gone => new DeviceRemoval(DeviceNames.Key(id), IsHidCollection: true),
+            _ => null
+        };
 
     public void StopWatching()
     {
         foreach (var watcher in watchers)
         {
-            watcher.Added -= Added;
-            watcher.Removed -= Updated;
-            watcher.Updated -= Updated;
             try
             {
-                if (watcher.Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
+                watcher.Added -= Added;
+                watcher.Removed -= OnRemoved;
+                watcher.Updated -= Updated;
+            }
+            catch (Exception) { /* Continue closing the watcher even after a radio disappears. */ }
+            try
+            {
+                if (Status(watcher) is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
                     watcher.Stop();
             }
             catch (Exception) { /* A disappearing radio may already have aborted the watcher. */ }

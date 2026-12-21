@@ -59,6 +59,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 - [权限观测](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-token_elevation)只在显式测量模式启动时查询当前执行身份是否提升，访问范围为 Query。结果可为空。无需记录账户名或身份标识。该值不证明系统中没有预装运行时。
 - 用 [PeriDock.Benchmarks](../tools/PeriDock.Benchmarks) 隔离测试界面布局与空闲工作线程，两种回放都不访问设备，不进入发布包。真实进程测量和回放分开记账。
 
+## ADR 007 · 在连接边界隔离回调
+
+- 设备增加和属性变化合并后重扫。[移除事件](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher.removed)和[变更字段](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.deviceinformationupdate)中明确的蓝牙断连立即使对应会话失效。平台只向应用层提供与枚举一致的匿名接口键。扫描中途收到的移除记录只作用于本轮。同路径再次出现时重新建连，不能继承试验通道许可。
+- 主面板打开时，可以提前复查接收器在位且子设备明确离线的可见普通通道。离上次尝试至少一分钟，暂停、隐藏、未授权、试验通道和蓝牙不触发。后台退避不变。
+- 一个订阅尝试对应一个回调身份。确认前最多暂存最近 32 个事件，只有拿到有效订阅才依序应用。中途拒绝、超时或移除都丢弃。多个声明可通知的电池部件有一项配置失败就撤销本次配置，退回正常轮询。暂时失败允许手动重试。只读特征不写 CCCD，同一连接不反复试探缺失的通知能力。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

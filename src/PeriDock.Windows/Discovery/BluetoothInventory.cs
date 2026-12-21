@@ -9,7 +9,7 @@ namespace PeriDock.Windows.Discovery;
 
 internal static partial class BluetoothInventory
 {
-    private const string IsConnected = "System.Devices.Aep.IsConnected";
+    internal const string IsConnected = "System.Devices.Aep.IsConnected";
     private const string Address = "System.Devices.Aep.DeviceAddress";
     private const string ContainerProperty = "System.Devices.ContainerId";
     internal static readonly string[] Properties = [IsConnected, Address, ContainerProperty];

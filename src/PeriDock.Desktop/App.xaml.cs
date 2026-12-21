@@ -178,12 +178,15 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void Reveal()
     {
         panel ??= new MainWindow(model);
-        if (!panel.IsVisible)
+        bool opening = !panel.IsVisible;
+        if (opening)
         {
             var state = monitor.Capture();
             model.Display(state.Cards, state.CapturedAt, state.Order == ListOrder.Custom);
         }
         panel.Reveal();
+        if (opening && model.Home && !model.Manage && !gate.Paused && refreshes == 0 &&
+            monitor.RequestVisibleLinkChecks()) _ = RefreshAsync();
     }
 
     private void DeviceChanged() => Dispatcher.InvokeAsync(() =>

@@ -8,6 +8,59 @@ namespace PeriDock.Tests;
 public sealed class ScheduleScenarioTests
 {
     [Fact]
+    public async Task OpeningThePanelCanRecheckASleepingReceiverOnceWithoutPollingOtherChannels()
+    {
+        var clock = new Clock();
+        var sleeping = new Endpoint(new("radio", LinkKind.Receiver), "fixture", DeviceKind.Mouse, LinkState.Unknown);
+        var keyboard = new Endpoint(new("ble", LinkKind.BluetoothLE), "fixture", DeviceKind.Keyboard, LinkState.Online);
+        var calls = new ConcurrentDictionary<string, int>();
+        var adapter = new TestBrand((device, _) =>
+        {
+            var total = calls.AddOrUpdate(device.Id, 1, (_, count) => count + 1);
+            return Task.FromResult(device.Id == sleeping.Id && total == 1
+                ? Observation.Fault(Failure.Disconnected, LinkState.Offline)
+                : Observation.Report(clock.Cell(56)));
+        });
+        var inventory = new Inventory(sleeping, keyboard);
+        await using var monitor = new DeviceMonitor(inventory, [adapter], new(), clock);
+        await monitor.RefreshAsync();
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        clock.Advance();
+        monitor.Configure(sleeping.Id, new(Hidden: true));
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        monitor.Configure(sleeping.Id, new());
+        Assert.True(monitor.RequestVisibleLinkChecks());
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        await monitor.RefreshAsync();
+        Assert.Equal(2, calls[sleeping.Id]);
+        Assert.Equal(1, calls[keyboard.Id]);
+        Assert.Equal(56, monitor.Snapshot().Single(c => c.Device.Id == sleeping.Id).Percent);
+        clock.Advance();
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        inventory.Items = [keyboard];
+        await monitor.RefreshAsync();
+        Assert.False(monitor.RequestVisibleLinkChecks());
+    }
+
+    [Fact]
+    public async Task OpeningThePanelRespectsErrorsManualPauseAndExperimentalOptIn()
+    {
+        var clock = new Clock();
+        var receiver = new Endpoint(new("radio", LinkKind.Receiver), "fixture", DeviceKind.Mouse, LinkState.Unknown);
+        var experimental = receiver with { Key = new("preview", LinkKind.Receiver), PreviewProtocol = true };
+        var brand = new TestBrand((device, _) => Task.FromResult(device.PreviewProtocol
+            ? Observation.Fault(Failure.Disconnected, LinkState.Offline) : Observation.Fault(Failure.AccessDenied)));
+        await using var monitor = new DeviceMonitor(new Inventory(receiver, experimental), [brand], new(), clock);
+        await monitor.RefreshAsync();
+        monitor.SetPreview(experimental.Id, true);
+        await monitor.RefreshAsync(true);
+        clock.Advance();
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        monitor.Suspend();
+        Assert.False(monitor.RequestVisibleLinkChecks());
+    }
+
+    [Fact]
     public async Task EightSimulatedHoursWithFiveChannelsPreserveHealthyCadencesAndBoundRetries()
     {
         var clock = new Clock();

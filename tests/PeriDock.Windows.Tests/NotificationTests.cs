@@ -17,6 +17,73 @@ public sealed class NotificationTests
     public void OnlyAdvertisedDeliveryModesAreEnabled(GattCharacteristicProperties flags, Mode expected) =>
         Assert.Equal(expected, GattBatteryService.SubscriptionMode(flags));
 
+    private sealed class Lease : IAsyncDisposable
+    {
+        public int Closed { get; private set; }
+        public ValueTask DisposeAsync()
+        {
+            Closed++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(GattCommunicationStatus.AccessDenied, Failure.AccessDenied)]
+    [InlineData(GattCommunicationStatus.Unreachable, Failure.Disconnected)]
+    [InlineData(GattCommunicationStatus.ProtocolError, Failure.InvalidReport)]
+    [InlineData((GattCommunicationStatus)99, Failure.Unavailable)]
+    public async Task PartialConfigurationIsRolledBack(GattCommunicationStatus status, Failure expected)
+    {
+        var lease = new Lease();
+        var entries = new[] { (1, GattCharacteristicProperties.Notify), (2, GattCharacteristicProperties.Indicate) };
+        var writes = new List<Mode>();
+        var error = await Assert.ThrowsAsync<DeviceException>(() => GattBatteryService.ConfigureAsync(
+            lease, entries, (key, mode, _) =>
+            {
+                writes.Add(mode);
+                return Task.FromResult(key == 1 ? GattCommunicationStatus.Success : status);
+            }, CancellationToken.None).AsTask());
+        Assert.Equal(expected, error.Reason);
+        Assert.Equal([Mode.Notify, Mode.Indicate], writes);
+        Assert.Equal(1, lease.Closed);
+    }
+
+    [Fact]
+    public async Task NoModeClosesLocallyAndSuccessTransfersOwnership()
+    {
+        var lease = new Lease();
+        Assert.Null(await GattBatteryService.ConfigureAsync(lease, new[] { (1, GattCharacteristicProperties.Read) },
+            (_, _, _) => throw new InvalidOperationException(), CancellationToken.None));
+        Assert.Equal(1, lease.Closed);
+
+        var active = new Lease();
+        var result = await GattBatteryService.ConfigureAsync(active, new[] { (1, GattCharacteristicProperties.Notify) },
+            (_, _, _) => Task.FromResult(GattCommunicationStatus.Success), CancellationToken.None);
+        Assert.NotNull(result);
+        Assert.Same(active, result);
+        Assert.Equal(0, active.Closed);
+        await result.DisposeAsync();
+        Assert.Equal(1, active.Closed);
+    }
+
+    [Fact]
+    public async Task CancellationBetweenWritesAbortsRemainingParts()
+    {
+        var lease = new Lease();
+        using var stop = new CancellationTokenSource();
+        var entries = new[] { (1, GattCharacteristicProperties.Notify), (2, GattCharacteristicProperties.Indicate) };
+        int writes = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => GattBatteryService.ConfigureAsync(
+            lease, entries, (_, _, _) =>
+            {
+                writes++;
+                stop.Cancel();
+                return Task.FromResult(GattCommunicationStatus.Success);
+            }, stop.Token).AsTask());
+        Assert.Equal(1, writes);
+        Assert.Equal(1, lease.Closed);
+    }
+
     [Fact]
     public void DelayedDeliveryCannotRenewAnOldLevelOrCrossSessions()
     {

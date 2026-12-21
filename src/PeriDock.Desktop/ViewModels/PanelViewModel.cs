@@ -36,6 +36,11 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool Empty => Rows.Count == 0 && !Busy;
     public bool Starting => Rows.Count == 0 && Busy;
     public bool Busy { get; private set; } = true;
+    public bool CanRefresh => !Busy && !MonitoringPaused;
+    public string EmptyTitle => MonitoringPaused ? "外设监控已暂停" : "还没有可显示的外设";
+    public string EmptyHint => MonitoringPaused ? "恢复后将重新检查设备连接。" : "连接蓝牙外设或插入接收器，再试一次。";
+    public string EmptyAction => MonitoringPaused ? "恢复监控" : "打开蓝牙设置";
+    public string EmptyCommand => MonitoringPaused ? "pause-all" : "bluetooth";
     public bool Startup { get; set; }
     public bool CustomOrder { get; set; }
     public string SortLabel => CustomOrder ? "自定义顺序" : "电量优先";
@@ -72,6 +77,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
         Raise(nameof(MonitoringPaused)); Raise(nameof(Summary)); Raise(nameof(PauseLabel)); Raise(nameof(PauseGlyph));
+        Raise(nameof(CanRefresh)); Raise(nameof(EmptyTitle)); Raise(nameof(EmptyHint)); Raise(nameof(EmptyAction)); Raise(nameof(EmptyCommand));
     }
 
     public void SetDiagnostic(string value)
@@ -140,7 +146,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         if (Busy == value) return;
         Busy = value;
-        Raise(nameof(Busy)); Raise(nameof(Empty)); Raise(nameof(Starting));
+        Raise(nameof(Busy)); Raise(nameof(CanRefresh)); Raise(nameof(Empty)); Raise(nameof(Starting));
     }
 
     private void UpdateRows()
