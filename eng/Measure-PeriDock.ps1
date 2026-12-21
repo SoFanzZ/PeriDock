@@ -12,7 +12,11 @@ if ((Split-Path -Leaf $exePath) -ne 'PeriDock.exe') { throw 'Use the PeriDock de
 if (Get-Process -Name PeriDock -ErrorAction SilentlyContinue) {
     throw 'Exit the existing PeriDock instance first. It will not be stopped by this script.'
 }
-$folder = Join-Path (Split-Path -Parent $exePath) ('measurements\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+. (Join-Path $PSScriptRoot 'ProgramIdentity.ps1')
+$appDirectory = Split-Path -Parent $exePath
+$hashes = Get-PeriDockProgramHashes -Directory $appDirectory
+$appVersion = (Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion
+$folder = Join-Path $appDirectory ('measurements\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $null = New-Item -ItemType Directory -Path $folder
 $csv = Join-Path $folder 'samples.csv'
 $state = Join-Path $folder 'monitor.json'
@@ -64,7 +68,7 @@ try {
             FreshDevices = if ($health) { $health.fresh } else { $null }
             BluetoothFresh = if ($health) { $health.bluetooth } else { $null }
             ReceiverFresh = if ($health) { $health.receiver } else { $null }
-            SensorTimed = if ($health) { $health.measured } else { $null }
+            DirectlySampled = if ($health) { $health.measured } else { $null }
             BluetoothEvidence = if ($health) { $health.bluetoothEvidence } else { $null }
             ReceiverEvidence = if ($health) { $health.receiverEvidence } else { $null }
             LastUpdatedUtc = if ($health) { [DateTimeOffset]::FromUnixTimeSeconds([long]$health.utcSeconds).ToString("O") } else { $null }
@@ -87,12 +91,19 @@ try {
     $app.Dispose()
     if ($samples -gt 1 -and $seconds -gt $firstSecond) {
         $cpu = 100 * ($lastCpu - $firstCpu) / ($seconds - $firstSecond) / $logicalCpus
+        $unchanged = $false
+        try {
+            $after = Get-PeriDockProgramHashes -Directory $appDirectory
+            $unchanged = Test-PeriDockProgramHashes -Recorded $hashes -Actual $after
+        } catch { Write-Warning 'Application files could not be rechecked.' }
         $summary = [pscustomobject]@{
             StartedUtc = $started.ToString('O')
             TargetSeconds = $DurationSeconds
             IntervalSeconds = $IntervalSeconds
-            AppVersion = (Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion
-            AppDllSha256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $exePath) 'PeriDock.dll') -Algorithm SHA256).Hash
+            AppVersion = $appVersion
+            AppDllSha256 = $hashes.'PeriDock.dll'
+            ProgramHashes = $hashes
+            ProgramUnchanged = $unchanged
             MeasuredSeconds = [math]::Round($seconds - $firstSecond, 2)
             Samples = $samples
             LogicalProcessors = $logicalCpus

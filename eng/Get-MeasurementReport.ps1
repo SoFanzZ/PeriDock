@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Final')]
 param(
     [Parameter(Mandatory = $true)][string]$Directory,
+    [Parameter(ParameterSetName = 'Final')][string]$VerifyProgram,
     [Parameter(Mandatory = $true, ParameterSetName = 'Partial')][switch]$Partial,
     [Parameter(Mandatory = $true, ParameterSetName = 'Partial')][ValidateRange(1, 65535)][int]$LogicalProcessors,
     [Parameter(Mandatory = $true, ParameterSetName = 'Partial')][ValidateRange(5, 600)][int]$IntervalSeconds
@@ -44,6 +45,35 @@ if ($summary.Samples -ne $rows.Count -or $summary.LogicalProcessors -lt 1 -or
         [double]$rows[0].ElapsedSeconds - [double]$summary.MeasuredSeconds) -gt 0.02) {
     throw 'Missing or inconsistent samples.'
 }
+# Check the CPU total independently of the summary. CSV seconds are rounded to 3/4 decimals.
+$csvSpan = [double]$rows[-1].ElapsedSeconds - [double]$rows[0].ElapsedSeconds
+if ($csvSpan -le 0 -or $summary.AverageCpuPercent -notmatch '^[0-9]+(\.[0-9]+)?([Ee][+-]?[0-9]+)?$') {
+    throw 'Unexpected CPU or time value.'
+}
+$csvCpu = 100 * ([double]$rows[-1].ProcessorSeconds - [double]$rows[0].ProcessorSeconds) / $csvSpan / $summary.LogicalProcessors
+if ([math]::Abs($csvCpu - $summary.AverageCpuPercent) -gt (0.00001 + 0.12 / $csvSpan)) {
+    throw 'CPU summary and counters disagree.'
+}
+$programMatch = $null
+$stable = $null
+if ($summary.PSObject.Properties['ProgramUnchanged'] -or $summary.PSObject.Properties['ProgramHashes']) {
+    $stable = $summary.PSObject.Properties['ProgramUnchanged'] -and $summary.ProgramUnchanged -is [bool] -and
+        $summary.ProgramUnchanged -and $null -ne $summary.PSObject.Properties['ProgramHashes']
+}
+if ($VerifyProgram) {
+    . (Join-Path $PSScriptRoot 'ProgramIdentity.ps1')
+    $actual = Get-PeriDockProgramHashes -Directory $VerifyProgram
+    if (!$summary.PSObject.Properties['AppDllSha256'] -or $summary.AppDllSha256 -isnot [string] -or
+        $summary.AppDllSha256 -ne $actual.'PeriDock.dll') { throw 'Desktop DLL does not match recording.' }
+    $programMatch = 'DesktopDllOnly'
+    if ($summary.PSObject.Properties['ProgramHashes'] -or $summary.PSObject.Properties['ProgramUnchanged']) {
+        if (!$stable -or !$summary.PSObject.Properties['ProgramHashes'] -or
+            !(Test-PeriDockProgramHashes -Recorded $summary.ProgramHashes -Actual $actual)) {
+            throw 'Application components do not match recording.'
+        }
+        $programMatch = 'ApplicationComponents'
+    }
+}
 $step = if ($summary.PSObject.Properties['IntervalSeconds']) {
     [int]$summary.IntervalSeconds
 } else { [math]::Round([double]$rows[1].ElapsedSeconds - [double]$rows[0].ElapsedSeconds) }
@@ -76,6 +106,10 @@ $previousHealthy = $false
 # Validate continuity across the entire recording, including the transition out of warmup.
 foreach ($row in $rows) {
     $gap = 0
+    if ($row.ElapsedSeconds -notmatch '^\d+(\.\d+)?$' -or
+        $row.ProcessorSeconds -notmatch '^\d+(\.\d+)?$' -or
+        $row.Handles -notmatch '^\d+$' -or $row.PrivateMiB -notmatch '^\d+(\.\d+)?$' -or
+        $row.WorkingSetMiB -notmatch '^\d+(\.\d+)?$') { throw 'Invalid resource counters.' }
     if ($null -ne $previous) {
         $gap = [double]$row.ElapsedSeconds - [double]$previous.ElapsedSeconds
         if ($gap -le 0 -or [double]$row.ProcessorSeconds -lt [double]$previous.ProcessorSeconds) {
@@ -131,6 +165,11 @@ $handles = $steady | Measure-Object -Property Handles -Minimum -Maximum
 $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
 [pscustomobject]@{
     Partial = [bool]$Partial
+    RecordingOS = if ($summary.PSObject.Properties['OperatingSystem'] -and $summary.OperatingSystem -is [string] -and
+        $summary.OperatingSystem -match '^\d+\.\d+\.\d+(\.\d+)?$') { $summary.OperatingSystem } else { $null }
+    LogicalProcessors = [int]$summary.LogicalProcessors
+    ProgramMatch = $programMatch
+    ProgramUnchanged = $stable
     MeasuredSeconds = $summary.MeasuredSeconds
     CleanExit = $summary.CleanExit
     Elevated = if ($summary.PSObject.Properties['Elevated']) { $summary.Elevated } else { $null }
@@ -166,6 +205,6 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     LateMedianPrivateMiB = Get-PeriDockMedian $last PrivateMiB
     EarlyMedianHandles = Get-PeriDockMedian $first Handles
     LateMedianHandles = Get-PeriDockMedian $last Handles
-    NeedsMoreCoverage = ($Partial -or $summary.MeasuredSeconds -lt 28800 -or !$summary.CleanExit -or
+    NeedsMoreCoverage = ($Partial -or $stable -eq $false -or $summary.MeasuredSeconds -lt 28800 -or !$summary.CleanExit -or
         $total -lt 2 -or $total -ne $three -or $maxGap -gt ($step * 1.5 + 2))
 }

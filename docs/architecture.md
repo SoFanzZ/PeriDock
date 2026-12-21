@@ -83,6 +83,10 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 首页复用设备列表。设置和设备详情通过一个 WPF 内容控件按导航状态选择模板，离开时卸下表单。输入值保存在视图模型里，遥测刷新不会重建当前编辑的页面。程序和探测器共用公开版本号。诊断只允许三段版本号及已知的预览序号，不包含构建后缀或代码版本散列。
 
+## ADR 012 · 测量与版本对应
+
+默认不启用测量。启用后，在计时区间外核对关键文件的 SHA-256。精简版固定 10 项，自包含版再核对 coreclr 和 PresentationFramework。复查只从程序目录中预先指定的文件读取，报告内容不能指定读取路径。完整 ZIP 仍独立执行归档与逐文件对照。旧记录只有主 DLL 证据，保留其较低的核验范围。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

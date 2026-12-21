@@ -164,6 +164,12 @@ dotnet publish tools/PeriDock.Benchmarks -c Release -r win-x64 --self-contained 
 
 每组分别启动 3 个进程运行 --panel，含 120 帧 × 4 轮合成布局。创建 MainWindow 时 UI 线程分配字节数的中位数由 2,817,192 降为 1,829,088（约 35.1%）。末轮句柄分别为 516 和 367。该测试只构造一个窗口并离屏渲染，未启动实际托盘或访问硬件，不能据此推断常驻内存。Debug 和 Release 在两类线程池各通过相同 171 项测试（129 项业务、42 项 Windows），0 警告、0 错误。Probe --version 与 --help 返回成功。
 
+### 0.3.0-preview.4 · 记录归属检查
+
+[页面和版本 CI](https://github.com/SoFanzZ/PeriDock/actions/runs/50842471467) 通过。本机用 Release 输出、preview.3 自包含和精简目录分别运行 Test-MeasurementReport.ps1 -ProgramDirectory。已覆盖主 DLL 不匹配、适配器不匹配、运行期间文件变化及 CPU 汇总异常。8 份既有 ZIP 的静态与反例测试通过。
+
+用原 ZIP 重新解压 preview.1，120 秒真实采样只通过 DesktopDllOnly 核对。把相同记录指向 preview.3 目录时被拒绝。未改动原始数据或补写结束摘要。
+
 ### 重跑
 
 在仓库根目录用 PowerShell 执行。

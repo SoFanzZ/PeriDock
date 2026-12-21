@@ -1,4 +1,6 @@
 #Requires -Version 7.0
+[CmdletBinding()]
+param([string]$ProgramDirectory)
 # Isolated synthetic script checks. No real measurements or hardware access.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -27,8 +29,11 @@ try {
         throw 'Partial data was treated as a completed measurement.'
     }
     @{ Samples = 11; MeasuredSeconds = 600; IntervalSeconds = 60; LogicalProcessors = 2; CleanExit = $true;
-        AverageCpuPercent = 0.25 } | ConvertTo-Json | Set-Content -LiteralPath $summary
+        AverageCpuPercent = 0.25; OperatingSystem = '10.0.19045.0' } | ConvertTo-Json | Set-Content -LiteralPath $summary
     $result = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($result.RecordingOS -ne '10.0.19045.0' -or $result.LogicalProcessors -ne 2) {
+        throw 'Recording environment was lost.'
+    }
     if (!$result.NeedsMoreCoverage -or $result.PausedSamples -ne 1 -or $result.MissingHeartbeat -ne 1 -or
         $result.ThreeToFiveDeviceSamples -ne 7 -or $result.BluetoothAndReceiverSamples -ne 7 -or
         $null -ne $result.TrayOnlyCpuPercent -or $null -ne $result.TrayOnlySeconds -or
@@ -60,6 +65,45 @@ try {
     $missing = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
     if ($missing.TrayOnlySeconds -ne 120) { throw 'Missing desktop state was counted as tray-only.' }
     $data = Get-Content -LiteralPath $summary -Raw | ConvertFrom-Json
+    $data.AverageCpuPercent = 0.03
+    $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+    try {
+        $null = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+        throw 'Incorrect CPU value was accepted.'
+    } catch { if ($_.Exception.Message -ne 'CPU summary and counters disagree.') { throw } }
+    $data.AverageCpuPercent = 0.25
+    if ($ProgramDirectory) {
+        . (Join-Path $PSScriptRoot 'ProgramIdentity.ps1')
+        $hashes = Get-PeriDockProgramHashes -Directory $ProgramDirectory
+        $data | Add-Member NoteProperty AppDllSha256 $hashes.'PeriDock.dll'
+        $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+        $legacy = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir -VerifyProgram $ProgramDirectory
+        if ($legacy.ProgramMatch -ne 'DesktopDllOnly' -or $null -ne $legacy.ProgramUnchanged) {
+            throw 'A legacy summary was treated as full component evidence.'
+        }
+        $data | Add-Member NoteProperty ProgramHashes $hashes
+        $data | Add-Member NoteProperty ProgramUnchanged $true
+        $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+        $exact = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir -VerifyProgram $ProgramDirectory
+        if ($exact.ProgramMatch -ne 'ApplicationComponents' -or !$exact.ProgramUnchanged) {
+            throw 'Matching program files were rejected.'
+        }
+        foreach ($failure in 'adapter','desktop','replaced') {
+            $different = $data | ConvertTo-Json | ConvertFrom-Json
+            $expected = 'Application components do not match recording.'
+            if ($failure -eq 'desktop') {
+                $different.AppDllSha256 = '0' * 64
+                $expected = 'Desktop DLL does not match recording.'
+            } elseif ($failure -eq 'adapter') {
+                $different.ProgramHashes.'PeriDock.Adapters.dll' = '0' * 64
+            } else { $different.ProgramUnchanged = $false }
+            $different | ConvertTo-Json | Set-Content -LiteralPath $summary
+            try {
+                $null = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir -VerifyProgram $ProgramDirectory
+                throw 'Mismatch not detected.'
+            } catch { if ($_.Exception.Message -ne $expected) { throw } }
+        }
+    }
     $data.MeasuredSeconds = 28800
     $data | ConvertTo-Json | Set-Content -LiteralPath $summary
     $rejected = $false

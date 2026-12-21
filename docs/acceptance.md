@@ -55,7 +55,7 @@ AsInvokerManifest 只证明程序未要求主动提权。需在真实标准用�
 Get-FileHash ..\PeriDock-*-win-x64-self-contained.zip -Algorithm SHA256
 .\Measure-PeriDock.ps1 -DurationSeconds 28800 -IntervalSeconds 60
 $last = Get-ChildItem .\measurements -Directory | Sort-Object Name -Descending | Select-Object -First 1
-.\Get-MeasurementReport.ps1 -Directory $last.FullName
+.\Get-MeasurementReport.ps1 -Directory $last.FullName -VerifyProgram .
 ```
 
 每分钟记录进程总 CPU 秒、墙钟耗时、工作集、私有内存、线程数、句柄数、当前有效设备与蓝牙和接收器计数、最后状态更新时间及暂停标志。总 CPU 百分比为处理器时间增量除以墙钟增量和逻辑处理器数，再乘 100。新版本在显式测量模式下补充进程托管内存估计、线程池计数和第 0、2 代回收次数，不主动触发回收。摘要中的 Elevated 只反映测量进程自身是否提升，false 表示未提升，true 需要以普通权限复测，空值表示未知。旧版没有这些字段时报告保留空值。保留完整 CSV 与摘要，分开看冷启动、稳定阶段以及前后半小时的中位数，核查心跳空档、系统锁屏、离线及暂停。设备不足、暂停过长或样本中断时只能作为部分数据。无法用一个终点值断言没有泄漏。
@@ -71,3 +71,15 @@ $last = Get-ChildItem .\measurements -Directory | Sort-Object Name -Descending |
 ```
 
 Partial 为真时，正常退出和权限状态均未知，不能充当完整长测。不同进程的部分记录不可拼接。
+
+## 记录归属
+
+从 preview.4 起，测量前后会比对桌面入口、四个库、运行时配置和 WinRT 依赖等关键文件。使用同目录的 ProgramIdentity.ps1，缺少该文件时请重新完整解压。对旧包可用仓库中最新的报告脚本指向旧的记录目录。仓库根目录下可以一次核对 ZIP、解压文件和该程序的指定记录。
+
+```powershell
+$id = Get-ChildItem (Join-Path $folder 'measurements') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+$result = .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder -MeasurementId $id.Name
+$result | ConvertTo-Json -Depth 4
+```
+
+Windows 表示运行核验脚本的系统，Recording.RecordingOS 表示采样时记录的系统。ProgramMatch 为 ApplicationComponents 表示关键文件与采样前后均一致。DesktopDllOnly 表示旧包只留下主 DLL 的散列，无法区分两种运行时。没有匹配证据时不填。脚本还会从原始 CPU 秒数复算总体平均值。上述检查用于发现误配和计数异常，不能证明样本真实、主机处于空闲或通过实机验收。

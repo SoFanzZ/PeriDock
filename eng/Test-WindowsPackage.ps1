@@ -12,6 +12,7 @@ param(
     [Parameter(Mandatory)][string]$Package,
     [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedSha256,
     [string]$Directory,
+    [ValidatePattern('^\d{8}-\d{6}$')][string]$MeasurementId,
     [switch]$LaunchSmoke
 )
 Set-StrictMode -Version Latest
@@ -20,6 +21,7 @@ if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
     throw 'This validation targets Windows x64.'
 }
 if ($LaunchSmoke -and !$Directory) { throw 'Smoke requires a separately extracted directory.' }
+if ($MeasurementId -and !$Directory) { throw 'Matching a recording requires an extracted directory.' }
 $expected = $ExpectedSha256.ToUpperInvariant()
 $zipPath = (Resolve-Path -LiteralPath $Package).Path
 if ((Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch.' }
@@ -95,6 +97,11 @@ if ($root) {
     }
     $version = $versions[0]
 }
+$measurement = $null
+if ($MeasurementId) {
+    $dataDirectory = Join-Path (Join-Path $root 'measurements') $MeasurementId
+    $measurement = & (Join-Path $PSScriptRoot 'Get-MeasurementReport.ps1') -Directory $dataDirectory -VerifyProgram $root
+}
 $exitCode = $null
 if ($LaunchSmoke) {
     if (Get-Process -Name PeriDock -ErrorAction SilentlyContinue) { throw 'Existing PeriDock session detected. No launch.' }
@@ -113,6 +120,7 @@ if ($LaunchSmoke) {
     SelfContained = $selfContained
     DirectoryCompared = [bool]$root
     AsInvokerManifest = $true
+    Recording = $measurement
     SmokeRequested = [bool]$LaunchSmoke
     SmokeExitCode = $exitCode
 }

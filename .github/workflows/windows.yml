@@ -44,7 +44,10 @@ jobs:
       - name: Replay five synthetic channels with reconnects and suspension
         run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --soak
       - name: Validate resource report on synthetic counters
-        run: ./eng/Test-MeasurementReport.ps1
+        run: |
+          $app = Get-ChildItem src/PeriDock.Desktop/bin/Release -Recurse -Filter PeriDock.exe -File | Select-Object -First 1
+          if (!$app) { throw "Missing desktop build" }
+          ./eng/Test-MeasurementReport.ps1 -ProgramDirectory $app.DirectoryName
       - name: Publish and inspect x64 portable package
         run: ./eng/Publish-Portable.ps1 -NoRestore
       - name: Publish compact desktop runtime variant
