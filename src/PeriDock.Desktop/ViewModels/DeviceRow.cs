@@ -5,6 +5,8 @@ using PeriDock.Core;
 
 namespace PeriDock.Desktop.ViewModels;
 
+public sealed record ReleasedInterface(string ChannelId, string Caption);
+
 public sealed class DeviceRow : INotifyPropertyChanged
 {
     private static readonly PropertyChangedEventArgs AllProperties = new(string.Empty);
@@ -39,7 +41,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool Hidden => card.Options.Hidden;
     public bool Paused => card.Paused;
     public bool Pinned => card.Pinned;
-    public string PauseText => Paused ? "恢复监控" : "暂停监控";
+    public string PauseText => card.Options.Paused ? "恢复监控" : "暂停监控";
     public string HideText => Hidden ? "取消隐藏" : "隐藏设备";
     public string PinText => Pinned ? "取消固定" : "固定到托盘";
     public bool Preview => card.Device.PreviewProtocol;
@@ -48,11 +50,22 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string CompactCharge => Current?.Charge == ChargeState.Unknown ? "充电未知" : Charge;
     public bool Online => !Paused && card.Active.State == LinkState.Online;
     public bool IsLow => card.IsLow;
-    public bool Combined => card.Channels.Count > 1;
-    public bool HasReleasedChannel => Combined && !card.Options.Paused && card.Channels.Any(c => c.Paused);
-    public string ChannelDetails => string.Join(Environment.NewLine, card.Channels.Select(c =>
-        $"{LinkName(c.Device.Link)}  ·  {(c.Paused ? "已让出接口" : c.Percent is int n ? $"{n}%" :
-            c.Stale ? "已过期" : FailureText(c.Error))}  ·  {Age(c.LastSuccess)}"));
+    public bool Combined => card.CanSplit;
+    public bool HasReleasedChannel => card.Channels.Any(c => c.BusReleased);
+    public IEnumerable<ReleasedInterface> ReleasedInterfaces => card.Channels.Where(c => c.BusReleased)
+        .DistinctBy(c => c.Device.BusId).Select(c => new ReleasedInterface(c.Device.Id,
+            $"恢复 {LinkName(c.Device.Link)} · {c.Device.Label ?? c.Device.Name}"));
+    public string ChannelDetails
+    {
+        get
+        {
+            var lines = card.Channels.Select(c =>
+                $"{LinkName(c.Device.Link)}  ·  {(c.BusReleased ? "已让出接口" : c.Paused ? "已暂停" : c.Percent is int n ? $"{n}%" :
+                    c.Stale ? "已过期" : FailureText(c.Error))}  ·  {Age(c.LastSuccess)}");
+            if (card.UndiscoveredChannels > 0) lines = lines.Append($"另有 {card.UndiscoveredChannels} 条已关联的连接暂未发现。");
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
     public string Value => Percent is int n ? $"{n}%" : FormatValue(Current);
     public string Link => LinkName(card.Device.Link);
     public string Kind => card.Device.Kind switch
@@ -99,7 +112,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     private Cell? Current => minimum?.Value;
 
-    public string Status => Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
+    public string Status => !card.Options.Paused && card.Active.BusReleased ? "已让出接口" : Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
         !Online ? "状态未知" : Current?.Charge == ChargeState.Charging ? "充电中" :
         card.IsCritical ? "电量紧急" : card.IsLow ? "电量偏低" : "已连接";
@@ -125,7 +138,9 @@ public sealed class DeviceRow : INotifyPropertyChanged
         date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     public string Source => Current is { } c ? SourceName(c.Source) : Previous is { } p ? SourceName(p.Value.Source) + "（历史）" : "--";
 
-    public string Explanation => Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
+    public string Explanation => !card.Options.Paused && card.Active.BusReleased ?
+        "这个接口已交给官方工具，监控暂时停止。" :
+        Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
         card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
         {
             Failure.Cached => "设备已连接，Windows 返回的数值仍与离线缓存相同。等待系统更新，暂不参与最低电量和提醒。",

@@ -78,6 +78,44 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public void RowDistinguishesAnUndiscoveredChannelFromAPausedOrHandedOffChannel()
+    {
+        var original = Fixture()[0];
+        var view = original.Active with { Paused = true, Current = [] };
+        var card = original with
+        {
+            UndiscoveredChannels = 1, Active = view, Channels = [view], Options = new(Paused: true)
+        };
+        var row = new DeviceRow(card, Now);
+        Assert.True(row.Combined);
+        Assert.Contains("1 条已关联的连接暂未发现", row.ChannelDetails);
+        Assert.Contains("已暂停", row.ChannelDetails);
+        Assert.DoesNotContain("已让出接口", row.ChannelDetails);
+        Assert.Empty(row.ReleasedInterfaces);
+        Assert.Equal("恢复监控", row.PauseText);
+
+        var released = view with { BusReleased = true };
+        var peer = released with { Device = view.Device with { Key = view.Device.Key with { Slot = 2 } } };
+        var cable = released with { Device = view.Device with { Key = new("wire", LinkKind.Cable) } };
+        var merged = original with { Active = released, Channels = [released, peer, cable] };
+        var vm = new PanelViewModel();
+        vm.Display([merged], Now, false);
+        vm.Open(merged.Id);
+        Assert.Equal("暂停监控", vm.Selected!.PauseText);
+        Assert.Equal("已让出接口", vm.Selected!.Status);
+        var items = vm.Selected!.ReleasedInterfaces.ToList();
+        Assert.Equal(2, items.Count);
+        Assert.Equal(cable.Device.Id, items[1].ChannelId);
+        Assert.Contains("USB 有线", items[1].Caption);
+        var actions = new List<(string, string?)>();
+        vm.Requested += (action, target) => actions.Add((action, target));
+        vm.RestoreInterface.Execute(items[1]);
+        vm.Display([original], Now, false);
+        vm.RestoreInterface.Execute(items[1]);
+        Assert.Equal(("restore-interface", cable.Device.Id), Assert.Single(actions));
+    }
+
+    [Fact]
     public void FutureReadingsAreNotPresentedAsARecentSuccess()
     {
         var row = new DeviceRow(Fixture()[0], Now.AddHours(-1));
@@ -378,6 +416,19 @@ public sealed class DesktopTests
                 editor.SetCurrentValue(TextBox.TextProperty, "测试新别名");
                 Assert.Equal("测试新别名", vm.Alias);
                 vm.Display(cards, Now.AddSeconds(30), false);
+                Assert.Equal("测试新别名", editor.Text);
+                var handoff = cards[0].Active with { Current = [], Paused = true, BusReleased = true };
+                var linked = cards[0] with { Active = handoff, Channels = [handoff], UndiscoveredChannels = 1 };
+                vm.Display([linked, .. cards.Skip(1)], Now.AddSeconds(31), false);
+                Layout("handoff");
+                var restore = Assert.Single(Descendants<Button>(details), b => b.CommandParameter is ReleasedInterface);
+                Assert.Same(vm.RestoreInterface, restore.Command);
+                ExecuteBoundCommand(restore);
+                Assert.Equal(("restore-interface", linked.Device.Id), last);
+                var split = Descendants<Button>(details).Single(b => b.CommandParameter as string == "split");
+                Assert.Equal(Visibility.Visible, split.Visibility);
+                Request(details, "split", linked.Id);
+                vm.Display(cards, Now.AddSeconds(32), false);
                 Assert.Equal("测试新别名", editor.Text);
                 var history = new BatteryHistory(null, Now);
                 for (int i = 0; i < 24; i++)

@@ -47,6 +47,20 @@
               <Button Command="{Binding Do}" CommandParameter="retry" Content="重试" Margin="4,0"/>
               <Button Command="{Binding Do}" CommandParameter="official" Content="{Binding Selected.ToolLabel}" Foreground="{StaticResource Teal}"/>
             </WrapPanel>
+            <StackPanel Visibility="{Binding Selected.HasReleasedChannel,Converter={StaticResource Show}}" Margin="0,10,0,0">
+              <TextBlock Text="关闭官方工具后，选择要恢复的接口。共享该接口的其他设备也会恢复，单独暂停的设备除外。" Style="{StaticResource Body}"/>
+              <ItemsControl ItemsSource="{Binding Selected.ReleasedInterfaces}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Command="{Binding DataContext.RestoreInterface,RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding}" Margin="0,5,0,0" HorizontalContentAlignment="Left"
+                            Style="{StaticResource Quiet}" AutomationProperties.Name="{Binding Caption}">
+                      <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}"/>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </Border>
         <Border Style="{StaticResource Box}" Visibility="{Binding ShowHistory, Converter={StaticResource Show}}">
@@ -124,8 +138,6 @@
             </StackPanel>
             <TextBlock Visibility="{Binding Selected.Combined,Converter={StaticResource Show}}" Text="{Binding Selected.ChannelDetails}"
                 Style="{StaticResource Body}" Margin="0,12,0,0"/>
-            <Button Visibility="{Binding Selected.HasReleasedChannel,Converter={StaticResource Show}}" HorizontalAlignment="Left"
-                Content="恢复已让出的接口" Command="{Binding Do}" CommandParameter="restore-buses" Margin="0,9,0,0"/>
             <Button Visibility="{Binding Selected.Combined,Converter={StaticResource Show}}" HorizontalAlignment="Left"
                 Content="拆分关联的连接" Command="{Binding Do}" CommandParameter="split" Margin="0,9,0,0"/>
           </StackPanel>

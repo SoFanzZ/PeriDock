@@ -19,6 +19,7 @@ public sealed record Preferences
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];
+    public HashSet<string> PreviouslySeparate { get; init; } = [];
     public Dictionary<string, string> Bindings { get; init; } = [];
     public Dictionary<string, int> OfflineLevels { get; init; } = [];
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
@@ -29,7 +30,8 @@ public sealed record Preferences
 
     public Preferences Copy() => this with
     {
-        Devices = new(Devices), Groups = new(Groups), Bindings = new(Bindings), OfflineLevels = new(OfflineLevels),
+        Devices = new(Devices), Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
+        Bindings = new(Bindings), OfflineLevels = new(OfflineLevels),
         Alerts = new(Alerts), Last = new(Last)
     };
 }
@@ -37,6 +39,9 @@ public sealed record Preferences
 public sealed record DeviceCard(string Id, string Title, DeviceSettings Options, ChannelView Active,
     IReadOnlyList<ChannelView> Channels, bool Pinned)
 {
+    // Persisted manual associations survive a restart even if only one channel is discoverable.
+    public int UndiscoveredChannels { get; init; }
+    public bool CanSplit => Channels.Count + UndiscoveredChannels > 1;
     public int? Percent => Active.Percent;
     public bool Paused => Options.Paused || Active.Paused;
     public bool IsLow => Percent <= Options.Low;
@@ -55,6 +60,8 @@ public static class DeviceLayout
 
     public static IReadOnlyList<DeviceCard> Cards(IEnumerable<ChannelView> channels, Preferences settings)
     {
+        var saved = settings.Groups.Count == 0 ? null :
+            settings.Groups.Values.CountBy(id => id, StringComparer.Ordinal).ToDictionary();
         var cards = channels.GroupBy(c => GroupOf(c.Device, settings)).Select(group =>
         {
             var options = settings.For(group.Key);
@@ -65,7 +72,11 @@ public static class DeviceLayout
                 .ThenBy(x => x.Device.Id, StringComparer.Ordinal).ToArray();
             var active = ordered[0];
             return new DeviceCard(group.Key, string.IsNullOrWhiteSpace(options.Alias) ? active.Device.Label ?? active.Device.Name : options.Alias,
-                options, active, ordered, settings.Pinned == group.Key);
+                options, active, ordered, settings.Pinned == group.Key)
+            {
+                UndiscoveredChannels = saved is null ? 0 : Math.Max(0,
+                    saved.GetValueOrDefault(group.Key) - ordered.Count(c => settings.Groups.ContainsKey(c.Device.Id)))
+            };
         });
         return (settings.Sort == ListOrder.Custom
             ? cards.OrderBy(x => x.Options.Order)
@@ -86,31 +97,38 @@ public static class DeviceLayout
     {
         if (primary.Id == secondary.Id) return;
         foreach (var channel in primary.Channels.Concat(secondary.Channels))
-            settings.Groups[channel.Device.Id] = primary.Id;
+        {
+            var id = channel.Device.Id;
+            // Remember an explicit opt-out from protocol grouping even if it has no custom settings.
+            if (DefaultGroup(channel.Device) != id && settings.Groups.GetValueOrDefault(id) == id)
+                settings.PreviouslySeparate.Add(id);
+            settings.Groups[id] = primary.Id;
+        }
         foreach (var id in settings.Groups.Where(x => x.Value == secondary.Id).Select(x => x.Key).ToArray())
             settings.Groups[id] = primary.Id;
     }
 
     public static void Split(Preferences settings, DeviceCard card)
     {
+        // Undo manual links even for channels not seen since restart. An independent channel
+        // keeps its own configuration. Otherwise defer to its identity on rediscovery.
         foreach (var id in settings.Groups.Where(x => x.Value == card.Id).Select(x => x.Key).ToArray())
-            settings.Groups[id] = id;
+        {
+            if (settings.PreviouslySeparate.Remove(id)) settings.Groups[id] = id;
+            else settings.Groups.Remove(id);
+        }
 
-        // Keep one channel under a protocol-confirmed key so that its pin, alias and alert state survive.
-        // Previously independent channels keep their own preferences when a manual merge is undone.
-        bool retained = false;
+        // Retain one owner of each confirmed identity, including an unrelated group that was
+        // manually linked by mistake. Additional channels get separate, conservative settings.
+        var retained = new HashSet<string>(StringComparer.Ordinal);
         foreach (var channel in card.Channels)
         {
             var device = channel.Device;
             var original = DefaultGroup(device);
-            if (original != device.Id && original == card.Id && !retained)
-            {
-                settings.Groups.Remove(device.Id);
-                retained = true;
-                continue;
-            }
+            if (settings.Groups.ContainsKey(device.Id)) continue;
+            if (original == device.Id || retained.Add(original)) continue;
             settings.Groups[device.Id] = device.Id;
-            if (original != device.Id && settings.Devices.TryGetValue(original, out var inherited))
+            if (settings.Devices.TryGetValue(original, out var inherited))
                 settings.Devices.TryAdd(device.Id, inherited with { Alias = null });
         }
     }

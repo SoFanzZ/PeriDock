@@ -26,6 +26,14 @@ public partial class App
                     Reveal();
                     if (id != null) model.Open(id);
                     return;
+                case "restore-interface":
+                    var selected = model.Selected?.Id;
+                    var released = monitor.Snapshot().FirstOrDefault(x => x.Id == selected)?.Channels
+                        .FirstOrDefault(c => c.BusReleased && c.Device.Id == id);
+                    if (released == null) return;
+                    monitor.RestoreBus(released.Device.BusId);
+                    await RefreshAsync(true, selected);
+                    return;
                 case "settings":
                     model.Startup = WindowsIntegration.AutoStartEnabled();
                     model.Navigate(settings: true);
@@ -103,13 +111,13 @@ public partial class App
                     });
                     return;
                 case "retry":
-                    if (card.Paused) model.Message("请先恢复监控。");
+                    if (card.Active.BusReleased) model.Message("请先关闭官方工具并恢复这个接口。");
+                    else if (card.Paused) model.Message("请先恢复监控。");
                     else await RefreshAsync(true, id);
                     return;
                 case "pause":
-                    if (card.Paused) monitor.RestoreBus(card.Device.BusId);
-                    monitor.Configure(id, card.Options with { Paused = !card.Paused });
-                    if (card.Paused) await RefreshAsync(true, id);
+                    monitor.Configure(id, card.Options with { Paused = !card.Options.Paused });
+                    if (card.Options.Paused) await RefreshAsync(true, id);
                     return;
                 case "visibility":
                     monitor.Configure(id, card.Options with { Hidden = !card.Options.Hidden });
@@ -136,10 +144,6 @@ public partial class App
                     model.Navigate(manage: true);
                     await RefreshAsync();
                     return;
-                case "restore-buses":
-                    foreach (var channel in card.Channels.Where(c => c.Paused)) monitor.RestoreBus(channel.Device.BusId);
-                    await RefreshAsync(true, id);
-                    return;
                 case "official":
                     if (!card.Device.IsBluetooth && card.Device.Vendor != Vendor.Other)
                     {
@@ -148,7 +152,7 @@ public partial class App
                             model.Message("接口尚未释放，暂未打开官方工具。请稍后重试。");
                             return;
                         }
-                        model.Message("已让出本接口。关闭官方工具后可恢复监控。");
+                        model.Message("已让出本接口。关闭官方工具后可在详情中恢复该接口。");
                     }
                     WindowsIntegration.OpenOfficial(card.Device.Vendor);
                     return;

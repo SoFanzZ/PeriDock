@@ -29,6 +29,44 @@ public sealed class StorageTests : IDisposable
         Assert.Equal(sample, Assert.Single(store.Load().Value.Last["channel"]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UndoReinstatesAnExplicitSplitEvenWhenItsOwnerIsAbsentAfterRestart(bool showPrimary)
+    {
+        var store = new JsonSettings(path);
+        var clock = new Clock();
+        var prefs = new Preferences();
+        var radio = new Core.Endpoint(new("radio", Core.LinkKind.Receiver), "无线", Core.DeviceKind.Mouse,
+            Core.LinkState.Online, ConfirmedIdentity: "physical");
+        var cable = radio with { Key = new("wire", Core.LinkKind.Cable) };
+        var a = new Telemetry().View(radio, false, clock.GetUtcNow());
+        var b = new Telemetry().View(cable, false, clock.GetUtcNow());
+        var original = Assert.Single(DeviceLayout.Cards([a, b], prefs));
+        prefs.Devices[original.Id] = new(Alias: "原主通道", Paused: true);
+        DeviceLayout.Split(prefs, original);
+        var separate = DeviceLayout.Cards([a, b], prefs);
+        var primary = Assert.Single(separate, c => c.Id == original.Id);
+        var other = Assert.Single(separate, c => c.Id != original.Id);
+        prefs.Devices.Remove(other.Id);
+        DeviceLayout.Merge(prefs, primary, other);
+        Assert.False(prefs.Devices.ContainsKey(other.Id));
+        Assert.Contains(other.Id, prefs.PreviouslySeparate);
+        store.Save(prefs.Copy());
+        var roundTrip = store.Load().Value;
+        var visible = Assert.Single(DeviceLayout.Cards([showPrimary ? primary.Active : other.Active], roundTrip));
+        Assert.True(visible.CanSplit);
+        DeviceLayout.Split(roundTrip, visible);
+        Assert.Empty(roundTrip.PreviouslySeparate);
+        Assert.Contains(other.Id, prefs.PreviouslySeparate);
+        store.Save(roundTrip);
+        var restored = DeviceLayout.Cards([b, a], store.Load().Value);
+        Assert.Equal(2, restored.Count);
+        Assert.True(restored.Single(c => c.Id == original.Id).Paused);
+        Assert.Equal("原主通道", restored.Single(c => c.Id == original.Id).Title);
+        Assert.False(restored.Single(c => c.Id == other.Id).Paused);
+    }
+
     [Fact]
     public void V1MigrationAndCorruptPrimaryRecoverPriorSnapshot()
     {
@@ -69,6 +107,9 @@ public sealed class StorageTests : IDisposable
     [InlineData("""{"schema":2,"offlineLevels":{"dev":101}}""")]
     [InlineData("""{"schema":2,"devices":{"dev":{"low":0}}}""")]
     [InlineData("""{"schema":2,"groups":{"dev":null}}""")]
+    [InlineData("""{"schema":2,"previouslySeparate":null}""")]
+    [InlineData("""{"schema":2,"previouslySeparate":[null]}""")]
+    [InlineData("""{"schema":2,"previouslySeparate":["unmapped"]}""")]
     public void DamagedFilesAreKept(string broken)
     {
         var store = new JsonSettings(path);

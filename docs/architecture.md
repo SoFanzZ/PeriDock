@@ -97,6 +97,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 按进程同时记录操作系统线程数与运行时线程池计数。两项来自不同接口，生命周期也可能不同。工作集可能随系统内存压力变化，判断常驻开销时同时观察私有内存、句柄和自然回收前后的水平。保持正常进程的回收策略，不强制回收，不修改机器全局配置。对照实验按子进程设置[线程池选项](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/threading)，相同时间表分别回放。
 
+## ADR 015 · 区分设备、关联和接口的生命周期
+
+手动合并保留成员映射。面板区分已发现和仅保存在配置中的连接，后者只显示数量，不创建读数或虚构设备。撤销时解除全部手动映射。PreviouslySeparate 是版本 2 的可选字段，记住手动合并前已明确拆开的协议通道，拆分时复原并清空相应标记。其他连接根据确认身份或自身通道恢复设置。旧版配置缺少这个字段时按空集处理。
+
+暂停是按物理设备持久化的偏好。临时让出接口是按接收器生效的进程内状态。两者分别操作，任何一种生效都停止该通道查询。详情按总线去重，只允许恢复当前卡片仍让出的目标接口。支持多个通道时，其他接口继续工作。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

@@ -200,7 +200,7 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             var card = Snapshot().FirstOrDefault(x => x.Id == id);
-            if (card is null || card.Channels.Count < 2) return;
+            if (card is null || !card.CanSplit) return;
             DeviceLayout.Split(preferences, card);
             var ids = card.Channels.Select(channel => channel.Device.Id).ToHashSet();
             foreach (var route in routes.Values.Where(r => ids.Contains(r.Device.Id)))

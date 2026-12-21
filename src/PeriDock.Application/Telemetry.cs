@@ -12,6 +12,7 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     IReadOnlyList<RecordedCell> Current, bool Paused, bool PreviewEnabled = false, DeviceFeatures? Features = null,
     Capability Capabilities = Capability.None)
 {
+    public bool BusReleased { get; init; }
     public DateTimeOffset? LastSuccess => Last.Select(x => x.EvidenceAt).Max();
     public int? Percent => Current.Select(c => c.Value.Percent).Min();
     public bool Stale => !Paused && State == LinkState.Online && Error == Failure.None && Last.Count > 0 && Current.Count == 0;

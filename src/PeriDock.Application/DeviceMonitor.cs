@@ -84,6 +84,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     view.Features with { Firmware = extra.Firmware ?? view.Features.Firmware };
                 return view with
                 {
+                    BusReleased = releasedBuses.Contains(r.Device.BusId),
                     PreviewEnabled = r.PreviewEnabled, Capabilities = r.Session.Capabilities, Features = features
                 };
             }), preferences);

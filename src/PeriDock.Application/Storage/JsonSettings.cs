@@ -114,6 +114,8 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort) && settings.HistoryDays is 1 or 7
         && settings.Devices is { Count: <= 500 } && settings.Devices.Values.All(x => x is { IsValid: true })
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
+        && settings.PreviouslySeparate is { Count: <= 500 }
+        && settings.PreviouslySeparate.All(id => !string.IsNullOrWhiteSpace(id) && settings.Groups.ContainsKey(id))
         && settings.Bindings is { Count: <= 500 } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
         && settings.OfflineLevels is { Count: <= 500 } && settings.OfflineLevels.Values.All(p => p is >= 0 and <= 100)
         && settings.Alerts is { Count: <= 2000 } && settings.Alerts.Values.All(Enum.IsDefined)

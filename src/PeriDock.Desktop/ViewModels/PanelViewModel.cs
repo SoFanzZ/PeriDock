@@ -19,10 +19,16 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public event Action<string, string?>? Requested;
     public ICommand Do { get; }
     public ICommand SelectDevice { get; }
+    public ICommand RestoreInterface { get; }
     public PanelViewModel()
     {
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
+        RestoreInterface = new ActionCommand(o =>
+        {
+            if (o is ReleasedInterface item && Selected?.ReleasedInterfaces.Any(x => x.ChannelId == item.ChannelId) == true)
+                Requested?.Invoke("restore-interface", item.ChannelId);
+        });
     }
 
     private List<DeviceRow> all = [];

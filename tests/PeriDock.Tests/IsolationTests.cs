@@ -37,6 +37,148 @@ public sealed class IsolationTests
         Assert.Equal(8, monitor.Settings.Last[original.Id].Single().Value.Percent);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CanUndoManualMergeAfterRestartWithOnlyOneChannel(bool primaryPresent)
+    {
+        var cable = Receiver with { Key = new("cable", LinkKind.Cable) };
+        var primary = new DeviceSettings("主通道", Paused: true, Low: 40);
+        var secondary = new DeviceSettings("另一通道", Muted: true, Low: 15);
+        var brand = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(50))));
+        var prefs = new Preferences();
+        await using (var setup = new DeviceMonitor(new Inventory(Receiver, cable), [brand], prefs, clock))
+        {
+            await setup.RefreshAsync();
+            setup.Configure(Receiver.Id, primary);
+            setup.Configure(cable.Id, secondary);
+            setup.Pin(Receiver.Id);
+            setup.Merge(Receiver.Id, cable.Id);
+            prefs = setup.Settings;
+        }
+
+        var inventory = new Inventory(primaryPresent ? Receiver : cable);
+        await using var monitor = new DeviceMonitor(inventory, [brand], prefs, clock);
+        await monitor.RefreshAsync();
+        var joined = Assert.Single(monitor.Snapshot());
+        Assert.Single(joined.Channels);
+        Assert.Equal(1, joined.UndiscoveredChannels);
+        Assert.True(joined.CanSplit);
+        Assert.Equal(Receiver.Id, joined.Id);
+        Assert.True(joined.Paused);
+        monitor.Split(joined.Id);
+        inventory.Items = [Receiver, cable];
+        await monitor.RefreshAsync(true);
+        var cards = monitor.Snapshot();
+        Assert.Equal(2, cards.Count);
+        Assert.Equal(primary, Assert.Single(cards, c => c.Pinned).Options);
+        Assert.Null(cards.Single(c => c.Id == Receiver.Id).Percent);
+        Assert.Equal(secondary, Assert.Single(cards, c => !c.Pinned).Options);
+        Assert.Equal(50, cards.Single(c => c.Id == cable.Id).Percent);
+
+        await using var restarted = new DeviceMonitor(inventory, [brand], monitor.Settings, clock);
+        await restarted.RefreshAsync();
+        Assert.Equal(2, restarted.Snapshot().Count);
+        Assert.All(restarted.Snapshot(), c => Assert.False(c.CanSplit));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfirmedSecondaryKeepsItsOwnPauseAndAliasWhenIncorrectMergeIsUndone(bool present)
+    {
+        var radio = Receiver with { ConfirmedIdentity = "secondary" };
+        var cable = Receiver with { Key = new("cable", LinkKind.Cable) };
+        var brand = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(50))));
+        var setup = new Preferences();
+        await using (var monitor = new DeviceMonitor(new Inventory(radio, cable), [brand], setup, clock))
+        {
+            await monitor.RefreshAsync();
+            var secondary = monitor.Snapshot().Single(x => x.Device.Id == radio.Id);
+            monitor.Configure(secondary.Id, new("副设备", Paused: true));
+            monitor.Merge(cable.Id, secondary.Id);
+            setup = monitor.Settings;
+        }
+        var inventory = present ? new Inventory(cable, radio) : new Inventory(cable);
+        await using var current = new DeviceMonitor(inventory, [brand], setup, clock);
+        await current.RefreshAsync();
+        current.Split(Assert.Single(current.Snapshot()).Id);
+        inventory.Items = [radio, cable];
+        await current.RefreshAsync(true);
+        var restored = current.Snapshot().Single(c => c.Device.Id == radio.Id);
+        Assert.Equal("副设备", restored.Title);
+        Assert.True(restored.Paused);
+        Assert.Null(restored.Percent);
+    }
+
+    [Fact]
+    public async Task MissingConfirmedPrimaryRecoversItsOwnIdentityAfterUndo()
+    {
+        var radio = Receiver with { ConfirmedIdentity = "primary" };
+        var cable = Receiver with { Key = new("cable", LinkKind.Cable) };
+        var brand = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(50))));
+        var setup = new Preferences();
+        await using (var monitor = new DeviceMonitor(new Inventory(radio, cable), [brand], setup, clock))
+        {
+            await monitor.RefreshAsync();
+            string id = monitor.Snapshot().Single(x => x.Device.Id == radio.Id).Id;
+            monitor.Configure(id, new("主设备", Paused: true));
+            monitor.Pin(id);
+            monitor.Merge(id, cable.Id);
+            setup = monitor.Settings;
+        }
+        var inventory = new Inventory(cable);
+        await using var current = new DeviceMonitor(inventory, [brand], setup, clock);
+        await current.RefreshAsync();
+        current.Split(Assert.Single(current.Snapshot()).Id);
+        inventory.Items = [radio, cable];
+        await current.RefreshAsync(true);
+        var cards = current.Snapshot();
+        var restored = Assert.Single(cards, c => c.Pinned);
+        Assert.Equal("主设备", restored.Title);
+        Assert.Equal(radio.Id, restored.Device.Id);
+        Assert.True(restored.Paused);
+        Assert.False(Assert.Single(cards, c => !c.Pinned).Paused);
+    }
+
+    [Fact]
+    public async Task ResumingADeviceDoesNotReclaimAHandedOffBusOrUnpauseItsPeers()
+    {
+        var peer = Receiver with { Key = new("bridge", LinkKind.Receiver, 2) };
+        var cable = Receiver with { Key = new("cable", LinkKind.Cable) };
+        var calls = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var brand = new TestBrand((device, _) =>
+        {
+            calls.Add(device.Id);
+            return Task.FromResult(Observation.Report(clock.Cell(45)));
+        });
+        await using var monitor = new DeviceMonitor(new Inventory(Receiver, peer, cable), [brand], new(), clock);
+        await monitor.RefreshAsync();
+        monitor.Merge(Receiver.Id, cable.Id);
+        monitor.Configure(peer.Id, new(Paused: true));
+        Assert.True(await monitor.ReleaseBusAsync(Receiver.BusId));
+        Assert.True(await monitor.ReleaseBusAsync(cable.BusId));
+        calls.Clear();
+        monitor.Configure(Receiver.Id, new(Paused: true));
+        monitor.Configure(Receiver.Id, new(Paused: false));
+        await monitor.RefreshAsync(true);
+        Assert.Empty(calls);
+        Assert.All(monitor.Snapshot().SelectMany(c => c.Channels), c => Assert.True(c.BusReleased));
+
+        monitor.RestoreBus(cable.BusId);
+        await monitor.RefreshAsync(true);
+        Assert.Equal(cable.Id, Assert.Single(calls));
+        var merged = monitor.Snapshot().Single(c => c.Id == Receiver.Id);
+        Assert.Equal(cable.Id, merged.Active.Device.Id);
+        Assert.Equal(Receiver.Id, Assert.Single(merged.Channels, c => c.BusReleased).Device.Id);
+        calls.Clear();
+        monitor.RestoreBus(Receiver.BusId);
+        await monitor.RefreshAsync();
+        Assert.Equal(Receiver.Id, Assert.Single(calls));
+        Assert.True(monitor.Snapshot().Single(c => c.Id == peer.Id).Paused);
+        Assert.DoesNotContain(monitor.Snapshot().SelectMany(c => c.Channels), c => c.BusReleased);
+    }
+
     [Fact]
     public async Task SplittingConfirmedLinksRetainsOnePinnedAliasAndDoesNotResumePausedReads()
     {
