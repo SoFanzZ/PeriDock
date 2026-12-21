@@ -3,7 +3,7 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 /// <summary>Serialize the real work, including late operations whose caller has already timed out.</summary>
-public sealed class QueryRunner(TimeSpan timeout)
+public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
 {
     private sealed class Lane : IDisposable
     {
@@ -18,8 +18,9 @@ public sealed class QueryRunner(TimeSpan timeout)
 
     public async Task<T> RunAsync<T>(string bus, Func<CancellationToken, Task<T>> work, CancellationToken session)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(session);
-        deadline.CancelAfter(timeout);
+        using var deadline = new CancellationTokenSource(timeout, time ?? TimeProvider.System);
+        // Dispose the link before the deadline. Adapter callbacks run separately on their own token.
+        using var link = session.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), deadline);
         var token = deadline.Token;
         var delivery = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cutoff = token.Register(() => delivery.TrySetCanceled(token));

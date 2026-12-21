@@ -30,19 +30,31 @@ public sealed class DiscoveryIsolationTests
     public async Task AStuckPropertyReadDoesNotHideEitherBluetoothTransport()
     {
         int calls = 0;
+        var deadlines = new FakeTimeProvider();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var held = new TaskCompletionSource<IReadOnlyList<BluetoothInventory.Node>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sources = new InventorySources
         {
             Hid = ConnectedAsync, Bluetooth = PairedAsync,
-            Levels = _ => Interlocked.Increment(ref calls) == 1
-                ? held.Task : Task.FromResult<IReadOnlyList<BluetoothInventory.Node>>([new(null, null, 55)])
+            Levels = _ =>
+            {
+                if (Interlocked.Increment(ref calls) != 1)
+                    return Task.FromResult<IReadOnlyList<BluetoothInventory.Node>>([new(null, null, 55)]);
+                started.TrySetResult();
+                return held.Task;
+            }
         };
-        await using var inventory = new WindowsDiscovery(sources, TimeSpan.FromSeconds(6), TimeSpan.FromMilliseconds(600));
+        await using var inventory = new WindowsDiscovery(sources, TimeSpan.FromSeconds(6), TimeSpan.FromMilliseconds(600), deadlines);
         try
         {
             for (var round = 0; round < 2; round++)
             {
-                var scan = await inventory.ScanAsync(CancellationToken.None);
+                var reading = inventory.ScanAsync(CancellationToken.None);
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                deadlines.Advance(TimeSpan.FromMilliseconds(599));
+                Assert.False(reading.IsCompleted);
+                deadlines.Advance(TimeSpan.FromMilliseconds(1));
+                var scan = await reading.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.Equal(3, scan.Endpoints.Count);
                 Assert.Equal(Failure.None, scan.UsbError);
                 Assert.All(scan.Endpoints.Where(d => d.IsBluetooth), d =>
@@ -56,7 +68,7 @@ public sealed class DiscoveryIsolationTests
             Assert.Equal(1, Volatile.Read(ref calls));
         }
         finally { held.TrySetResult([]); }
-        var next = await inventory.ScanAsync(CancellationToken.None);
+        var next = await inventory.ScanAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.All(next.Endpoints.Where(d => d.IsBluetooth), d => Assert.Equal(55, d.SystemPercent));
         Assert.Equal(2, Volatile.Read(ref calls));
     }

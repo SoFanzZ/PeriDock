@@ -128,19 +128,34 @@ public sealed class MonitorTests
     public async Task AStuckReceiverIsSerializedEvenAfterTimeout()
     {
         var late = new TaskCompletionSource<Observation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var independent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deadlines = new FakeTimeProvider(time.GetUtcNow());
         int calls = 0;
         var brand = new TestBrand((e, _) =>
         {
             if (e.BusId == "two") return Task.FromResult(Observation.Report(time.Cell(77)));
             Interlocked.Increment(ref calls);
+            entered.TrySetResult();
             return late.Task;
         });
         var devices = new Inventory(Mouse, Mouse with { Key = new("one", LinkKind.Receiver, 2) },
             Mouse with { Key = new("two", LinkKind.Receiver) });
-        await using var monitor = new DeviceMonitor(devices, [brand], new(), time, TimeSpan.FromMilliseconds(250));
+        await using var monitor = new DeviceMonitor(devices, [brand], new(), deadlines, TimeSpan.FromMilliseconds(250));
+        monitor.Changed += () =>
+        {
+            if (monitor.Snapshot().Any(c => c.Device.BusId == "two" && c.Percent == 77))
+                independent.TrySetResult();
+        };
         try
         {
-            await monitor.RefreshAsync();
+            var refresh = monitor.RefreshAsync();
+            await Task.WhenAll(entered.Task, independent.Task).WaitAsync(TimeSpan.FromSeconds(6));
+            deadlines.Advance(TimeSpan.FromMilliseconds(249));
+            Assert.False(refresh.IsCompleted);
+            Assert.DoesNotContain(monitor.Snapshot(), c => c.Active.Error == Failure.Timeout);
+            deadlines.Advance(TimeSpan.FromMilliseconds(1));
+            await refresh.WaitAsync(TimeSpan.FromSeconds(6));
             Assert.Equal(1, calls);
             Assert.Equal(2, monitor.Snapshot().Count(x => x.Active.Error == Failure.Timeout));
             Assert.Equal(77, DeviceLayout.TrayCard(monitor.Snapshot())!.Percent);

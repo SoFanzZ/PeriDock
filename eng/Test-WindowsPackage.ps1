@@ -45,7 +45,8 @@ try {
         $name = $entry.FullName.Substring(9)
         if ($name.EndsWith('/')) { continue }
         if (!$paths.Add($name)) { throw 'Duplicate file in ZIP.' }
-        if ($name -match '(\.pdb|\.log|\.trx|settings\.json|history-v1.json|tests\.dll)$|xunit|testhost|/fixtures/|PeriDock\.Benchmarks|simulated-.*\.png') {
+        if ($name -match '(\.pdb|\.log|\.trx|tests\.dll)$|xunit|testhost|TimeProvider\.Testing|PeriDock\.Benchmarks|simulated-.*\.png' -or
+            $name -match '(^|/)(fixtures/|measurements/|settings\.json|history-v1\.json|monitor\.json|samples\.csv)') {
             throw 'Unexpected development files in ZIP.'
         }
         if ($name -in @('PeriDock.exe','PeriDock.Probe.exe')) {

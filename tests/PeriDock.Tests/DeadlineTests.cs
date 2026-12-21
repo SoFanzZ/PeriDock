@@ -41,12 +41,39 @@ public sealed class DeadlineTests
         public ValueTask DisposeAsync() { Closed++; return ValueTask.CompletedTask; }
     }
 
+    [Fact]
+    public async Task RealSixSecondDeadlineLeavesIndependentBusAvailableAndStillProtectsLateWork()
+    {
+        var runner = new QueryRunner(TimeSpan.FromSeconds(6));
+        var entered = Signal();
+        var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var first = runner.RunAsync("stuck", _ => { entered.SetResult(); return pending.Task; }, CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            var queued = runner.RunAsync("stuck", _ => Task.FromResult(11), CancellationToken.None);
+            Assert.Equal(77, await runner.RunAsync("other", _ => Task.FromResult(77), CancellationToken.None));
+            Assert.False(first.IsCompleted);
+            var failure = await Assert.ThrowsAsync<DeviceException>(() => first.WaitAsync(TimeSpan.FromSeconds(15)));
+            Assert.Equal(Failure.Timeout, failure.Reason);
+            Assert.True(clock.Elapsed >= TimeSpan.FromSeconds(5));
+            var another = await Assert.ThrowsAsync<DeviceException>(() => queued.WaitAsync(TimeSpan.FromSeconds(15)));
+            Assert.Equal(Failure.Timeout, another.Reason);
+            Assert.Equal(1, runner.ActiveBuses);
+        }
+        finally { pending.TrySetResult(1); }
+        Assert.Equal(12, await runner.RunAsync("stuck", _ => Task.FromResult(12), CancellationToken.None));
+        Assert.Equal(0, runner.ActiveBuses);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task BlockedCancellationDoesNotBlockCallerOrAllowEarlyHandoff(bool expire)
     {
-        var runner = new QueryRunner(TimeSpan.FromSeconds(expire ? 1 : 12));
+        var deadlines = new FakeTimeProvider();
+        var runner = new QueryRunner(TimeSpan.FromSeconds(expire ? 1 : 12), deadlines);
         using var session = new CancellationTokenSource();
         using var release = new ManualResetEventSlim();
         var entered = Signal();
@@ -66,6 +93,7 @@ public sealed class DeadlineTests
             return pending.Task;
         }, session.Token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (expire) deadlines.Advance(TimeSpan.FromSeconds(1));
         var cancellation = expire ? Task.CompletedTask : session.CancelAsync();
         try
         {

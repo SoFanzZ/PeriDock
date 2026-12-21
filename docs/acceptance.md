@@ -70,6 +70,8 @@ OsMedianThreads、OsPeakThreads 统计操作系统看到的进程线程数。Poo
 
 资源统计跳过前 5 分钟或总时长的一成，取两者较短值。采样连续性覆盖全程。连续未暂停、心跳在 90 秒内且采样间距正常的区间另外计算 CPU。前后窗口分别计算工作集、私有内存和句柄中位数。NeedsMoreCoverage 为真表示时长、稳定采样、设备数量或正常退出等条件不足。即使为假，仍须核对设备、轨迹与原始记录，不能直接判定发布通过。
 
+OneDeviceSamples、TwoDeviceSamples 与 PeakFreshDevices 由稳定段有效心跳中的当前设备数计算。ThreeToFiveDeviceSeconds 只加总两个端点都有 3–5 台、心跳正常且连续的采样间隔。它只代表间隔两端的观测，不能证明中途没有断开。ClockJumpIntervals 统计系统时间跨度与进程计时器相差超过 2 秒的间隔。跳变区间不计入连续覆盖和托盘 CPU。心跳超前超过 2 秒也视作无效。
+
 测量模式记录面板是否可见和可见性切换次数，不记录键鼠输入、窗口内容或其他程序。TrayOnlyCpuPercent 只使用相邻、未暂停、心跳正常、面板均不可见且中间没有切换的区间，TrayOnlySeconds 给出有效秒数。旧版缺少字段时两者留空。BluetoothEvidenceTimes 和 ReceiverEvidenceTimes 分别统计稳定段有有效设备时每种通道最新时间戳的不同取值个数。不能由此推断电量是否有变化、每台设备的成功次数或协议精度。
 
 运行中或被中断的记录若没有 summary.json，可以在仓库根目录只读分析。将目录、逻辑处理器数与间隔替换为实测条件。

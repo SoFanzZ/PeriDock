@@ -92,6 +92,12 @@ $paused = 0
 $both = 0
 $three = 0
 $noDevices = 0
+$oneDevice = 0
+$twoDevices = 0
+$peakDevices = 0
+$threeSeconds = 0.0
+$clockJumps = 0
+$previousUtc = $null
 $btTimes = [Collections.Generic.HashSet[long]]::new()
 $receiverTimes = [Collections.Generic.HashSet[long]]::new()
 $activeCpu = 0.0
@@ -106,6 +112,8 @@ $previousHealthy = $false
 # Validate continuity across the entire recording, including the transition out of warmup.
 foreach ($row in $rows) {
     $gap = 0
+    $aligned = $true
+    $utc = [DateTimeOffset]::Parse($row.Utc, [cultureinfo]::InvariantCulture)
     if ($row.ElapsedSeconds -notmatch '^\d+(\.\d+)?$' -or
         $row.ProcessorSeconds -notmatch '^\d+(\.\d+)?$' -or
         $row.Handles -notmatch '^\d+$' -or $row.PrivateMiB -notmatch '^\d+(\.\d+)?$' -or
@@ -116,32 +124,49 @@ foreach ($row in $rows) {
             throw 'Counter order is invalid.'
         }
         $maxGap = [math]::Max([double]$maxGap, [double]$gap)
+        # Wall clock corrections must not be mistaken for uninterrupted device coverage.
+        $aligned = [math]::Abs(($utc - $previousUtc).TotalSeconds - $gap) -le 2
+        if (!$aligned) { $clockJumps++ }
     }
+    $previousUtc = $utc
     if ([double]$row.ElapsedSeconds - $start -lt $warmup) {
         $previous = $row
         continue
     }
     $healthy = $false
+    $age = if ($row.LastUpdatedUtc) {
+        ($utc - [DateTimeOffset]::Parse($row.LastUpdatedUtc, [cultureinfo]::InvariantCulture)).TotalSeconds
+    } else { $null }
     $total++
     if ($panelCounters -and $row.PanelVisible -in 'True','False' -and $row.PanelTransitions -match '^\d+$') {
         $panelSamples++
         if ($row.PanelVisible -eq 'True') { $visibleSamples++ }
     }
     if ($row.Paused -eq 'True') { $paused++ }
-    elseif (!$row.LastUpdatedUtc -or $row.Paused -ne 'False' -or
-        [math]::Abs(([DateTimeOffset]$row.Utc - [DateTimeOffset]$row.LastUpdatedUtc).TotalSeconds) -gt 90) {
+    elseif ($null -eq $age -or $row.Paused -ne 'False' -or $age -lt -2 -or $age -gt 90) {
         $missing++
     } else {
         $healthy = $true
         $active++
+        if ($row.FreshDevices -notmatch '^\d+$' -or $row.BluetoothFresh -notmatch '^\d+$' -or
+            $row.ReceiverFresh -notmatch '^\d+$' -or
+            [int]$row.BluetoothFresh + [int]$row.ReceiverFresh -gt [int]$row.FreshDevices -or
+            ($row.PSObject.Properties['DirectlySampled'] -and ($row.DirectlySampled -notmatch '^\d+$' -or
+                [int]$row.DirectlySampled -gt [int]$row.FreshDevices))) {
+            throw 'Inconsistent device counters.'
+        }
+        $peakDevices = [math]::Max([int]$peakDevices, [int]$row.FreshDevices)
         if ([int]$row.FreshDevices -eq 0) { $noDevices++ }
+        elseif ([int]$row.FreshDevices -eq 1) { $oneDevice++ }
+        elseif ([int]$row.FreshDevices -eq 2) { $twoDevices++ }
         if ($row.PSObject.Properties['BluetoothEvidence'] -and $row.BluetoothEvidence -match '^\d+$' -and
             [int]$row.BluetoothFresh -gt 0) { $null = $btTimes.Add([long]$row.BluetoothEvidence) }
         if ($row.PSObject.Properties['ReceiverEvidence'] -and $row.ReceiverEvidence -match '^\d+$' -and
             [int]$row.ReceiverFresh -gt 0) { $null = $receiverTimes.Add([long]$row.ReceiverEvidence) }
         if ([int]$row.BluetoothFresh -gt 0 -and [int]$row.ReceiverFresh -gt 0) { $both++ }
         if ([int]$row.FreshDevices -ge 3 -and [int]$row.FreshDevices -le 5) { $three++ }
-        if ($previousHealthy -and $gap -le ($step * 1.5 + 2)) {
+        if ($previousHealthy -and $aligned -and $gap -le ($step * 1.5 + 2)) {
+            if ([int]$previous.FreshDevices -in 3,4,5 -and [int]$row.FreshDevices -in 3,4,5) { $threeSeconds += $gap }
             $activeCpu += [double]$row.ProcessorSeconds - [double]$previous.ProcessorSeconds
             $activeSeconds += $gap
             # Exclude visible UI, unknown samples, and brief open/close cycles between two hidden snapshots.
@@ -189,10 +214,15 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     PausedSamples = $paused
     MissingHeartbeat = $missing
     NoFreshDeviceSamples = $noDevices
+    OneDeviceSamples = $oneDevice
+    TwoDeviceSamples = $twoDevices
+    PeakFreshDevices = if ($active -gt 0) { $peakDevices } else { $null }
+    ClockJumpIntervals = $clockJumps
     BluetoothAndReceiverSamples = $both
     BluetoothEvidenceTimes = if ($rows[0].PSObject.Properties['BluetoothEvidence']) { $btTimes.Count } else { $null }
     ReceiverEvidenceTimes = if ($rows[0].PSObject.Properties['ReceiverEvidence']) { $receiverTimes.Count } else { $null }
     ThreeToFiveDeviceSamples = $three
+    ThreeToFiveDeviceSeconds = [math]::Round($threeSeconds, 2)
     LongestStepSeconds = [math]::Round($maxGap, 3)
     AverageCpuPercent = $summary.AverageCpuPercent
     ActiveIntervalSeconds = [math]::Round($activeSeconds, 2)
@@ -222,5 +252,5 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     EarlyMedianHandles = Get-PeriDockMedian $first Handles
     LateMedianHandles = Get-PeriDockMedian $last Handles
     NeedsMoreCoverage = ($Partial -or $stable -eq $false -or $summary.MeasuredSeconds -lt 28800 -or !$summary.CleanExit -or
-        $total -lt 2 -or $total -ne $three -or $maxGap -gt ($step * 1.5 + 2))
+        $total -lt 2 -or $total -ne $three -or $clockJumps -gt 0 -or $maxGap -gt ($step * 1.5 + 2))
 }

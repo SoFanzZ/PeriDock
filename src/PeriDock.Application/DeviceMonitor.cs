@@ -63,7 +63,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         this.adapters = adapters.ToArray();
         this.preferences = preferences.Copy();
         this.time = time;
-        runner = new QueryRunner(timeout ?? TimeSpan.FromSeconds(6));
+        runner = new QueryRunner(timeout ?? TimeSpan.FromSeconds(6), time);
         discovery.Removed += OnRemoved;
     }
 

@@ -31,5 +31,6 @@
 - 自包含包从实际使用的 Microsoft.NETCore.App.Runtime.win-x64 与 Microsoft.WindowsDesktop.App.Runtime.win-x64 包复制 LICENSE 和 .NET 第三方声明。依赖版本以 PeriDock.deps.json 为准。
 - Microsoft.Windows.SDK.NET.Ref 是 Windows 桌面 WinRT 目标包，随应用保留必要的投影程序集。参见 [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL) 与 [CsWinRT MIT](https://github.com/microsoft/CsWinRT/blob/8649ee3eeb2445ca2a36d80d878ef60b96a6c65d/LICENSE)。对应声明位于 notices/WinRT-LICENSE.txt。
 - xUnit、Microsoft.NET.Test.Sdk、测试运行器和测试数据仅用于开发与 CI，不进入发布目录。
+- [Microsoft.Extensions.TimeProvider.Testing 10.0.0](https://www.nuget.org/packages/Microsoft.Extensions.TimeProvider.Testing/10.0.0) 仅作两套测试项目的私有依赖。[FakeTimeProvider](https://learn.microsoft.com/en-us/dotnet/core/extensions/timeprovider-testing) 用于确定性推进超时。检查过该包的 MIT 许可表达式及 net10.0 依赖组（空），本地离线撤销模式下 NuGet 验证作者和仓库签名通过。程序本身使用平台的 TimeProvider。
 
 如后续实际复用代码，先锁定提交和文件，逐项复核作者、许可证、依赖与素材声明，按要求提供来源、变更、相应源码或声明；不明确时不合并。参考协议事实与复制实现分开登记。

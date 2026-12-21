@@ -22,8 +22,8 @@ public sealed class WindowsDiscovery : IDiscovery
     internal WindowsDiscovery(InventorySources sources, TimeSpan timeout, TimeSpan propertyTimeout, TimeProvider? time = null)
     {
         this.sources = sources;
-        scanRunner = new QueryRunner(timeout);
-        propertyRunner = new QueryRunner(propertyTimeout);
+        scanRunner = new QueryRunner(timeout, time);
+        propertyRunner = new QueryRunner(propertyTimeout, time);
         watchers = new(time ?? TimeProvider.System, CreateWatch);
     }
 

@@ -125,14 +125,19 @@ public sealed class SubscriptionTests
     public async Task AnExpiredSubscriptionCannotInjectUpdatesIntoAnOtherwiseLiveSession()
     {
         var adapter = new LateSubscription(time);
-        await using var monitor = new DeviceMonitor(new Inventory(Peer), [adapter], new(), time, TimeSpan.FromMilliseconds(700));
+        var deadlines = new FakeTimeProvider(time.GetUtcNow());
+        await using var monitor = new DeviceMonitor(new Inventory(Peer), [adapter], new(), deadlines, TimeSpan.FromMilliseconds(700));
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            await monitor.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            var setup = monitor.RefreshAsync();
+            await adapter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            deadlines.Advance(TimeSpan.FromMilliseconds(700));
+            await setup.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.NotNull(adapter.Push);
             Assert.Equal(62, Assert.Single(monitor.Snapshot()).Percent);
             time.Advance();
+            deadlines.Advance(TimeSpan.FromMinutes(1));
             adapter.Push(Observation.Report(time.Cell(3)));
             Assert.Equal(62, Assert.Single(monitor.Snapshot()).Percent);
             var alerts = new Notifications();
@@ -158,7 +163,8 @@ public sealed class SubscriptionTests
             closing.SetResult();
             await finish.Task;
         }));
-        await using var monitor = new DeviceMonitor(inventory, [adapter], new(), time, TimeSpan.FromMilliseconds(750));
+        var deadlines = new FakeTimeProvider(time.GetUtcNow());
+        await using var monitor = new DeviceMonitor(inventory, [adapter], new(), deadlines, TimeSpan.FromMilliseconds(750));
         await monitor.RefreshAsync();
         try
         {
@@ -166,7 +172,9 @@ public sealed class SubscriptionTests
             await monitor.RefreshAsync();
             await closing.Task.WaitAsync(TimeSpan.FromSeconds(3));
             inventory.Items = [Peer];
-            await monitor.RefreshAsync();
+            var waiting = monitor.RefreshAsync();
+            deadlines.Advance(TimeSpan.FromMilliseconds(750));
+            await waiting.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(1, adapter.Reads);
             Assert.Equal(Failure.Timeout, Assert.Single(monitor.Snapshot()).Active.Error);
         }

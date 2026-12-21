@@ -6,6 +6,24 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $archives = @(Get-ChildItem -LiteralPath $Folder -File -Filter 'PeriDock-*-win-x64-*.zip')
 if (!$archives.Count) { throw 'No packages found.' }
+# Only zero-length synthetic entries go into these negative cases.
+foreach ($forbidden in 'Microsoft.Extensions.TimeProvider.Testing.dll','settings.json.bak','history-v1.json.tmp',
+                        'fixtures/replay.json','measurements/1/summary.json','monitor.json','samples.csv') {
+    $bad = Join-Path ([IO.Path]::GetTempPath()) ('peridock-unexpected-' + [Guid]::NewGuid().ToString('N') + '.zip')
+    try {
+        $bundle = [IO.Compression.ZipFile]::Open($bad, [IO.Compression.ZipArchiveMode]::Create)
+        try { $null = $bundle.CreateEntry("PeriDock/$forbidden") } finally { $bundle.Dispose() }
+        $sha = (Get-FileHash -LiteralPath $bad -Algorithm SHA256).Hash
+        try {
+            $null = & "$PSScriptRoot/Test-WindowsPackage.ps1" -Package $bad -ExpectedSha256 $sha
+            throw 'Unexpected acceptance of test files or private state.'
+        } catch {
+            if ($_.Exception.Message -ne 'Unexpected development files in ZIP.') { throw }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $bad -PathType Leaf) { Remove-Item -LiteralPath $bad -Force }
+    }
+}
 foreach ($archive in $archives) {
     $expected = (Get-Content -LiteralPath ($archive.FullName + '.sha256') -Raw).Trim() -split '\s+'
     if ($expected.Count -ne 2 -or $expected[1] -cne $archive.Name) { throw 'Malformed checksum file.' }

@@ -36,6 +36,8 @@ try {
     }
     if (!$result.NeedsMoreCoverage -or $result.PausedSamples -ne 1 -or $result.MissingHeartbeat -ne 1 -or
         $result.ThreeToFiveDeviceSamples -ne 7 -or $result.BluetoothAndReceiverSamples -ne 7 -or
+        $result.ThreeToFiveDeviceSeconds -ne 240 -or $result.ClockJumpIntervals -ne 0 -or
+        $result.OneDeviceSamples -ne 1 -or $result.TwoDeviceSamples -ne 0 -or $result.PeakFreshDevices -ne 3 -or
         $null -ne $result.TrayOnlyCpuPercent -or $null -ne $result.TrayOnlySeconds -or
         $null -ne $result.OsMedianThreads -or $null -ne $result.PoolPeakThreads -or
         $result.SteadyMedianHandles -ne 505.5 -or $result.SteadyMedianPrivateMiB -ne 35 -or
@@ -67,6 +69,26 @@ try {
     if ($new.TrayOnlySeconds -ne 180 -or $new.VisiblePanelSamples -ne 1 -or $new.TrayOnlyCpuPercent -ne 0.25) {
         throw 'Tray-only interval aggregation mismatch.'
     }
+    $rows[8].FreshDevices = 0
+    $rows | Export-Csv -LiteralPath $csv
+    try {
+        $null = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+        throw 'Inconsistent device counts were accepted.'
+    } catch { if ($_.Exception.Message -ne 'Inconsistent device counters.') { throw } }
+    $rows[8].FreshDevices = 1
+    $rows[5].LastUpdatedUtc = [DateTimeOffset]::UnixEpoch.AddSeconds(320).ToString('O')
+    $rows | Export-Csv -LiteralPath $csv
+    $future = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($future.MissingHeartbeat -ne 2 -or $future.TrayOnlySeconds -ne 120) {
+        throw 'Future heartbeat was treated as current.'
+    }
+    $rows[5].LastUpdatedUtc = [DateTimeOffset]::UnixEpoch.AddSeconds(299).ToString('O')
+    $rows[5].Utc = [DateTimeOffset]::UnixEpoch.AddSeconds(310).ToString('O')
+    $rows | Export-Csv -LiteralPath $csv
+    $adjusted = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($adjusted.ClockJumpIntervals -ne 2 -or $adjusted.ThreeToFiveDeviceSeconds -ne 120 -or
+        $adjusted.TrayOnlySeconds -ne 120) { throw 'Clock correction was not excluded.' }
+    $rows[5].Utc = [DateTimeOffset]::UnixEpoch.AddSeconds(300).ToString('O')
     $rows[5].PanelTransitions = ''
     $rows | Export-Csv -LiteralPath $csv
     $missing = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
@@ -134,6 +156,36 @@ try {
     if (!$partial.NeedsMoreCoverage -or $partial.LongestStepSeconds -ne 28740) {
         throw 'A gap before the first steady sample was missed.'
     }
+    # A complete synthetic timeline verifies arithmetic only. It is never written to a release folder.
+    $full = @(foreach ($i in 0..48) {
+        $time = [DateTimeOffset]::UnixEpoch.AddSeconds($i * 600)
+        [pscustomobject]@{
+            ElapsedSeconds = 600 * $i; ProcessorSeconds = 3 * $i
+            WorkingSetMiB = 94; PrivateMiB = 36; Handles = 510
+            Utc = $time.ToString('O'); LastUpdatedUtc = $time.ToString('O')
+            Paused = $false; FreshDevices = 3; BluetoothFresh = 1; ReceiverFresh = 2; DirectlySampled = 2
+        }
+    })
+    $data.Samples = $full.Count
+    $data.IntervalSeconds = 600
+    $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+    $full | Export-Csv -LiteralPath $csv
+    $covered = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($covered.NeedsMoreCoverage -or $covered.ThreeToFiveDeviceSamples -ne 48 -or
+        $covered.ThreeToFiveDeviceSeconds -ne 28200 -or $covered.PeakFreshDevices -ne 3) {
+        throw 'Continuous coverage arithmetic mismatch.'
+    }
+    $full[26].Utc = $full[26].LastUpdatedUtc = [DateTimeOffset]::UnixEpoch.AddSeconds(26*600 - 3600).ToString('O')
+    $full | Export-Csv -LiteralPath $csv
+    $jump = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if (!$jump.NeedsMoreCoverage -or $jump.ClockJumpIntervals -ne 2 -or
+        $jump.ThreeToFiveDeviceSeconds -ne 27000) { throw 'Wall clock discontinuity was missed.' }
+    $full[26].DirectlySampled = 4
+    $full | Export-Csv -LiteralPath $csv
+    try {
+        $null = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+        throw 'Impossible direct sample count was accepted.'
+    } catch { if ($_.Exception.Message -ne 'Inconsistent device counters.') { throw } }
     'Synthetic performance report checks passed.'
 } finally {
     foreach ($generated in @($csv, $summary)) {

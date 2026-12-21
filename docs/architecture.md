@@ -119,6 +119,12 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 试验协议要求 HID 初次枚举成功。发送前重新检查协议目录与监听状态。监听失效时撤回本次启用，丢弃在途的旧读数。其余已核验通道仍可按正常周期读取。验证工具 --watch-check 报告两轮事件注册与初始枚举，只检查应用已清空引用，不宣称操作系统已释放所有底层对象。
 
+## ADR 019 · 测量与超时的时间来源
+
+设备工作与系统发现统一将 TimeProvider 传给限时器。应用使用系统计时器，单元测试可先确认独立通道已提交读数，再精确推进排队和查询的截止时间。另留 6 秒系统计时器用例，确保实际调度和隔离路径也能完成。测试时钟仅存在于测试工程。
+
+长测脚本对照单调计时和 UTC，相邻样本差异超过两秒就标记中断。设备数量以当前有有效读数的卡片为准。采样点数量、两点之间的可用区间和完整发布验收分别记录。归档检查独立拒绝测试程序集、回放文件、配置及其备份、测量目录和原始日志。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。
