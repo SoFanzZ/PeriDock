@@ -30,6 +30,15 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 显示值只来自当前有效部件，失联继续显示带原时间的历史。键盘 35 分钟、其他设备 10 分钟过期。系统属性不冒充传感器时间。低电与紧急按设备和部件去重，状态未知时静默。设置、提醒阶段和最近证据经容量 1 的合并队列保存，原子替换并保留上一版，未来版本只读。
 
+## ADR 003 · 按需详情和本地数据
+
+- 已连接 BLE 的固件读取需单独点击，按 [DIS 1.2](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/DIS_v1.2/out/en/index-en.html) 仅访问 180A 下的 Firmware Revision String 2A26。名称和 USB 修订号不参与推断。可选能力读取共享同一通道锁，信息只在当前会话有效。绝不请求序列号。
+- 历史默认关闭。当前规模限制在 24 条通道部件序列，每条每 10 分钟至多一点，保留 1 或 7 天。使用独立 history-v1.json 和后台原子替换，文件上限 4 MiB。先用运行时内置 JSON，避免给有限的曲线引入额外本机数据库依赖。如以后需要长期检索，再评估 SQLite 和迁移成本。配置和历史分别写入，历史损坏不影响电量监控。
+- 只记有时间依据的实测百分比。Windows 属性、档位和电压不转换成趋势点。不同部件、身份和物理连接分开，来源、充电状态改变、断连或长时间缺样后断开连线。估算只看最近 24 小时的连续明确放电段。至少 6 个采样点，覆盖 2 小时以上，至少三次下降且累计至少 5 个百分点。按该段平均下降速度外推，超过 30 天的外推不显示。只把结果作为当前使用条件下的估计。
+- 诊断采用字段白名单，划分匿名序号和通道，只有版本、品牌类别、连接、错误、来源、部件数和时间区间等状态。没有原始时间戳、标识、别名、固件文本、地址、路径或电量数值。用户先预览，再在系统对话框选择本地文件。保存的是已预览的文本，无网络上传。
+- 桌面和 Probe 使用会话内命名互斥对象保护同一个物理 HID 接收器，涵盖整段链路和电量查询。最后一个等待者和实际工作者退出后释放调度锁。保留最近 64 条未管理的离线连接，已配置的设备独立保留。只在窗口可见时重绘设备列表。
+- 托盘面板使用 [GetDpiForWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow) 和 [SetWindowPos](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos) 按物理像素在目标屏幕工作区定位。跨屏后重新计算 DPI，失败时回退主屏幕。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

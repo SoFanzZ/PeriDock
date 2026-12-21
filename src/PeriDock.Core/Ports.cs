@@ -28,8 +28,15 @@ public interface IDeviceAdapter : IAsyncDisposable
     Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken);
     Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken) =>
         ReadAsync(endpoint, cancellationToken);
+    Task<DeviceFeatures?> ReadFeaturesAsync(Endpoint endpoint, CancellationToken cancellationToken) =>
+        Task.FromResult<DeviceFeatures?>(null);
     ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update,
         CancellationToken cancellationToken) => ValueTask.FromResult<IAsyncDisposable?>(null);
+}
+
+public interface IFirmwareReader
+{
+    Task<string?> ReadFirmwareAsync(Endpoint endpoint, CancellationToken cancellationToken);
 }
 
 public interface IBatteryService

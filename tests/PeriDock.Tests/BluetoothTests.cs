@@ -8,9 +8,15 @@ public sealed class BluetoothTests
 {
     private readonly Clock time = new();
 
-    private sealed class BatteryService(Clock time) : IBatteryService
+    private sealed class BatteryService(Clock time) : IBatteryService, IFirmwareReader
     {
-        public int Reads, Watches;
+        public int Reads, Watches, Details;
+        public Task<string?> ReadFirmwareAsync(Endpoint endpoint, CancellationToken cancellationToken)
+        {
+            Details++;
+            if (Failure != Failure.None) throw new DeviceException(Failure);
+            return Task.FromResult<string?>("test-only");
+        }
         public Failure Failure { get; set; }
         public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
         {
@@ -55,6 +61,40 @@ public sealed class BluetoothTests
     [InlineData("0201001F00")]
     public void InvalidOrContradictoryStatusIsRejected(string hex) =>
         Assert.Null(BatteryServiceCodec.WithStatus(time.Cell(31), Convert.FromHexString(hex)));
+
+    [Fact]
+    public void FirmwareRevisionRequiresBoundedWellFormedUtf8()
+    {
+        Assert.Equal("v1.2.7", FirmwareRevision.Decode("v1.2.7\0"u8));
+        Assert.Null(FirmwareRevision.Decode([0xff, 0xc3]));
+        Assert.Null(FirmwareRevision.Decode("1.0\n5"u8));
+        Assert.Null(FirmwareRevision.Decode(new byte[129]));
+        Assert.Null(FirmwareRevision.Decode("   "u8));
+    }
+
+    [Fact]
+    public async Task FirmwareIsOptInAndNeverSurvivesSessionOrCorruptsBattery()
+    {
+        var battery = new BatteryService(time);
+        var device = new Endpoint(new("test", LinkKind.BluetoothLE), "键盘", DeviceKind.Keyboard,
+            LinkState.Online, SystemPercent: 67);
+        var inventory = new Inventory(device);
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, battery)], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(0, battery.Details);
+        Assert.Equal(Failure.None, await monitor.ReadFeaturesAsync(device.Id));
+        var card = Assert.Single(monitor.Snapshot());
+        Assert.Equal("test-only", card.Active.Features?.Firmware);
+        Assert.Equal(67, card.Percent);
+        battery.Failure = Failure.AccessDenied;
+        Assert.Equal(Failure.AccessDenied, await monitor.ReadFeaturesAsync(device.Id));
+        Assert.Equal(67, Assert.Single(monitor.Snapshot()).Percent);
+        inventory.Items = [device with { Connection = LinkState.Offline }];
+        await monitor.RefreshAsync();
+        Assert.Null(Assert.Single(monitor.Snapshot()).Active.Features);
+        Assert.Equal(Failure.Disconnected, await monitor.ReadFeaturesAsync(device.Id));
+        Assert.Equal(2, battery.Details);
+    }
 
     [Fact]
     public async Task ReadsWindowsFirstThenUsesBasOnRequestNeverOnOfflinePeers()

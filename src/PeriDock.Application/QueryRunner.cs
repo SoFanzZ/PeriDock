@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -6,38 +5,66 @@ namespace PeriDock.Application;
 /// <summary>Serialize the real work, including late operations whose caller has already timed out.</summary>
 public sealed class QueryRunner(TimeSpan timeout)
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
+    private sealed class Lane
+    {
+        public readonly SemaphoreSlim Signal = new(1, 1);
+        public int Users;
+    }
+
+    private readonly object sync = new();
+    private readonly Dictionary<string, Lane> gates = [];
+    public int ActiveBuses { get { lock (sync) return gates.Count; } }
 
     public async Task<T> RunAsync<T>(string bus, Func<CancellationToken, Task<T>> work, CancellationToken session)
     {
-        var gate = gates.GetOrAdd(bus, _ => new SemaphoreSlim(1, 1));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(session);
         deadline.CancelAfter(timeout);
         var token = deadline.Token;
+        var actual = ExecuteAsync(bus, work, session, token);
+        try { return await actual.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            _ = ObserveLateAsync(actual);
+            if (!session.IsCancellationRequested) throw new DeviceException(Failure.Timeout);
+            throw;
+        }
+    }
+
+    private async Task<T> ExecuteAsync<T>(string bus, Func<CancellationToken, Task<T>> work,
+        CancellationToken session, CancellationToken token)
+    {
+        Lane lane;
+        lock (sync)
+        {
+            if (!gates.TryGetValue(bus, out lane!)) gates.Add(bus, lane = new());
+            lane.Users++;
+        }
         try
         {
-            await gate.WaitAsync(token).ConfigureAwait(false);
-            var actual = Task.Run(async () =>
+            await lane.Signal.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                try
+                return await Task.Run(async () =>
                 {
                     // CancelAsync marks the parent immediately. Its linked deadline callback can run later.
                     session.ThrowIfCancellationRequested();
                     token.ThrowIfCancellationRequested();
                     return await work(token).ConfigureAwait(false);
-                }
-                finally { gate.Release(); }
-            });
-            try { return await actual.WaitAsync(token).ConfigureAwait(false); }
-            catch (OperationCanceledException)
-            {
-                _ = ObserveLateAsync(actual);
-                throw;
+                }).ConfigureAwait(false);
             }
+            finally { lane.Signal.Release(); }
         }
-        catch (OperationCanceledException) when (!session.IsCancellationRequested)
+        finally
         {
-            throw new DeviceException(Failure.Timeout);
+            // The real worker (not the timed-out caller) and all queued jobs retain a reference.
+            lock (sync)
+            {
+                if (--lane.Users == 0)
+                {
+                    gates.Remove(bus);
+                    lane.Signal.Dispose();
+                }
+            }
         }
     }
 

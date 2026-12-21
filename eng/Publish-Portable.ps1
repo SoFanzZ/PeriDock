@@ -66,8 +66,8 @@ try {
     }
     Copy-Item -LiteralPath 'docs/references.md' -Destination $notices
     Copy-Item -LiteralPath 'docs/portable.md' -Destination "$app/README.md"
-    Copy-Item -LiteralPath 'docs/compatibility.md','docs/known-issues.md' -Destination $app
-    Copy-Item -LiteralPath 'eng/Measure-PeriDock.ps1' -Destination $app
+    Copy-Item -LiteralPath 'docs/compatibility.md','docs/known-issues.md','docs/validation.md','docs/references.md' -Destination $app
+    Copy-Item -LiteralPath 'eng/Measure-PeriDock.ps1','eng/Get-MeasurementReport.ps1','docs/acceptance.md' -Destination $app
     Copy-Item -LiteralPath 'eng/WinRT-LICENSE.txt' -Destination $notices
     if (-not $FrameworkDependent -and !(Test-Path -LiteralPath "$app/coreclr.dll")) { throw 'Runtime is absent.' }
     foreach ($file in 'PeriDock.exe','PeriDock.Probe.exe','PeriDock.Windows.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll') {

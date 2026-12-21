@@ -49,13 +49,16 @@ try {
             FreshDevices = if ($health) { $health.fresh } else { $null }
             BluetoothFresh = if ($health) { $health.bluetooth } else { $null }
             ReceiverFresh = if ($health) { $health.receiver } else { $null }
-            LastUpdatedUtc = if ($health) { ([DateTimeOffset]$health.utc).ToUniversalTime().ToString("O") } else { $null }
+            SensorTimed = if ($health) { $health.measured } else { $null }
+            BluetoothEvidence = if ($health) { $health.bluetoothEvidence } else { $null }
+            ReceiverEvidence = if ($health) { $health.receiverEvidence } else { $null }
+            LastUpdatedUtc = if ($health) { [DateTimeOffset]::FromUnixTimeSeconds([long]$health.utcSeconds).ToString("O") } else { $null }
             Paused = if ($health) { $health.paused } else { $null }
         }
         $row | Export-Csv @csvArgs
         $samples++
-        if ($seconds -ge $DurationSeconds) { break }
-        $remaining = [math]::Min($IntervalSeconds, $DurationSeconds - $seconds)
+        if ($seconds - $firstSecond -ge $DurationSeconds) { break }
+        $remaining = [math]::Min($IntervalSeconds, $DurationSeconds - ($seconds - $firstSecond))
         if ($app.WaitForExit([int][math]::Ceiling(1000 * $remaining))) { throw 'Desktop was closed during sampling.' }
     }
 } finally {
@@ -72,6 +75,9 @@ try {
         $summary = [pscustomobject]@{
             StartedUtc = $started.ToString('O')
             TargetSeconds = $DurationSeconds
+            IntervalSeconds = $IntervalSeconds
+            AppVersion = (Get-Item -LiteralPath $exePath).VersionInfo.FileVersion
+            AppDllSha256 = (Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $exePath) 'PeriDock.dll') -Algorithm SHA256).Hash
             MeasuredSeconds = [math]::Round($seconds - $firstSecond, 2)
             Samples = $samples
             LogicalProcessors = $logicalCpus

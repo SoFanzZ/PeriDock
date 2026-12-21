@@ -21,6 +21,8 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
     public string PinText => Pinned ? "取消固定" : "固定到托盘";
     public bool Preview => card.Device.PreviewProtocol;
     public string PreviewAction => card.Active.PreviewEnabled ? "停用试验协议" : "本次连接启用试验协议";
+    public bool ShowCharge => Current != null && Current.Charge != ChargeState.Charging;
+    public string CompactCharge => Current?.Charge == ChargeState.Unknown ? "充电未知" : Charge;
     public bool Online => !Paused && card.Active.State == LinkState.Online;
     public bool IsLow => card.IsLow;
     public bool Combined => card.Channels.Count > 1;
@@ -72,8 +74,9 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
         ChargeState.Discharging => "放电中", ChargeState.Full => "已充满", _ => "充电状态未知"
     };
 
-    private Cell? Current => card.Active.Current.OrderBy(x => x.Value.Percent ?? 101).FirstOrDefault()?.Value;
-    private RecordedCell? Previous => card.Active.Last.OrderByDescending(x => x.EvidenceAt).FirstOrDefault();
+    private readonly RecordedCell? minimum = card.Active.Current.MinBy(x => x.Value.Percent ?? 101);
+    private Cell? Current => minimum?.Value;
+    private RecordedCell? Previous { get; } = card.Active.Last.MaxBy(x => x.EvidenceAt);
 
     public string Status => Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
@@ -89,9 +92,9 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
         card.IsLow ? "#BB5800" : "#00775F";
 
     public string Detail => Current is { } cell
-        ? $"{Link}  ·  {SourceName(cell.Source)}  ·  {Age(card.Active.LastSuccess)}"
+        ? $"{Link}  ·  {SourceName(cell.Source)}  ·  {Age(minimum?.EvidenceAt)}"
         : Previous is { } sample ? $"{Link}  ·  {(sample.EvidenceAt is null ? "系统缓存" : "上次")} {FormatValue(sample.Value)}{(sample.EvidenceAt is null ? "" : "  ·  " + Age(sample.EvidenceAt))}"
-        : $"{Link}  ·  {Kind}";
+        : $"{Link}  ·  暂无读数";
     public string Charge => Current is { } value ? ChargeName(value.Charge) : "充电状态未知";
     public string Power => Current?.Power switch
     {
@@ -116,8 +119,33 @@ public sealed class DeviceRow(DeviceCard card, DateTimeOffset now)
             _ => "仅读取状态。硬件配置请使用官方工具。"
         };
 
+    public static string PartName(string part) => part switch
+    {
+        Cell.Main => "电池", "left" => "左耳", "right" => "右耳", "case" => "充电盒",
+        _ when part.StartsWith("bas-", StringComparison.Ordinal) => "电池 " + part[4..],
+        _ => part
+    };
+
+    public string Features
+    {
+        get
+        {
+            if (card.Active.Features is not { } data) return "";
+            static bool Valid(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 64 && !text.Any(char.IsControl);
+            List<string> values = [];
+            if (Valid(data.Firmware)) values.Add($"固件 {data.Firmware}");
+            if (data.Dpi is > 0 and <= 1000000) values.Add($"{data.Dpi} DPI");
+            if (data.ConfiguredRateHz is > 0 and <= 64000) values.Add($"设置回报率 {data.ConfiguredRateHz} Hz");
+            if (Valid(data.KeyboardMode)) values.Add($"键盘模式 {data.KeyboardMode}");
+            if (Valid(data.NoiseControl)) values.Add($"降噪 {data.NoiseControl}");
+            return string.Join("  ·  ", values);
+        }
+    }
+    public bool CanReadFirmware => Online && card.Active.Capabilities.HasFlag(Capability.Firmware);
+    public bool HasFeatures => Features.Length > 0;
+
     public string CellDetails => string.Join("   ", card.Active.Last.Select(x =>
-        $"{(x.Value.Part == Cell.Main ? "电池" : x.Value.Part)}  {FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
+        $"{PartName(x.Value.Part)}  {(card.Active.Current.Contains(x) ? "" : "上次 ")}{FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
     public bool ManyParts => card.Active.Last.Count > 1;
     public string ToolLabel => Windows.Shell.WindowsIntegration.OfficialLabel(card.Device.Vendor);
 

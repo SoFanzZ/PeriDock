@@ -9,7 +9,8 @@ public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt)
 }
 
 public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error, IReadOnlyList<RecordedCell> Last,
-    IReadOnlyList<RecordedCell> Current, bool Paused, bool PreviewEnabled = false)
+    IReadOnlyList<RecordedCell> Current, bool Paused, bool PreviewEnabled = false, DeviceFeatures? Features = null,
+    Capability Capabilities = Capability.None)
 {
     public DateTimeOffset? LastSuccess => Last.Select(x => x.EvidenceAt).Max();
     public int? Percent => Current.Select(c => c.Value.Percent).Min();
@@ -23,6 +24,7 @@ public sealed class Telemetry
     private readonly HashSet<string> pendingZeros = new(StringComparer.Ordinal);
     private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;
+    private DeviceFeatures? features;
     private Failure error = Failure.Unavailable;
     public IReadOnlyList<RecordedCell> Last => accepted.Values.ToArray();
 
@@ -35,6 +37,7 @@ public sealed class Telemetry
     public void Invalidate(LinkState next, Failure reason)
     {
         state = next;
+        features = null;
         error = reason;
         pendingZeros.Clear();
         live.Clear();
@@ -87,6 +90,7 @@ public sealed class Telemetry
             live.Remove(Cell.Main);
         if (report.Cells.Any(c => c.Source == Origin.Windows))
             live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source == Origin.Gatt);
+        if (changed) features = report.Features;
         state = LinkState.Online;
         error = pending ? Failure.Pending : Failure.None;
         return changed;
@@ -97,6 +101,6 @@ public sealed class Telemetry
         var maxAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
         var current = paused || state != LinkState.Online || error != Failure.None
             ? [] : accepted.Values.Where(x => live.Contains(x.Value.Part) && x.IsFresh(now, maxAge)).ToArray();
-        return new(endpoint, state, error, Last, current, paused);
+        return new(endpoint, state, error, Last, current, paused, Features: current.Length > 0 ? features : null);
     }
 }

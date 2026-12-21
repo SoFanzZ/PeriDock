@@ -7,7 +7,8 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
     public string Protocol => "windows-bluetooth";
     public bool Matches(Endpoint endpoint) => endpoint.IsBluetooth;
     public Capability Capabilities(Endpoint endpoint) => endpoint.Link == LinkKind.BluetoothLE
-        ? Capability.Percent | Capability.Notifications | Capability.MultipleCells : Capability.Percent;
+        ? Capability.Percent | Capability.Notifications | Capability.MultipleCells | Capability.Power |
+          Capability.Charging | (service is IFirmwareReader ? Capability.Firmware : Capability.None) : Capability.Percent;
 
     public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
@@ -32,6 +33,14 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
             if (direct.Error != Failure.Unsupported) return direct;
         }
         return await ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<DeviceFeatures?> ReadFeaturesAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (service is not IFirmwareReader information || endpoint is not { Link: LinkKind.BluetoothLE, Connection: LinkState.Online }) return null;
+        var firmware = await information.ReadFirmwareAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(firmware) ? null : new DeviceFeatures(Firmware: firmware);
     }
 
     public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken token) =>

@@ -35,6 +35,8 @@ jobs:
         run: dotnet build PeriDock.slnx --configuration Release --no-restore
       - name: Unit tests and WPF smoke tests
         run: dotnet test PeriDock.slnx --configuration Release --no-build --logger "trx" --results-directory artifacts/test-results
+      - name: Validate resource report on synthetic counters
+        run: ./eng/Test-MeasurementReport.ps1
       - name: Publish and inspect x64 portable package
         run: ./eng/Publish-Portable.ps1 -NoRestore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -81,7 +81,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     }
 
     private static bool Validate(Preferences settings) =>
-        settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort)
+        settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort) && settings.HistoryDays is 1 or 7
         && settings.Devices is { Count: <= 500 } && settings.Devices.Values.All(x => x is { IsValid: true })
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
         && settings.Bindings is { Count: <= 500 } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
@@ -94,23 +94,6 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     {
         if (readOnly) throw new UnauthorizedAccessException();
         if (!Validate(value)) throw new InvalidDataException();
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        string temp = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                JsonSerializer.Serialize(file, value, Format);
-                if (file.Length > MaxBytes) throw new InvalidDataException();
-                file.Flush(flushToDisk: true);
-            }
-            if (File.Exists(FilePath)) File.Replace(temp, FilePath, BackupPath);
-            else File.Move(temp, FilePath);
-        }
-        finally
-        {
-            try { File.Delete(temp); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        AtomicJson.Write(FilePath, BackupPath, value, Format, MaxBytes);
     }
 }

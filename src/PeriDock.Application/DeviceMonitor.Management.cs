@@ -64,6 +64,61 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
+    // Extra details are strictly on demand. An unsupported optional field cannot replace valid battery telemetry.
+    public Task<Failure> ReadFeaturesAsync(string channelId)
+    {
+        lock (sync)
+        {
+            var route = routes.Values.FirstOrDefault(r => r.Device.Id == channelId);
+            if (route == null || !IsActive(route, route.Session) ||
+                route.Samples.View(route.Device, false, time.GetUtcNow()).State != LinkState.Online)
+                return Task.FromResult(Failure.Disconnected);
+            var active = route.Session;
+            if (active.Adapter is null || !active.Capabilities.HasFlag(Capability.Firmware))
+                return Task.FromResult(Failure.Unsupported);
+            if (active.ReadingDetails) return Task.FromResult(Failure.Busy);
+            active.ReadingDetails = true;
+            var task = RequestFeaturesAsync(route, route.Device, active, active.Adapter);
+            Track(task);
+            return task;
+        }
+    }
+
+    private async Task<Failure> RequestFeaturesAsync(Route route, Endpoint endpoint, Session active, IDeviceAdapter adapter)
+    {
+        var token = active.Stop.Token;
+        try
+        {
+            var features = await runner.RunAsync(endpoint.BusId, ct =>
+            {
+                CheckAdmission(route, active, token);
+                return adapter.ReadFeaturesAsync(endpoint, ct);
+            }, token).ConfigureAwait(false);
+            lock (sync)
+            {
+                if (!IsActive(route, active)) return Failure.Disconnected;
+                if (features == null) return Failure.Unsupported;
+                active.Extra = features;
+            }
+            Changed?.Invoke();
+            return Failure.None;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return Failure.Disconnected; }
+        catch (Exception ex) { return DeviceErrors.From(ex); }
+        finally { lock (sync) active.ReadingDetails = false; }
+    }
+
+    public void SetHistory(bool enabled, int days = 7)
+    {
+        if (days is not (1 or 7)) throw new ArgumentOutOfRangeException(nameof(days));
+        lock (sync)
+        {
+            preferences = preferences with { HistoryEnabled = enabled, HistoryDays = days };
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
     public void SetOrder(ListOrder order)
     {
         lock (sync)

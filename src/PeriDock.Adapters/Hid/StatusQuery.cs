@@ -13,6 +13,7 @@ public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int Rep
 
 public interface IStatusTransport
 {
+    IDisposable? Claim(Endpoint endpoint) => null;
     Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token);
 }
 

@@ -133,6 +133,24 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task InactiveUsbSessionsAreBoundedWithoutLosingManagedCards()
+    {
+        var inventory = new Inventory(Mouse);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        monitor.Configure(Mouse.Id, new(Alias: "保留"));
+        for (int i = 0; i < 200; i++)
+        {
+            inventory.Items = [Mouse with { Key = new($"transient-{i}", LinkKind.Usb) }];
+            clock.Advance();
+            await monitor.RefreshAsync();
+        }
+        Assert.Equal(66, monitor.Snapshot().Count);
+        Assert.Contains(monitor.Snapshot(), x => x.Title == "保留");
+        Assert.Contains(monitor.Snapshot(), x => x.Device.BusId == "transient-199");
+    }
+
+    [Fact]
     public async Task RepeatedSyntheticDisconnectionsKeepOneChannelAndNeverReviveStaleReadings()
     {
         int reads = 0;

@@ -8,6 +8,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     {
         public CancellationTokenSource Stop { get; } = new();
         public bool Running;
+        public bool ReadingDetails;
+        public IDeviceAdapter? Adapter;
+        public Capability Capabilities;
+        public DeviceFeatures? Extra;
         public bool TriedSubscription;
         public IAsyncDisposable? Subscription;
     }
@@ -19,6 +23,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public string DiscoveryId = device.Id;
         public Session Session = new();
         public bool Present = true;
+        public DateTimeOffset LastSeen;
         public bool PreviewEnabled;
         public int Failures;
         public DateTimeOffset Due;
@@ -62,8 +67,17 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         lock (sync)
         {
             var now = time.GetUtcNow();
-            return DeviceLayout.Cards(routes.Values.Select(r => r.Samples.View(r.Device, Paused(r), now) with
-                { PreviewEnabled = r.PreviewEnabled }), preferences);
+            return DeviceLayout.Cards(routes.Values.Select(r =>
+            {
+                var view = r.Samples.View(r.Device, Paused(r), now);
+                var extra = !view.Paused && view.State == LinkState.Online ? r.Session.Extra : null;
+                var features = extra is null ? view.Features : view.Features is null ? extra :
+                    view.Features with { Firmware = extra.Firmware ?? view.Features.Firmware };
+                return view with
+                {
+                    PreviewEnabled = r.PreviewEnabled, Capabilities = r.Session.Capabilities, Features = features
+                };
+            }), preferences);
         }
     }
 
@@ -108,7 +122,12 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                         continue;
                     }
                     IDeviceAdapter? adapter;
-                    try { adapter = adapters.FirstOrDefault(x => x.Matches(route.Device)); }
+                    try
+                    {
+                        adapter = adapters.FirstOrDefault(x => x.Matches(route.Device));
+                        route.Session.Adapter = adapter;
+                        route.Session.Capabilities = adapter?.Capabilities(route.Device) ?? Capability.None;
+                    }
                     catch (Exception ex)
                     {
                         var error = DeviceErrors.From(ex);
@@ -167,12 +186,12 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             else
             {
                 var previous = route.Device;
-                if (!route.Present || previous.PreviewProtocol != device.PreviewProtocol ||
-                    !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []))
-                    route.PreviewEnabled = false;
-                if (!route.Present || previous.PreviewProtocol != device.PreviewProtocol || previous.Connection != device.Connection ||
+                bool replaced = !route.Present || previous.Name != device.Name ||
+                    previous.PreviewProtocol != device.PreviewProtocol ||
                     previous.ConfirmedIdentity != device.ConfirmedIdentity ||
-                    !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []))
+                    !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []);
+                if (replaced) route.PreviewEnabled = false;
+                if (replaced || previous.Connection != device.Connection)
                     Invalidate(route, device.Connection, Failure.Unavailable);
                 if (previous.SystemPercent != device.SystemPercent || previous.DiscoveryError != device.DiscoveryError)
                 {
@@ -184,6 +203,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 route.Present = true;
             }
 
+            route.LastSeen = time.GetUtcNow();
             if (device.IsBluetooth && device.Connection != LinkState.Online)
             {
                 if (device.SystemPercent is int cached) route.Samples.RememberCache(cached, time.GetUtcNow());
@@ -199,6 +219,20 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             pair.Value.PreviewEnabled = false;
             Invalidate(pair.Value, error == Failure.None ? LinkState.Offline : LinkState.Unknown,
                 error == Failure.None ? Failure.Disconnected : error);
+        }
+
+        // Keep recent offline cards for comparison and manual merging. Hot-plugging transient USB devices must
+        // not leave an unbounded set of inactive sessions in a long-lived tray process.
+        if (routes.Count > 64)
+        {
+            var expired = routes.Values.Where(r => !r.Present && !preferences.Devices.ContainsKey(Group(r))
+                    && !preferences.Groups.ContainsKey(r.Device.Id) && preferences.Pinned != Group(r))
+                .OrderByDescending(r => r.LastSeen).Skip(64).ToArray();
+            foreach (var route in expired)
+            {
+                routes.Remove(route.DiscoveryId);
+                Track(EndSessionAsync(route.Session));
+            }
         }
     }
 
@@ -219,7 +253,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             }
             Changed?.Invoke();
             if (!active.TriedSubscription && report.State == LinkState.Online && report.Error is Failure.None or Failure.Unsupported &&
-                adapter.Capabilities(endpoint).HasFlag(Capability.Notifications))
+                active.Capabilities.HasFlag(Capability.Notifications))
             {
                 active.TriedSubscription = true;
                 var lease = await runner.RunAsync(endpoint.BusId, ct =>
@@ -290,6 +324,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             preferences.Bindings[route.DiscoveryId] = child;
             route.Device = route.Device with { Key = route.Device.Key with { Child = child } };
             route.Samples = new Telemetry(preferences.Last.GetValueOrDefault(route.Device.Id));
+            route.Session.Extra = null;
             rebound = true;
         }
         bool stored = route.Samples.Apply(report, now);

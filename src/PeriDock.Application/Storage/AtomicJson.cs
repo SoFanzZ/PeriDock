@@ -1,0 +1,28 @@
+using System.Text.Json;
+
+namespace PeriDock.Application.Storage;
+
+internal static class AtomicJson
+{
+    public static void Write<T>(string path, string? backup, T value, JsonSerializerOptions format, int limit)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, value, format);
+                if (file.Length > limit) throw new InvalidDataException();
+                file.Flush(flushToDisk: true);
+            }
+            if (File.Exists(path)) File.Replace(temp, path, backup);
+            else File.Move(temp, path);
+        }
+        finally
+        {
+            try { File.Delete(temp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

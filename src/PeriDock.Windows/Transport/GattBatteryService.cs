@@ -8,7 +8,7 @@ using Windows.Storage.Streams;
 namespace PeriDock.Windows.Transport;
 
 /// <summary>Standard Battery Service (180F / 2A19). No pairing, background connection or vendor writes.</summary>
-public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider time) : IBatteryService
+public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeProvider time) : IBatteryService
 {
     private static readonly Guid ServiceId = new("0000180f-0000-1000-8000-00805f9b34fb");
     private static readonly Guid LevelId = new("00002a19-0000-1000-8000-00805f9b34fb");
@@ -211,7 +211,11 @@ public sealed class GattBatteryService(WindowsDiscovery discovery, TimeProvider 
                 }
                 catch (Exception) { /* Link may be gone. Always close the local service handles. */ }
             }
-            foreach (var service in Services) service.Dispose();
+            foreach (var service in Services)
+            {
+                try { service.Dispose(); }
+                catch (Exception) { /* Continue releasing the other native services. */ }
+            }
             device.Dispose();
         }
     }

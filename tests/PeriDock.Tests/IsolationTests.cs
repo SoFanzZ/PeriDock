@@ -79,6 +79,28 @@ public sealed class IsolationTests
     }
 
     [Fact]
+    public async Task ReceiverLocksDrainOnlyAfterLastLateWorkAndAllWaiters()
+    {
+        var runner = new QueryRunner(TimeSpan.FromSeconds(5));
+        using var parent = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = runner.RunAsync("one", _ => { entered.SetResult(); return pending.Task; }, parent.Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var queued = runner.RunAsync("one", _ => Task.FromResult(42), CancellationToken.None);
+        await parent.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Equal(1, runner.ActiveBuses);
+        Assert.False(queued.IsCompleted);
+        pending.SetResult(7);
+        Assert.Equal(42, await queued);
+        Assert.Equal(0, runner.ActiveBuses);
+        await Task.WhenAll(Enumerable.Range(0, 256).Select(i =>
+            runner.RunAsync(i.ToString(), _ => Task.FromResult(73), CancellationToken.None)));
+        Assert.Equal(0, runner.ActiveBuses);
+    }
+
+    [Fact]
     public async Task ParentCancellationStopsQueuedIoBeforeLinkedTokenCallbacksFinish()
     {
         var runner = new QueryRunner(TimeSpan.FromSeconds(10));

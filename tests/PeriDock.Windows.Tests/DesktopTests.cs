@@ -10,11 +10,28 @@ using PeriDock.Core;
 using PeriDock.Desktop;
 using PeriDock.Desktop.ViewModels;
 using PeriDock.Windows.Shell;
+using PeriDock.Windows.Discovery;
+using PeriDock.Windows.Transport;
 
 namespace PeriDock.Windows.Tests;
 
 public sealed class DesktopTests
 {
+    [Theory]
+    [InlineData(96, 430, 570)]
+    [InlineData(144, 645, 855)]
+    [InlineData(192, 860, 980)]
+    [InlineData(0, 430, 570)]
+    public void PanelPlacementUsesTargetPixelsEvenLeftOfPrimary(uint dpi, int width, int height)
+    {
+        var work = new PixelRect(-1920, -50, 1920, 980);
+        var box = PanelPlacement.Fit(work, dpi, 430, 570);
+        Assert.Equal(width, box.Width);
+        Assert.Equal(height, box.Height);
+        Assert.InRange(box.X, work.X, work.X + work.Width - box.Width);
+        Assert.InRange(box.Y, work.Y, work.Y + work.Height - box.Height);
+    }
+
     [Fact]
     public void OfficialEntrypointsAreAllowListedAndStartupIsQuoted()
     {
@@ -80,6 +97,61 @@ public sealed class DesktopTests
     }
 
     [Fact]
+    public async Task SeparateReadersCannotClaimDifferentSlotsOfTheSamePhysicalBus()
+    {
+        await using var discovery = new WindowsDiscovery();
+        var a = new WindowsHid(discovery);
+        var b = new WindowsHid(discovery);
+        var instance = Guid.NewGuid().ToString("N");
+        var first = new Endpoint(new(instance, LinkKind.Receiver, 1), "test", DeviceKind.Mouse, LinkState.Unknown);
+        var other = first with { Key = new(instance, LinkKind.Receiver, 2) };
+        using (a.Claim(first))
+        {
+            var ex = Assert.Throws<DeviceException>(() => b.Claim(other));
+            Assert.Equal(Failure.Busy, ex.Reason);
+            using var separate = b.Claim(first with { Key = new(instance + "b", LinkKind.Receiver) });
+            await Task.Yield();
+        }
+        using var released = b.Claim(other);
+    }
+
+    [Fact]
+    public void UnknownCapabilitiesRemainHiddenAndDeviceStringsAreBounded()
+    {
+        var card = Fixture()[0];
+        Assert.False(new DeviceRow(card, Now).HasFeatures);
+        var info = new DeviceFeatures("1.20", 1600, 1000, null, "bad\ncontrol");
+        var row = new DeviceRow(card with { Active = card.Active with { Features = info } }, Now);
+        Assert.Contains("1600 DPI", row.Features);
+        Assert.Contains("1000 Hz", row.Features);
+        Assert.Contains("固件 1.20", row.Features);
+        Assert.DoesNotContain("bad", row.Features);
+        Assert.Equal("充电盒", DeviceRow.PartName("case"));
+    }
+
+    [Fact]
+    public void PreviewIsClearedOnNavigationAndHistoryScopesTimeRanges()
+    {
+        var vm = new PanelViewModel();
+        var cards = Fixture();
+        vm.Display(cards, Now, false);
+        vm.Open(cards[0].Id);
+        Assert.False(vm.ShowHistory);
+        vm.SetHistory(new BatteryHistory(null, Now), true, 7);
+        Assert.True(vm.ShowHistory);
+        vm.ChangeTrend(false);
+        Assert.True(vm.Chart!.Week);
+        vm.SetHistory(new BatteryHistory(null, Now), true, 1);
+        Assert.False(vm.Chart!.Week);
+        Assert.False(vm.Chart.HasSamples);
+        vm.Navigate(settings: true);
+        vm.SetDiagnostic("synthetic-preview");
+        Assert.True(vm.PreviewVisible);
+        vm.Navigate();
+        Assert.False(vm.PreviewVisible);
+    }
+
+    [Fact]
     public void WpfRendersEachPageAndRespondsToCommandsOnSta()
     {
         Exception? failure = null;
@@ -121,8 +193,28 @@ public sealed class DesktopTests
                 vm.SelectDevice.Execute(vm.Rows.First());
                 Layout("details");
                 Assert.True(vm.Details);
+                var history = new BatteryHistory(null, Now);
+                for (int i = 0; i < 24; i++)
+                {
+                    var time = Now.AddMinutes((i - 23) * 30);
+                    if (i is 11 or 12) { history.Observe([], time); continue; }
+                    var t = new Telemetry();
+                    t.Apply(Observation.Report(new Cell(Cell.Main, 93 - i * 3, null, Origin.VendorHid,
+                        time, time, ChargeState.Discharging)), time);
+                    history.Observe([cards[0] with { Active = t.View(cards[0].Device, false, time),
+                        Channels = [t.View(cards[0].Device, false, time)] }], time);
+                }
+                vm.SetHistory(history, true, 7);
+                Layout("history");
+                Assert.True(vm.Chart!.HasSamples);
                 vm.Navigate(settings: true);
                 Layout("settings");
+                vm.SetDiagnostic(DiagnosticReport.Create(cards, new(0, 2), new(10, 0, 19045),
+                    Failure.None, Failure.None, Now));
+                var settings = ((Grid)((Border)root).Child).Children.OfType<SettingsView>().Single();
+                var scroll = (ScrollViewer)settings.FindName("SettingsScroll");
+                scroll.ScrollToEnd();
+                Layout("diagnostic");
                 vm.Navigate(manage: true);
                 Layout("manage");
                 window.AllowClose = true;

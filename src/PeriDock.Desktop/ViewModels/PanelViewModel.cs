@@ -51,14 +51,58 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool Muted { get; set; }
     public bool CanMerge => Others.Count > 0;
     public string? MergeId { get; set; }
+    private BatteryHistory? history;
+    private DateTimeOffset renderedAt;
+    private int partIndex;
+    private bool week;
+    public bool HistoryEnabled { get; private set; }
+    public bool AllowWeek { get; private set; } = true;
+    public string RetentionLabel => AllowWeek ? "保留 7 天" : "保留 24 小时";
+    public Trend? Chart { get; private set; }
+    public bool ShowHistory => Chart != null;
+    public string DiagnosticPreview { get; private set; } = "";
+    public bool PreviewVisible => DiagnosticPreview.Length > 0;
+
+    public void SetDiagnostic(string value)
+    {
+        DiagnosticPreview = value;
+        Raise(nameof(DiagnosticPreview)); Raise(nameof(PreviewVisible));
+    }
+
+    public void SetHistory(BatteryHistory? book, bool enabled, int days)
+    {
+        history = book;
+        HistoryEnabled = enabled;
+        AllowWeek = days == 7;
+        if (!AllowWeek) week = false;
+        Raise(nameof(HistoryEnabled)); Raise(nameof(AllowWeek)); Raise(nameof(RetentionLabel));
+        DrawHistory();
+    }
+
+    public void ChangeTrend(bool changePart)
+    {
+        if (changePart) partIndex++;
+        else week = AllowWeek && !week;
+        DrawHistory();
+    }
+
+    private void DrawHistory()
+    {
+        Chart = HistoryEnabled && Selected != null && history != null
+            ? Trend.Create(history, Selected, renderedAt, partIndex, week) : null;
+        Raise(nameof(Chart)); Raise(nameof(ShowHistory));
+    }
+
     public string Version => typeof(PanelViewModel).Assembly.GetName().Version?.ToString(3) ?? "";
 
     public void Display(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, bool custom)
     {
+        renderedAt = now;
         CustomOrder = custom;
         all = cards.Select(c => new DeviceRow(c, now)).ToList();
         if (Selected is { } old) Selected = all.FirstOrDefault(r => r.Id == old.Id);
         UpdateRows();
+        DrawHistory();
         Raise(nameof(Selected)); Raise(nameof(CustomOrder)); Raise(nameof(SortLabel));
         Raise(nameof(Home)); Raise(nameof(Details));
     }
@@ -90,6 +134,9 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         if (all.FirstOrDefault(r => r.Id == id) is not { } selected) return;
         Selected = selected;
+        partIndex = 0;
+        SetDiagnostic("");
+        DrawHistory();
         SettingsOpen = false;
         var settings = selected.Card.Options;
         Alias = settings.Alias ?? "";
@@ -115,6 +162,8 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public void Navigate(bool settings = false, bool? manage = null)
     {
         Selected = null;
+        Chart = null;
+        SetDiagnostic("");
         SettingsOpen = settings;
         Manage = manage ?? Manage;
         Message("");

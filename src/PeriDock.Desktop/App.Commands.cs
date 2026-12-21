@@ -23,14 +23,29 @@ public partial class App
                     return;
                 case "hide": panel?.Dismiss(); return;
                 case "device":
-                    if (id != null) model.Open(id);
                     Reveal();
+                    if (id != null) model.Open(id);
                     return;
                 case "settings":
                     model.Startup = WindowsIntegration.AutoStartEnabled();
                     model.Navigate(settings: true);
                     Reveal();
                     return;
+                case "history":
+                    ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
+                    return;
+                case "retention":
+                    ConfigureHistory(model.HistoryEnabled, model.AllowWeek ? 1 : 7);
+                    return;
+                case "range": model.ChangeTrend(false); return;
+                case "part": model.ChangeTrend(true); return;
+                case "diagnostic":
+                    model.SetDiagnostic(DiagnosticReport.Create(monitor.Snapshot(),
+                        typeof(App).Assembly.GetName().Version!, Environment.OSVersion.Version, monitor.BluetoothError,
+                        monitor.UsbError, DateTimeOffset.UtcNow));
+                    return;
+                case "clear-preview": model.SetDiagnostic(""); return;
+                case "export": await ExportAsync(); return;
                 case "startup":
                     WindowsIntegration.SetAutoStart(model.Startup);
                     model.Message(model.Startup ? "下次登录后将在托盘启动。" : "已关闭登录启动。");
@@ -72,6 +87,15 @@ public partial class App
                 case "preview":
                     monitor.SetPreview(card.Device.Id, !card.Active.PreviewEnabled);
                     if (!card.Active.PreviewEnabled) await RefreshAsync(true, id);
+                    return;
+                case "firmware":
+                    var status = await monitor.ReadFeaturesAsync(card.Device.Id);
+                    if (model.Selected?.Id == id) model.Message(status switch
+                    {
+                        Failure.None => "已更新设备信息。",
+                        Failure.Unsupported => "该通道没有公开可读的固件版本。",
+                        _ => "固件信息读取失败，" + ViewModels.DeviceRow.FailureText(status) + "。"
+                    });
                     return;
                 case "retry":
                     if (card.Paused) model.Message("请先恢复监控。");

@@ -63,15 +63,18 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Background="White"
-                    BorderBrush="{StaticResource Rule}" Margin="0,0,0,9" Padding="13,12"
+                    BorderBrush="{StaticResource Rule}" Margin="0,0,0,8" Padding="13,10"
                     Command="{Binding DataContext.SelectDevice,RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}">
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="51"/><ColumnDefinition/><ColumnDefinition Width="72"/></Grid.ColumnDefinitions>
-                    <Border Width="40" Height="40" CornerRadius="12" Background="{Binding StatusFill}" HorizontalAlignment="Left">
-                      <Path Stroke="{Binding StatusColor}" Data="{Binding Glyph}" Width="22" Height="22" Stretch="Uniform"
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Width="40">
+                      <Border Width="32" Height="32" CornerRadius="10" Background="{Binding StatusFill}">
+                      <Path Stroke="{Binding StatusColor}" Data="{Binding Glyph}" Width="19" Height="19" Stretch="Uniform"
                         StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    </Border>
+                      </Border>
+                      <TextBlock Text="{Binding Kind}" HorizontalAlignment="Center" Margin="0,3,0,0" FontSize="10.5" Foreground="{StaticResource Secondary}"/>
+                    </StackPanel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="已隐藏" Margin="5,0,0,0" FontSize="10"
@@ -87,7 +90,9 @@
                     <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                       <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="21" FontWeight="SemiBold"
                           HorizontalAlignment="Right" Foreground="{Binding ValueColor}"/>
-                      <TextBlock Text="{Binding Status}" FontSize="11" Margin="0,2,0,0" HorizontalAlignment="Right" Foreground="{Binding StatusColor}"/>
+                      <TextBlock Text="{Binding Status}" FontSize="11" HorizontalAlignment="Right" Foreground="{Binding StatusColor}"/>
+                      <TextBlock Text="{Binding CompactCharge}" FontSize="10.5" HorizontalAlignment="Right"
+                          Visibility="{Binding ShowCharge,Converter={StaticResource Show}}" Foreground="{StaticResource Secondary}"/>
                     </StackPanel>
                   </Grid>
                 </Button>

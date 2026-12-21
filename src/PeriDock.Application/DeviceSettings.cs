@@ -23,6 +23,7 @@ public sealed record Preferences
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
+    public int HistoryDays { get; init; } = 7;
     public DeviceSettings For(string deviceId) => Devices.GetValueOrDefault(deviceId) ?? new();
 
     public Preferences Copy() => this with

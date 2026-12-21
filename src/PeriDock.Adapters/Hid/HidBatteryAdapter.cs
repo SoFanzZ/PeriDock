@@ -16,6 +16,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
             return Observation.Fault(Failure.Unsupported);
         try
         {
+            using var ownership = transport.Claim(endpoint);
             string? binding = null;
             if (target.Protocol == HidProtocol.CompX && target.Link == LinkKind.Receiver)
             {

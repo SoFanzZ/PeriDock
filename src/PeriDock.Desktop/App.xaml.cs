@@ -64,6 +64,7 @@ public partial class App : System.Windows.Application
                 monitor.SaveRequested += writer.Schedule;
                 if (loaded.Status is LoadStatus.Migrated or LoadStatus.Restored) writer.Schedule(loaded.Value);
             }
+            if (!smoke && writer != null) InitializeHistory(loaded.Value);
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
             monitor.Changed += ScheduleRender;
             model.Requested += Handle;
@@ -136,7 +137,10 @@ public partial class App : System.Windows.Application
     private void Render()
     {
         var cards = monitor.Snapshot();
-        model.Display(cards, DateTimeOffset.UtcNow, monitor.Settings.Sort == ListOrder.Custom);
+        var now = DateTimeOffset.UtcNow;
+        var options = monitor.Settings;
+        if (history != null && history.Observe(cards, now, options.HistoryDays)) PublishHistory(history.Snapshot());
+        if (smoke || panel?.IsVisible == true) model.Display(cards, now, options.Sort == ListOrder.Custom);
         tray?.Update(cards, gate.Paused);
         measurement?.Sample(cards, gate.Paused);
         if (!smoke && !gate.Paused && tray is not null) monitor.ReviewReminders(tray);
@@ -176,6 +180,7 @@ public partial class App : System.Windows.Application
     private void Reveal()
     {
         panel ??= new MainWindow(model);
+        if (!panel.IsVisible) model.Display(monitor.Snapshot(), DateTimeOffset.UtcNow, monitor.Settings.Sort == ListOrder.Custom);
         panel.Reveal();
     }
 
@@ -218,6 +223,7 @@ public partial class App : System.Windows.Application
         }
         await monitor.DisposeAsync();
         if (writer != null) await writer.DisposeAsync();
+        if (historyWriter != null) await historyWriter.DisposeAsync();
         log?.Write(LogEvent.Shutdown);
         Shutdown(code);
     }

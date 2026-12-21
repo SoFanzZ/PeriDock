@@ -8,6 +8,17 @@ namespace PeriDock.Windows.Transport;
 
 public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTransport
 {
+    // The desktop and standalone probe can run concurrently. Creation is atomic and the last handle
+    // closes the lease even after a crash. No thread owns the mutex across an await.
+    public IDisposable Claim(Endpoint endpoint)
+    {
+        var name = @"Local\PeriDock.Hid." + DeviceNames.Key(endpoint.BusId);
+        var lease = new Mutex(initiallyOwned: false, name, out var created);
+        if (created) return lease;
+        lease.Dispose();
+        throw new DeviceException(Failure.Busy);
+    }
+
     public async Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

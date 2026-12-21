@@ -9,7 +9,7 @@
       </Button>
       <TextBlock Text="设置" FontWeight="Bold" FontSize="18" Margin="4,0,0,0"/>
     </DockPanel>
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
+    <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
       <StackPanel>
         <Border Style="{StaticResource Box}">
           <StackPanel>
@@ -24,11 +24,38 @@
         <Border Style="{StaticResource Box}">
           <StackPanel>
             <TextBlock Text="连接与隐私" Style="{StaticResource Section}"/>
-            <TextBlock Text="仅在本机保存偏好和最近读数。蓝牙断开后不主动连接，未知接收器不发送查询。全屏、系统静音或通知不可用时仍可查看面板。" Style="{StaticResource Body}"/>
+            <TextBlock Text="偏好和读数只保存在本机。蓝牙断开后不主动连接，未知接收器不发送查询。全屏、系统静音或通知不可用时仍可查看面板。" Style="{StaticResource Body}"/>
+            <DockPanel Margin="0,9,0,0">
+              <Button DockPanel.Dock="Right" Content="{Binding RetentionLabel}" Padding="8,4" Style="{StaticResource Quiet}"
+                  ToolTip="切换历史保留时长" Command="{Binding Do}" CommandParameter="retention"
+                  Visibility="{Binding HistoryEnabled,Converter={StaticResource Show}}"/>
+              <CheckBox Content="记录本机电量历史" IsChecked="{Binding HistoryEnabled, Mode=OneWay}"
+                  Command="{Binding Do}" CommandParameter="history"/>
+            </DockPanel>
+            <TextBlock Text="只记录实测百分比。缩短期限会清理过期样本，关闭会清空曲线。" Style="{StaticResource Body}"/>
             <WrapPanel Margin="0,12,0,0">
               <Button Content="Windows 蓝牙设置" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="bluetooth"/>
               <Button Content="管理全部设备" Command="{Binding Do}" CommandParameter="all" Margin="6,0,0,0"/>
             </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="生成预览" Command="{Binding Do}" CommandParameter="diagnostic"
+                  Style="{StaticResource Quiet}"/>
+              <TextBlock Text="脱敏诊断" FontWeight="SemiBold" FontSize="15"/>
+            </DockPanel>
+            <TextBlock Text="仅含版本、设备类别、来源与错误状态。没有名称、地址、序列号、路径或电量数值。保存前可检查全文。" Style="{StaticResource Body}" Margin="0,8,0,0"/>
+            <StackPanel Visibility="{Binding PreviewVisible, Converter={StaticResource Show}}">
+              <TextBox Text="{Binding DiagnosticPreview,Mode=OneWay}" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8"
+                  IsReadOnly="True" Height="155" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                  AutomationProperties.Name="诊断预览"/>
+              <WrapPanel>
+                <Button Content="保存 JSON 文件" Command="{Binding Do}" CommandParameter="export" Style="{StaticResource Quiet}"/>
+                <Button Content="关闭预览" Command="{Binding Do}" CommandParameter="clear-preview" Margin="6,0,0,0"/>
+              </WrapPanel>
+            </StackPanel>
           </StackPanel>
         </Border>
         <DockPanel Margin="6,4,2,12">

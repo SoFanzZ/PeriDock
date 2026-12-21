@@ -38,6 +38,10 @@
 ```powershell
 Get-FileHash ..\PeriDock-*-win-x64-self-contained.zip -Algorithm SHA256
 .\Measure-PeriDock.ps1 -DurationSeconds 28800 -IntervalSeconds 60
+$last = Get-ChildItem .\measurements -Directory | Sort-Object Name -Descending | Select-Object -First 1
+.\Get-MeasurementReport.ps1 -Directory $last.FullName
 ```
 
 每分钟记录进程总 CPU 秒、墙钟耗时、工作集、私有内存、线程数、句柄数、当前有效设备与蓝牙和接收器计数、最后状态更新时间及暂停标志。总 CPU 百分比为处理器时间增量除以墙钟增量和逻辑处理器数，再乘 100。保留完整 CSV 与摘要，分开看冷启动、稳定阶段以及前后半小时的中位数，核查心跳空档、系统锁屏、离线及暂停。设备不足、暂停过长或样本中断时只能作为部分数据。无法用一个终点值断言没有泄漏。
+
+统计脚本跳过前 5 分钟或总时长的一成，取两者较短值。连续未暂停、心跳在 90 秒内且采样间距正常的区间另外计算 CPU。前后窗口分别计算工作集、私有内存和句柄中位数。NeedsMoreCoverage 为真表示时长、稳定采样、设备数量或正常退出等条件不足。即使为假，仍须核对设备、轨迹与原始记录，不能直接判定发布通过。
