@@ -1,7 +1,7 @@
 name: Windows build and tests
 on:
   push:
-    branches: [main]
+    branches: [main, 'p2/desktop-release-preview']
   pull_request:
   workflow_dispatch:
 
@@ -127,7 +127,7 @@ jobs:
 
   preview-assets:
     name: Prepare preview files without publishing
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: [windows, windows11-emulation]
     runs-on: windows-2025
     timeout-minutes: 10
@@ -157,6 +157,12 @@ jobs:
           ./eng/Publish-Installer.ps1
           ./eng/New-ReleaseDraft.ps1
           ./eng/Test-PreviewAssets.ps1
+      - name: Test the per-user installation on the disposable Windows worker
+        shell: pwsh
+        env:
+          PACKAGE_SHA: ${{ needs.windows.outputs.package_sha }}
+          PERIDOCK_RUNNER: ${{ runner.environment }}
+        run: ./eng/Test-InstallerLifecycle.ps1 -ExpectedZipSha256 $env:PACKAGE_SHA -ExpectedCommit $env:GITHUB_SHA
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PeriDock-preview-${{ github.run_number }}

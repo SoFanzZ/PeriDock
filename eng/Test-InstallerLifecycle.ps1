@@ -1,0 +1,180 @@
+#Requires -Version 7.0
+# Destructive negative cases are restricted to a disposable, clean GitHub-hosted worker.
+# Never run them against a personal installation, even when running the workflow locally.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$ExpectedZipSha256,
+    [Parameter(Mandatory)][ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$ExpectedCommit
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (!$IsWindows -or $env:GITHUB_ACTIONS -cne 'true' -or $env:PERIDOCK_RUNNER -cne 'github-hosted' -or
+    $env:RUNNER_ARCH -ne 'X64' -or $env:GITHUB_REPOSITORY -cne 'SoFanzZ/PeriDock' -or
+    ![Environment]::Is64BitProcess) { throw 'Disposable Windows x64 CI worker required.' }
+
+$root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
+$version = ([xml](Get-Content "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
+$base = Join-Path $root "artifacts/distribution/PeriDock-$version-win-x64"
+$zip = "$base-self-contained.zip"
+$setup = "$base-setup.exe"
+$dir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs/PeriDock'
+$app = Join-Path $dir 'app'
+$program = Join-Path $app 'PeriDock.exe'
+$uninstall = Join-Path $app 'Uninstall.exe'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'PeriDock.lnk'
+$data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PeriDock'
+$arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PeriDock'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$work = Join-Path $env:RUNNER_TEMP ('PeriDock-' + [Guid]::NewGuid().ToString('N'))
+
+function Get-PeriDockStartupValue {
+    return [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run', 'PeriDock', $null)
+}
+function Invoke-PeriDockProcess {
+    param([string]$File, [string[]]$Arguments, [switch]$ExpectFailure)
+    $process = Start-Process -FilePath $File -ArgumentList $Arguments -WindowStyle Hidden -PassThru -WorkingDirectory $work
+    try {
+        if (!$process.WaitForExit(60000)) { throw "Timed out running $([IO.Path]::GetFileName($File))" }
+        if (($process.ExitCode -eq 0) -eq $ExpectFailure.IsPresent) {
+            throw "Unexpected exit code $($process.ExitCode) running $([IO.Path]::GetFileName($File))"
+        }
+    } finally { $process.Dispose() }
+}
+function Wait-PeriDockState {
+    param([scriptblock]$Condition, [string]$Failure)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!(& $Condition)) {
+        if ($timer.Elapsed.TotalSeconds -ge 45) { throw $Failure }
+        Start-Sleep -Milliseconds 300
+    }
+}
+function Assert-PeriDockInstalled {
+    $registration = Get-ItemProperty -LiteralPath $arp
+    if ($registration.DisplayVersion -cne $version -or $registration.InstallLocation -ne $app -or
+        $registration.UninstallString -ne ('"' + $uninstall + '"') -or
+        !(Test-Path -LiteralPath $uninstall -PathType Leaf) -or
+        !(Test-Path -LiteralPath "$app/notices/NSIS-COPYING.txt" -PathType Leaf) -or
+        (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$version+$ExpectedCommit") {
+        throw 'Installer registration or application version mismatch.'
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $link = $shell.CreateShortcut($shortcut)
+        try {
+            if ($link.TargetPath -ne $program) { throw 'Start Menu shortcut mismatch.' }
+        } finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+    } finally { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $count = 0
+        foreach ($entry in $archive.Entries) {
+            if (!$entry.Name) { continue }
+            $item = Get-Item -LiteralPath (Join-Path $app $entry.FullName.Substring('PeriDock/'.Length))
+            $stream = $entry.Open()
+            try {
+                if ($item.Length -ne $entry.Length -or
+                    (Get-FileHash -InputStream $stream).Hash -cne (Get-FileHash -LiteralPath $item.FullName).Hash) {
+                    throw "Installed file mismatch $($entry.FullName)"
+                }
+            } finally { $stream.Dispose() }
+            $count++
+        }
+        if (@(Get-ChildItem -LiteralPath $app -Recurse -Force -File).Count -ne ($count + 2)) {
+            throw 'Unexpected files under installation path.'
+        }
+        "Installed $count archived files with identical hashes plus the NSIS notice and uninstaller."
+    } finally { $archive.Dispose() }
+}
+
+foreach ($location in $dir, $shortcut, $data, $arp) {
+    if (Test-Path -LiteralPath $location) { throw 'Existing installation, data or registration. Nothing was changed.' }
+}
+if ($null -ne (Get-PeriDockStartupValue) -or (Get-Process -Name PeriDock -ErrorAction SilentlyContinue)) {
+    throw 'Existing startup entry or running app. Nothing was changed.'
+}
+$expected = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+if ((Get-Content -LiteralPath "$setup.sha256" -Raw).Trim() -cne "$expected  $([IO.Path]::GetFileName($setup))") {
+    throw 'Unexpected setup hash.'
+}
+$source = & "$PSScriptRoot/Test-WindowsPackage.ps1" -Package $zip -ExpectedSha256 $ExpectedZipSha256
+if (!$source.SelfContained -or (Get-Item -LiteralPath $setup).VersionInfo.Comments -ne "PeriDock ZIP SHA256 $ExpectedZipSha256") {
+    throw 'The installer is not associated with the tested ZIP.'
+}
+$null = New-Item -ItemType Directory -Path $work
+$null = New-Item -ItemType Directory -Path $data
+$sentinel = Join-Path $data 'preserve.txt'
+$token = [guid]::NewGuid().ToString('N')
+Set-Content -LiteralPath $sentinel -Value $token -NoNewline
+$system = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType
+"Installer worker $($system.Caption), build $($system.BuildNumber), product type $($system.ProductType)."
+"Setup SHA256 $expected"
+Invoke-PeriDockProcess $setup '/S'
+Assert-PeriDockInstalled
+if ($null -ne (Get-PeriDockStartupValue)) { throw 'Installer enabled auto-start.' }
+& "$app/PeriDock.Probe.exe" --platform
+if ($LASTEXITCODE) { throw 'Installed probe failed.' }
+
+# The Windows Server runner has no physical devices. Check the actual desktop lifecycle
+# without depending on Bluetooth availability or a rendered tray balloon.
+$health = Join-Path $work 'monitor.json'
+$desktop = Start-Process -FilePath $program -ArgumentList '--background','--measure' -WorkingDirectory $work -WindowStyle Hidden -PassThru
+try {
+    Wait-PeriDockState { Test-Path -LiteralPath $health -PathType Leaf } 'Installed desktop heartbeat missing.'
+    if ($desktop.HasExited) { throw 'Installed app exited unexpectedly.' }
+    Invoke-PeriDockProcess $program '--background'
+    Invoke-PeriDockProcess $setup '/S' -ExpectFailure
+    if ($desktop.HasExited) { throw 'Concurrent installer disturbed the running desktop.' }
+    Assert-PeriDockInstalled
+} finally {
+    try {
+        if (!$desktop.HasExited) { Invoke-PeriDockProcess $program '--exit' }
+        if (!$desktop.WaitForExit(25000) -or $desktop.ExitCode -ne 0) { throw 'Graceful exit failed.' }
+    } finally { $desktop.Dispose() }
+}
+'Single instance, running installer guard and graceful exit passed.'
+
+# Only this ephemeral worker has two temporary, known PeriDock startup paths.
+$startup = '"' + $program + '" --background'
+$other = '"' + (Join-Path $work 'PeriDock\PeriDock.exe') + '" --background'
+try {
+    if (!(Test-Path -LiteralPath $runKey)) { $null = New-Item -Path $runKey }
+    $null = New-ItemProperty -LiteralPath $runKey -Name PeriDock -PropertyType String -Value $startup
+    Invoke-PeriDockProcess $setup '/S'
+    Assert-PeriDockInstalled
+    if ((Get-PeriDockStartupValue) -cne $startup -or (Test-Path -LiteralPath "$dir/previous") -or
+        (Test-Path -LiteralPath "$dir/incoming")) { throw 'Reinstall left old files or changed the login entry.' }
+    # Simulate an existing newer registration. This does not prove a real version upgrade.
+    $previous = (Get-ItemProperty -LiteralPath $arp).Build
+    try {
+        Set-ItemProperty -LiteralPath $arp -Name Build -Value '999.0.0.1'
+        Invoke-PeriDockProcess $setup '/S' -ExpectFailure
+    } finally { Set-ItemProperty -LiteralPath $arp -Name Build -Value $previous }
+    Assert-PeriDockInstalled
+    'Same-version reinstall and synthetic newer-registration refusal passed.'
+    # NSIS normally hands off uninstallation to a temporary child. Wait for the effects.
+    Invoke-PeriDockProcess $uninstall '/S'
+    Wait-PeriDockState { !(Test-Path -LiteralPath $arp) -and !(Test-Path -LiteralPath $dir) } 'Uninstall did not finish.'
+    if ((Test-Path -LiteralPath $shortcut) -or $null -ne (Get-PeriDockStartupValue) -or
+        (Get-Content -LiteralPath $sentinel -Raw) -cne $token) { throw 'Uninstall did not respect the login or data boundary.' }
+    'Installed startup entry removed. User profile retained.'
+
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $work)
+    $null = New-ItemProperty -LiteralPath $runKey -Name PeriDock -PropertyType String -Value $other
+    Invoke-PeriDockProcess $setup '/S'
+    Assert-PeriDockInstalled
+    $extra = Join-Path $app 'preserve-unowned.txt'
+    Set-Content -LiteralPath $extra -Value $token -NoNewline
+    Invoke-PeriDockProcess $uninstall '/S'
+    Wait-PeriDockState { !(Test-Path -LiteralPath $arp) -and !(Test-Path -LiteralPath $uninstall) } 'Second uninstall did not finish.'
+    if ((Get-PeriDockStartupValue) -cne $other -or (Get-Content -LiteralPath $sentinel -Raw) -cne $token -or
+        (Get-Content -LiteralPath $extra -Raw) -cne $token -or (Test-Path -LiteralPath $shortcut) -or
+        (Test-Path -LiteralPath $program)) { throw 'Uninstaller crossed the ownership boundary.' }
+    Invoke-PeriDockProcess $setup '/S' -ExpectFailure
+    if ((Get-Content -LiteralPath $extra -Raw) -cne $token) { throw 'Conflicting folder was overwritten.' }
+    'Portable startup and extra files retained. Conflicting directory refused.'
+} finally {
+    if ((Get-PeriDockStartupValue) -cin @($startup, $other)) {
+        Remove-ItemProperty -LiteralPath $runKey -Name PeriDock
+    }
+}
+'Installer integration complete on a disposable worker. Native Windows 10/11 and hardware acceptance remain separate.'
