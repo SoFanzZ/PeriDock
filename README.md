@@ -1,7 +1,7 @@
 # PeriDock
 Windows 10 / 11 上的无线外设电量管家。通过系统托盘查看蓝牙和 2.4 GHz 外设的电量、连接和充电状态。
 
-**0.4.0-preview.1 · P2 开发预览**　[中文手册](docs/portable.md) · [本版变化](docs/preview.md) · [兼容清单](docs/compatibility.md) · [发布流程](docs/distribution.md)
+**0.4.0-preview.2 · P2 预发布版**　[下载和测试范围](https://github.com/SoFanzZ/PeriDock/releases) · [中文手册](docs/portable.md) · [本版变化](docs/preview.md) · [兼容清单](docs/compatibility.md)
 
 | 选择一个版本 | 使用方式 |
 | --- | --- |
@@ -9,7 +9,7 @@ Windows 10 / 11 上的无线外设电量管家。通过系统托盘查看蓝牙�
 | 自包含便携版 `self-contained.zip` | 无需安装，完整解压后双击 PeriDock.exe |
 | 精简便携版 `desktop-runtime.zip` | 使用已有 .NET 10 Desktop Runtime x64，完整解压后启动 |
 
-安装版、便携版共用本机设置，升级前请退出托盘程序。预览包未签名。当前分支仅完成本地构建，界面和安装流程待测，未发布正式版。建议先阅读[已知问题](docs/known-issues.md)。
+初次试用建议下载 `-self-contained.zip`，完整解压后运行 `PeriDock.exe`，单击时钟旁的托盘图标查看外设。安装版和便携版共用本机设置，升级前请退出托盘程序。预览包未签名，请核对发布页的 SHA-256，并阅读[已知问题](docs/known-issues.md)。
 
 ## 本地预览
 
@@ -19,7 +19,7 @@ PeriDock 是 Windows 10 / Windows 11 x64 的中文托盘应用。普通用户运
 
 **仍在开发和实机验证中。** Win10 同一托盘进程曾同时获得接收器外设的厂商读数和在线蓝牙耳机的 Windows 电量，两种包均有桌面启动记录。离线缓存不计入当前值。Win11 ARM64 的 x64 仿真已通过便携包启动及两种线程池的源码测试。关闭厂商页面后的同屏对照、Win11 原生 x64 和双系统长期验收仍待完成。
 
-可从 [GitHub Actions](https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml) 中已成功的 Windows 工作流下载对应提交的便携包。解开附件后继续解压其中的 ZIP。归档保留 14 天，请核对分支、提交、版本和校验值。主分支此前的构建不包含本次 P2 改动。
+开发者可从 [GitHub Actions](https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml) 查看测试与对应提交的归档。工作流附件保留 14 天。不同构建的文件散列可能不同，复测时请使用[发布流程](docs/distribution.md)中记录的原始文件。
 
 ### 从源码运行
 

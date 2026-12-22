@@ -106,6 +106,18 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         Raise(nameof(DiagnosticPreview)); Raise(nameof(PreviewVisible));
     }
 
+    internal bool ConfirmHistoryChange(bool enabled, int days, Func<string, bool> ask)
+    {
+        if (!HistoryEnabled || (enabled && (!AllowWeek || days == 7))) return true;
+        string question = enabled ? "只保留最近 24 小时会清理更早的电量记录。确定缩短保留时间吗？"
+            : "关闭后会清空所有设备的本机电量历史。确定关闭吗？";
+        if (ask(question)) return true;
+
+        // WPF has already toggled the one-way CheckBox before executing its command.
+        Raise(nameof(HistoryEnabled));
+        return false;
+    }
+
     public void SetHistory(BatteryHistory? book, bool enabled, int days)
     {
         history = book;

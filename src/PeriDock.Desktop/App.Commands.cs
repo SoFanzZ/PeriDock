@@ -40,11 +40,9 @@ public partial class App
                     Reveal();
                     return;
                 case "history":
-                    if (model.HistoryEnabled && !ConfirmHistoryChange(clear: true)) return;
                     ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
                     return;
                 case "retention":
-                    if (model.HistoryEnabled && model.AllowWeek && !ConfirmHistoryChange(clear: false)) return;
                     ConfigureHistory(model.HistoryEnabled, model.AllowWeek ? 1 : 7);
                     return;
                 case "range": model.ChangeTrend(false); return;

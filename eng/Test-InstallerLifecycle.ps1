@@ -143,6 +143,23 @@ try {
     Assert-PeriDockInstalled
     if ((Get-PeriDockStartupValue) -cne $startup -or (Test-Path -LiteralPath "$dir/previous") -or
         (Test-Path -LiteralPath "$dir/incoming")) { throw 'Reinstall left old files or changed the login entry.' }
+    # Hold the shortcut exclusively so registration fails after the payload has moved.
+    # A marker inside the old tree distinguishes rollback from a fresh, clean install.
+    $marker = Join-Path $app 'rollback-marker.txt'
+    Set-Content -LiteralPath $marker -Value $token -NoNewline
+    $shortcutHash = (Get-FileHash -LiteralPath $shortcut).Hash
+    $locked = [IO.File]::Open($shortcut, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    try {
+        Invoke-PeriDockProcess $setup '/S' -ExpectFailure
+    } finally { $locked.Dispose() }
+    if ((Get-Content -LiteralPath $marker -Raw) -cne $token -or (Get-PeriDockStartupValue) -cne $startup -or
+        (Get-Content -LiteralPath $sentinel -Raw) -cne $token -or (Test-Path -LiteralPath "$dir/previous") -or
+        (Test-Path -LiteralPath "$dir/incoming") -or (Get-FileHash -LiteralPath $shortcut).Hash -cne $shortcutHash) {
+        throw 'Failed shortcut creation left the earlier installation inconsistent.'
+    }
+    Move-Item -LiteralPath $marker -Destination $work
+    Assert-PeriDockInstalled
+    'Locked Start Menu shortcut refused. Original program, registration, startup and profile retained.'
     # Simulate an existing newer registration. This does not prove a real version upgrade.
     $previous = (Get-ItemProperty -LiteralPath $arp).Build
     try {
@@ -151,6 +168,22 @@ try {
     } finally { Set-ItemProperty -LiteralPath $arp -Name Build -Value $previous }
     Assert-PeriDockInstalled
     'Same-version reinstall and synthetic newer-registration refusal passed.'
+    # An interrupted upgrade directory can contain the only remaining copy of older files.
+    foreach ($leaf in 'previous','incoming') {
+        $leftover = New-Item -ItemType Directory -Path (Join-Path $dir $leaf)
+        $probe = Join-Path $leftover.FullName 'preserve.txt'
+        Set-Content -LiteralPath $probe -Value $token -NoNewline
+        Invoke-PeriDockProcess $setup '/S' -ExpectFailure
+        if ((Get-Content -LiteralPath $probe -Raw) -cne $token -or
+            $leftover.Parent.FullName -ne $dir -or $leftover.Name -cne $leaf -or
+            ((Get-Item -LiteralPath $leftover.FullName).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unsafe or modified interrupted-install directory.'
+        }
+        Move-Item -LiteralPath $probe -Destination (Join-Path $work "$leaf.txt")
+        [IO.Directory]::Delete($leftover.FullName, $false)
+    }
+    Assert-PeriDockInstalled
+    'Interrupted installation folders protected.'
     # NSIS normally hands off uninstallation to a temporary child. Wait for the effects.
     Invoke-PeriDockProcess $uninstall '/S'
     Wait-PeriDockState { !(Test-Path -LiteralPath $arp) -and !(Test-Path -LiteralPath $dir) } 'Uninstall did not finish.'

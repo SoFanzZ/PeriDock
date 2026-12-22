@@ -66,8 +66,13 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.IsRepeat) return;
-        switch (Keyboard.Modifiers, e.Key)
+        if (TryHandleShortcut(Keyboard.Modifiers, e.Key, e.IsRepeat)) e.Handled = true;
+    }
+
+    internal bool TryHandleShortcut(ModifierKeys modifiers, Key key, bool isRepeat = false)
+    {
+        if (isRepeat) return false;
+        switch (modifiers, key)
         {
             case (ModifierKeys.None, Key.F5) when viewModel.CanRefresh:
                 viewModel.Do.Execute("refresh");
@@ -83,8 +88,8 @@ public partial class MainWindow : Window
                 else if (viewModel.Manage) viewModel.Navigate(manage: false);
                 else Dismiss();
                 break;
-            default: return;
+            default: return false;
         }
-        e.Handled = true;
+        return true;
     }
 }

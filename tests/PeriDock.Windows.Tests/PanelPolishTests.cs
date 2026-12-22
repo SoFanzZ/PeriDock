@@ -67,6 +67,30 @@ public sealed class PanelPolishTests
     }
 
     [Fact]
+    public void RetentionAndDeletionNeedDistinctConsentBeforeAnyChange()
+    {
+        var vm = new PanelViewModel();
+        static bool Unexpected(string _) => throw new InvalidOperationException("Unexpected confirmation");
+        Assert.True(vm.ConfirmHistoryChange(true, 7, Unexpected));
+        vm.SetHistory(new BatteryHistory(null, Now), true, 1);
+        Assert.True(vm.ConfirmHistoryChange(true, 7, Unexpected));
+        Assert.True(vm.ConfirmHistoryChange(true, 1, Unexpected));
+        vm.SetHistory(new BatteryHistory(null, Now), true, 7);
+        Assert.True(vm.ConfirmHistoryChange(true, 7, Unexpected));
+        var prompts = new List<string>();
+        var restored = 0;
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.HistoryEnabled)) restored++; };
+        Assert.False(vm.ConfirmHistoryChange(true, 1, question => { prompts.Add(question); return false; }));
+        Assert.False(vm.ConfirmHistoryChange(false, 7, question => { prompts.Add(question); return false; }));
+        Assert.Equal(2, restored);
+        Assert.Collection(prompts, text => Assert.Contains("24 小时", text), text => Assert.Contains("清空", text));
+        Assert.True(vm.HistoryEnabled && vm.AllowWeek);
+        Assert.True(vm.ConfirmHistoryChange(true, 1, question => question == prompts[0]));
+        Assert.True(vm.ConfirmHistoryChange(false, 7, question => question == prompts[1]));
+        Assert.Equal(2, restored);
+    }
+
+    [Fact]
     public void EmptyStateChoosesRecoveryActionAndDismissalKeepsTheActivePage()
     {
         var vm = new PanelViewModel();

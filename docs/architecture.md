@@ -133,6 +133,8 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 界面复用当前设备快照计算可见设备的最低电量，托盘固定逻辑独立。快捷键直接复用已有命令。离线手册在构建时从同一份 Markdown 渲染。项目链接固定，只有用户主动点击发布页才打开网页，不引入后台联网、下载或更新服务。
 
+键盘响应根据修饰键、页面、按键重复状态和监控状态判断，未处理的按键继续交给 WPF。历史设置的修改统一在写入前检查可写状态与用户确认。关闭历史和缩短保留时间分别提示，默认选择“否”。取消时重新通知单向绑定的复选框，不写入配置或历史。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

@@ -5,7 +5,7 @@
 | 编号 | 用普通账户执行并留证 | Windows 10 22H2 x64 | Windows 11 25H2 x64 |
 | --- | --- | --- | --- |
 | A1 | 干净环境解压同包，无 SDK、无手动补依赖。启动、退出及二次启动，无 UAC 提权 | 开发机双包启动及退出通过，测量进程未提升。干净环境待测 | 待测 |
-| A2 | 左击托盘、右键菜单、关闭收起、双启动单实例、100/150/200% 缩放及负坐标屏幕 | 隐藏创建托盘和 WPF 渲染已测，真实交互待测 | 待测 |
+| A2 | 左击托盘、右键菜单、关闭收起、双启动单实例、100/150/200% 缩放及负坐标屏幕 | preview.1 已通过后台双启动、信号打开与面板收起。托盘点击、缩放与多屏待测 | 待测 |
 | A3 | 关闭厂商工具与网页，蓝牙和接收器同屏各取得两次独立新读数，分别断开时另一台仍可刷新 | 接收器 95%、80%、75%。同一进程曾同时保有 80% 和 FreeClip 2 系统报告 100%。待第二个蓝牙电量点、关闭工具及同屏对照 | 待测 |
 | A4 | 按设备确认类型、别名、排序、固定、隐藏、暂停、恢复、静音、合并与撤销。重启且只接一条连接时也可拆分，另一条回归时配置仍在 | 待测 | 待测 |
 | A5 | 系统允许通知时实测低电及紧急。全屏、锁屏、静音或禁用通知时不打扰，恢复时复核状态。多台同时低电时先发紧急项，其他项重新核对。点击通知回到对应设备 | 待测 | 待测 |
@@ -19,23 +19,37 @@
 | P2-2 | 运行中拒绝覆盖，退出后同版重装并升级，偏好、历史、登录启动不变。拒绝覆盖为低版本 | 待测 | 待测 |
 | P2-3 | 隔离环境模拟目录冲突、空间不足、文件占用和登记失败，核对旧版、回退提示与用户资料 | 待测 | 待测 |
 | P2-4 | 从应用列表卸载，检查开始菜单和自启，保留个人资料、便携版登录项和非安装文件，核对重装 | 待测 | 待测 |
-| P2-5 | 键盘导航、读取最低设备、恢复隐藏设备、确认和取消历史清理、关闭提示、屏幕阅读和高分屏 | 待测 | 待测 |
+| P2-5 | 键盘导航、读取最低设备、恢复隐藏设备、确认和取消历史清理、关闭提示、屏幕阅读和高分屏 | preview.1 已实测设置和管理页导航。快捷键与历史取消有 WPF 回归，完整交互待测 | 待测 |
 
 ## 同包核验
 
 仓库中的 [Test-WindowsPackage.ps1](https://github.com/SoFanzZ/PeriDock/blob/main/eng/Test-WindowsPackage.ps1) 使用 PowerShell 7。默认只读核对 ZIP 的 SHA-256、x64 程序头、asInvoker 清单、运行时及声明文件。指定 Directory 会核对解压后逐文件哈希、项目程序集版本与额外文件。只有额外传入 LaunchSmoke 才会隐藏创建托盘、运行一轮发现和白名单读取，再请求正常退出。运行前应从可信渠道取得校验值，完全退出已有 PeriDock。若要保留原始记录，可将返回对象用 ConvertTo-Json 保存到解压目录外。
 
-以下命令适用于本地验收样本。将原始 ZIP 和整个解压目录复制到第二台机器，使用同一个散列。其他发布包请使用该次构建单独公布的校验值。相同源代码重新打包后时间戳和元数据可能不同，不可将单独构建的文件混入这对跨平台记录。
+以下命令从仓库根目录执行。把发布页下载的原始 ZIP 放入 `artifacts/distribution`，在两台机器上分别解压到新的空目录，不要复制测量文件。在提示时输入发布页公布的自包含 ZIP 校验值。同一份源码重新打包也可能产生不同的文件，请勿混用。
 
 ```powershell
-$zip = '.\artifacts\distribution\PeriDock-0.3.0-preview.3-win-x64-self-contained.zip'
-$folder = '.\artifacts\candidate3-x64\PeriDock'
-$sha = 'C5B5477AB1312B9A0F298F02CF30D867A1EF26A98BE52C2EC9074AC798EF95EE'
+$zip = '.\artifacts\distribution\PeriDock-0.4.0-preview.2-win-x64-self-contained.zip'
+$folder = '.\artifacts\candidate-x64\PeriDock'
+$sha = Read-Host '发布页中的自包含 ZIP SHA-256'
+.\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha
+Expand-Archive -LiteralPath $zip -DestinationPath (Split-Path -Parent $folder)
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder -LaunchSmoke
 ```
 
 AsInvokerManifest 只证明程序未要求主动提权。需在真实标准用户会话核验权限。SmokeExitCode 为空表示未运行，0 表示这轮启动、发现和退出自检正常，不能推断出硬件兼容或桌面交互通过。
+
+## 测量中的面板检查
+
+在下文的资源测量已经启动、面板已收起且未暂停时，从另一个 PowerShell 7 窗口在仓库根目录运行。脚本只连接指定路径下的已运行实例。`-Duplicate` 测试第二次后台启动是否退出，`-Navigate` 会短暂显示面板并操作设置页、管理页和收起按钮。未指定这两个选项时仅核对心跳。请勿在交互检查期间操作面板或退出托盘程序。
+
+```powershell
+$folder = '.\artifacts\candidate-x64\PeriDock'
+$id = Get-ChildItem (Join-Path $folder 'measurements') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+.\eng\Test-DesktopNavigation.ps1 -Directory $folder -MeasurementId $id.Name -Duplicate -Navigate
+```
+
+脚本不发送全局按键，不记录设备名称。它通过进程信号打开窗口，只确认手册按钮可用。托盘菜单、实际键盘输入、手册打开、DPI、读屏和系统通知另测。
 
 ## Win11 ARM64 补充检查
 
