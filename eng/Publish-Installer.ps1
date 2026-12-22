@@ -24,14 +24,31 @@ $null = New-Item -ItemType Directory -Path $stage
 try {
     # Pin the full portable compiler archive. Do not install it or use machine-local configuration.
     $tools = Join-Path $stage 'nsis.zip'
+    $compilerHash = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
     if ($CompilerArchive) {
         Copy-Item -LiteralPath $CompilerArchive -Destination $tools
     } else {
-        $source = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
-        Invoke-WebRequest -Uri $source -OutFile $tools -TimeoutSec 90 -MaximumRetryCount 2
+        # The redirect service can return an HTML landing page with HTTP 200.
+        # Accept only the audited ZIP, including on direct SourceForge mirrors.
+        $verified = $false
+        foreach ($server in 'downloads.sourceforge.net','phoenixnap.dl.sourceforge.net','netix.dl.sourceforge.net',
+                            'pilotfiber.dl.sourceforge.net') {
+            $source = "https://$server/project/nsis/NSIS%203/3.13/nsis-3.13.zip"
+            $candidate = Join-Path $stage "$server.zip"
+            & curl.exe -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' `
+                --connect-timeout 15 --max-time 60 --output $candidate $source
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Download failed from $server"; continue }
+            if ((Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -cne $compilerHash) {
+                Write-Warning "Rejected unexpected bytes from $server ($((Get-Item -LiteralPath $candidate).Length) bytes)."
+                continue
+            }
+            Copy-Item -LiteralPath $candidate -Destination $tools
+            $verified = $true
+            break
+        }
+        if (!$verified) { throw 'No verified copy of NSIS 3.13. Supply the original ZIP using -CompilerArchive.' }
     }
-    if ((Get-FileHash -LiteralPath $tools -Algorithm SHA256).Hash -cne
-        'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8') {
+    if ((Get-FileHash -LiteralPath $tools -Algorithm SHA256).Hash -cne $compilerHash) {
         throw 'Unexpected NSIS archive. Compiler not executed.'
     }
     [IO.Compression.ZipFile]::ExtractToDirectory($tools, $stage)

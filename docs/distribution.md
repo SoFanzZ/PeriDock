@@ -15,7 +15,7 @@ dotnet build PeriDock.slnx -c Release --no-restore
 ./eng/New-ReleaseDraft.ps1
 ```
 
-在本地已有 [NSIS 3.13 原版便携 ZIP](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/) 时，可将安装包构建命令改为 `./eng/Publish-Installer.ps1 -CompilerArchive 'D:\cache\nsis-3.13.zip'`。脚本先核对固定的 SHA-256，再提取并调用编译器。更换编译器前应复核官方归档、许可和校验值。普通应用用户无需安装 NSIS。
+已有 [NSIS 3.13 原版便携 ZIP](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/) 时，可将安装包构建命令改为 `./eng/Publish-Installer.ps1 -CompilerArchive 'D:\cache\nsis-3.13.zip'`。否则脚本使用 curl.exe 经 HTTPS 从 [SourceForge 下载服务与镜像](https://sourceforge.net/p/forge/documentation/Downloading%20files%20via%20the%20command%20line/)获取。任何来源均须通过固定的 SHA-256 校验才能解包和执行。更换编译器前应复核官方归档、许可和校验值。普通应用用户无需安装 NSIS。
 
 输出目录为 `artifacts/distribution`。只取目标版本前缀匹配的一组文件，保留其他历史包作为独立证据。
 
