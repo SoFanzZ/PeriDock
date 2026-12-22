@@ -2,6 +2,18 @@
 
 目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。开发分支可以生成未签名预览文件。正式发布前需单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
 
+## 已发布的 v0.4.0-preview.2
+
+2026-12-22，[GitHub 预发布版](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2)关联程序提交 [59eb956](https://github.com/SoFanzZ/PeriDock/commit/59eb9562ef41c90e6de85e4a3b82784c7c7a6694)。[构建 32](https://github.com/SoFanzZ/PeriDock/actions/runs/51025660512) 的归档 `PeriDock-preview-32` 提供了全部 9 个附件。压缩归档 SHA-256 为 `4447AB612D3041DBFF8A332E9BD4EE482461A6EE282FBD8AA059122FB51AFDCB`。归档仅用于传递构建产物，下载单个文件时请使用下表。
+
+| Windows x64 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `self-contained.zip` | 77,773,917 | `B1F995E71681234985554AD120F1B1ED3F949D7CC8094F8602D05356B6ADD70E` |
+| `desktop-runtime.zip` | 7,434,854 | `EFD79265E03A1A31C276B8A854D70C4513034A1AE46BC7429669AD493B2182F8` |
+| `setup.exe` | 74,778,747 | `527E63ABBA64BC9266C9C60E0826AFA95E5B477DCB83AEF4E040FB828F9C3A18` |
+
+[本次发布作业](https://github.com/SoFanzZ/PeriDock/actions/runs/51029984966)仅在独立的 `publish/v0.4.0-preview.2` 分支上运行。它检查主分支提交、成功的构建编号和归档标识，重新下载原产物，核对文件数量、大小、散列及说明，创建草稿并复查 GitHub 返回的 9 个散列，再公开为 pre-release。发布后复核了标签指向、非草稿状态、预发布标记和附件内容。常规工作流继续保持仓库只读权限，推送主分支不会自动发布。复测时请从 Release 获取同一文件，后续构建的版本号可能相同。
+
 ## 制作预览文件
 
 在 Windows x64 的 PowerShell 7 中执行，安装 .NET 10 SDK。先提交代码并使用干净工作树，核对 `Directory.Build.props` 的版本与 `docs/preview.md` 首行。以下过程不运行桌面程序或安装包。

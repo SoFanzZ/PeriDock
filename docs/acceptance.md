@@ -2,6 +2,8 @@
 
 每个候选版本单独留档。两台机器使用同一份 self-contained ZIP，核对 SHA-256，记录完整构建号、处理器逻辑数量、适配器与驱动、供电方式、应用版本和固件。表中的“待测”包括只有非同包、合成测试或部分前置证据的情况。当前进展见[验证台账](validation.md)。
 
+[v0.4.0-preview.2](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2) 已作为未签名预发布版提供。请按[分发记录](distribution.md)核对同包。服务器的静默安装和 ARM64 宿主的 x64 检查不计入以下两列。
+
 | 编号 | 用普通账户执行并留证 | Windows 10 22H2 x64 | Windows 11 25H2 x64 |
 | --- | --- | --- | --- |
 | A1 | 干净环境解压同包，无 SDK、无手动补依赖。启动、退出及二次启动，无 UAC 提权 | 开发机双包启动及退出通过，测量进程未提升。干净环境待测 | 待测 |
@@ -25,12 +27,12 @@
 
 仓库中的 [Test-WindowsPackage.ps1](https://github.com/SoFanzZ/PeriDock/blob/main/eng/Test-WindowsPackage.ps1) 使用 PowerShell 7。默认只读核对 ZIP 的 SHA-256、x64 程序头、asInvoker 清单、运行时及声明文件。指定 Directory 会核对解压后逐文件哈希、项目程序集版本与额外文件。只有额外传入 LaunchSmoke 才会隐藏创建托盘、运行一轮发现和白名单读取，再请求正常退出。运行前应从可信渠道取得校验值，完全退出已有 PeriDock。若要保留原始记录，可将返回对象用 ConvertTo-Json 保存到解压目录外。
 
-以下命令从仓库根目录执行。把发布页下载的原始 ZIP 放入 `artifacts/distribution`，在两台机器上分别解压到新的空目录，不要复制测量文件。在提示时输入发布页公布的自包含 ZIP 校验值。同一份源码重新打包也可能产生不同的文件，请勿混用。
+以下命令从仓库根目录执行。把发布页下载的原始 ZIP 放入 `artifacts/releases/v0.4.0-preview.2`，在两台机器上分别解压到新的空目录，不要复制测量文件。同一份源码重新打包也可能产生不同的文件，请勿混用。
 
 ```powershell
-$zip = '.\artifacts\distribution\PeriDock-0.4.0-preview.2-win-x64-self-contained.zip'
+$zip = '.\artifacts\releases\v0.4.0-preview.2\PeriDock-0.4.0-preview.2-win-x64-self-contained.zip'
 $folder = '.\artifacts\candidate-x64\PeriDock'
-$sha = Read-Host '发布页中的自包含 ZIP SHA-256'
+$sha = 'B1F995E71681234985554AD120F1B1ED3F949D7CC8094F8602D05356B6ADD70E'
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha
 Expand-Archive -LiteralPath $zip -DestinationPath (Split-Path -Parent $folder)
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder

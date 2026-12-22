@@ -1,15 +1,15 @@
 # PeriDock
 Windows 10 / 11 上的无线外设电量管家。通过系统托盘查看蓝牙和 2.4 GHz 外设的电量、连接和充电状态。
 
-**0.4.0-preview.2 · P2 预发布版**　[下载和测试范围](https://github.com/SoFanzZ/PeriDock/releases) · [中文手册](docs/portable.md) · [本版变化](docs/preview.md) · [兼容清单](docs/compatibility.md)
+**0.4.0-preview.2 · P2 预发布版**　[GitHub Release](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2) · [使用手册](docs/portable.md) · [本版变化](docs/preview.md) · [兼容清单](docs/compatibility.md) · [测试记录](docs/validation.md)
 
 | 选择一个版本 | 使用方式 |
 | --- | --- |
-| 中文安装版 `setup.exe` | 原生 x64，仅为当前用户安装，含运行时。关闭向导后从开始菜单启动 |
-| 自包含便携版 `self-contained.zip` | 无需安装，完整解压后双击 PeriDock.exe |
-| 精简便携版 `desktop-runtime.zip` | 使用已有 .NET 10 Desktop Runtime x64，完整解压后启动 |
+| [自包含便携版 · 74.17 MiB](https://github.com/SoFanzZ/PeriDock/releases/download/v0.4.0-preview.2/PeriDock-0.4.0-preview.2-win-x64-self-contained.zip) | 推荐初次试用。无需安装，完整解压后双击 `PeriDock.exe` |
+| [中文安装版 · 71.31 MiB](https://github.com/SoFanzZ/PeriDock/releases/download/v0.4.0-preview.2/PeriDock-0.4.0-preview.2-win-x64-setup.exe) | 原生 x64，仅为当前用户安装，含运行时。关闭向导后从开始菜单启动 |
+| [精简便携版 · 7.09 MiB](https://github.com/SoFanzZ/PeriDock/releases/download/v0.4.0-preview.2/PeriDock-0.4.0-preview.2-win-x64-desktop-runtime.zip) | 使用已有 .NET 10 Desktop Runtime x64，完整解压后启动 |
 
-初次试用建议下载 `-self-contained.zip`，完整解压后运行 `PeriDock.exe`，单击时钟旁的托盘图标查看外设。安装版和便携版共用本机设置，升级前请退出托盘程序。预览包未签名，请核对发布页的 SHA-256，并阅读[已知问题](docs/known-issues.md)。
+只需下载其中一种，启动后单击时钟旁的托盘图标查看外设。安装版和便携版共用本机设置，升级前请退出托盘程序。预览包未签名，请核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v0.4.0-preview.2/PeriDock-0.4.0-preview.2-win-x64-SHA256SUMS.txt)，并阅读[已知问题](docs/known-issues.md)。
 
 ## 本地预览
 
