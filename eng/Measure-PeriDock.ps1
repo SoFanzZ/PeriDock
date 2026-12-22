@@ -1,7 +1,8 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateRange(5, 172800)][int]$DurationSeconds = 28800,
+    # Leave up to one 10-minute sampling interval before the first steady observation.
+    [ValidateRange(5, 172800)][int]$DurationSeconds = 29400,
     [ValidateRange(5, 600)][int]$IntervalSeconds = 60,
     [string]$Exe = (Join-Path $PSScriptRoot 'PeriDock.exe')
 )

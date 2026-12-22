@@ -96,6 +96,8 @@ $oneDevice = 0
 $twoDevices = 0
 $peakDevices = 0
 $threeSeconds = 0.0
+$stretchStart = $null
+$longestThreeSeconds = 0.0
 $clockJumps = 0
 $previousUtc = $null
 $btTimes = [Collections.Generic.HashSet[long]]::new()
@@ -134,6 +136,7 @@ foreach ($row in $rows) {
         continue
     }
     $healthy = $false
+    $coveredGap = $false
     $age = if ($row.LastUpdatedUtc) {
         ($utc - [DateTimeOffset]::Parse($row.LastUpdatedUtc, [cultureinfo]::InvariantCulture)).TotalSeconds
     } else { $null }
@@ -166,7 +169,13 @@ foreach ($row in $rows) {
         if ([int]$row.BluetoothFresh -gt 0 -and [int]$row.ReceiverFresh -gt 0) { $both++ }
         if ([int]$row.FreshDevices -ge 3 -and [int]$row.FreshDevices -le 5) { $three++ }
         if ($previousHealthy -and $aligned -and $gap -le ($step * 1.5 + 2)) {
-            if ([int]$previous.FreshDevices -in 3,4,5 -and [int]$row.FreshDevices -in 3,4,5) { $threeSeconds += $gap }
+            if ([int]$previous.FreshDevices -in 3,4,5 -and [int]$row.FreshDevices -in 3,4,5) {
+                $coveredGap = $true
+                $threeSeconds += $gap
+                if ($null -eq $stretchStart) { $stretchStart = [double]$previous.ElapsedSeconds }
+                $span = [double]$row.ElapsedSeconds - $stretchStart
+                $longestThreeSeconds = [math]::Max([double]$longestThreeSeconds, [double]$span)
+            }
             $activeCpu += [double]$row.ProcessorSeconds - [double]$previous.ProcessorSeconds
             $activeSeconds += $gap
             # Exclude visible UI, unknown samples, and brief open/close cycles between two hidden snapshots.
@@ -177,6 +186,7 @@ foreach ($row in $rows) {
             }
         }
     }
+    if (!$coveredGap) { $stretchStart = $null }
     $previous = $row
     $previousHealthy = $healthy
 }
@@ -223,6 +233,7 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     ReceiverEvidenceTimes = if ($rows[0].PSObject.Properties['ReceiverEvidence']) { $receiverTimes.Count } else { $null }
     ThreeToFiveDeviceSamples = $three
     ThreeToFiveDeviceSeconds = [math]::Round($threeSeconds, 2)
+    LongestThreeToFiveDeviceSeconds = [math]::Round($longestThreeSeconds, 3)
     LongestStepSeconds = [math]::Round($maxGap, 3)
     AverageCpuPercent = $summary.AverageCpuPercent
     ActiveIntervalSeconds = [math]::Round($activeSeconds, 2)
@@ -251,6 +262,6 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     LateMedianPrivateMiB = Get-PeriDockMedian $last PrivateMiB
     EarlyMedianHandles = Get-PeriDockMedian $first Handles
     LateMedianHandles = Get-PeriDockMedian $last Handles
-    NeedsMoreCoverage = ($Partial -or $stable -eq $false -or $summary.MeasuredSeconds -lt 28800 -or !$summary.CleanExit -or
+    NeedsMoreCoverage = ($Partial -or $stable -eq $false -or [math]::Round($longestThreeSeconds, 3) -lt 28800 -or !$summary.CleanExit -or
         $total -lt 2 -or $total -ne $three -or $clockJumps -gt 0 -or $maxGap -gt ($step * 1.5 + 2))
 }

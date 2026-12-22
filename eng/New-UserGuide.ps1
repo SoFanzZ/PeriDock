@@ -33,7 +33,11 @@ foreach ($link in $doc.SelectNodes('//*[@href]')) {
     $link.SetAttribute('rel', 'noreferrer')
 }
 
-# Independent of the renderer's Chinese heading slugs, including repeated titles.
+# The renderer may use section-N for any Chinese heading, including h3. Give only
+# table-of-contents destinations this prefix, otherwise a link can jump to an earlier FAQ.
+foreach ($heading in $doc.SelectNodes('//h1 | //h3 | //h4 | //h5 | //h6')) {
+    $heading.RemoveAttribute('id')
+}
 $links = [Collections.Generic.List[string]]::new()
 foreach ($heading in $doc.SelectNodes('/article/h2')) {
     $id = 'section-' + ($links.Count + 1)
@@ -60,11 +64,11 @@ header { background: #142e42; color: white; border-bottom: 4px solid #26ba9b }
 .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem; padding-block: 1rem }
 .bar strong { font-size: 1.22rem; letter-spacing: .02em }
 .bar span { font-size: .92rem }
-main { display: grid; grid-template-columns: 15rem minmax(0,1fr); gap: 6%; padding-block: 2.5rem }
+main { display: grid; grid-template-columns: 17rem minmax(0,1fr); gap: 4%; padding-block: 2.5rem }
 a { color: #006c5c; text-underline-offset: .21em }
 a:hover { text-decoration-thickness: 2px }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
-nav { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding: 1rem 1.3rem; border: 1px solid #dce5e9; border-radius: .9rem; background: #f5faf9 }
+nav { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding: 1rem; border: 1px solid #dce5e9; border-radius: .9rem; background: #f5faf9 }
 nav ol { padding-left: 1.6rem; margin: .45rem 0 0; list-style: decimal-leading-zero }
 nav li::marker { color: #586f82; font-size: .82rem }
 nav a { display: block; padding: .32rem .25rem; font-size: .95rem; text-decoration: none }

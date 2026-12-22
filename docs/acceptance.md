@@ -78,7 +78,7 @@ Windows 构建作业保留验证过的 ZIP，并向后续作业传递散列。�
 
 ```powershell
 Get-FileHash ..\PeriDock-*-win-x64-self-contained.zip -Algorithm SHA256
-.\Measure-PeriDock.ps1 -DurationSeconds 28800 -IntervalSeconds 60
+.\Measure-PeriDock.ps1 -DurationSeconds 29400 -IntervalSeconds 60
 $last = Get-ChildItem .\measurements -Directory | Sort-Object Name -Descending | Select-Object -First 1
 .\Get-MeasurementReport.ps1 -Directory $last.FullName -VerifyProgram .
 ```
@@ -88,6 +88,8 @@ $last = Get-ChildItem .\measurements -Directory | Sort-Object Name -Descending |
 OsMedianThreads、OsPeakThreads 统计操作系统看到的进程线程数。PoolMedianThreads、PoolPeakThreads 取自运行时 ThreadPool.ThreadCount，不用于估计进程总线程数。稳定期的句柄、工作集、私有内存同时给出中位数，以免单次回收或突增主导比较。
 
 资源统计跳过前 5 分钟或总时长的一成，取两者较短值。采样连续性覆盖全程。连续未暂停、心跳在 90 秒内且采样间距正常的区间另外计算 CPU。前后窗口分别计算工作集、私有内存和句柄中位数。NeedsMoreCoverage 为真表示时长、稳定采样、设备数量或正常退出等条件不足。即使为假，仍须核对设备、轨迹与原始记录，不能直接判定发布通过。
+
+默认运行 8 小时 10 分钟，为预热及首个稳定采样点留时间。LongestThreeToFiveDeviceSeconds 表示预热后相邻采样点均有 3–5 台有效设备的最长连续观测时长。要达到 8 小时需至少 28,800 秒。心跳缺失、暂停、超长间隔、时钟跳变或设备数超出范围都会打断这段计时。不能将中断前后的时长相加当作连续覆盖。
 
 OneDeviceSamples、TwoDeviceSamples 与 PeakFreshDevices 由稳定段有效心跳中的当前设备数计算。ThreeToFiveDeviceSeconds 只加总两个端点都有 3–5 台、心跳正常且连续的采样间隔。它只代表间隔两端的观测，不能证明中途没有断开。ClockJumpIntervals 统计系统时间跨度与进程计时器相差超过 2 秒的间隔。跳变区间不计入连续覆盖和托盘 CPU。心跳超前超过 2 秒也视作无效。
 

@@ -156,7 +156,7 @@ jobs:
           }
           ./eng/Publish-Installer.ps1
           ./eng/New-ReleaseDraft.ps1
-          ./eng/Test-PreviewAssets.ps1
+          ./eng/Test-PreviewAssets.ps1 -RequireExactSet
       - name: Test the per-user installation on the disposable Windows worker
         shell: pwsh
         env:

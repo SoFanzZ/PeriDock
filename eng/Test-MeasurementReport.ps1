@@ -157,7 +157,7 @@ try {
         throw 'A gap before the first steady sample was missed.'
     }
     # A complete synthetic timeline verifies arithmetic only. It is never written to a release folder.
-    $full = @(foreach ($i in 0..48) {
+    $full = @(foreach ($i in 0..51) {
         $time = [DateTimeOffset]::UnixEpoch.AddSeconds($i * 600)
         [pscustomobject]@{
             ElapsedSeconds = 600 * $i; ProcessorSeconds = 3 * $i
@@ -166,20 +166,55 @@ try {
             Paused = $false; FreshDevices = 3; BluetoothFresh = 1; ReceiverFresh = 2; DirectlySampled = 2
         }
     })
-    $data.Samples = $full.Count
+    # An eight-hour process is insufficient if the first sample after warmup is at minute ten.
+    $data.Samples = 49
     $data.IntervalSeconds = 600
     $data | ConvertTo-Json | Set-Content -LiteralPath $summary
-    $full | Export-Csv -LiteralPath $csv
+    $full[0..48] | Export-Csv -LiteralPath $csv
+    $short = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if (!$short.NeedsMoreCoverage -or $short.ThreeToFiveDeviceSeconds -ne 28200 -or
+        $short.LongestThreeToFiveDeviceSeconds -ne 28200) { throw 'Warmup time counted as online coverage.' }
+    $data.Samples = 50
+    $data.MeasuredSeconds = 29400
+    $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+    $full[0..49] | Export-Csv -LiteralPath $csv
     $covered = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
-    if ($covered.NeedsMoreCoverage -or $covered.ThreeToFiveDeviceSamples -ne 48 -or
-        $covered.ThreeToFiveDeviceSeconds -ne 28200 -or $covered.PeakFreshDevices -ne 3) {
+    if ($covered.NeedsMoreCoverage -or $covered.ThreeToFiveDeviceSamples -ne 49 -or
+        $covered.ThreeToFiveDeviceSeconds -ne 28800 -or $covered.PeakFreshDevices -ne 3 -or
+        $covered.LongestThreeToFiveDeviceSeconds -ne 28800) {
         throw 'Continuous coverage arithmetic mismatch.'
+    }
+    # The sum of two stretches can be eight hours even with a real gap between them.
+    $data.Samples = $full.Count
+    $data.MeasuredSeconds = 30600
+    $data | ConvertTo-Json | Set-Content -LiteralPath $summary
+    $full[26].FreshDevices = 2
+    $full[26].ReceiverFresh = 1
+    $full | Export-Csv -LiteralPath $csv
+    $broken = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if (!$broken.NeedsMoreCoverage -or $broken.ThreeToFiveDeviceSeconds -ne 28800 -or
+        $broken.LongestThreeToFiveDeviceSeconds -ne 14400) { throw 'Separate intervals were combined.' }
+    $full[26].FreshDevices = 3
+    $full[26].ReceiverFresh = 2
+    foreach ($cause in 'paused', 'stale', 'aboveRange') {
+        if ($cause -eq 'paused') { $full[26].Paused = $true }
+        if ($cause -eq 'stale') { $full[26].LastUpdatedUtc = $full[25].Utc }
+        if ($cause -eq 'aboveRange') { $full[26].FreshDevices = 6 }
+        $full | Export-Csv -LiteralPath $csv
+        $gap = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+        if (!$gap.NeedsMoreCoverage -or $gap.LongestThreeToFiveDeviceSeconds -ne 14400 -or
+            $gap.ThreeToFiveDeviceSeconds -ne 28800) { throw "Broken continuity not detected for $cause." }
+        $full[26].Paused = $false
+        $full[26].LastUpdatedUtc = $full[26].Utc
+        $full[26].FreshDevices = 3
     }
     $full[26].Utc = $full[26].LastUpdatedUtc = [DateTimeOffset]::UnixEpoch.AddSeconds(26*600 - 3600).ToString('O')
     $full | Export-Csv -LiteralPath $csv
     $jump = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
     if (!$jump.NeedsMoreCoverage -or $jump.ClockJumpIntervals -ne 2 -or
-        $jump.ThreeToFiveDeviceSeconds -ne 27000) { throw 'Wall clock discontinuity was missed.' }
+        $jump.ThreeToFiveDeviceSeconds -ne 28800 -or $jump.LongestThreeToFiveDeviceSeconds -ne 14400) {
+        throw 'Wall clock discontinuity was missed.'
+    }
     $full[26].DirectlySampled = 4
     $full | Export-Csv -LiteralPath $csv
     try {
