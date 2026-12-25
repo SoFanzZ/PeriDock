@@ -59,6 +59,14 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool ShowProgress => Percent != null;
     public int BarValue => Percent ?? 0;
     public bool Hidden => card.Options.Hidden;
+    internal Action<string, bool>? TaskbarRequested { get; init; }
+    public bool ShowOnTaskbar
+    {
+        get => card.Options.ShowOnTaskbar;
+        set => TaskbarRequested?.Invoke(Id, value);
+    }
+    public string TaskbarValue => Hidden ? "已隐藏" :
+        Online && card.Active.Error == Failure.None && Percent != null && minimum?.EvidenceAt != null ? Value : Status;
     public bool Paused => card.Paused;
     public bool Pinned => card.Pinned;
     public string PauseText => card.Options.Paused ? "恢复监控" : "暂停监控";
@@ -237,7 +245,8 @@ public sealed class DeviceRow : INotifyPropertyChanged
         return $"{(int)age.TotalDays} 天前";
     }
 
-    public string Glyph => card.Device.Kind switch
+    public string Glyph => GlyphFor(card.Device.Kind);
+    internal static string GlyphFor(DeviceKind kind) => kind switch
     {
         DeviceKind.Mouse => "M12 2 C7.2 2 5 5 5 10 L5 14 C5 19.2 8 22 12 22 C16 22 19 19.2 19 14 L19 10 C19 5 16.8 2 12 2 Z M5 10 H19 M12 2 V10 M12 5 V7",
         DeviceKind.Keyboard => "M3 5 H21 Q23 5 23 7 V17 Q23 19 21 19 H3 Q1 19 1 17 V7 Q1 5 3 5 Z M5 9 H5.5 M9 9 H9.5 M13 9 H13.5 M17 9 H18 M5 12 H5.5 M9 12 H9.5 M13 12 H13.5 M17 12 H18 M8 15 H16",

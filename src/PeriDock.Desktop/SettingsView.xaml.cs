@@ -27,6 +27,13 @@ public partial class SettingsView : System.Windows.Controls.UserControl
 
     private void OnUpdateLink(object sender, RoutedEventArgs e) => ShowUpdates();
 
+    private void OnTaskbarPicker(object sender, RoutedEventArgs e)
+    {
+        bool expand = TaskbarOptions.Visibility != Visibility.Visible;
+        TaskbarOptions.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+        TaskbarArrow.RenderTransform = new System.Windows.Media.RotateTransform(expand ? 180 : 0);
+    }
+
     private void ShowUpdates()
     {
         if (IsVisible) UpdateSection.Focus();

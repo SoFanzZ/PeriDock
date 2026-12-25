@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using PeriDock.Application;
 using PeriDock.Core;
 using PeriDock.Desktop;
+using PeriDock.Desktop.Shell;
 using PeriDock.Desktop.ViewModels;
 using PeriDock.Windows.Shell;
 using PeriDock.Windows.Discovery;
@@ -353,6 +354,73 @@ public sealed class DesktopTests
         button.Command.Execute(button.CommandParameter);
     }
 
+    private static void Render(FrameworkElement root, string scenario, int width, int height, double scale)
+    {
+        var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(height * scale),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(root);
+        if (Environment.GetEnvironmentVariable("PERIDOCK_TEST_RENDER") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        using var file = File.Create(Path.Combine(dir, "simulated-" + scenario + ".png"));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Save(file);
+    }
+
+    private static void CheckTaskbarStrip()
+    {
+        TaskbarDevice[] devices =
+        [
+            new("a", "鼠标", DeviceKind.Mouse, 65, false, false, false),
+            new("b", "键盘", DeviceKind.Keyboard, 100, true, false, false),
+            new("c", "Air", DeviceKind.Headset, 15, false, true, false),
+            new("d", "音乐耳机", DeviceKind.Headset, 0, false, true, true)
+        ];
+        var strip = new TaskbarStrip();
+        Assert.False(strip.IsHitTestVisible);
+        foreach (var (theme, width) in new[] { (ColorTheme.Chestnut, 264), (ColorTheme.Graphite, 264), (ColorTheme.Jade, 154) })
+        {
+            var placement = TaskbarLayout.Fit(new(0, 0, width, 40), 96, devices.Length)!.Value;
+            int height = placement.Bounds.Height;
+            strip.Display(devices, placement, ThemePalette.For(theme));
+            strip.Measure(new Size(width, height));
+            strip.Arrange(new Rect(0, 0, width, height));
+            strip.UpdateLayout();
+            Render(strip, "taskbar-" + theme, width, height, 3);
+            var text = Descendants<TextBlock>(strip).Where(t => t.Visibility == Visibility.Visible).ToArray();
+            Assert.Equal(placement.VisibleCount, strip.Tiles.Items.Count);
+            Assert.Contains(text, t => t.Text == "65%");
+            Assert.Contains(text, t => t.Text == "100%");
+            Assert.Contains(Descendants<Border>(strip), b => b.Background == strip.FindResource("Charging") &&
+                b.Visibility == Visibility.Visible);
+            if (placement.Compact)
+            {
+                Assert.Contains(text, t => t.Text == "+2");
+                Assert.DoesNotContain(text, t => t.Text == "15%");
+                continue;
+            }
+            Assert.Contains(text, t => t.Text == "0%" && t.Foreground == strip.FindResource("Critical"));
+            Assert.Contains(text, t => t.Text == "15%" && t.Foreground == strip.FindResource("Warning"));
+            Assert.Contains(text, t => t.Text == "音乐");
+            Assert.Contains(text, t => t.Text == "Air");
+        }
+        var compact = TaskbarLayout.Fit(new(0, 0, 116, 28), 96, 2)!.Value;
+        strip.Display([devices[2] with { Title = "Air 1", Percent = 100, Low = false },
+            devices[3] with { Title = "Air 2" }], compact, ThemePalette.For(ColorTheme.Iris));
+        strip.Measure(new Size(116, 24));
+        strip.Arrange(new Rect(0, 0, 116, 24));
+        strip.UpdateLayout();
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        strip.Measure(new Size(116, 24));
+        strip.Arrange(new Rect(0, 0, 116, 24));
+        strip.UpdateLayout();
+        Render(strip, "taskbar-duplicates", 116, 24, 3);
+        var ordinal = Assert.Single(Descendants<TextBlock>(strip), t => t.Text == "#1");
+        var bottom = ordinal.TranslatePoint(new Point(0, ordinal.ActualHeight), strip);
+        Assert.InRange(bottom.Y, 20, 24);
+        Assert.Contains(Descendants<TextBlock>(strip), t => t.Text == "#2" && t.Visibility == Visibility.Visible);
+    }
+
     [Fact]
     public void WpfRendersEachPageAndRespondsToCommandsOnSta()
     {
@@ -366,6 +434,7 @@ public sealed class DesktopTests
                 {
                     Source = new Uri("pack://application:,,,/PeriDock;component/Theme.xaml")
                 });
+                CheckTaskbarStrip();
                 var vm = new PanelViewModel();
                 vm.Working(false);
                 var window = new MainWindow(vm);
@@ -381,14 +450,7 @@ public sealed class DesktopTests
                     root.Arrange(new Rect(0, 0, width, 570));
                     root.UpdateLayout();
                     Assert.InRange(root.ActualWidth, width - 40, width);
-                    var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(570 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-                    bitmap.Render(root);
-                    if (Environment.GetEnvironmentVariable("PERIDOCK_TEST_RENDER") is not { Length: > 0 } dir) return;
-                    Directory.CreateDirectory(dir);
-                    using var file = File.Create(Path.Combine(dir, "simulated-" + scenario + ".png"));
-                    var encoder = new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    encoder.Save(file);
+                    Render(root, scenario, width, 570, scale);
                 }
                 (string? Action, string? Target) last = default;
                 vm.Requested += (action, id) => last = (action, id);
@@ -529,6 +591,14 @@ public sealed class DesktopTests
                 Assert.Contains(Descendants<TextBlock>(details), t => t.Text.Contains("厂商 HID", StringComparison.Ordinal));
                 Assert.Empty(Descendants<SettingsView>(root));
                 Request(details, "retry", cards[0].Id);
+                static void ToggleViaAutomation(CheckBox box)
+                {
+                    var peer = new System.Windows.Automation.Peers.CheckBoxAutomationPeer(box);
+                    ((System.Windows.Automation.Provider.IToggleProvider)peer).Toggle();
+                }
+                Assert.False(details.ShowOnTaskbar.IsChecked);
+                ToggleViaAutomation(details.ShowOnTaskbar);
+                Assert.Equal(("taskbar-on", cards[0].Id), last);
                 Request(details, "save", cards[0].Id);
                 var editor = Descendants<TextBox>(details).Single(box =>
                     System.Windows.Automation.AutomationProperties.GetName(box) == "设备别名");
@@ -613,6 +683,26 @@ public sealed class DesktopTests
                 Layout("returned-from-updates");
                 vm.Navigate(settings: true);
                 Layout("settings");
+                var preferences = Assert.Single(Descendants<SettingsView>(root));
+                Assert.Equal(Visibility.Collapsed, preferences.TaskbarOptions.Visibility);
+                preferences.TaskbarPicker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var picked = cards.Select((c, i) => c with { Options = c.Options with { ShowOnTaskbar = i < 2 } }).ToArray();
+                vm.Display(picked, Now, false);
+                Layout("settings-taskbar", width: 345);
+                var choices = Descendants<CheckBox>(preferences.TaskbarOptions).ToArray();
+                Assert.Equal(2, choices.Count(box => box.IsChecked == true));
+                Assert.Equal("已选 2 台", vm.TaskbarLabel);
+                foreach (var choice in choices)
+                {
+                    var option = Assert.IsType<DeviceRow>(choice.DataContext);
+                    last = default;
+                    ToggleViaAutomation(choice);
+                    Assert.Equal((option.ShowOnTaskbar ? "taskbar-off" : "taskbar-on", option.Id), last);
+                }
+                preferences.TaskbarPicker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                vm.Display(cards, Now, false);
+                Layout("settings-reset");
+                Assert.Equal("选择设备", vm.TaskbarLabel);
                 Assert.Equal(0, Assert.Single(Descendants<SettingsView>(root)).SettingsScroll.VerticalOffset);
                 Request(root, "check-updates");
                 var check = Descendants<Button>(root).Single(b => b.CommandParameter as string == "check-updates");

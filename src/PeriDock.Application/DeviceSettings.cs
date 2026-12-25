@@ -6,7 +6,8 @@ public enum ListOrder { Battery, Custom }
 public enum ColorTheme { Jade, Graphite, Iris, Chestnut, Ocean, Rose }
 
 public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool Hidden = false, bool Paused = false,
-    bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null)
+    bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null,
+    bool ShowOnTaskbar = false)
 {
     public DeviceSettings WithAlias(string? name) =>
         this with { Alias = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
@@ -137,7 +138,7 @@ public static class DeviceLayout
             if (original == device.Id || retained.Add(original)) continue;
             settings.Groups[device.Id] = device.Id;
             if (settings.Devices.TryGetValue(original, out var inherited))
-                settings.Devices.TryAdd(device.Id, inherited with { Alias = null });
+                settings.Devices.TryAdd(device.Id, inherited with { Alias = null, ShowOnTaskbar = false });
         }
     }
 }

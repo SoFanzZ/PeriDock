@@ -25,6 +25,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private MainWindow? panel;
     private SettingsWriter? writer;
     private TrayService? tray;
+    private TaskbarService? taskbar;
     private readonly MonitoringGate gate = new();
     private bool stopping, degradedWatch;
     private int refreshes, renderPending;
@@ -73,6 +74,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor.Changed += ScheduleRender;
             model.Requested += Handle;
             tray = new TrayService(model.Theme.TrayColor);
+            if (!smoke) taskbar = new TaskbarService(model.SetTaskbarStatus);
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
             if (loaded.Status is LoadStatus.Restored or LoadStatus.Reset or LoadStatus.ReadOnly)
@@ -120,7 +122,9 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void ApplyTheme(ThemePalette palette)
     {
         monitor.SetTheme(palette.Id);
-        tray?.SetAccent(palette.TrayColor, monitor.Snapshot(), gate.Paused);
+        var cards = monitor.Snapshot();
+        tray?.SetAccent(palette.TrayColor, cards, gate.Paused);
+        taskbar?.Update(cards, gate.Paused, palette);
         if (writer == null) model.Message("设置文件只读，当前配色仅在本次运行有效。");
     }
 
@@ -166,6 +170,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
         if (smoke || panel?.IsVisible == true) model.Display(cards, now, order == ListOrder.Custom);
         tray?.Update(cards, gate.Paused);
+        taskbar?.Update(cards, gate.Paused, model.Theme);
         measurement?.Sample(cards, gate.Paused);
     }
 
@@ -269,6 +274,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
         if (monitor is not null) monitor.Changed -= ScheduleRender;
         model.ThemeChanged -= ApplyTheme;
+        taskbar?.Dispose();
         tray?.Dispose();
         if (panel is not null)
         {

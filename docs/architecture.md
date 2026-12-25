@@ -153,6 +153,14 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 接入 Gitee 时实现同一接口并配置其仓库与下载域名，复用版本选择、包名、校验和交互逻辑。同步同一发布的原始附件和校验文件，下载与校验保持同一来源。当前没有 Gitee 网络请求。
 
+## ADR 023 · 任务栏多设备电量
+
+每台设备在 `DeviceSettings` 中保存可选的 `ShowOnTaskbar`，旧配置默认关闭。设置列表和详情页都按设备 ID 修改同一项，保留托盘的 `Pinned` 选择。`TaskbarDevices.Select` 复用当前设备快照，仅从活动通道取有时间证据的有效百分比，多部件取最低值。顺序、名称、ID 决定位置，电量变化不引起跳位。
+
+`TaskbarNative` 只读主屏任务栏、通知区、工作区及前台窗口的物理坐标。`TaskbarLocator` 将 [UI 自动化](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading) 限于任务栏子树，在后台 MTA 读取矩形、类别、角色和可见性，不读标题。`TaskbarLayout` 需要应用按钮和通知区两端的依据，按目标 DPI 留边并避让其他控件。`TaskbarService` 在独立、非激活、可穿透的 WPF 分层窗口中展示。只定位本进程窗口，不向 Explorer 注入代码或调整其布局，避免跨进程 [SetParent](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent) 的 DPI 副作用。
+
+首次取得有效选中项才启动几何检查。每秒查询一次轻量窗口信息，布局或前台变化时重新探测，稳定时每 10 秒复核应用按钮。UI 自动化最多一个请求在途，超过 3 秒收起并丢弃迟到结果。电量和主题变化可复用已有空位。无有效项、暂停或退出时释放窗口、停止定时器，后到的探测不能使挂件重新出现。挂件不会安排新的设备查询。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

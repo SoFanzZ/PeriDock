@@ -56,6 +56,18 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     internal DeviceRow? Renaming => renaming;
     private const string InvalidAlias = "别名最多 60 个字符，不能包含控制字符。";
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
+    public IReadOnlyList<DeviceRow> TaskbarChoices { get; private set; } = [];
+    public string TaskbarLabel => TaskbarChoices.Count(r => r.ShowOnTaskbar) is > 0 and var n ? $"已选 {n} 台" : "选择设备";
+    public string TaskbarHint => TaskbarChoices.Count == 0 ? "连接外设后，可在这里选择要显示的设备。" :
+        TaskbarChoices.Any(r => r.ShowOnTaskbar) ? taskbarStatus : "可多选，勾选即生效。仅显示在线设备的有效电量。";
+    private string taskbarStatus = "等待有效电量。";
+
+    internal void SetTaskbarStatus(string status)
+    {
+        if (taskbarStatus == status) return;
+        taskbarStatus = status;
+        Raise(nameof(TaskbarHint));
+    }
     public IReadOnlyList<DeviceRow> Others => all.Where(r => r.Id != Selected?.Id).ToList();
     public DeviceRow? Selected { get; private set; }
     public bool Home => Selected is null && !SettingsOpen;
@@ -194,6 +206,8 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public static string Version => AppVersion.Current;
     public UpdateViewModel Updates { get; } = new(AppVersion.Current, TimeProvider.System);
 
+    private void ChangeTaskbar(string id, bool enabled) => Requested?.Invoke(enabled ? "taskbar-on" : "taskbar-off", id);
+
     public void Display(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, bool custom)
     {
         renderedAt = now;
@@ -210,7 +224,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
             foreach (var card in cards)
             {
                 if (existing.TryGetValue(card.Id, out var row)) row.Update(card, now);
-                else row = new DeviceRow(card, now);
+                else row = new DeviceRow(card, now) { TaskbarRequested = ChangeTaskbar };
                 next.Add(row);
             }
             all = next;
@@ -234,8 +248,20 @@ public sealed class PanelViewModel : INotifyPropertyChanged
 
     private void UpdateRows()
     {
-        IReadOnlyList<DeviceRow> visible = Manage ? all : all.Where(r => !r.Hidden &&
-            (r.Card.Device.Link != LinkKind.Usb || r.Card.Device.Kind != DeviceKind.Other || r.Card.Options.Alias is not null)).ToArray();
+        static bool OnPanel(DeviceRow r) => !r.Hidden &&
+            (r.Card.Device.Link != LinkKind.Usb || r.Card.Device.Kind != DeviceKind.Other || r.Card.Options.Alias is not null);
+        IReadOnlyList<DeviceRow> visible = Manage ? all : all.Where(OnPanel).ToArray();
+        if (SettingsOpen)
+        {
+            var choices = all.Where(r => r.ShowOnTaskbar || OnPanel(r)).OrderBy(r => r.Card.Options.Order)
+                .ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
+            if (!TaskbarChoices.SequenceEqual(choices))
+            {
+                TaskbarChoices = choices;
+                Raise(nameof(TaskbarChoices));
+            }
+            Raise(nameof(TaskbarLabel)); Raise(nameof(TaskbarHint));
+        }
         if (renaming != null && !visible.Contains(renaming)) EndRename();
         // Keep the existing input control (including IME composition) during battery-driven reorders.
         if (!Rows.SequenceEqual(visible) &&

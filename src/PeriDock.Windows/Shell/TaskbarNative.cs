@@ -1,0 +1,109 @@
+using System.Runtime.InteropServices;
+
+namespace PeriDock.Windows.Shell;
+
+public readonly record struct TaskbarFrame(nint Handle, PixelRect Bounds, PixelRect? Tray, uint Dpi, nint Foreground);
+
+public static partial class TaskbarNative
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+        public readonly PixelRect Pixels => new(Left, Top, Right - Left, Bottom - Top);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo { public int Size; public Rect Screen, Work; public uint Flags; }
+
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindowEx(nint parent, nint after, string className, nint title);
+    [LibraryImport("user32.dll")]
+    private static partial int IsWindowVisible(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowRect(nint window, out Rect rect);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetDpiForWindow(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromWindow(nint window, uint flags);
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    private static partial int GetMonitorInfo(nint monitor, ref MonitorInfo info);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial nint GetShellWindow();
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    private static unsafe partial int GetClassName(nint window, char* name, int length);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongW", SetLastError = true)]
+    private static partial int GetWindowLong(nint window, int index);
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+    private static partial int SetWindowLong(nint window, int index, int value);
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    // Reacquire handles on every read. Explorer can restart or rebuild its notification area.
+    public static TaskbarFrame? Read()
+    {
+        var bar = FindWindowEx(0, 0, "Shell_TrayWnd", 0);
+        if (bar == 0 || IsWindowVisible(bar) == 0 || GetWindowRect(bar, out var bounds) == 0) return null;
+        var monitor = MonitorFromWindow(bar, 0);
+        MonitorInfo info = new() { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == 0 || GetMonitorInfo(monitor, ref info) == 0) return null;
+
+        // A visible, docked horizontal bar must fit on screen and reserve space outside
+        // the work area. Skip auto-hide (even while revealed) and slide animations.
+        var screen = info.Screen;
+        if (bounds.Left < screen.Left || bounds.Right > screen.Right || bounds.Bottom <= bounds.Top ||
+            bounds.Right - bounds.Left <= bounds.Bottom - bounds.Top) return null;
+        bool top = bounds.Top == screen.Top && bounds.Bottom <= info.Work.Top;
+        bool bottom = bounds.Bottom == screen.Bottom && bounds.Top >= info.Work.Bottom;
+        if (!top && !bottom) return null;
+
+        var foreground = GetForegroundWindow();
+        uint dpi = GetDpiForWindow(bar);
+        if (dpi == 0 || foreground == 0 || CoversScreen(foreground, screen)) return null;
+
+        PixelRect? tray = null;
+        var notify = FindWindowEx(bar, 0, "TrayNotifyWnd", 0);
+        if (notify != 0 && IsWindowVisible(notify) != 0 && GetWindowRect(notify, out var area) != 0 &&
+            area.Left >= bounds.Left && area.Right <= bounds.Right && area.Right > area.Left &&
+            area.Top >= bounds.Top && area.Bottom <= bounds.Bottom && area.Bottom > area.Top)
+            tray = area.Pixels;
+        return new TaskbarFrame(bar, bounds.Pixels, tray, dpi, foreground);
+    }
+
+    private static unsafe bool CoversScreen(nint window, Rect screen)
+    {
+        if (GetWindowRect(window, out var rect) == 0) return true;
+        if (rect.Left > screen.Left || rect.Right < screen.Right ||
+            rect.Top > screen.Top || rect.Bottom < screen.Bottom || window == GetShellWindow()) return false;
+        char* name = stackalloc char[80];
+        int length = GetClassName(window, name, 80);
+        var className = new ReadOnlySpan<char>(name, length);
+        return !className.SequenceEqual("WorkerW") && !className.SequenceEqual("Progman");
+    }
+
+    // Only change our own layered overlay. GWL_EXSTYLE is a 32-bit style mask on both architectures.
+    public static bool Place(nint window, PixelRect bounds)
+    {
+        if (window == 0 || bounds.Width <= 0 || bounds.Height <= 0 ||
+            GetWindowThreadProcessId(window, out uint owner) == 0 || owner != Environment.ProcessId) return false;
+
+        const int extendedStyle = -20;
+        const int transparent = 0x20, toolWindow = 0x80, noActivate = 0x08000000;
+        const uint keepFocusAndOwner = 0x0010 | 0x0200, frameChanged = 0x0020;
+        int previous = GetWindowLong(window, extendedStyle);
+        if (previous == 0 && Marshal.GetLastPInvokeError() != 0) return false;
+        int style = previous | transparent | toolWindow | noActivate;
+        uint flags = keepFocusAndOwner;
+        if (previous != style)
+        {
+            if (SetWindowLong(window, extendedStyle, style) == 0 && Marshal.GetLastPInvokeError() != 0) return false;
+            flags |= frameChanged;
+        }
+        const int topmost = -1;
+        return SetWindowPos(window, topmost, bounds.X, bounds.Y, bounds.Width, bounds.Height, flags) != 0;
+    }
+}

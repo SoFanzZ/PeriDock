@@ -152,6 +152,9 @@
         <Border Style="{StaticResource Box}">
           <StackPanel>
             <TextBlock Style="{StaticResource Section}" Text="显示与关联"/>
+            <CheckBox x:Name="ShowOnTaskbar" Content="在任务栏显示电量" Margin="0,0,0,10"
+                ToolTip="勾选即生效，可选择多台。设备隐藏、暂停或无有效电量时暂不显示。"
+                IsChecked="{Binding Selected.ShowOnTaskbar,Mode=TwoWay}"/>
             <WrapPanel>
               <Button Content="{Binding Selected.PinText}" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pin"/>
               <Button Content="{Binding Selected.HideText}" Command="{Binding Do}" CommandParameter="visibility" Margin="5,0,0,0"/>

@@ -26,6 +26,34 @@
                 Command="{Binding Do}" CommandParameter="startup"/>
             <CheckBox Content="使用自定义设备顺序" IsChecked="{Binding CustomOrder,Mode=OneWay}"
                 ToolTip="在设备详情中设置顺序，数字越小越靠前。" Command="{Binding Do}" CommandParameter="sort"/>
+            <DockPanel Margin="0,4,0,3">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="9,4" x:Name="TaskbarPicker"
+                  AutomationProperties.Name="选择任务栏设备" Click="OnTaskbarPicker">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="{Binding TaskbarLabel}" FontSize="12"/>
+                  <Path x:Name="TaskbarArrow" Data="M1,2 L5,6 L9,2" Stroke="{DynamicResource Accent}" StrokeThickness="1.4"
+                      Margin="6,0,0,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+                </StackPanel>
+              </Button>
+              <TextBlock Text="任务栏电量" FontSize="13" FontWeight="SemiBold"/>
+            </DockPanel>
+            <StackPanel x:Name="TaskbarOptions" Visibility="Collapsed" Margin="0,2,0,4">
+              <TextBlock Text="{Binding TaskbarHint}" Style="{StaticResource Body}" AutomationProperties.LiveSetting="Polite"/>
+              <ItemsControl ItemsSource="{Binding TaskbarChoices}" Margin="0,3,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <CheckBox Margin="0,6" IsChecked="{Binding ShowOnTaskbar,Mode=TwoWay}"
+                        AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Title}">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding TaskbarValue}" Margin="5,0,0,0"
+                            FontSize="12" Foreground="{DynamicResource Secondary}"/>
+                        <TextBlock Text="{Binding Title}"/>
+                      </DockPanel>
+                    </CheckBox>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
             <Border Height="1" Background="{DynamicResource Rule}" Margin="0,7,0,12"/>
             <DockPanel Margin="0,0,0,8">
               <TextBlock DockPanel.Dock="Right" Text="{Binding Theme.Name}" Foreground="{DynamicResource Accent}" FontSize="12"/>

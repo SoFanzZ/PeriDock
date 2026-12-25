@@ -164,6 +164,11 @@ public partial class App
                     monitor.Configure(id, card.Options with { Hidden = !card.Options.Hidden });
                     if (!card.Options.Hidden && card.Pinned) monitor.Pin(null);
                     return;
+                case "taskbar-on":
+                case "taskbar-off":
+                    monitor.Configure(id, card.Options with { ShowOnTaskbar = action == "taskbar-on" });
+                    if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
+                    return;
                 case "pin":
                     if (card.Options.Hidden) monitor.Configure(id, card.Options with { Hidden = false });
                     monitor.Pin(card.Pinned ? null : id);

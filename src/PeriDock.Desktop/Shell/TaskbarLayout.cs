@@ -1,0 +1,85 @@
+using PeriDock.Windows.Shell;
+
+namespace PeriDock.Desktop.Shell;
+
+internal readonly record struct TaskbarElement(PixelRect Bounds, string ClassName, bool Actionable);
+internal readonly record struct TaskbarPlacement(PixelRect Bounds, int VisibleCount, bool Compact);
+
+internal static class TaskbarLayout
+{
+    internal const int TileWidth = 66, CompactWidth = 58, CounterWidth = 38;
+
+    // All shell geometry is in physical pixels. Don't assume that the task list starts at the left edge.
+    internal static PixelRect? FindGap(TaskbarFrame frame, IReadOnlyList<TaskbarElement> elements)
+    {
+        var bar = frame.Bounds;
+        if (frame.Dpi is < 48 or > 960 || bar.Width <= bar.Height || bar.Height <= 0) return null;
+        int end = bar.X + bar.Width;
+        int tray = frame.Tray?.X ?? end;
+        PixelRect? list = null;
+        List<PixelRect> occupied = [];
+        int? lastButtonEnd = null;
+        foreach (var item in elements)
+        {
+            var r = item.Bounds;
+            if (r.Width <= 0 || r.Height <= 0 || r.Y >= bar.Y + bar.Height || r.Y + r.Height <= bar.Y ||
+                r.X >= end || r.X + r.Width <= bar.X) continue;
+            if (item.ClassName == "TrayNotifyWnd" || item.ClassName.StartsWith("SystemTray.", StringComparison.Ordinal))
+                tray = Math.Min(tray, r.X);
+            if (item.ClassName == "MSTaskListWClass")
+            {
+                list = r;
+                continue;
+            }
+            // Ignore structural hosts (Win10 ReBar, Win11 XAML islands) spanning the task list.
+            if (!item.Actionable || r.Width >= bar.Width / 2) continue;
+            occupied.Add(r);
+            if (item.ClassName.StartsWith("Taskbar.TaskListButton", StringComparison.Ordinal))
+                lastButtonEnd = Math.Max(lastButtonEnd ?? bar.X, r.X + r.Width);
+        }
+        if (tray <= bar.X || tray >= end) return null;
+        if (list is { } legacy)
+        {
+            // A third-party desk band may reserve part of the space before the notification area
+            // without exposing any child buttons. Stay within the native task list.
+            tray = Math.Min(tray, legacy.X + legacy.Width);
+            foreach (var r in occupied)
+                if (r.X >= legacy.X && r.X < tray)
+                    lastButtonEnd = Math.Max(lastButtonEnd ?? bar.X, r.X + r.Width);
+        }
+        // Missing accessibility information is not evidence of free space.
+        if (lastButtonEnd is not int cursor || cursor >= tray) return null;
+        int margin = (int)Math.Ceiling(6 * frame.Dpi / 96d);
+        PixelRect? best = null;
+        void Consider(int right)
+        {
+            int width = right - cursor - 2 * margin;
+            if (width > 0 && (best == null || width >= best.Value.Width))
+                best = new(cursor + margin, bar.Y, width, bar.Height);
+        }
+        foreach (var rect in occupied.OrderBy(r => r.X))
+        {
+            if (rect.X >= tray) break;
+            Consider(rect.X);
+            cursor = Math.Max(cursor, rect.X + rect.Width);
+        }
+        Consider(tray);
+        return best;
+    }
+
+    internal static TaskbarPlacement? Fit(PixelRect gap, uint dpi, int count)
+    {
+        if (dpi is < 48 or > 960 || count <= 0 || gap.Width <= 0 || gap.Height <= 0) return null;
+        double scale = dpi / 96d;
+        int available = (int)Math.Floor(gap.Width / scale);
+        if (gap.Height < 26 * scale) return null;
+        bool compact = gap.Height < 34 * scale || count > available / TileWidth;
+        int tile = compact ? CompactWidth : TileWidth;
+        int extra = count > available / tile ? CounterWidth : 0;
+        int visible = Math.Min(count, (available - extra) / tile);
+        if (visible <= 0) return null;
+        int width = (int)Math.Ceiling((visible * tile + extra) * scale);
+        int height = (int)Math.Ceiling((compact ? 24 : 32) * scale);
+        return new(new(gap.X + gap.Width - width, gap.Y + (gap.Height - height) / 2, width, height), visible, compact);
+    }
+}
