@@ -18,13 +18,24 @@ internal static class TaskbarLayout
         return index < strip.VisibleCount ? index : null;
     }
 
-    internal static PixelRect Detail(TaskbarFrame frame, TaskbarPlacement strip, int index)
+    // The first index after the tiles represents the counter only when it exists.
+    internal static int? HoverTarget(TaskbarPlacement strip, uint dpi, int? offset, int count)
+    {
+        if (HitTest(strip, dpi, offset) is { } index) return index < count ? index : null;
+        if (offset is not int x || x < 0 || x >= strip.Bounds.Width ||
+            dpi is < 48 or > 960 || count <= strip.VisibleCount) return null;
+        double start = strip.VisibleCount * (strip.Compact ? CompactWidth : TileWidth) * dpi / 96d;
+        return x >= start ? strip.VisibleCount : null;
+    }
+
+    internal static PixelRect Detail(TaskbarFrame frame, TaskbarPlacement strip, int index, int height = DetailHeight)
     {
         double scale = frame.Dpi / 96d;
         var bar = frame.Bounds;
         int w = Math.Min(bar.Width, (int)Math.Ceiling(DetailWidth * scale));
-        int h = (int)Math.Ceiling(DetailHeight * scale);
-        double center = strip.Bounds.X + (index + 0.5) * (strip.Compact ? CompactWidth : TileWidth) * scale;
+        int h = (int)Math.Ceiling(height * scale);
+        int tile = strip.Compact ? CompactWidth : TileWidth;
+        double center = strip.Bounds.X + (index * tile + (index == strip.VisibleCount ? CounterWidth : tile) / 2d) * scale;
         int x = Math.Clamp((int)Math.Round(center - w / 2d), bar.X, bar.X + bar.Width - w);
         return new(x, frame.AtTop ? bar.Y + bar.Height : bar.Y - h, w, h);
     }

@@ -9,7 +9,8 @@
             BorderBrush="{DynamicResource Rule}" BorderThickness="1">
       <Border.Effect><DropShadowEffect BlurRadius="10" Opacity="0.24" ShadowDepth="1" Color="#0C1624"/></Border.Effect>
     </Border>
-    <Grid Margin="24,22">
+    <StackPanel x:Name="OverflowItems" Margin="24,20" Visibility="Collapsed"/>
+    <Grid x:Name="SingleItem" Margin="24,22">
       <Grid.RowDefinitions>
         <RowDefinition Height="22"/><RowDefinition Height="20"/><RowDefinition Height="*"/>
       </Grid.RowDefinitions>
@@ -23,7 +24,7 @@
           </Canvas>
         </Viewbox>
       </Border>
-      <TextBlock Grid.Column="1" x:Name="DeviceTitle" FontWeight="SemiBold" FontSize="15"/>
+      <TextBlock Grid.Column="1" x:Name="DeviceTitle" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"/>
       <TextBlock Grid.Column="1" Grid.Row="1" x:Name="Connection" Foreground="{DynamicResource Secondary}" FontSize="12"/>
       <DockPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,6,0,0">
         <TextBlock DockPanel.Dock="Right" x:Name="Percentage" FontSize="21" FontWeight="SemiBold"

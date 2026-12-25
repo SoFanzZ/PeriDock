@@ -2,7 +2,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
-public enum AlertSeverity { None, Low, Critical }
+public enum AlertSeverity { None, Low, Critical, Target, Full }
 public enum LowNotice { None, Pending, Muted, Snoozed, ChargeUnknown, Powered, AlreadySent }
 public sealed record Alert(string DeviceId, string Name, string Part, int Percent, AlertSeverity Severity,
     BatteryPosition Position = BatteryPosition.Unspecified, DeviceKind Kind = DeviceKind.Other);

@@ -7,10 +7,18 @@ public sealed record TaskbarDevice(string Id, string Title, DeviceKind Kind, int
 {
     public bool Charging => Charge == ChargeState.Charging;
     public bool Full => Charge == ChargeState.Full;
+    public bool Warning => Low && !Charging && !Full;
 }
 
 public static class TaskbarDevices
 {
+    public static bool OverflowWarning(IReadOnlyList<TaskbarDevice> devices, int visible) =>
+        devices.Skip(visible).Any(d => d.Warning);
+
+    public static IEnumerable<TaskbarDevice> Overflow(IReadOnlyList<TaskbarDevice> devices, int visible) =>
+        devices.Skip(visible).OrderByDescending(d => d.Warning && d.Critical)
+            .ThenByDescending(d => d.Warning).ThenBy(d => d.Percent);
+
     public static IReadOnlyList<TaskbarDevice> Select(IReadOnlyList<DeviceCard> cards, bool paused)
     {
         if (paused) return [];

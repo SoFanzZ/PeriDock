@@ -75,6 +75,12 @@ internal sealed class TrayService : IDisposable
     private void ShowAlert(Alert alert)
     {
         string part = alert.Part == Core.Cell.Main ? "" : " · " + DeviceRow.PartName(alert.Part, alert.Position, alert.Kind);
+        if (alert.Severity is AlertSeverity.Full or AlertSeverity.Target)
+        {
+            notify.ShowBalloonTip(8000, alert.Severity == AlertSeverity.Full ? "设备已充满" : "已达到充电目标",
+                $"{alert.Name}{part} 当前电量 {alert.Percent}%。", Forms.ToolTipIcon.Info);
+            return;
+        }
         notify.ShowBalloonTip(8000, alert.Severity == AlertSeverity.Critical ? "电量紧急" : "电量偏低",
             $"{alert.Name}{part} 剩余 {alert.Percent}%，请及时充电。", Forms.ToolTipIcon.Warning);
     }

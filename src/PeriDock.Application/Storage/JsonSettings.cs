@@ -179,7 +179,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         && settings.PreviouslySeparate.All(id => !string.IsNullOrWhiteSpace(id) && settings.Groups.ContainsKey(id))
         && settings.Bindings is { Count: <= 500 } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
         && settings.OfflineLevels is { Count: <= 500 } && settings.OfflineLevels.Values.All(p => p is >= 0 and <= 100)
-        && settings.Alerts is { Count: <= 2000 } && settings.Alerts.Values.All(Enum.IsDefined)
+        && settings.Alerts is { Count: <= 2000 } && settings.Alerts.Values.All(a => a is AlertSeverity.None or AlertSeverity.Low or AlertSeverity.Critical)
         && settings.Last is { Count: <= 500 } && settings.Last.Values.All(cells => cells is { Count: <= Observation.MaxParts }
             && cells.All(x => x?.Value is { IsValid: true } v && !(x.EvidenceAt > v.ReadAt)
                 && x.SupersededWindowsPercent is null or (>= 0 and <= 100)));

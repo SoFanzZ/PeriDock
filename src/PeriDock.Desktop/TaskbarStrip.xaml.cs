@@ -37,7 +37,11 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         Tiles.Width = tiles.Sum(t => t.Width);
         Tiles.ItemsSource = tiles;
         int remaining = devices.Count - tiles.Length;
-        Counter.Text = $"+{remaining}";
+        bool warning = TaskbarDevices.OverflowWarning(devices, tiles.Length);
+        Counter.Text = (warning ? "! " : "") + (remaining > 99 ? "99+" : $"+{remaining}");
+        Counter.SetResourceReference(ForegroundProperty, warning ? "Critical" : "Accent");
+        System.Windows.Automation.AutomationProperties.SetName(Counter,
+            $"另有 {remaining} 台设备" + (warning ? "，其中有设备电量偏低" : ""));
         Counter.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -85,7 +89,7 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         public string Glyph => DeviceRow.GlyphFor(Device.Kind);
         public string Value => $"{Device.Percent}%";
         public string AccessibleName => $"{Device.Title} {Value}，{TaskbarDetail.Status(Device)}";
-        public bool Warning => Device.Low && !Device.Charging && !Device.Full;
+        public bool Warning => Device.Warning;
         public bool Labelled => ShortName.Length != 0;
         public int Width => Compact ? TaskbarLayout.CompactWidth : TaskbarLayout.TileWidth;
         public int Height => Compact ? 24 : 32;

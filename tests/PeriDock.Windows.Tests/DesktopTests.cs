@@ -411,7 +411,18 @@ public sealed partial class DesktopTests
                 b.Visibility == Visibility.Visible);
             if (placement.Compact)
             {
-                Assert.Contains(text, t => t.Text == "+2");
+                Assert.Contains(text, t => t.Text == "! +2" && t.Foreground == strip.FindResource("Critical"));
+                detail.DisplayOverflow(devices, placement.VisibleCount, 0, ThemePalette.For(theme), false);
+                int popupHeight = TaskbarDetail.OverflowHeight(2);
+                detail.Measure(new Size(284, popupHeight));
+                detail.Arrange(new Rect(0, 0, 284, popupHeight));
+                detail.UpdateLayout();
+                var rows = Descendants<TextBlock>(detail.OverflowItems).Select(t => t.Text).ToArray();
+                Assert.True(Array.IndexOf(rows, "0%") >= 0 && Array.IndexOf(rows, "0%") < Array.IndexOf(rows, "15%"));
+                Render(detail, "hover-overflow", 284, popupHeight, 2);
+                strip.Display([devices[0], devices[1], devices[2] with { Charge = ChargeState.Charging },
+                    devices[3] with { Percent = 32, Critical = false, Low = false }], placement, ThemePalette.For(theme));
+                Assert.Equal("+2", strip.Counter.Text);
                 Assert.DoesNotContain(text, t => t.Text == "15%");
                 continue;
             }
@@ -957,7 +968,11 @@ public sealed partial class DesktopTests
                 vm.Theme = ThemePalette.For(ColorTheme.Graphite);
                 vm.Open(cards[0].Id);
                 Layout("detail-dark");
-                var dropDown = Assert.Single(Descendants<ComboBox>(root));
+                var chargeChoice = Assert.Single(Descendants<ComboBox>(root), box => box.Name == "ChargeTarget");
+                chargeChoice.SetCurrentValue(ComboBox.SelectedIndexProperty, 2);
+                Assert.True(vm.TryEdit(out var chargeEdit));
+                Assert.Equal(90, chargeEdit.ChargeTarget);
+                var dropDown = Assert.Single(Descendants<ComboBox>(root), box => box.Name == "MergeTarget");
                 dropDown.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
                 Assert.Equal(vm.Others[0].Id, vm.MergeId);
                 ((ScrollViewer)Assert.Single(Descendants<DeviceDetails>(root)).FindName("DetailsScroll")).ScrollToEnd();

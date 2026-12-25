@@ -59,6 +59,11 @@ public sealed class TaskbarLayoutTests
         Assert.Equal(1, TaskbarLayout.HitTest(strip, 144, 173));
         Assert.Null(TaskbarLayout.HitTest(strip, 144, 174));
         Assert.Null(TaskbarLayout.HitTest(strip, 144, 231));
+        Assert.Equal(1, TaskbarLayout.HoverTarget(strip, 144, 173, 4));
+        Assert.Equal(2, TaskbarLayout.HoverTarget(strip, 144, 174, 4));
+        Assert.Equal(2, TaskbarLayout.HoverTarget(strip, 144, 230, 4));
+        Assert.Null(TaskbarLayout.HoverTarget(strip, 144, 231, 4));
+        Assert.Null(TaskbarLayout.HoverTarget(strip, 144, 174, 2));
     }
 
     [Theory]

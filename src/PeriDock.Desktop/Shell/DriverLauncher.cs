@@ -21,7 +21,7 @@ internal sealed class DriverLauncher(Func<string, Task<bool>> release, Action<st
             if (!stillRunning()) return "";
             open(address);
             opened = true;
-            return card.Device.IsBluetooth ? "" : "已让出接口。关闭网页驱动后，可在设备详情中恢复监控。";
+            return card.Device.IsBluetooth ? "" : "已让出接口。关闭网页驱动后，点设备卡上的“恢复”。";
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException
             or System.IO.IOException or UnauthorizedAccessException)

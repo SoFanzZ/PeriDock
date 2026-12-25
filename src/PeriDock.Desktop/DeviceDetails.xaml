@@ -280,11 +280,21 @@
                 <TextBox Text="{Binding Critical,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="紧急阈值"/>
               </StackPanel>
             </UniformGrid>
-            <DockPanel Margin="0,10,0,0">
+            <DockPanel Margin="0,12,0,0">
+              <ComboBox x:Name="ChargeTarget" DockPanel.Dock="Right" Width="132" SelectedIndex="{Binding ChargeTargetIndex,Mode=TwoWay}"
+                        AutomationProperties.Name="充电提醒目标" ToolTip="需要设备主动报告充电状态，单独的 100% 不代表充满">
+                <ComboBoxItem Content="关闭"/>
+                <ComboBoxItem Content="达到 80%"/>
+                <ComboBoxItem Content="达到 90%"/>
+                <ComboBoxItem Content="设备报告充满"/>
+              </ComboBox>
+              <TextBlock Text="充电提醒" VerticalAlignment="Center" FontSize="13"/>
+            </DockPanel>
+            <DockPanel Margin="0,8,0,0">
               <Button DockPanel.Dock="Right" Content="稍后提醒 1 小时" Command="{Binding Do}" CommandParameter="snooze" Foreground="{DynamicResource Accent}"/>
               <CheckBox IsChecked="{Binding Muted}" Content="静音此设备" Margin="0,6"/>
             </DockPanel>
-            <TextBlock Style="{StaticResource Body}" Text="充电、充电状态未知、离线或读数过期时不提醒。电量回升到低电阈值以上 5 个百分点后重新计数。"/>
+            <TextBlock Style="{StaticResource Body}" Text="仅在充电状态明确时提醒。每轮充电到达目标提醒一次。低电提醒在电量回升至阈值以上 5 个百分点后重新计数。"/>
           </StackPanel>
         </Border>
         <Border Style="{StaticResource Box}">
@@ -306,7 +316,7 @@
               <TextBlock Text="仅在确认是同一台外设时合并，保留本页设置。" Margin="0,10,0,8" Style="{StaticResource Body}"/>
               <DockPanel>
                 <Button DockPanel.Dock="Right" Command="{Binding Do}" CommandParameter="merge" Content="合并" Style="{StaticResource Quiet}" Margin="8,0,0,0"/>
-                <ComboBox ItemsSource="{Binding Others}" SelectedValuePath="Id" SelectedValue="{Binding MergeId,Mode=TwoWay}"
+                <ComboBox x:Name="MergeTarget" ItemsSource="{Binding Others}" SelectedValuePath="Id" SelectedValue="{Binding MergeId,Mode=TwoWay}"
                     VerticalContentAlignment="Center" AutomationProperties.Name="关联其他连接">
                   <ComboBox.ItemTemplate>
                     <DataTemplate><TextBlock><Run Text="{Binding Title,Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Link,Mode=OneWay}"/></TextBlock></DataTemplate>

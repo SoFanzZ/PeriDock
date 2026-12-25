@@ -27,13 +27,24 @@ public partial class App
                     Reveal();
                     if (id != null) model.Open(id);
                     return;
+                case "restore-card":
                 case "restore-interface":
-                    var selected = model.Selected?.Id;
-                    var released = monitor.Snapshot().FirstOrDefault(x => x.Id == selected)?.Channels
-                        .FirstOrDefault(c => c.BusReleased && c.Device.Id == id);
+                    var selected = action == "restore-card" ? id : model.Selected?.Id;
+                    var releasedChannels = monitor.Snapshot().FirstOrDefault(x => x.Id == selected)?.Channels
+                        .Where(c => c.BusReleased && (action == "restore-card" || c.Device.Id == id))
+                        .DistinctBy(c => c.Device.BusId).ToArray();
+                    var released = releasedChannels is [var channel] ? channel : null;
                     if (released == null) return;
                     monitor.RestoreBus(released.Device.BusId);
                     await RefreshAsync(true, selected);
+                    if (!stopping)
+                    {
+                        var affected = monitor.Snapshot().SelectMany(x => x.Channels)
+                            .Where(c => c.Device.BusId == released.Device.BusId && !c.Paused).ToArray();
+                        model.Message(affected.Any(c => c.Error == Failure.Busy) ? "接口仍被占用，请先关闭网页驱动。" :
+                            affected.Length == 0 ? "已收回接口。单独暂停的设备保持暂停。" :
+                            affected.Length > 1 ? $"已恢复共用此接口的 {affected.Length} 条连接。" : "已收回接口，监控已恢复。");
+                    }
                     return;
                 case "settings":
                 case "update-settings":

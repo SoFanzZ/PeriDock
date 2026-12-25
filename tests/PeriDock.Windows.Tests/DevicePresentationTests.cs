@@ -62,6 +62,39 @@ public sealed class DevicePresentationTests
     }
 
     [Fact]
+    public void ReleasedBusReplacesDriverButtonWithRestoreAction()
+    {
+        var model = new PanelViewModel();
+        var original = Card();
+        var view = original.Active with { BusReleased = true, Paused = true };
+        model.Display([original with { Active = view, Channels = [view] }], Now, false);
+        var row = Assert.Single(model.Rows);
+        Assert.Equal("恢复", row.CardAction);
+        string? requested = null;
+        model.Requested += (action, _) => requested = action;
+        model.OpenDriver.Execute(row.Id);
+        Assert.Equal("restore-card", requested);
+        model.Display([original], Now, false);
+        Assert.Equal("驱动", row.CardAction);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(80, 1)]
+    [InlineData(90, 2)]
+    [InlineData(100, 3)]
+    public void ChargeChoicesRoundTrip(int target, int index)
+    {
+        var model = new PanelViewModel();
+        var original = Card() with { Options = new(ChargeTarget: target) };
+        model.Display([original], Now, false);
+        model.Open(original.Id);
+        Assert.Equal(index, model.ChargeTargetIndex);
+        Assert.True(model.TryEdit(out var saved));
+        Assert.Equal(target, saved.ChargeTarget);
+    }
+
+    [Fact]
     public void QuickRenameSurvivesReorderingAndWritesOnlyTheCurrentGroupAlias()
     {
         var vm = new PanelViewModel();

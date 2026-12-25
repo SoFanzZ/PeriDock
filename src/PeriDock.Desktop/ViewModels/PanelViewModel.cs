@@ -39,7 +39,12 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         OpenDriver = new ActionCommand(o =>
         {
             if (!Home || o is not string id || all.FirstOrDefault(r => r.Id == id) is not { } row) return;
-            if (row.HasDriver) Requested?.Invoke("driver", row.Id);
+            if (row.HasReleasedChannel)
+            {
+                if (row.ReleasedInterfaces.Take(2).Count() == 1) Requested?.Invoke("restore-card", row.Id);
+                else Open(row.Id);
+            }
+            else if (row.HasDriver) Requested?.Invoke("driver", row.Id);
             else Open(row.Id, editDriver: true);
         });
         OpenLowest = new ActionCommand(_ => { if (Home && Lowest is { } row) Open(row.Id); });
@@ -169,6 +174,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public string Critical { get; set; } = "";
     public string Order { get; set; } = "";
     public bool Muted { get; set; }
+    public int ChargeTargetIndex { get; set; }
     public bool CanMerge => Others.Count > 0;
     public string? MergeId { get; set; }
     private BatteryHistory? history;
@@ -389,6 +395,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         Critical = settings.Critical.ToString(System.Globalization.CultureInfo.CurrentCulture);
         Order = settings.Order.ToString(System.Globalization.CultureInfo.CurrentCulture);
         Muted = settings.Muted;
+        ChargeTargetIndex = settings.ChargeTarget switch { 80 => 1, 90 => 2, 100 => 3, _ => 0 };
         MergeId = null;
         Message("");
         RaiseAll();
@@ -405,6 +412,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (!int.TryParse(Low, out int low) || !int.TryParse(Critical, out int critical) ||
             !int.TryParse(Order, out int order)) return InvalidSettings();
         result = result.WithAlias(Alias) with { Low = low, Critical = critical, Order = order, Muted = Muted,
+            ChargeTarget = ChargeTargetIndex switch { 1 => 80, 2 => 90, 3 => 100, _ => 0 },
             DriverUrl = CustomDriver };
         return result.IsValid || InvalidSettings();
     }

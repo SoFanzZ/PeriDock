@@ -260,6 +260,8 @@ public sealed partial class DeviceMonitor
     }
 
     // The tray and the alert rule use one snapshot, including the same freshness boundary.
+    private readonly ChargeReminders chargeReminders = new();
+
     public DeviceSnapshot ReviewReminders(INotifications sink)
     {
         lock (sync)
@@ -277,6 +279,8 @@ public sealed partial class DeviceMonitor
             foreach (var card in snapshot.Cards)
                 if (card.IsCritical) Review(card, true);
             foreach (var card in snapshot.Cards) Review(card, false);
+            try { chargeReminders.Review(snapshot.Cards, snapshot.CapturedAt, sink); }
+            catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
             if (!changed) return snapshot;
             Save();
             return Capture();
@@ -287,6 +291,7 @@ public sealed partial class DeviceMonitor
     {
         lock (sync)
         {
+            chargeReminders.Reset();
             if (disposed || suspended) return;
             suspended = true;
             generation++;

@@ -224,7 +224,7 @@
                     </Style>
                   </Button.Style>
                   <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="DriverCaption" Text="驱动"/>
+                    <TextBlock x:Name="DriverCaption" Text="{Binding CardAction}"/>
                     <Path x:Name="DriverSymbol" Margin="4,0,0,0" Width="9" Height="9" VerticalAlignment="Center"
                         Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"
                         StrokeThickness="1.25" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"

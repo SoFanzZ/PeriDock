@@ -24,6 +24,8 @@ internal sealed class TaskbarPointer : IDisposable
     private ThemePalette? palette;
     private Window? tip;
     private TaskbarDevice? showing;
+    private int page;
+    private long nextPage;
     private int? candidate;
     private long entered;
 
@@ -40,13 +42,15 @@ internal sealed class TaskbarPointer : IDisposable
     {
         if (frame.Handle != bar.Handle || overlay != handle) Detach();
         if (layout != placement || frame.AtTop != bar.AtTop || frame.Dpi != bar.Dpi ||
-            candidate is int slot && (slot >= items.Count || devices[slot].Id != items[slot].Id))
+            candidate is int slot && (slot >= items.Count || slot >= devices.Count ||
+                (slot < layout.VisibleCount ? devices[slot].Id != items[slot].Id : items.Count != devices.Count)))
             Dismiss();
         else if (showing != null && candidate is int index && tip?.Content is TaskbarDetail detail &&
-            (showing != items[index] || palette != theme))
+            (showing != items[index] || palette != theme || index == layout.VisibleCount && !items.SequenceEqual(devices)))
         {
             showing = items[index];
-            detail.Display(showing, theme, bar.AtTop);
+            if (index == layout.VisibleCount) detail.DisplayOverflow(items, index, page, theme, bar.AtTop);
+            else detail.Display(showing, theme, bar.AtTop);
         }
         overlay = handle;
         frame = bar;
@@ -84,7 +88,7 @@ internal sealed class TaskbarPointer : IDisposable
         if (timer.Interval != interval && Environment.TickCount64 >= settlingUntil)
             timer.Interval = interval;
         Restore(); // Also handles repeated clicks while Explorer already has focus.
-        var index = TaskbarLayout.HitTest(layout, frame.Dpi, TaskbarNative.HoverOffset(frame.Handle, layout.Bounds));
+        var index = TaskbarLayout.HoverTarget(layout, frame.Dpi, TaskbarNative.HoverOffset(frame.Handle, layout.Bounds), devices.Count);
         if (index is not int slot)
         {
             if (candidate != null) Dismiss();
@@ -99,17 +103,31 @@ internal sealed class TaskbarPointer : IDisposable
             if (entered >= settlingUntil) timer.Interval = HoverInterval;
             if (!switching) return;
         }
-        else if (showing != null || Environment.TickCount64 - entered < 220) return;
+        else if (showing != null)
+        {
+            int count = devices.Count - slot;
+            if (slot != layout.VisibleCount || count <= TaskbarDetail.PageSize || Environment.TickCount64 < nextPage) return;
+            page = (page + 1) % ((count + TaskbarDetail.PageSize - 1) / TaskbarDetail.PageSize);
+        }
+        else if (Environment.TickCount64 - entered < 220) return;
         try
         {
             // Do not open a card over fullscreen content or during a monitor change.
             if (TaskbarNative.Read() is not { } live || live with { Foreground = frame.Foreground } != frame) return;
             tip ??= CreateWindow("PeriDock · 电量详情", new TaskbarDetail());
             var item = devices[slot];
-            ((TaskbarDetail)tip.Content).Display(item, palette!, frame.AtTop);
+            var detail = (TaskbarDetail)tip.Content;
+            int height = TaskbarLayout.DetailHeight;
+            if (slot == layout.VisibleCount)
+            {
+                nextPage = Environment.TickCount64 + 4000;
+                height = TaskbarDetail.OverflowHeight(devices.Count - slot);
+                detail.DisplayOverflow(devices, slot, page, palette!, frame.AtTop);
+            }
+            else detail.Display(item, palette!, frame.AtTop);
             var handle = new WindowInteropHelper(tip).EnsureHandle();
-            if (!TaskbarNative.Place(handle, TaskbarLayout.Detail(frame, layout, slot))) { Dismiss(); return; }
-            tip.Show();
+            if (!TaskbarNative.Place(handle, TaskbarLayout.Detail(frame, layout, slot, height))) { Dismiss(); return; }
+            if (!tip.IsVisible) tip.Show();
             showing = item;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException
@@ -121,6 +139,7 @@ internal sealed class TaskbarPointer : IDisposable
 
     private void Dismiss()
     {
+        page = 0;
         candidate = null;
         showing = null;
         if (tip?.IsVisible == true) tip.Hide();

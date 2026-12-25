@@ -252,8 +252,11 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool ShowOtherTool => DefaultDriver == null;
     public string? DriverUrl => card.Options.DriverUrl ?? DefaultDriver;
     public bool HasDriver => driverHost != null;
-    public string DriverGlyph => HasDriver ? "M1,8 L8,1 M2,1 H8 V7" : "M1,4.5 H8 M4.5,1 V8";
-    public string DriverHint => HasDriver ? $"用默认浏览器打开 {Title} 的网页驱动 · {driverHost}"
+    public string CardAction => HasReleasedChannel ? "恢复" : "驱动";
+    public string DriverGlyph => HasReleasedChannel ? "M1,1 V4 H4 M1,4 A3.8,3.8 0 1 1 2,7" :
+        HasDriver ? "M1,8 L8,1 M2,1 H8 V7" : "M1,4.5 H8 M4.5,1 V8";
+    public string DriverHint => HasReleasedChannel ? "关闭网页驱动后恢复监控。共用此接口的设备将一起恢复，已暂停的设备除外。" :
+        HasDriver ? $"用默认浏览器打开 {Title} 的网页驱动 · {driverHost}"
         : $"设置 {Title} 的网页驱动地址";
     public string DriverPlaceholder => DefaultDriver ?? "https://";
     public string DriverNote => DefaultDriver == null ? "填入网址后点“保存设置”，清空可移除链接。" : "可自定义网址，清空并保存可恢复内置网址。";
