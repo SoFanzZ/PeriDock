@@ -74,4 +74,11 @@ foreach ($suffix in 'setup.exe','self-contained.zip','desktop-runtime.zip') {
         } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
+if ($RequireExactSet) {
+    # Machine-readable inventory of the CI artifacts, recorded before publishing.
+    foreach ($asset in $assets | Sort-Object Name) {
+        $sha = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash
+        Write-Output "PeriDockAsset $sha $($asset.Length) $($asset.Name)"
+    }
+}
 Write-Output "Preview assets match $version. No installation performed."

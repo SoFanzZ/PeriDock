@@ -108,8 +108,36 @@ Set-Content -LiteralPath $sentinel -Value $token -NoNewline
 $system = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,ProductType
 "Installer worker $($system.Caption), build $($system.BuildNumber), product type $($system.ProductType)."
 "Setup SHA256 $expected"
+# Exercise a real update from the previous public build before the clean install below.
+# The signed-in desktop is never used for this test. The old binary must match the
+# independently recorded digest from the reviewed 0.4.0-preview.2 publication.
+$priorVersion = '0.4.0-preview.2'
+$priorSha = '527E63ABBA64BC9266C9C60E0826AFA95E5B477DCB83AEF4E040FB828F9C3A18'
+$priorName = "PeriDock-$priorVersion-win-x64-setup.exe"
+$priorSetup = Join-Path $work $priorName
+& curl.exe --fail --silent --show-error --location --retry 2 --max-time 90 --proto '=https' --proto-redir '=https' `
+    --output $priorSetup "https://github.com/SoFanzZ/PeriDock/releases/download/v$priorVersion/$priorName"
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $priorSetup).Hash -cne $priorSha -or
+    (Get-Item -LiteralPath $priorSetup).VersionInfo.ProductVersion -cne $priorVersion) {
+    throw 'The previously published installer is absent or differs from the reviewed release.'
+}
+Invoke-PeriDockProcess $priorSetup '/S'
+if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $priorVersion -or
+    (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$priorVersion+59eb9562ef41c90e6de85e4a3b82784c7c7a6694") {
+    throw 'Previous installer did not install the reviewed build.'
+}
+$settings = Join-Path $data 'settings.json'
+if (Test-Path -LiteralPath $settings) { throw 'Unexpected preexisting settings.' }
+$profile = @{schema=2;sort='Custom';devices=@{fixture=@{alias='CI fixture';low=28;critical=11;muted=$true}}}
+$profile | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settings -Encoding utf8NoBOM
+$profileHash = (Get-FileHash -LiteralPath $settings).Hash
 Invoke-PeriDockProcess $setup '/S'
 Assert-PeriDockInstalled
+if ((Get-FileHash -LiteralPath $settings).Hash -cne $profileHash -or
+    (Test-Path -LiteralPath "$dir/previous") -or (Test-Path -LiteralPath "$dir/incoming")) {
+    throw 'Update changed the profile or left a stale installation directory.'
+}
+"Cross-version update $priorVersion -> $version verified from the published installer."
 if ($null -ne (Get-PeriDockStartupValue)) { throw 'Installer enabled auto-start.' }
 & "$app/PeriDock.Probe.exe" --platform
 if ($LASTEXITCODE) { throw 'Installed probe failed.' }
@@ -132,6 +160,12 @@ try {
     } finally { $desktop.Dispose() }
 }
 'Single instance, running installer guard and graceful exit passed.'
+$saved = (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).devices.fixture
+if ($saved.alias -cne 'CI fixture' -or $saved.low -ne 28 -or $saved.critical -ne 11 -or !$saved.muted -or
+    (Get-ChildItem -LiteralPath $data -File -Filter 'settings.json.broken-*')) {
+    throw 'First launch after upgrade did not preserve the prior schema settings.'
+}
+'Schema 2 settings retained on first launch.'
 
 # Only this ephemeral worker has two temporary, known PeriDock startup paths.
 $startup = '"' + $program + '" --background'
