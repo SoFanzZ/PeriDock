@@ -94,6 +94,41 @@
       </Trigger>
     </Style.Triggers>
   </Style>
+  <Style x:Key="SectionToggle" TargetType="ToggleButton">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="Face" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
+              Height="30" CornerRadius="7" Padding="4,0,3,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="17"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
+              </Grid.ColumnDefinitions>
+              <Path x:Name="Arrow" Data="M1,1 L5,5 L1,9" Stroke="{DynamicResource Accent}" StrokeThickness="1.65"
+                  Stretch="None" HorizontalAlignment="Left" VerticalAlignment="Center" StrokeLineJoin="Round"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5"/>
+              <TextBlock Grid.Column="1" FontSize="13" FontWeight="SemiBold" Text="{Binding Name}"/>
+              <Border Grid.Column="2" CornerRadius="8" Height="17" MinWidth="21" Margin="7,0,0,0"
+                  Padding="5,0" Background="{DynamicResource AccentSoft}">
+                <TextBlock Text="{Binding Count}" FontFamily="Segoe UI" FontSize="11" TextAlignment="Center"
+                    Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
+              </Border>
+              <Border Grid.Column="3" Height="1" Background="{DynamicResource Rule}" Margin="10,0,0,0"/>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource Surface}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="Symbol" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
     <Setter Property="FontSize" Value="15"/>

@@ -61,7 +61,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid Margin="20,10,16,14">
+        <Grid Margin="20,7,16,5">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBlock Text="{Binding Heading}" FontWeight="Bold" FontSize="22"/>
@@ -86,7 +86,8 @@
             </Button.Style>
           </Button>
           <Button Grid.Column="2" Command="{Binding Do}" CommandParameter="sort" AutomationProperties.Name="{Binding SortLabel}"
-              Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" Padding="8,5" ToolTip="切换电量与自定义顺序">
+              Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" Padding="8,5"
+              ToolTip="切换电量优先与自定义顺序。按住卡片拖动可调整组内顺序。">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{StaticResource Symbol}" Text="&#xE8CB;" FontSize="13" Margin="0,0,6,0"/>
               <TextBlock Text="{Binding SortLabel}" FontSize="12"/>
@@ -95,9 +96,18 @@
           <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Summary}" Foreground="{DynamicResource Secondary}"
               Margin="0,5,0,0" FontSize="12"/>
         </Grid>
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+        <ScrollViewer x:Name="DeviceScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
             Padding="16,0,16,0" CanContentScroll="False" IsTabStop="False">
-          <ItemsControl x:Name="DeviceList" ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch">
+          <ScrollViewer.Style>
+            <Style TargetType="ScrollViewer">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding ShowPlaceholder}" Value="True">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </ScrollViewer.Style>
+          <ItemsControl x:Name="DeviceList" ItemsSource="{Binding Sections}" HorizontalContentAlignment="Stretch">
             <ItemsControl.Resources>
               <DataTemplate x:Key="RenameCard">
                 <Border DataContext="{Binding Rename}" Background="{DynamicResource Surface}" Padding="10,9"
@@ -122,9 +132,9 @@
               </DataTemplate>
               <DataTemplate x:Key="DeviceCard">
                 <Grid>
-                <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Style="{StaticResource DeviceTile}"
+                <Button x:Name="CardButton" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Style="{StaticResource DeviceTile}"
                     BorderBrush="{DynamicResource Rule}" Padding="9,9,66,9"
-                    AutomationProperties.AcceleratorKey="F2"
+                    AutomationProperties.AcceleratorKey="F2, Alt+Up, Alt+Down"
                     Command="{Binding DataContext.SelectDevice,RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding}" AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Detail}">
                   <Grid>
@@ -170,6 +180,24 @@
                     </StackPanel>
                   </Grid>
                 </Button>
+                <Path HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0"
+                    IsHitTestVisible="False" Stroke="{DynamicResource Secondary}" StrokeThickness="1.8"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M0,0 h0.1 M0,4 h0.1 M0,8 h0.1 M0,12 h0.1">
+                  <Path.Style>
+                    <Style TargetType="Path">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers>
+                        <MultiDataTrigger>
+                          <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsMouseOver,ElementName=CardButton}" Value="True"/>
+                            <Condition Binding="{Binding DataContext.Manage,RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                          </MultiDataTrigger.Conditions>
+                          <Setter Property="Visibility" Value="Visible"/>
+                        </MultiDataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Path.Style>
+                </Path>
                 <Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
                     Width="50" MinHeight="29" Padding="4,4" FontSize="11.5"
                     ToolTip="{Binding DriverHint}" AutomationProperties.Name="{Binding DriverHint}"
@@ -196,10 +224,8 @@
                 </Button>
                 </Grid>
               </DataTemplate>
-            </ItemsControl.Resources>
-            <ItemsControl.ItemContainerStyle>
-              <Style TargetType="ContentPresenter">
-                <Setter Property="Margin" Value="0,0,0,8"/>
+              <Style x:Key="CardContainer" TargetType="ContentPresenter">
+                <Setter Property="Margin" Value="0,0,0,6"/>
                 <Setter Property="ContentTemplate" Value="{StaticResource RenameCard}"/>
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding Rename}" Value="{x:Null}">
@@ -207,9 +233,25 @@
                   </DataTrigger>
                 </Style.Triggers>
               </Style>
-            </ItemsControl.ItemContainerStyle>
+            </ItemsControl.Resources>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <ToggleButton Style="{StaticResource SectionToggle}" Click="OnSectionClick"
+                      Visibility="{Binding HasHeader,Converter={StaticResource Show}}"
+                      IsChecked="{Binding Expanded,Mode=TwoWay}" AutomationProperties.Name="{Binding Header}"
+                      ToolTip="点击展开或收起。按住卡片可在同组内拖动排序，也可聚焦卡片后按 Alt + ↑ 或 ↓。"/>
+                  <TextBlock Text="{Binding EmptyText}" Visibility="{Binding ShowEmpty,Converter={StaticResource Show}}"
+                      Margin="20,1,0,7" Foreground="{DynamicResource Secondary}" FontSize="12"/>
+                  <ItemsControl x:Name="Cards" ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch"
+                      ItemContainerStyle="{StaticResource CardContainer}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+        <Border x:Name="DropIndicator" Grid.Row="1" IsHitTestVisible="False" Visibility="Collapsed"
+            VerticalAlignment="Top" HorizontalAlignment="Left" Height="3" CornerRadius="1.5" Background="{DynamicResource Accent}"/>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsTabStop="False"
             Visibility="{Binding ShowPlaceholder,Converter={StaticResource Show}}">
           <StackPanel VerticalAlignment="Center" Margin="12">

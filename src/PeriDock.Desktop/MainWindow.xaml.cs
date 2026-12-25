@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         viewModel.ThemeChanged += ApplyTheme;
         Closed += (_, _) => viewModel.ThemeChanged -= ApplyTheme;
         DataContext = model;
+        InitializeReorder();
     }
 
     private void ApplyTheme(ThemePalette theme) => colors.MergedDictionaries[0] = theme.CreateResources();
@@ -82,9 +83,32 @@ public partial class MainWindow : Window
         else box.CaretIndex = box.Text.Length;
     }
 
+    private void OnSectionClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: DeviceSection { Expanded: true, Count: > 0 } section } header) return;
+        // A header near the bottom can otherwise expand entirely below the viewport.
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!header.IsVisible || !section.Expanded || section.Rows.Count == 0 ||
+                CardContainer(section, section.Rows[0]) is not { } first) return;
+            double bottom = first.TranslatePoint(new Point(0, first.ActualHeight), DeviceScroll).Y;
+            double top = header.TranslatePoint(new Point(), DeviceScroll).Y;
+            double reveal = Math.Min(top, bottom - DeviceScroll.ViewportHeight + 4);
+            if (reveal > 0) DeviceScroll.ScrollToVerticalOffset(DeviceScroll.VerticalOffset + reveal);
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private FrameworkElement? CardContainer(DeviceSection section, DeviceRow row)
+    {
+        if (DeviceList.ItemContainerGenerator.ContainerFromItem(section) is not ContentPresenter presenter ||
+            presenter.ContentTemplate?.FindName("Cards", presenter) is not ItemsControl cards) return null;
+        return cards.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
+    }
+
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (TryHandleShortcut(Keyboard.Modifiers, e.Key, e.IsRepeat, e.OriginalSource)) e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (TryHandleShortcut(Keyboard.Modifiers, key, e.IsRepeat, e.OriginalSource)) e.Handled = true;
     }
 
     private void RestoreCardFocus(DeviceRow row)
@@ -92,10 +116,14 @@ public partial class MainWindow : Window
         if (!IsActive || viewModel.Renaming != null) return;
         Dispatcher.InvokeAsync(() =>
         {
-            if (IsActive && viewModel.Home && viewModel.Renaming == null &&
-                DeviceList.ItemContainerGenerator.ContainerFromItem(row) is UIElement tile)
+            if (!IsActive || !viewModel.Home || viewModel.Renaming != null) return;
+            foreach (var section in viewModel.Sections)
+            {
+                if (!section.Rows.Contains(row) || CardContainer(section, row) is not { } tile) continue;
                 tile.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-        }, System.Windows.Threading.DispatcherPriority.Input);
+                break;
+            }
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
     }
 
     internal bool TryHandleShortcut(ModifierKeys modifiers, Key key, bool isRepeat = false, object? source = null)
@@ -103,6 +131,10 @@ public partial class MainWindow : Window
         if (isRepeat) return false;
         switch (modifiers, key)
         {
+            case (ModifierKeys.Alt, Key.Up or Key.Down) when source is Button { DataContext: DeviceRow moving } card &&
+                card.Command == viewModel.SelectDevice && viewModel.Home && !viewModel.Manage:
+                if (viewModel.MoveWithinSection(moving, key == Key.Down)) RestoreCardFocus(moving);
+                break;
             case (ModifierKeys.None, Key.F2) when source is Button { DataContext: DeviceRow row } button &&
                 (button.Command == viewModel.SelectDevice || button.Command == viewModel.BeginRename):
                 viewModel.BeginRename.Execute(row.Id);

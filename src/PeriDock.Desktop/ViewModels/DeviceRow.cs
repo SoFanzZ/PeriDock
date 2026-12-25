@@ -159,6 +159,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     private Cell? Current => minimum?.Value;
 
     public string Status => !card.Options.Paused && card.Active.BusReleased ? "已让出接口" : Paused ? "已暂停" :
+        card.Active.Error == Failure.Unsupported ? FailureText(Failure.Unsupported) :
         card.Active.State == LinkState.Offline ? "未连接" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
         !Online ? "状态未知" : Current?.Charge == ChargeState.Charging ? "充电中" :

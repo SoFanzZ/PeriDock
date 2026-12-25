@@ -81,6 +81,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 taskbar.SetTransparent(model.TransparentTaskbar);
                 model.TaskbarStyleChanged += ApplyTaskbarStyle;
                 model.TaskbarColorChanged += ApplyTaskbarColor;
+                model.PanelOrderChanged += ApplyPanelOrder;
             }
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
@@ -124,6 +125,17 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             if (!smoke) MessageBox.Show("启动失败。请检查系统组件和本地配置权限。", "PeriDock");
             Shutdown(1);
         }
+    }
+
+    private void ApplyPanelOrder(PanelGroup group, IReadOnlyList<string> ids)
+    {
+        if (stopping) return;
+        if (!monitor.TrySetPanelOrder(group, ids))
+        {
+            model.Message("设备列表已变化，请在同一分组内重新排序。");
+            return;
+        }
+        if (writer == null) model.Message("设置文件只读，排序仅在本次运行有效。");
     }
 
     private void ApplyTaskbarColor(string id, int? color)
@@ -307,6 +319,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         {
             model.TaskbarStyleChanged -= ApplyTaskbarStyle;
             model.TaskbarColorChanged -= ApplyTaskbarColor;
+            model.PanelOrderChanged -= ApplyPanelOrder;
             taskbar.Dispose();
         }
         tray?.Dispose();

@@ -31,6 +31,7 @@ public sealed record Preferences
     public bool CheckUpdatesOnStartup { get; init; } = true;
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
+    public Dictionary<string, PanelPositions> PanelPositions { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];
     public HashSet<string> PreviouslySeparate { get; init; } = [];
     public Dictionary<string, string> Bindings { get; init; } = [];
@@ -43,7 +44,8 @@ public sealed record Preferences
 
     public Preferences Copy() => this with
     {
-        Devices = new(Devices), Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
+        Devices = new(Devices), PanelPositions = new(PanelPositions),
+        Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
         Bindings = new(Bindings), OfflineLevels = new(OfflineLevels),
         Alerts = new(Alerts), Last = new(Last)
     };
@@ -58,6 +60,11 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
     public bool Online => !Paused && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
     public int? Percent => Online ? Active.Percent : null;
     public bool Paused => Options.Paused || Active.Paused;
+    public bool UnnamedUsb => Device.Link == LinkKind.Usb && Device.Kind == DeviceKind.Other && Options.Alias == null;
+    public PanelGroup PanelGroup => Options.Hidden || Active.Error == Failure.Unsupported || UnnamedUsb
+        ? PanelGroup.Hidden : Online ? PanelGroup.Connected : PanelGroup.Disconnected;
+    internal PanelPositions? Positions { get; init; }
+    public int? PanelRank => Positions?.For(PanelGroup);
     // The notification icon and the taskbar must use the same fresh cell for both charge and level.
     public Cell? ConfirmedBattery => !Online || Active.BusReleased || Active.Error != Failure.None ? null :
         Active.Current.Where(c => c.EvidenceAt.HasValue && c.Value is { Percent: not null, IsValid: true })
@@ -92,6 +99,7 @@ public static class DeviceLayout
             return new DeviceCard(group.Key, string.IsNullOrWhiteSpace(options.Alias) ? active.Device.Label ?? active.Device.Name : options.Alias,
                 options, active, ordered, settings.Pinned == group.Key)
             {
+                Positions = settings.PanelPositions.GetValueOrDefault(group.Key),
                 UndiscoveredChannels = saved is null ? 0 : Math.Max(0,
                     saved.GetValueOrDefault(group.Key) - ordered.Count(c => settings.Groups.ContainsKey(c.Device.Id)))
             };

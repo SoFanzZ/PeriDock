@@ -177,6 +177,14 @@ Explorer 获得前台时可能盖住置顶窗口。仅在挂件显示期间，`T
 
 任务栏和悬停详情分别根据实际背景选择图标与电量条画笔。正常模式下，原色与背景对比度达到 3∶1 时直接使用，否则逐步调亮或调暗。高对比度模式保留自动前景色。原始 RGB 不被校正结果覆盖。百分比仍按告警状态着色，条形长度来自同一个有效读数。普通及紧凑布局沿用原有尺寸、悬停区域和折叠规则。
 
+## ADR 026 · 主面板分组与排序
+
+`DeviceCard.PanelGroup` 由可信连接状态、隐藏选项和未适配标识计算。用户隐藏、活动通道报告 `Failure.Unsupported` 或旧版默认收起的无别名普通 USB 设备优先归入隐藏组。其他设备按 `Online` 分为已连接和未连接。分组不会修改设备选项，不改变设备轮询、提醒、历史或托盘选择。
+
+`DeviceSection` 保留当前会话内的展开状态，标题计数取全组，收起时不生成卡片。主面板摘要与最低电量排除隐藏组。管理页复用同一套卡片和编辑逻辑，仍列出全部设备。鼠标超过系统拖动阈值后才从卡片接管输入，只在来源组内计算插入点。滚动计时器只在拖到视口边缘时启用，放开、失去捕获、窗口收起或取消后停止。键盘移动使用相同的排序入口。
+
+拖动期间保留当前布局。来源组成员变化时作废，提交前在监控锁内再次校验完整的设备 ID 集合，拒绝重复、缺失或跨组的请求。`PanelPositions` 按设备 ID 分别保存三个可选位置。重排时保留暂离设备的位置，当前成员依次填入其余位置。最多保存 500 台。自定义顺序优先采用组内位置，没有位置的设备按原始默认顺序跟在后面。切换回电量优先时忽略位置但不清除。`DeviceSettings.Order` 保留原有数值，不受主页拖动影响。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

@@ -236,7 +236,7 @@
                     AutomationProperties.Name="设备别名" ToolTip="仅在 PeriDock 中显示，留空恢复默认名称"/>
               </StackPanel>
               <StackPanel Grid.Column="1">
-                <TextBlock Style="{StaticResource Body}" Text="顺序"/>
+                <TextBlock Style="{StaticResource Body}" Text="默认顺序" ToolTip="影响任务栏和未拖动排序的分组。数字越小越靠前。"/>
                 <TextBox Text="{Binding Order,UpdateSourceTrigger=PropertyChanged}" MaxLength="4" Margin="0,4,0,0" AutomationProperties.Name="显示顺序"/>
               </StackPanel>
             </Grid>

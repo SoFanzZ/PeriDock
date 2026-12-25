@@ -595,6 +595,7 @@ public sealed partial class DesktopTests
                 Layout("home");
                 Layout("home-150", 1.5);
                 Layout("home-200", 2);
+                CheckPanelSections(window, vm, cards, Layout);
                 var keyboard = cards.Single(c => c.Device.Kind == DeviceKind.Keyboard);
                 var sample = new RecordedCell(new(Cell.Main, 100, null, Origin.Gatt, Now, Now), Now);
                 var active = keyboard.Active with

@@ -55,7 +55,7 @@
               </CheckBox.Template>
             </CheckBox>
             <CheckBox Content="使用自定义设备顺序" IsChecked="{Binding CustomOrder,Mode=OneWay}"
-                ToolTip="在设备详情中设置顺序，数字越小越靠前。" Command="{Binding Do}" CommandParameter="sort"/>
+                ToolTip="在“我的外设”中同组拖动卡片。未拖动时按设备详情中的顺序排列。" Command="{Binding Do}" CommandParameter="sort"/>
             <DockPanel Margin="0,4,0,3">
               <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="9,4" x:Name="TaskbarPicker"
                   AutomationProperties.Name="选择任务栏设备" Click="OnTaskbarPicker">

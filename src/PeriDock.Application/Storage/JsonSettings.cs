@@ -110,6 +110,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                     }
                     value = value with { Schema = Preferences.CurrentSchema };
                 }
+                if (!ValidPositions(value.PanelPositions)) value = value with { PanelPositions = [] };
                 // Discard only the invalid link, retaining aliases, history and other devices.
                 if (value.Devices is { Count: <= 500 })
                     foreach (var (id, device) in value.Devices)
@@ -165,9 +166,13 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         return new(new(), LoadStatus.ReadOnly);
     }
 
+    private static bool ValidPositions(Dictionary<string, PanelPositions>? positions) =>
+        positions is { Count: <= PanelPositions.Limit } &&
+        positions.All(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Value is { IsValid: true });
+
     private static bool Validate(Preferences settings) =>
         settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort) && Enum.IsDefined(settings.Theme)
-        && BatteryHistory.SupportsRetention(settings.HistoryDays)
+        && BatteryHistory.SupportsRetention(settings.HistoryDays) && ValidPositions(settings.PanelPositions)
         && settings.Devices is { Count: <= 500 } && settings.Devices.Values.All(x => x is { IsValid: true })
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
         && settings.PreviouslySeparate is { Count: <= 500 }

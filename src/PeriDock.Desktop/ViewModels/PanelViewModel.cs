@@ -14,7 +14,7 @@ public sealed class ActionCommand(Action<object?> execute) : ICommand
     public void Execute(object? parameter) => execute(parameter);
 }
 
-public sealed class PanelViewModel : INotifyPropertyChanged
+public sealed partial class PanelViewModel : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<string, string?>? Requested;
@@ -31,14 +31,14 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
         BeginRename = new ActionCommand(o =>
         {
-            if (!Home || o is not string id || Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
+            if (!Home || reordering != null || o is not string id || all.FirstOrDefault(r => r.Id == id) is not { } row) return;
             CancelRename();
             renaming = row;
             row.Rename = new DeviceRename(row, () => Requested?.Invoke("rename", id), () => CancelRename());
         });
         OpenDriver = new ActionCommand(o =>
         {
-            if (!Home || o is not string id || Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
+            if (!Home || o is not string id || all.FirstOrDefault(r => r.Id == id) is not { } row) return;
             if (row.HasDriver) Requested?.Invoke("driver", row.Id);
             else Open(row.Id, editDriver: true);
         });
@@ -88,8 +88,8 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool SettingsOpen { get; private set; }
     internal bool FocusUpdates { get; private set; }
     public bool Manage { get; private set; }
-    public bool ShowPlaceholder => Rows.Count == 0;
-    public bool Empty => ShowPlaceholder && (!Busy || MonitoringPaused);
+    public bool ShowPlaceholder => all.Count == 0;
+    public bool Empty => Rows.Count == 0 && (!Busy || MonitoringPaused);
     public bool Busy { get; private set; } = true;
     public bool CanRefresh => !Busy && !MonitoringPaused;
     private bool HasHiddenRows => !Manage && Rows.Count == 0 && all.Any(row => row.Hidden);
@@ -319,12 +319,12 @@ public sealed class PanelViewModel : INotifyPropertyChanged
 
     private void UpdateRows()
     {
-        static bool OnPanel(DeviceRow r) => !r.Hidden &&
-            (r.Card.Device.Link != LinkKind.Usb || r.Card.Device.Kind != DeviceKind.Other || r.Card.Options.Alias is not null);
+        static bool OnPanel(DeviceRow r) => r.Card.PanelGroup != PanelGroup.Hidden;
         IReadOnlyList<DeviceRow> visible = Manage ? all : all.Where(OnPanel).ToArray();
         if (SettingsOpen)
         {
-            var choices = all.Where(r => r.ShowOnTaskbar || OnPanel(r)).OrderBy(r => r.Card.Options.Order)
+            var choices = all.Where(r => r.ShowOnTaskbar || !r.Hidden && !r.Card.UnnamedUsb)
+                .OrderBy(r => r.Card.Options.Order)
                 .ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
             if (!TaskbarChoices.SequenceEqual(choices))
             {
@@ -333,7 +333,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
             }
             Raise(nameof(TaskbarLabel)); Raise(nameof(TaskbarHint));
         }
-        if (renaming != null && !visible.Contains(renaming)) EndRename();
+        if (renaming != null && !all.Contains(renaming)) EndRename();
         // Keep the existing input control (including IME composition) during battery-driven reorders.
         if (!Rows.SequenceEqual(visible) &&
             (renaming == null || Rows.Count != visible.Count || !Rows.ToHashSet().SetEquals(visible)))
@@ -341,6 +341,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
             Rows = visible;
             Raise(nameof(Rows));
         }
+        UpdateSections();
         // This shortcut follows the visible list, even when the user has pinned a different tray device.
         lowest = null;
         int connected = 0, low = 0;
@@ -352,7 +353,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
             if (!MonitoringPaused && (lowest == null || level < lowest.Percent)) lowest = row;
             if (row.IsLow) low++;
         }
-        summary = Manage ? $"共 {Rows.Count} 台  ·  含隐藏及未适配的 USB 设备" :
+        summary = Manage ? $"共 {Rows.Count} 台  ·  含隐藏及暂未适配的设备" :
             $"{Rows.Count} 台设备  ·  {connected} 台已连接" + (low > 0 ? $"  ·  {low} 台低电量" : "");
         Raise(nameof(Summary)); Raise(nameof(Empty)); Raise(nameof(ShowPlaceholder));
         RefreshListActions();
