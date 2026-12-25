@@ -6,6 +6,7 @@
     <RootNamespace>PeriDock.Desktop</RootNamespace>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWindowsThreadPool>true</UseWindowsThreadPool>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>PeriDock.ico</ApplicationIcon>
   </PropertyGroup>

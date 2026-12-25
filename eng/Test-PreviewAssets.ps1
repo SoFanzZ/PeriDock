@@ -74,6 +74,11 @@ foreach ($suffix in 'setup.exe','self-contained.zip','desktop-runtime.zip') {
         foreach ($docName in 'compatibility','known-issues','validation','references','acceptance','distribution','v1-progress') {
             if (!$zip.GetEntry("PeriDock/$docName.md")) { throw "Missing $docName.md in $name" }
         }
+        $config = [IO.StreamReader]::new($zip.GetEntry('PeriDock/PeriDock.runtimeconfig.json').Open())
+        try { $options = ($config.ReadToEnd() | ConvertFrom-Json -AsHashtable).runtimeOptions.configProperties }
+        finally { $config.Dispose() }
+        if ($options['System.Threading.ThreadPool.UseWindowsThreadPool'] -isnot [bool] -or
+            !$options['System.Threading.ThreadPool.UseWindowsThreadPool']) { throw 'Missing desktop worker pool configuration.' }
         $reader = [IO.StreamReader]::new($zip.GetEntry('PeriDock/guide.html').Open())
         try {
             if ($reader.ReadToEnd() -cne $guide) { throw "Different manual in $name" }

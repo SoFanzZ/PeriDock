@@ -7,8 +7,17 @@ $root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
 $pages = Get-ChildItem -File -Path "$root/*.md","$root/docs/*.md","$root/assets/README.md","$root/.github/*.md"
 $references = @{}
 $count = 0
+$snippets = 0
 foreach ($page in $pages) {
     $html = (ConvertFrom-Markdown -LiteralPath $page.FullName).Html
+    # Parse the rendered code users can copy. Never execute examples from a pull request.
+    foreach ($block in [regex]::Matches($html, '(?is)<code class="language-powershell">(.+?)</code>')) {
+        $source = [Net.WebUtility]::HtmlDecode($block.Groups[1].Value)
+        $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$errors)
+        if ($errors.Count) { throw "PowerShell syntax in $($page.Name) -> $($errors[0].Message)" }
+        $snippets++
+    }
     $links = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($match in [regex]::Matches($html, '(?:href|src)="([^"]+)"')) {
         $url = [Net.WebUtility]::HtmlDecode($match.Groups[1].Value)
@@ -60,4 +69,5 @@ if ($downloads.Count) {
         throw 'Expected the three matching Windows packages and checksums.'
     }
 }
-Write-Output "Verified $count local references across $($pages.Count) files and $($downloads.Count) matching release links."
+if (!$snippets) { throw 'No PowerShell examples found.' }
+Write-Output "Verified $count local references across $($pages.Count) files, $snippets PowerShell snippets and $($downloads.Count) matching release links."

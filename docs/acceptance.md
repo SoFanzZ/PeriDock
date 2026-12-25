@@ -2,14 +2,12 @@
 
 每个候选版本单独留档。两台机器使用同一份 self-contained ZIP，核对 SHA-256，记录完整构建号、处理器逻辑数量、适配器与驱动、供电方式、应用版本和固件。表中的“待测”包括只有非同包、合成测试或部分前置证据的情况。当前进展见[验证台账](validation.md)。
 
-1.0.0-preview.1 的自动化、短时测量与远端结果单列在[本轮开发记录](v1-progress.md)。以下分项含既有开发版记录，未列出 1.0 同包证据的项目仍需复测。旧版的校验值只适用于旧包。
-
-[v0.4.0-preview.2](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2) 已作为未签名预发布版提供。请按[分发记录](distribution.md)核对同包。服务器的静默安装和 ARM64 宿主的 x64 检查不计入以下两列。
+目标为 `1.0.0-preview.1` 的自包含 ZIP。请从[发布页](https://github.com/SoFanzZ/PeriDock/releases)获取对应版本，核对[分发记录](distribution.md)。本轮自动化、短时测量与远端结果单列在[研发记录](v1-progress.md)。表内保留此前的实机观察。凡未明确标为 1.0 同包的结果，均需对当前包重新验证。Windows Server 安装和 ARM64 宿主的 x64 检查单独记录。
 
 | 编号 | 用普通账户执行并留证 | Windows 10 22H2 x64 | Windows 11 25H2 x64 |
 | --- | --- | --- | --- |
 | A1 | 干净环境解压同包，无 SDK、无手动补依赖。启动、退出及二次启动，无 UAC 提权 | 开发机双包启动及退出通过，测量进程未提升。干净环境待测 | 待测 |
-| A2 | 左击托盘、右键菜单、关闭收起、双启动单实例、100/150/200% 缩放及负坐标屏幕 | preview.1 已通过后台双启动、信号打开与面板收起。托盘点击、缩放与多屏待测 | 待测 |
+| A2 | 左击托盘、右键菜单、关闭收起、双启动单实例、100/150/200% 缩放及负坐标屏幕 | 旧开发版已通过后台双启动、信号打开与面板收起。托盘点击、缩放与多屏待测 | 待测 |
 | A3 | 关闭厂商工具与网页，蓝牙和接收器同屏各取得两次独立新读数，分别断开时另一台仍可刷新 | 接收器 95%、80%、75%。同一进程曾同时保有 80% 和 FreeClip 2 系统报告 100%。待第二个蓝牙电量点、关闭工具及同屏对照 | 待测 |
 | A4 | 按设备确认类型、别名、排序、固定、隐藏、暂停、恢复、静音、合并与撤销。重启且只接一条连接时也可拆分，另一条回归时配置仍在 | 待测 | 待测 |
 | A5 | 系统允许通知时实测低电及紧急。全屏、锁屏、静音或禁用通知时不打扰，恢复时复核状态。多台同时低电时先发紧急项，其他项重新核对。点击通知回到对应设备 | 待测 | 待测 |
@@ -23,7 +21,7 @@
 | P2-2 | 运行中拒绝覆盖，退出后同版重装并升级，偏好、历史、登录启动不变。拒绝覆盖为低版本 | 待测 | 待测 |
 | P2-3 | 隔离环境模拟目录冲突、空间不足、文件占用和登记失败，核对旧版、回退提示与用户资料 | 待测 | 待测 |
 | P2-4 | 从应用列表卸载，检查开始菜单和自启，保留个人资料、便携版登录项和非安装文件，核对重装 | 待测 | 待测 |
-| P2-5 | 键盘导航、读取最低设备、恢复隐藏设备、确认和取消历史清理、关闭提示、屏幕阅读和高分屏 | preview.1 已实测设置和管理页导航。快捷键与历史取消有 WPF 回归，完整交互待测 | 待测 |
+| P2-5 | 键盘导航、读取最低设备、恢复隐藏设备、确认和取消历史清理、关闭提示、屏幕阅读和高分屏 | 旧开发版已实测设置和管理页导航。快捷键与历史取消有 WPF 回归，完整交互待测 | 待测 |
 | V1-1 | 左耳、右耳和充电盒对照厂商读数。分别取下、入盒与断开，核对低电量、充电、历史及选择保持。只有总量的耳机保持单项 | 待测 | 待测 |
 | V1-2 | 实物跨越 80%、90%、明确充满状态。首次高电、抖动和短时重连不重复提醒。检查折叠区低电和单台恢复接口 | 待测 | 待测 |
 | V1-3 | 主副屏切换、拖动、自动隐藏、全屏、拔屏与 Explorer 重启。检查不遮挡和恢复，确保任务栏顺序独立 | 待测 | 待测 |
@@ -33,12 +31,14 @@
 
 仓库中的 [Test-WindowsPackage.ps1](https://github.com/SoFanzZ/PeriDock/blob/main/eng/Test-WindowsPackage.ps1) 使用 PowerShell 7。默认只读核对 ZIP 的 SHA-256、x64 程序头、asInvoker 清单、运行时及声明文件。指定 Directory 会核对解压后逐文件哈希、项目程序集版本与额外文件。只有额外传入 LaunchSmoke 才会隐藏创建托盘、运行一轮发现和白名单读取，再请求正常退出。运行前应从可信渠道取得校验值，完全退出已有 PeriDock。若要保留原始记录，可将返回对象用 ConvertTo-Json 保存到解压目录外。
 
-以下命令从仓库根目录执行。把发布页下载的原始 ZIP 放入 `artifacts/releases/v0.4.0-preview.2`，在两台机器上分别解压到新的空目录，不要复制测量文件。同一份源码重新打包也可能产生不同的文件，请勿混用。
+以下命令从仓库根目录执行。把发布页下载的原始 ZIP 放入 `artifacts/releases/v1.0.0-preview.1`，在两台机器上分别解压到新的空目录，不要复制测量文件。同一份源码重新打包也可能产生不同的文件，请勿混用。请在 GitHub 发布页的文件校验一节找到 self-contained.zip 对应的 64 位散列，输入时不要包含文件名。
 
 ```powershell
-$zip = '.\artifacts\releases\v0.4.0-preview.2\PeriDock-0.4.0-preview.2-win-x64-self-contained.zip'
+$zip = '.\artifacts\releases\v1.0.0-preview.1\PeriDock-1.0.0-preview.1-win-x64-self-contained.zip'
 $folder = '.\artifacts\candidate-x64\PeriDock'
-$sha = 'B1F995E71681234985554AD120F1B1ED3F949D7CC8094F8602D05356B6ADD70E'
+$sha = (Read-Host 'self-contained.zip SHA-256').Trim()
+if ($sha -cnotmatch '^[0-9A-Fa-f]{64}$') { throw 'Expected 64 hex digits.' }
+if (Test-Path -LiteralPath (Split-Path -Parent $folder)) { throw 'Use an empty destination.' }
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha
 Expand-Archive -LiteralPath $zip -DestinationPath (Split-Path -Parent $folder)
 .\eng\Test-WindowsPackage.ps1 -Package $zip -ExpectedSha256 $sha -Directory $folder

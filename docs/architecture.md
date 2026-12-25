@@ -235,6 +235,12 @@ Explorer 获得前台时可能盖住置顶窗口。仅在挂件显示期间，`T
 
 设置校验沿用应用层的合法性规则，向 WPF 报告当前未通过的字段。输入框、顶部说明和辅助技术共享同一条提示。用户编辑相关字段、关闭提示或离开页面时撤销旧提示。与失败无关的输入不改变它。
 
+## ADR 035 · 常驻进程使用 Windows 线程池
+
+桌面项目单独启用 [UseWindowsThreadPool](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/threading)。本机短时对照显示托盘空闲 CPU 时间更低，句柄波动较小，私有内存中位数增加约 5.5 MiB。对长期驻留程序优先降低空闲工作量并跟踪句柄趋势。探测工具、测试宿主和机器全局的运行时设置不变。发布检查从两种 ZIP 内读取实际的桌面 runtimeconfig。
+
+不使用 Windows 线程池不支持的线程数配置和旧式 ThreadPool.BindHandle。对异步 HID 使用相同的 FileStream 接口做临时文件回归，分别测试读取、取消和释放。Windows 监听器、单实例信号与两种线程池回放分别验证。仍需多台真实设备与长时间运行对照。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。
