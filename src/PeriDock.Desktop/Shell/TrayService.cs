@@ -74,7 +74,7 @@ internal sealed class TrayService : IDisposable
 
     private void ShowAlert(Alert alert)
     {
-        string part = alert.Part == Core.Cell.Main ? "" : " · " + DeviceRow.PartName(alert.Part, alert.Position, alert.Kind);
+        string part = alert.Part == Core.Cell.Main && alert.Position is Core.BatteryPosition.Unspecified or Core.BatteryPosition.Main ? "" : " · " + DeviceRow.PartName(alert.Part, alert.Position, alert.Kind);
         if (alert.Severity is AlertSeverity.Full or AlertSeverity.Target)
         {
             notify.ShowBalloonTip(8000, alert.Severity == AlertSeverity.Full ? "设备已充满" : "已达到充电目标",

@@ -22,6 +22,21 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void ChargingCaseAndPauseUseDowngradeProtection()
+    {
+        var clock = new Clock();
+        var store = new JsonSettings(path);
+        var cell = clock.Cell(71) with { Position = Core.BatteryPosition.Case };
+        var settings = new Preferences { Last = { ["test"] = [new(cell, clock.GetUtcNow())] } };
+        store.Save(settings);
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(store.FilePath));
+        Assert.Equal(4, doc.RootElement.GetProperty("schema").GetInt32());
+        Assert.Equal(Core.BatteryPosition.Case, store.Load().Value.Last["test"][0].Value.Position);
+        store.Save(new() { HistoryEnabled = true, HistoryPaused = true });
+        Assert.True(store.Load().Value.HistoryPaused);
+    }
+
+    [Fact]
     public async Task TaskbarColorsRoundTripByDeviceAndResetIndependently()
     {
         var store = new JsonSettings(path);

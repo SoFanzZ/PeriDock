@@ -151,12 +151,12 @@ public sealed partial class DeviceMonitor
         finally { lock (sync) active.ReadingDetails = false; }
     }
 
-    public void SetHistory(bool enabled, int days = BatteryHistory.DefaultDays)
+    public void SetHistory(bool enabled, int days = BatteryHistory.DefaultDays, bool paused = false)
     {
         if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         lock (sync)
         {
-            preferences = preferences with { HistoryEnabled = enabled, HistoryDays = days };
+            preferences = preferences with { HistoryEnabled = enabled, HistoryDays = days, HistoryPaused = enabled && paused };
             Save();
         }
         Changed?.Invoke();

@@ -93,7 +93,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                 var (version, aliases) = ReadHeader(doc.RootElement);
                 if (version > Preferences.CurrentSchema) return ReadOnly();
                 var value = JsonSerializer.Deserialize<Preferences>(data, Format) ?? throw new JsonException();
-                if (version == 2) value = value with { Schema = Preferences.CurrentSchema };
+                if (version is 2 or 3) value = value with { Schema = Preferences.CurrentSchema };
                 // Respect the automatic-check opt-out from preview.6 when upgrading.
                 if (doc.RootElement.TryGetProperty("checkUpdatesOnSettings", out var legacy) &&
                     legacy.ValueKind == JsonValueKind.False && !doc.RootElement.TryGetProperty("checkUpdatesOnStartup", out _))
@@ -189,9 +189,11 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     {
         if (readOnly) throw new UnauthorizedAccessException();
         if (!Validate(value)) throw new InvalidDataException();
-        // Older builds quarantine v2 documents containing a 30-day period as corrupt. Mark
-        // only that incompatible option as v3, which those builds open in read-only mode.
-        var persisted = value.HistoryDays == 30 ? value : value with { Schema = 2 };
+        // Keep the earliest safe schema. Older readers must not quarantine a new
+        // component enum or silently resume recording when history was paused.
+        bool needsV4 = value.HistoryPaused || value.Last.Values.Any(list =>
+            list.Any(c => c.Value.Position == BatteryPosition.Case));
+        var persisted = needsV4 ? value : value with { Schema = value.HistoryDays == 30 ? 3 : 2 };
         AtomicJson.Write(FilePath, BackupPath, persisted, Format, MaxBytes);
     }
 }

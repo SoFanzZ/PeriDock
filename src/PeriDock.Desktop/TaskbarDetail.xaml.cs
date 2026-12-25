@@ -27,6 +27,8 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         DeviceTitle.Text = item.Title;
         DeviceIcon.Data = Geometry.Parse(DeviceRow.GlyphFor(item.Kind));
         Connection.Text = $"{DeviceRow.LinkName(item.Link)}  ·  {Status(item)}";
+        PartItems.Visibility = item.Parts == null ? Visibility.Collapsed : Visibility.Visible;
+        PartItems.ItemsSource = BatteryTile.Create(item.Parts);
         Percentage.Text = $"{item.Percent}%";
         var accent = (SolidColorBrush)Resources["Accent"];
         var surface = (SolidColorBrush)Resources["Surface"];
@@ -41,6 +43,7 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         SetArrow(top);
     }
 
+    internal static int HeightFor(TaskbarDevice item) => TaskbarLayout.DetailHeight + (item.Parts == null ? 0 : 79);
     internal const int PageSize = 6;
     internal static int OverflowHeight(int count) => 69 + Math.Min(count, PageSize) * 29;
 

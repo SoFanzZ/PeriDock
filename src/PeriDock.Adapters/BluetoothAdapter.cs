@@ -30,7 +30,11 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
         if (endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online, SystemPercent: not null } && service != null)
         {
             var direct = await service.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
-            if (direct.Error != Failure.Unsupported) return direct;
+            // Windows may expose the aggregate without permission to access individual
+            // headset services. Never mask disconnects or malformed direct readings.
+            if (direct.Error != Failure.Unsupported &&
+                !(endpoint.Kind == DeviceKind.Headset && direct.Error == Failure.AccessDenied &&
+                    direct.State != LinkState.Offline)) return direct;
         }
         return await ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
     }

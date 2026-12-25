@@ -12,7 +12,7 @@
     <StackPanel x:Name="OverflowItems" Margin="24,20" Visibility="Collapsed"/>
     <Grid x:Name="SingleItem" Margin="24,22">
       <Grid.RowDefinitions>
-        <RowDefinition Height="22"/><RowDefinition Height="20"/><RowDefinition Height="*"/>
+        <RowDefinition Height="22"/><RowDefinition Height="20"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="49"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <Border x:Name="IconSurface" Width="38" Height="38" CornerRadius="11" Background="{DynamicResource AccentSoft}"
@@ -34,6 +34,8 @@
           <Border x:Name="Fill" CornerRadius="3" RenderTransformOrigin="0,0.5"/>
         </Grid>
       </DockPanel>
+      <ItemsControl Grid.Row="3" Grid.ColumnSpan="2" x:Name="PartItems" Style="{StaticResource HeadsetParts}"
+          Visibility="Collapsed" Margin="-5,9,-5,0" Height="70"/>
     </Grid>
     <Path x:Name="Arrow" Fill="{DynamicResource Surface}" Stroke="{DynamicResource Rule}" StrokeThickness="1"
           HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,1"

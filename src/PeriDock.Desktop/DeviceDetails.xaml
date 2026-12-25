@@ -34,6 +34,9 @@
     </DockPanel>
     <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0" Margin="0,0,0,5">
       <StackPanel>
+        <Border Style="{StaticResource Box}" Visibility="{Binding Selected.HasParts,Converter={StaticResource Show}}">
+          <ItemsControl Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Selected.Parts}"/>
+        </Border>
         <Border Style="{StaticResource Box}" Visibility="{Binding ShowHistoryOffer,Converter={StaticResource Show}}">
           <StackPanel>
             <DockPanel>
@@ -154,6 +157,14 @@
               </StackPanel>
             </StackPanel>
             <TextBlock Text="{Binding Chart.Caption}" Style="{StaticResource Body}" Margin="0,10,0,0" Foreground="{DynamicResource Ink}"/>
+            <TextBlock Text="{Binding Chart.Statistics}" Style="{StaticResource Body}" Margin="0,3,0,0"
+                Visibility="{Binding Chart.HasSamples,Converter={StaticResource Show}}"/>
+            <WrapPanel Margin="0,7,0,3">
+              <Button Style="{StaticResource Quiet}" Content="导出 CSV" Command="{Binding Do}" CommandParameter="history-csv"
+                  IsEnabled="{Binding Chart.HasSamples}" ToolTip="仅导出当前连接、部件及所选时段，不含设备名称或编号"/>
+              <Button Content="清除本设备历史" Command="{Binding Do}" CommandParameter="history-clear"
+                  ToolTip="包括已关联连接和所有电池部件" Margin="4,0,0,0"/>
+            </WrapPanel>
             <TextBlock Text="{Binding HistoryRangeHint}" Margin="0,2,0,0">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource Body}">
@@ -188,7 +199,7 @@
               <TextBlock Text="{Binding Selected.Source,StringFormat='   ·   {0}'}" Style="{StaticResource Body}"
                   Visibility="{Binding Selected.HasReading,Converter={StaticResource Show}}"/>
             </WrapPanel>
-            <WrapPanel Margin="0,2,0,2" Visibility="{Binding Selected.HasReading,Converter={StaticResource Show}}">
+            <WrapPanel Margin="0,2,0,2" Visibility="{Binding Selected.SingleReading,Converter={StaticResource Show}}">
               <TextBlock Text="{Binding Selected.Charge}" Style="{StaticResource Body}"/>
               <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
               <TextBlock Text="{Binding Selected.Power}" Style="{StaticResource Body}"/>

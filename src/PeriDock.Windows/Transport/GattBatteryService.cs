@@ -54,7 +54,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                         using var reader = DataReader.FromBuffer(detail.Value);
                         byte[] bytes = new byte[detail.Value.Length];
                         reader.ReadBytes(bytes);
-                        if (BatteryServiceCodec.WithStatus(cell, bytes) is not { } combined)
+                        if (BatteryServiceCodec.WithStatus(cell, bytes, session.Descriptions.GetValueOrDefault(part)) is not { } combined)
                         {
                             failure = Failure.InvalidReport;
                             continue;
@@ -120,7 +120,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             throw new DeviceException(Failure.Disconnected);
         var device = await BluetoothLEDevice.FromIdAsync(discovery.ResolveBluetooth(endpoint.Id))
             .AsTask(ct).ConfigureAwait(false) ?? throw new DeviceException(Failure.Unavailable);
-        var session = new Session(device, time);
+        var session = new Session(device, time) { Headset = endpoint.Kind == DeviceKind.Headset };
         try
         {
             session.EnsureConnected();
@@ -149,9 +149,15 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             if (session.Characteristics.Count > Observation.MaxParts ||
                 session.Characteristics.Values.Distinct(StringComparer.Ordinal).Count() != session.Characteristics.Count)
                 throw new DeviceException(Failure.InvalidReport);
-            if (session.Characteristics.Count > 1)
-                session.Positions = BatteryServiceCodec.Positions(session.Characteristics.Select(
-                    entry => (entry.Value, ReadDescription(entry.Key))));
+            if (session.Characteristics.Count > 1 || endpoint.Kind == DeviceKind.Headset)
+            {
+                foreach (var (characteristic, part) in session.Characteristics)
+                    session.Descriptions[part] = ReadDescription(characteristic);
+                session.Positions = endpoint.Kind == DeviceKind.Headset
+                    ? BatteryServiceCodec.HeadsetPositions(session.Characteristics.Select(
+                        e => (e.Value, session.Descriptions[e.Value], ReadLabel(e.Key))))
+                    : BatteryServiceCodec.Positions(session.Descriptions.Select(e => (e.Key, e.Value)));
+            }
             return session;
         }
         catch
@@ -193,11 +199,21 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         catch (Exception) { return null; } // Presentation is optional. Retain the attribute handle label.
     }
 
+    // Windows exposes the cached Characteristic User Description. Do not save or
+    // display arbitrary metadata; only a small list of exact roles is recognized.
+    private static string? ReadLabel(GattCharacteristic characteristic)
+    {
+        try { return characteristic.UserDescription; }
+        catch (Exception) { return null; }
+    }
+
     private sealed class Session(BluetoothLEDevice device, TimeProvider time) : IAsyncDisposable
     {
+        public bool Headset { get; init; }
         public List<GattDeviceService> Services { get; } = [];
         public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
         public Dictionary<string, GattCharacteristic> Status { get; } = [];
+        public Dictionary<string, ushort?> Descriptions { get; } = [];
         public IReadOnlyDictionary<string, BatteryPosition>? Positions { get; set; }
         private readonly List<GattCharacteristic> subscribed = [];
         private readonly long started = time.GetTimestamp();
@@ -209,8 +225,17 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             if (buffer?.Length != 1) return null;
             using var reader = DataReader.FromBuffer(buffer);
             var cell = BatteryServiceCodec.Parse([reader.ReadByte()], part, time.GetUtcNow());
-            return cell != null && Positions != null && Positions.TryGetValue(part, out var position)
-                ? cell with { Position = position } : cell;
+            if (cell == null || Positions == null || !Positions.TryGetValue(part, out var position)) return cell;
+            // A single earbud can appear alone on a later connection. Do not let the
+            // "main" aggregate or a reused attribute handle splice different histories.
+            var identity = Headset ? position switch
+            {
+                BatteryPosition.Left => "left",
+                BatteryPosition.Right => "right",
+                BatteryPosition.Case => "case",
+                _ => part
+            } : part;
+            return cell with { Position = position, Part = identity };
         }
 
         public void EnsureConnected()

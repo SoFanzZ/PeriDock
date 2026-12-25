@@ -424,6 +424,25 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="HeadsetParts" TargetType="ItemsControl">
+    <Setter Property="ItemsPanel">
+      <Setter.Value><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></Setter.Value>
+    </Setter>
+    <Setter Property="ItemTemplate">
+      <Setter.Value>
+        <DataTemplate>
+          <StackPanel Margin="5,0">
+            <TextBlock Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+            <TextBlock x:Name="Number" Text="{Binding Value}" Style="{StaticResource StatusText}"
+                FontWeight="SemiBold" FontSize="17" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center"/>
+            <ProgressBar Height="4" Maximum="100" Margin="0,3,0,4" Value="{Binding Level.Percent,Mode=OneWay}"
+                Foreground="{Binding Foreground,ElementName=Number}" AutomationProperties.Name="{Binding Name}"/>
+            <TextBlock Text="{Binding Charge}" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+          </StackPanel>
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ProgressBar">
     <Setter Property="Height" Value="5"/>
     <Setter Property="Maximum" Value="100"/>

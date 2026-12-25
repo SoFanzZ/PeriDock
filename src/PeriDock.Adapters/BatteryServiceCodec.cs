@@ -31,8 +31,45 @@ public static class BatteryServiceCodec
         return result;
     }
 
+    // The SIG has left/right but no universal "charging case" identifier.
+    // Accept only unambiguous, whole, explicit component descriptions; never infer
+    // the case from "main", "external", a service ordinal or an advertised name.
+    public static IReadOnlyDictionary<string, BatteryPosition> HeadsetPositions(
+        IEnumerable<(string Part, ushort? Description, string? Label)> parts)
+    {
+        var result = new Dictionary<string, BatteryPosition>(StringComparer.Ordinal);
+        HashSet<ushort> identifiers = [];
+        HashSet<BatteryPosition> positions = [];
+        foreach (var (part, description, label) in parts)
+        {
+            var assigned = BatteryPosition.Unspecified;
+            if (description is ushort number)
+            {
+                if (!identifiers.Add(number)) return new Dictionary<string, BatteryPosition>();
+                assigned = Position(number);
+            }
+            var named = label is { Length: > 0 and <= 64 } ? label.Trim().ToUpperInvariant() switch
+            {
+                "LEFT" or "LEFT EARBUD" or "LEFT EAR" or "LEFT BUD" or "LEFT EARBUD BATTERY" or
+                    "LEFT BATTERY" or "左耳" or "左耳机" or "左耳电量" => BatteryPosition.Left,
+                "RIGHT" or "RIGHT EARBUD" or "RIGHT EAR" or "RIGHT BUD" or "RIGHT EARBUD BATTERY" or
+                    "RIGHT BATTERY" or "右耳" or "右耳机" or "右耳电量" => BatteryPosition.Right,
+                "CASE" or "CHARGING CASE" or "CHARGING CASE BATTERY" or "CASE BATTERY" or
+                    "充电盒" or "充电仓" or "耳机盒" or "充电盒电量" => BatteryPosition.Case,
+                _ => BatteryPosition.Unspecified
+            } : BatteryPosition.Unspecified;
+            if (assigned != BatteryPosition.Unspecified && named != BatteryPosition.Unspecified && assigned != named)
+                return new Dictionary<string, BatteryPosition>();
+            var role = assigned != BatteryPosition.Unspecified ? assigned : named;
+            if ((role != BatteryPosition.Unspecified && !positions.Add(role)) ||
+                !result.TryAdd(part, role) || result.Count > Observation.MaxParts)
+                return new Dictionary<string, BatteryPosition>();
+        }
+        return result;
+    }
+
     // GATT Specification Supplement §3.31.2. External power and actual charging are separate fields.
-    public static Cell? WithStatus(Cell cell, ReadOnlySpan<byte> status)
+    public static Cell? WithStatus(Cell cell, ReadOnlySpan<byte> status, ushort? description = null)
     {
         if (status.Length < 3 || (status[0] & 0xf8) != 0) return null;
         int flags = status[0];
@@ -40,8 +77,13 @@ public static class BatteryServiceCodec
         bool hasLevel = (flags & 2) != 0;
         int expected = offset + (hasLevel ? 1 : 0) + ((flags & 4) != 0 ? 1 : 0);
         if (status.Length != expected || (hasLevel && status[offset] != cell.Percent)) return null;
-        if ((flags & 1) != 0 && cell.Position != BatteryPosition.Unspecified &&
-            Position(BinaryPrimitives.ReadUInt16LittleEndian(status[3..])) != cell.Position) return null;
+        if ((flags & 1) != 0)
+        {
+            ushort identifier = BinaryPrimitives.ReadUInt16LittleEndian(status[3..]);
+            if (description.HasValue && description != identifier) return null;
+            if (cell.Position != BatteryPosition.Unspecified && description == null &&
+                Position(identifier) != cell.Position) return null;
+        }
         int power = BinaryPrimitives.ReadUInt16LittleEndian(status[1..]);
         int wired = (power >> 1) & 3, wireless = (power >> 3) & 3;
         if ((flags & 4) != 0 && ((status[^1] & 0xf8) != 0 || (status[^1] & 3) == 3)) return null;

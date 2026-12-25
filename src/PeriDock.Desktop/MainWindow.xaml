@@ -184,6 +184,9 @@
                       <TextBlock x:Name="StateLabel" Text="{Binding Status}" FontSize="12" HorizontalAlignment="Right" Style="{StaticResource StatusText}"
                           ToolTip="{Binding Explanation}"/>
                     </StackPanel>
+                    <ItemsControl Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="-5,9,-5,0"
+                        Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Parts}"
+                        Visibility="{Binding HasParts,Converter={StaticResource Show}}"/>
                     <ProgressBar Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,9,0,0"
                         Foreground="{Binding Foreground,ElementName=StateLabel}" Value="{Binding BarValue,Mode=OneWay}"
                         Visibility="{Binding ShowProgress,Converter={StaticResource Show}}"/>

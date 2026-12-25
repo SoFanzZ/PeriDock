@@ -43,7 +43,8 @@ internal sealed class TaskbarPointer : IDisposable
         if (frame.Handle != bar.Handle || overlay != handle) Detach();
         if (layout != placement || frame.AtTop != bar.AtTop || frame.Dpi != bar.Dpi ||
             candidate is int slot && (slot >= items.Count || slot >= devices.Count ||
-                (slot < layout.VisibleCount ? devices[slot].Id != items[slot].Id : items.Count != devices.Count)))
+                (slot < layout.VisibleCount ? devices[slot].Id != items[slot].Id ||
+                    TaskbarDetail.HeightFor(devices[slot]) != TaskbarDetail.HeightFor(items[slot]) : items.Count != devices.Count)))
             Dismiss();
         else if (showing != null && candidate is int index && tip?.Content is TaskbarDetail detail &&
             (showing != items[index] || palette != theme || index == layout.VisibleCount && !items.SequenceEqual(devices)))
@@ -117,7 +118,7 @@ internal sealed class TaskbarPointer : IDisposable
             tip ??= CreateWindow("PeriDock · 电量详情", new TaskbarDetail());
             var item = devices[slot];
             var detail = (TaskbarDetail)tip.Content;
-            int height = TaskbarLayout.DetailHeight;
+            int height = TaskbarDetail.HeightFor(item);
             if (slot == layout.VisibleCount)
             {
                 nextPage = Environment.TickCount64 + 4000;

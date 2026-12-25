@@ -7,7 +7,7 @@ public enum Origin { Windows, Gatt, VendorHid, PassiveHid, StandardHid }
 public enum PowerSource { Unknown, Battery, External }
 public enum ChargeState { Unknown, Discharging, Charging, Full, NotCharging }
 public enum BatteryTier { Empty, Low, Medium, High, Full }
-public enum BatteryPosition { Unspecified, Main, Left, Right }
+public enum BatteryPosition { Unspecified, Main, Left, Right, Case }
 public enum Failure { None, Unsupported, AccessDenied, Busy, Timeout, Disconnected, InvalidReport, Unavailable, Pending, SystemError, PreviewDisabled, Cached }
 public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei }
 

@@ -229,7 +229,12 @@
                 </UniformGrid>
               </Border>
             </DockPanel>
-            <TextBlock Text="仅在本机保存电量记录。关闭后会清空历史。" Style="{StaticResource Body}"/>
+            <DockPanel Margin="0,1,0,7" Visibility="{Binding CanPauseHistory,Converter={StaticResource Show}}">
+              <Button DockPanel.Dock="Right" Content="{Binding HistoryPauseAction}" Command="{Binding Do}" CommandParameter="history-pause"
+                  Style="{StaticResource Quiet}" Margin="5,0,0,0"/>
+              <TextBlock Text="{Binding HistoryStatus}" Style="{StaticResource Body}"/>
+            </DockPanel>
+            <TextBlock Text="仅保存在本机。关闭记录会清空所有设备的历史。" Style="{StaticResource Body}"/>
             <WrapPanel Margin="0,12,0,0">
               <Button Content="管理全部设备" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="all"/>
               <Button Content="蓝牙设置" Command="{Binding Do}" CommandParameter="bluetooth" Margin="6,0,0,0"/>

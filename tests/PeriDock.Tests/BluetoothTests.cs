@@ -8,6 +8,75 @@ public sealed class BluetoothTests
 {
     private readonly Clock time = new();
 
+    [Fact]
+    public void HeadsetRolesNeedSpecificEvidenceAndNoConflictingDescriptions()
+    {
+        var roles = BatteryServiceCodec.HeadsetPositions([
+            ("a", 0x010e, null), ("b", 0x010d, " left earbud "), ("c", 0x0110, "Charging Case"),
+            ("d", null, "main battery 3"), ("e", 0x0106, null)]);
+        Assert.Equal(BatteryPosition.Left, roles["b"]);
+        Assert.Equal(BatteryPosition.Right, roles["a"]);
+        Assert.Equal(BatteryPosition.Case, roles["c"]);
+        Assert.Equal(BatteryPosition.Unspecified, roles["d"]);
+        Assert.Equal(BatteryPosition.Main, roles["e"]);
+        Assert.Equal(BatteryPosition.Case, BatteryServiceCodec.HeadsetPositions([("f", null, "充电盒")])["f"]);
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", 0x010d, "right earbud")]));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", null, "case"), ("b", 0x0110, "充电仓")]));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", 0x010d, null), ("a", 0x010e, null)]));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", 0x010d, null), ("b", 0x010d, null)]));
+        var box = time.Cell(56, source: Origin.Gatt) with { Position = BatteryPosition.Case };
+        Assert.NotNull(BatteryServiceCodec.WithStatus(box, [1, 0x29, 0, 0x10, 1], 0x0110));
+        Assert.Null(BatteryServiceCodec.WithStatus(box, [1, 0x29, 0, 0x0d, 1], 0x0110));
+    }
+
+    [Theory]
+    [InlineData(Failure.AccessDenied, 63)]
+    [InlineData(Failure.Unsupported, 63)]
+    [InlineData(Failure.InvalidReport, null)]
+    [InlineData(Failure.Disconnected, null)]
+    public async Task AHeadsetCanFallBackToOneWindowsLevelWithoutManufacturingParts(Failure failure, int? expected)
+    {
+        var service = new BatteryService(time) { Failure = failure };
+        var endpoint = new Endpoint(new("test", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset,
+            LinkState.Online, SystemPercent: 63);
+        await using var adapter = new BluetoothAdapter(time, service);
+        var observation = await adapter.ReadFreshAsync(endpoint, CancellationToken.None);
+        if (expected.HasValue)
+        {
+            var single = Assert.Single(observation.Cells);
+            Assert.Equal(Origin.Windows, single.Source);
+            Assert.Equal(BatteryPosition.Unspecified, single.Position);
+            Assert.Equal(expected, single.Percent);
+        }
+        else Assert.Equal(failure, observation.Error);
+    }
+
+    [Fact]
+    public async Task HeadsetChecksBasOncePerConnectionEvenWhenWindowsReportsAnAggregate()
+    {
+        var battery = new BatteryService(time) { Failure = Failure.Unsupported };
+        var device = new Endpoint(new("test", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset,
+            LinkState.Online, SystemPercent: 67);
+        var inventory = new Inventory(device);
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, battery)], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(67, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal(1, battery.Reads);
+        inventory.Items = [device with { SystemPercent = 66 }];
+        await monitor.RefreshAsync();
+        Assert.Equal(1, battery.Reads);
+        inventory.Items = [device with { Connection = LinkState.Offline }];
+        await monitor.RefreshAsync();
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal(1, battery.Reads);
+        battery.Failure = Failure.None;
+        inventory.Items = [device with { SystemPercent = 65 }];
+        time.Advance();
+        await monitor.RefreshAsync();
+        Assert.Equal(2, battery.Reads);
+        Assert.Equal(61, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
     private sealed class BatteryService(Clock time) : IBatteryService, IFirmwareReader
     {
         public int Reads, Watches, Details;
@@ -252,7 +321,7 @@ public sealed class BluetoothTests
     [Fact]
     public async Task AnUnchangedPropertyMustNotReplaceADirectReadingWithFreshEvidence()
     {
-        var battery = new BatteryService(time);
+        var battery = new BatteryService(time) { Failure = Failure.Unsupported };
         var device = new Endpoint(new("peer", LinkKind.BluetoothLE), "fixture", DeviceKind.Headset,
             LinkState.Online, SystemPercent: 75);
         var inventory = new Inventory(device);
@@ -261,6 +330,7 @@ public sealed class BluetoothTests
         {
             await monitor.RefreshAsync();
             Assert.Equal(75, Assert.Single(monitor.Snapshot()).Percent);
+            battery.Failure = Failure.None;
             time.Advance();
             await monitor.RefreshAsync(true);
             Assert.Equal(61, Assert.Single(monitor.Snapshot()).Percent);

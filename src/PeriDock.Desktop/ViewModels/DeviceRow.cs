@@ -7,6 +7,25 @@ namespace PeriDock.Desktop.ViewModels;
 
 public sealed record ReleasedInterface(string ChannelId, string Caption);
 
+public sealed record BatteryTile(HeadsetLevel Level)
+{
+    public string Name => DeviceRow.PartName("", Level.Position, DeviceKind.Headset);
+    public string Value => $"{Level.Percent}%";
+    public string Charge => Level.Charge == ChargeState.Unknown ? "充电未知" : DeviceRow.ChargeName(Level.Charge);
+    public bool IsLow => Level.Low;
+    public bool IsCritical => Level.Critical;
+    public bool HasReading => Level.Percent is >= 0 and <= 100;
+    public static IReadOnlyList<BatteryTile> Create(HeadsetLevels? parts)
+    {
+        if (parts == null) return [];
+        List<BatteryTile> result = new(3);
+        if (parts.Left is { } left) result.Add(new(left));
+        if (parts.Right is { } right) result.Add(new(right));
+        if (parts.Case is { } box) result.Add(new(box));
+        return result;
+    }
+}
+
 public sealed class DeviceRow : INotifyPropertyChanged
 {
     private static readonly PropertyChangedEventArgs AllProperties = new(string.Empty);
@@ -30,6 +49,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
             driverHost = DriverAddress.TryParse(DriverUrl, out var address) ? address.Host : null;
         now = at;
         minimum = Online ? card.Active.Current.MinBy(x => x.Value.Percent ?? 101) : null;
+        Parts = BatteryTile.Create(HeadsetLevels.From(card));
         IsLow = card.IsLow;
         IsCritical = card.IsCritical;
         if (Rename == null) PropertyChanged?.Invoke(this, AllProperties);
@@ -56,7 +76,10 @@ public sealed class DeviceRow : INotifyPropertyChanged
     }
     public string SystemName => card.Device.Name;
     public int? Percent => minimum?.Value.Percent;
-    public bool ShowProgress => Percent != null;
+    public IReadOnlyList<BatteryTile> Parts { get; private set; } = [];
+    public bool HasParts => Parts.Count > 0;
+    public bool ShowProgress => Percent != null && !HasParts;
+    public bool SingleReading => HasReading && !HasParts;
     public int BarValue => Percent ?? 0;
     public bool Hidden => card.Options.Hidden;
     internal Action<string, bool>? TaskbarRequested { get; init; }
@@ -84,7 +107,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string PinText => Pinned ? "取消固定" : "固定到托盘";
     public bool Preview => card.Device.PreviewProtocol;
     public string PreviewAction => card.Active.PreviewEnabled ? "停用试验协议" : "本次连接启用试验协议";
-    public bool ShowCharge => Current != null && Current.Charge != ChargeState.Charging;
+    public bool ShowCharge => !HasParts && Current != null && Current.Charge != ChargeState.Charging;
     public string CompactCharge => Current?.Charge == ChargeState.Unknown ? "充电未知" : Charge;
     public bool Online => card.Online;
     public bool HasReading => Current != null;
@@ -151,7 +174,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
         { Tier: BatteryTier.Full } => "满", { Volts: decimal v } => $"{v:0.##} V", _ => "--"
     };
 
-    private static string ChargeName(ChargeState charge) => charge switch
+    internal static string ChargeName(ChargeState charge) => charge switch
     {
         ChargeState.Charging => "充电中", ChargeState.NotCharging => "未充电",
         ChargeState.Discharging => "放电中", ChargeState.Full => "已充满", _ => "充电状态未知"
@@ -216,6 +239,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     {
         BatteryPosition.Left => kind == DeviceKind.Headset ? "左耳" : "左侧电池",
         BatteryPosition.Right => kind == DeviceKind.Headset ? "右耳" : "右侧电池",
+        BatteryPosition.Case => "充电盒",
         BatteryPosition.Main => "主电池",
         _ => DefaultPartName(part)
     };
@@ -247,7 +271,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     public string CellDetails => !HasReading ? "" : string.Join("   ", card.Active.Current.Select(x =>
         $"{PartName(x.Value.Part, x.Value.Position, card.Device.Kind)}  {FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
-    public bool ManyParts => HasReading && card.Active.Current.Count > 1;
+    public bool ManyParts => HasReading && card.Active.Current.Count > 1 && Parts.Count < card.Active.Current.Count;
     public string ToolLabel => Windows.Shell.WindowsIntegration.OfficialLabel(card.Device.Vendor);
     public string? DefaultDriver => Windows.Shell.WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
     public bool ShowOtherTool => DefaultDriver == null;

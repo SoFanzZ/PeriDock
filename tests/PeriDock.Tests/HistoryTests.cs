@@ -300,6 +300,113 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void PausePrunesRetainedRecordsButCannotReplayEarlierSamplesOnResume()
+    {
+        book.Observe([Card(Sample(74))], Now);
+        book.SetPaused(true, Now);
+        clock.Advance(10);
+        var during = Card(Sample(72));
+        Assert.False(book.Observe([during], Now));
+        clock.Advance();
+        book.SetPaused(false, Now);
+        Assert.False(book.Observe([during], Now));
+        Assert.False(book.CanAnalyze(Mouse.Id, during.Active.Current.Single().Value.SampledAt));
+        clock.Advance();
+        Assert.True(book.Observe([Card(Sample(71))], Now));
+        Assert.Equal([74, 71], History().Select(p => (int)p.Percent));
+        Assert.True(History()[^1].BreakBefore);
+        book.SetPaused(true, Now);
+        clock.Advance(1441);
+        Assert.True(book.Observe([Card(Sample(68))], Now, 1));
+        Assert.Empty(book.Snapshot().Series);
+        Assert.Empty(book.Snapshot().Owners!);
+    }
+
+    [Fact]
+    public void ClearFollowsMergedOwnersEvenWhenPartDisappearedAndLeavesTheOtherDevice()
+    {
+        DeviceCard WithId(DeviceCard source, string id)
+        {
+            var channel = source.Active with { Device = Mouse with { Key = new(id, LinkKind.BluetoothLE) } };
+            return source with { Id = channel.Device.Id, Active = channel, Channels = [channel] };
+        }
+        var current = Card(Sample(80, part: "left"));
+        var bt = WithId(Card(Sample(90, part: "bas-009F")), "earphones");
+        var other = WithId(Card(Sample(40)), "not-mine");
+        book.Observe([current, bt, other], Now);
+        book = new(book.Snapshot(), Now);
+        var prefs = new Preferences { Groups = { [bt.Device.Id] = current.Id } };
+        Assert.Equal(2, book.ClearDevice(current, prefs, Now));
+        Assert.False(book.Observe([current, bt, other], Now));
+        Assert.Equal(40, Assert.Single(Assert.Single(book.Snapshot().Series).Value).Percent);
+        clock.Advance();
+        Assert.True(book.Observe([Card(Sample(78, part: "left"))], Now));
+        Assert.Equal(78, Assert.Single(History("left")).Percent);
+    }
+
+    [Fact]
+    public void OldUnindexedHistoryCanBeErasedFromKnownChannels()
+    {
+        var card = Card(Sample(74), Sample(60, part: "bas-0043"));
+        book.Observe([card], Now);
+        book = new(new(book.Snapshot().Series), Now);
+        Assert.Equal(2, book.ClearDevice(card, new(), Now));
+        Assert.Empty(book.Snapshot().Series);
+    }
+
+    [Fact]
+    public void AnalysisRequiresAnUnbrokenRecentWindowAndUsesOnlyObservedCharge()
+    {
+        var charged = Now;
+        book.Observe([Card(Sample(75, ChargeState.Charging))], Now);
+        for (int i = 0; i <= 8; i++)
+        {
+            clock.Advance(15);
+            var sample = Sample(80 - i);
+            book.Observe([Card(sample)], Now);
+            var analysis = BatteryHistory.Analyze(History(), sample, Now);
+            Assert.Equal(charged, analysis.LastCharging);
+            Assert.Equal(TimeSpan.FromMinutes(i * 15), analysis.ContinuousDischarge);
+            if (i < 8) Assert.Null(analysis.PointsPerHour);
+            if (i == 8)
+            {
+                Assert.Equal(4, analysis.PointsPerHour);
+                Assert.Equal(TimeSpan.FromHours(18), analysis.Remaining);
+            }
+        }
+        book.Observe([], Now);
+        clock.Advance(12);
+        book.Observe([Card(Sample(68))], Now);
+        Assert.Equal(EstimateStatus.FewSamples, BatteryHistory.Analyze(History(), Sample(68), Now).Status);
+        Assert.Null(BatteryHistory.Analyze(History(), Sample(68), Now).PointsPerHour);
+    }
+
+    [Fact]
+    public async Task CsvUsesWhitelistedColumnsAndCancellationPreservesAnExistingFile()
+    {
+        var directory = Directory.CreateTempSubdirectory("PeriDock-export-test-");
+        try
+        {
+            var card = Card(Sample(53, part: "=untrusted")) with { Title = "+bad,\nname" };
+            book.Observe([card], Now);
+            var csv = LocalExport.HistoryCsv(History("=untrusted"), Mouse.Link, BatteryPosition.Unspecified);
+            Assert.DoesNotContain("untrusted", csv);
+            Assert.DoesNotContain("bad", csv);
+            Assert.DoesNotContain(Mouse.BusId, csv);
+            Assert.Contains("2026-10-01T01:00:00Z,53,Discharging,VendorHid,Receiver,Unspecified,0", csv);
+            var path = Path.Combine(directory.FullName, "电量.csv");
+            await LocalExport.SaveAsync(path, csv);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                LocalExport.SaveAsync(path, "replacement", new CancellationToken(true)));
+            Assert.Equal(csv, File.ReadAllText(path));
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
+                LocalExport.SaveAsync(Path.Combine(directory.FullName, "missing", "out.csv"), csv));
+            Assert.Single(directory.GetFiles());
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void OlderDeclinesDoNotExtendTheEstimationWindow()
     {
         var end = Now.ToUnixTimeSeconds();

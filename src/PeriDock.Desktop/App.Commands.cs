@@ -79,6 +79,8 @@ public partial class App
                     int days = action switch { "retain-day" => 1, "retain-week" => 7, _ => 30 };
                     if (model.HistoryEnabled && model.RetentionDays != days) ConfigureHistory(true, days);
                     return;
+                case "history-pause": ToggleHistoryPause(); return;
+                case "history-csv": await ExportHistoryAsync(); return;
                 case "range": model.ChangeTrend(false); return;
                 case "part": model.ChangeTrend(true); return;
                 case "diagnostic":
@@ -139,6 +141,7 @@ public partial class App
             if (card == null) return;
             switch (action)
             {
+                case "history-clear": ClearHistory(card); return;
                 case "device-diagnostic":
                     if (model.Selected?.Id != card.Id || !model.InspectDevice) return;
                     model.SetDiagnostic(DiagnosticReport.Create([card], Environment.OSVersion.Version,

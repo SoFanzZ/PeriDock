@@ -12,6 +12,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public CancellationTokenSource Stop { get; } = new();
         public bool Running;
         public bool ReadingDetails;
+        public bool CheckedHeadsetService;
         public IDeviceAdapter? Adapter;
         public Capability Capabilities;
         public DeviceFeatures? Extra;
@@ -186,7 +187,12 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     route.Session.NotifiedDuringRead = null;
                     route.Session.Running = true;
                     route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
-                    bool fresh = requested || MatchesOfflineCache(route.Device) || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
+                    // A Windows aggregate can hide independent BAS readings. Check once per
+                    // headset session, then follow the normal schedule for the winning source.
+                    bool probe = !route.Session.CheckedHeadsetService && route.Device is
+                        { Kind: DeviceKind.Headset, Link: LinkKind.BluetoothLE };
+                    route.Session.CheckedHeadsetService |= probe;
+                    bool fresh = requested || probe || MatchesOfflineCache(route.Device) || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
                         route.Samples.Last.Any(c => c.Value.Source == Origin.Gatt);
                     var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh);
                     Track(job);

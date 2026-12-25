@@ -18,6 +18,8 @@
 
 ### 蓝牙与新协议
 
+- 对照 [SIG Assigned Numbers 的位置代码](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/Assigned_Numbers.pdf#page=25)与 [Windows UserDescription](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattcharacteristic.userdescription?view=winrt-26100)处理耳机。Windows 可提供已缓存的特征描述。只识别完整的明确部件名称，不存储描述原文。没有通用的充电盒编号，外部电池、主电池或第三块电池都不能单独证明是充电盒。
+
 - [Bluetooth SIG BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 与 [GATT Specification Supplement 中的 Battery Level Status](https://btprodspecificationrefs.blob.core.windows.net/gatt-specification-supplement/GATT_Specification_Supplement.pdf#page=38) 用于核对电池服务、单字节电量、可选字段和状态掩码。外接供电与实际充电分开处理。
 - [BAS 1.1 §3.1.2.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html)、[Assigned Numbers，页 16、26、79](https://www.bluetooth.com/wp-content/uploads/Files/Specification/Assigned_Numbers.pdf#page=26) 与 [Windows PresentationFormats](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattcharacteristic.presentationformats) 用于核对多电池位置。仅匹配 SIG 命名空间、无缩放 uint8 百分比和唯一描述。主电池、左、右分别为 0106、010D、010E，不从顺序猜测电池位置。
 - [HaloBattery 设备表](https://github.com/HeyOkay/HaloBattery/blob/e7422626ed0975726244cb2f3108bfaf81d2d02c/docs/devices.md) 仅作为 LAMZU Maya X 和 X1 Ultimate 的型号、连接方式及协议线索。WH80 的 USB 请求和校验结合上表第五项核对。三者的 Windows 报告长度与严格回显条件应以本项目后续采样复核。只实现状态查询和纯解析，默认关闭这些未实测路径。

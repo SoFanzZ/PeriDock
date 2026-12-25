@@ -24,7 +24,7 @@ public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool 
 
 public sealed record Preferences
 {
-    public const int CurrentSchema = 3;
+    public const int CurrentSchema = 4;
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
     public ColorTheme Theme { get; init; }
@@ -41,6 +41,7 @@ public sealed record Preferences
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
+    public bool HistoryPaused { get; init; }
     public int HistoryDays { get; init; } = BatteryHistory.DefaultDays;
     public DeviceSettings For(string deviceId) => Devices.GetValueOrDefault(deviceId) ?? new();
 

@@ -19,6 +19,19 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     public string MaximumLabel => HasSamples ? $"{Points.Max(p => p.Percent)}%" : "—";
     public string ChangeLabel => Points.Count < 2 ? "—" : $"{Points[^1].Percent - Points[0].Percent:+0;-0;0} 点";
     public string CountLabel => $"{Points.Count} 条记录";
+    public LinkKind Connection { get; init; }
+    public HistoryAnalysis Analysis { get; init; }
+    public string RateLabel => Analysis.PointsPerHour is double rate ? $"平均每小时下降 {rate:0.##} 个百分点" : "";
+    public string SpanLabel => Analysis.ContinuousDischarge switch
+    {
+        { TotalMinutes: < 1 } => "",
+        { TotalHours: < 1 } span => $"连续放电记录 {span.Minutes} 分钟",
+        { Minutes: 0 } span => $"连续放电记录 {(int)span.TotalHours} 小时",
+        var span => $"连续放电记录 {(int)span.TotalHours} 小时 {span.Minutes} 分钟"
+    };
+    public string ChargingLabel => Analysis.LastCharging is { } charged ?
+        $"上次记录到充电  {charged.ToLocalTime():MM/dd HH:mm}" : "所选时段内未记录到充电";
+    public string Statistics => string.Join("\n", new[] { RateLabel, SpanLabel, ChargingLabel }.Where(x => x.Length != 0));
 
     public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int partIndex, bool week) =>
         Create(history, row, now, partIndex, week ? 7 : 1);
@@ -27,7 +40,9 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     {
         if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         var active = row.Card.Active;
-        var parts = active.Last.Select(c => c.Value.Part).Order(StringComparer.Ordinal).ToArray();
+        var parts = active.Last.Where(c => c.Value.Source != Origin.Windows)
+            .Select(c => c.Value.Part).OrderBy(p => p switch { "left" => 0, "right" => 1, "case" => 2, _ => 3 })
+            .ThenBy(p => p, StringComparer.Ordinal).ToArray();
         var part = parts.Length == 0 ? Cell.Main : parts[partIndex % parts.Length];
         var start = now.AddDays(-days);
         var points = history.For(active.Device.Id, part, start);
@@ -36,15 +51,17 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             ? active.Current.FirstOrDefault(x => x.Value.Part == part && x.EvidenceAt <= now &&
                 x.Value is { IsValid: true, Percent: not null, Source: not Origin.Windows } &&
                 x.Value.SampledAt <= now && x.Value.ReadAt <= now)?.Value : null;
-        string caption = Describe(points, current, now);
+        var analysis = BatteryHistory.Analyze(points, history.CanAnalyze(active.Device.Id, current?.SampledAt) ? current : null, now);
+        string caption = history.Paused ? "已暂停记录。恢复后从新的实测读数开始。" : Describe(analysis, current);
         var position = active.Last.FirstOrDefault(x => x.Value.Part == part)?.Value.Position ?? BatteryPosition.Unspecified;
         return new(part, parts.Length > 1, days == 7, start.ToUnixTimeSeconds(), now.ToUnixTimeSeconds(), points, caption,
-            position, active.Device.Kind) { Days = days, CurrentPercent = current?.Percent };
+            position, active.Device.Kind)
+        { Days = days, CurrentPercent = current?.Percent, Connection = active.Device.Link, Analysis = analysis };
     }
 
-    private static string Describe(IReadOnlyList<HistoryPoint> points, Cell? current, DateTimeOffset now)
+    private static string Describe(HistoryAnalysis analysis, Cell? current)
     {
-        if (points.Count == 0) return "这段时间还没有实测百分比。系统缓存不会记入曲线。";
+        if (analysis.Status == EstimateStatus.Empty) return "这段时间还没有实测百分比。系统缓存不会记入曲线。";
         if (current == null) return "暂无当前实测电量，无法估算续航。";
         switch (BatteryHistory.StateOf(current))
         {
@@ -53,8 +70,16 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             case Phase.External: return "正在使用外接电源，暂不估算续航。";
             case Phase.Unknown: return "设备未确认放电状态，暂不估算续航。";
         }
-        if (BatteryHistory.Estimate(points, current, now) is not { } remaining)
-            return "连续放电记录不足，暂不估算续航。";
+        if (analysis.Remaining is not { } remaining)
+            return analysis.Status switch
+            {
+                EstimateStatus.FewSamples => "需在一次连续放电中记录至少 6 个采样点。",
+                EstimateStatus.ShortPeriod => "连续放电不足 2 小时，暂不估算续航。",
+                EstimateStatus.SmallDrop => "需观测到至少 3 次下降，累计下降 5 个百分点。",
+                EstimateStatus.TooLong => "推算结果超过 30 天，暂不显示。",
+                EstimateStatus.Mismatch => "当前读数与曲线不连续，等待新的放电记录。",
+                _ => "缺少近期有效的放电读数，暂不估算续航。"
+            };
         string duration = remaining.TotalHours switch
         {
             < 1 => $"{Math.Max(1, Math.Round(remaining.TotalMinutes))} 分钟",

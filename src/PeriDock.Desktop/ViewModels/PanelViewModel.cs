@@ -188,6 +188,10 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     private int retentionDays = BatteryHistory.DefaultDays;
     private int rangeDays = 1;
     public bool HistoryEnabled { get; private set; }
+    public bool HistoryPaused => history?.Paused == true;
+    public string HistoryPauseAction => HistoryPaused ? "恢复记录" : "暂停记录";
+    public string HistoryStatus => HistoryPaused ? "记录已暂停，仍按保留时间清理。" : "暂停后会保留已有记录。";
+    public bool CanPauseHistory => HistoryEnabled && history != null;
     public bool HistoryToggle
     {
         get => HistoryEnabled;
@@ -301,6 +305,8 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         retentionDays = days;
         if (rangeDays > days) rangeDays = days;
         Raise(nameof(HistoryEnabled)); Raise(nameof(HistoryToggle));
+        Raise(nameof(HistoryPaused)); Raise(nameof(HistoryPauseAction)); Raise(nameof(HistoryStatus));
+        Raise(nameof(CanPauseHistory));
         Raise(nameof(AllowWeek)); Raise(nameof(AllowMonth));
         Raise(nameof(RetentionDays)); Raise(nameof(RetentionLabel)); Raise(nameof(HistoryOffer)); Raise(nameof(HistoryRangeHint));
         Raise(nameof(HistoryRangeIndex));

@@ -394,6 +394,21 @@ public sealed partial class DesktopTests
             Assert.Equal(device.Percent / 100d, ((ScaleTransform)detail.Fill.RenderTransform).ScaleX);
             Render(detail, "hover-" + device.Id, 284, 120, 2);
         }
+        var pair = new HeadsetLevels(new(BatteryPosition.Left, 82, ChargeState.Discharging, false, false),
+            new(BatteryPosition.Right, 13, ChargeState.Discharging, true, false),
+            new(BatteryPosition.Case, 51, ChargeState.Charging, false, false));
+        var headset = devices[2] with { Title = "无线耳机", Parts = pair, Percent = 13 };
+        detail.Display(headset, ThemePalette.For(ColorTheme.Iris), false);
+        int headsetHeight = TaskbarDetail.HeightFor(headset);
+        detail.Measure(new Size(284, headsetHeight));
+        detail.Arrange(new Rect(0, 0, 284, headsetHeight));
+        detail.UpdateLayout();
+        Assert.Equal(3, detail.PartItems.Items.Count);
+        Assert.Contains(Descendants<TextBlock>(detail.PartItems), t => t.Text == "充电盒");
+        Assert.Contains(Descendants<TextBlock>(detail.PartItems), t => t.Text == "充电中");
+        Render(detail, "hover-headset", 284, headsetHeight, 2);
+        detail.Display(devices[2], ThemePalette.For(ColorTheme.Iris), false);
+        Assert.Empty(detail.PartItems.Items);
         foreach (var (theme, width) in new[] { (ColorTheme.Chestnut, 264), (ColorTheme.Graphite, 264), (ColorTheme.Jade, 154) })
         {
             var placement = TaskbarLayout.Fit(new(0, 0, width, 40), 96, devices.Length)!.Value;
@@ -577,6 +592,27 @@ public sealed partial class DesktopTests
                     Assert.Equal(action, last.Action);
                     Assert.Equal(id, last.Target);
                 }
+                var sampleHeadset = Fixture().Single(x => x.Device.Kind == DeviceKind.Headset);
+                RecordedCell[] partSamples = [
+                    new(new("left", 82, null, Origin.Gatt, Now, Now, ChargeState.Discharging, Position: BatteryPosition.Left), Now),
+                    new(new("right", 13, null, Origin.Gatt, Now, Now, ChargeState.Discharging, Position: BatteryPosition.Right), Now),
+                    new(new("case", 51, null, Origin.Gatt, Now, Now, ChargeState.Charging, Position: BatteryPosition.Case), Now)];
+                var sampleChannel = sampleHeadset.Active with { Last = partSamples, Current = partSamples,
+                    State = LinkState.Online, Error = Failure.None, Paused = false };
+                var earbuds = sampleHeadset with { Title = "无线耳机", Active = sampleChannel, Channels = [sampleChannel],
+                    Options = new(ShowOnTaskbar: true) };
+                vm.Display([earbuds], Now, false);
+                Layout("headset", 2, 345);
+                Assert.Equal(3, Descendants<ProgressBar>(root).Count(p => p.DataContext is BatteryTile));
+                var selectedParts = Assert.Single(TaskbarDevices.Select([earbuds], false));
+                Assert.Equal(13, selectedParts.Percent);
+                Assert.True(selectedParts.Parts!.Right!.Value.Low);
+                Assert.Equal(ChargeState.Charging, selectedParts.Parts.Case!.Value.Charge);
+                var solo = earbuds with { Active = sampleChannel with { Current = [partSamples[0]] } };
+                Assert.Equal("左耳", Assert.Single(new DeviceRow(solo, Now).Parts).Name);
+                Assert.Null(Assert.Single(TaskbarDevices.Select([solo], false)).Parts!.Case);
+                Assert.Empty(new DeviceRow(solo with { Active = solo.Active with { State = LinkState.Offline } }, Now).Parts);
+                vm.Display([], Now, false);
                 Layout("empty");
                 Assert.Empty(Descendants<DeviceDetails>(root));
                 Assert.Empty(Descendants<SettingsView>(root));
@@ -775,6 +811,16 @@ public sealed partial class DesktopTests
                 CheckHistoryChart(details.HistorySection);
                 Assert.True(vm.Chart!.HasSamples);
                 Assert.Equal("50%", vm.Chart.CurrentLabel);
+                Assert.Contains("每小时下降 6", vm.Chart.Statistics);
+                Assert.Contains("连续放电记录 5 小时", vm.Chart.Statistics);
+                Request(details, "history-csv", cards[0].Id);
+                Request(details, "history-clear", cards[0].Id);
+                history.SetPaused(true, Now);
+                vm.SetHistory(history, true, 7);
+                Assert.Equal("恢复记录", vm.HistoryPauseAction);
+                Assert.Contains("已暂停", vm.Chart.Caption);
+                history.SetPaused(false, Now);
+                vm.SetHistory(history, true, 7);
                 Assert.False(vm.AllowMonth);
                 vm.SetHistory(history, true, 30);
                 details.HistoryRange.SelectedIndex = 2;

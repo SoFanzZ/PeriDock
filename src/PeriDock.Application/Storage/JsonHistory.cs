@@ -6,7 +6,11 @@ public sealed class JsonHistory(string directory)
 {
     // v1 compact JSON: up to 78 UTF-8 bytes per point, 8,193,516 bytes for all 24 × 4,321 points.
     private const int Limit = 8 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Format = new() { MaxDepth = 8, AllowDuplicateProperties = false };
+    private static readonly JsonSerializerOptions Format = new()
+    {
+        MaxDepth = 8, AllowDuplicateProperties = false,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
     public string FilePath { get; } = Path.Combine(directory, "history-v1.json");
 
     public BatteryHistory Load(DateTimeOffset now, int days = BatteryHistory.DefaultDays)
@@ -26,13 +30,18 @@ public sealed class JsonHistory(string directory)
     private static void CheckSize(ReadOnlySpan<byte> data)
     {
         var reader = new Utf8JsonReader(data, new JsonReaderOptions { MaxDepth = Format.MaxDepth });
-        int series = 0, points = 0;
+        int series = 0, points = 0, owners = 0;
         while (reader.Read())
         {
             if (reader.CurrentDepth == 2 && reader.TokenType == JsonTokenType.PropertyName)
             {
                 if (++series > BatteryHistory.MaxSeries) throw new InvalidDataException();
                 points = 0;
+            }
+            else if (reader.CurrentDepth == 2 && reader.TokenType is JsonTokenType.StartObject or JsonTokenType.Null)
+            {
+                if (++owners > BatteryHistory.MaxSeries) throw new InvalidDataException();
+                reader.Skip();
             }
             else if (reader.CurrentDepth == 3 && reader.TokenType == JsonTokenType.StartObject)
             {
