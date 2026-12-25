@@ -140,7 +140,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
 
     private void ApplyTaskbarColor(string id, int? color)
     {
-        // The device or its settings can change while the native color dialog is open.
+        // The device or its settings can change while the palette is open.
         if (stopping) return;
         var card = monitor.Snapshot().FirstOrDefault(c => c.Id == id);
         if (card == null)

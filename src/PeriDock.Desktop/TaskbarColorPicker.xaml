@@ -57,25 +57,53 @@
             StrokeLineJoin="Round" Margin="5,0,0,0" VerticalAlignment="Center"/>
       </StackPanel>
     </Button>
-    <Popup x:Name="ColorPopup" PlacementTarget="{Binding ElementName=ColorButton}" Placement="Bottom"
+    <Popup x:Name="ColorPopup" PlacementTarget="{Binding ElementName=ColorButton}" Placement="Top"
         HorizontalOffset="-218" AllowsTransparency="True" StaysOpen="False"
         Opened="OnOpened" Closed="OnClosed">
-      <Border Padding="6" PreviewKeyDown="OnPopupKeyDown">
+      <Border Padding="6" PreviewKeyDown="OnPopupKeyDown" TextOptions.TextFormattingMode="Display"
+          TextElement.FontFamily="Segoe UI, Microsoft YaHei UI">
         <Border x:Name="PalettePanel" Width="256" Padding="11" Background="{DynamicResource Surface}"
             BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="12"
             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
           <Border.Effect><DropShadowEffect Color="#102E45" BlurRadius="6" Opacity="0.18" ShadowDepth="1"/></Border.Effect>
           <StackPanel>
-            <DockPanel Margin="3,0,3,8">
+            <DockPanel Margin="3,0,3,8" Height="20">
               <TextBlock x:Name="CurrentLabel" DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}"
                   FontSize="12" Text="自动"/>
-              <TextBlock Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Text="图标与电量条"/>
+              <StackPanel x:Name="Comparison" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+                <Grid Width="18" Height="18" ToolTip="当前颜色">
+                  <Ellipse Fill="{Binding ElementName=CurrentDot,Path=Fill}"/>
+                  <Path Fill="{DynamicResource Surface}" Data="M9,0 A9,9 0 0 1 9,18 Z"
+                      Visibility="{Binding ElementName=AutoHalf,Path=Visibility}"/>
+                  <Ellipse Stroke="{DynamicResource Ink}" Opacity="0.28"/>
+                </Grid>
+                <Path Data="M0,4 H10 M6,0 L10,4 L6,8" Stroke="{DynamicResource Secondary}" StrokeThickness="1.2"
+                    StrokeLineJoin="Round" VerticalAlignment="Center" Margin="7,0"/>
+                <Grid Width="18" Height="18">
+                  <Ellipse x:Name="DraftDot"/>
+                  <Ellipse Stroke="{DynamicResource Ink}" Opacity="0.28" IsHitTestVisible="False"/>
+                </Grid>
+              </StackPanel>
+              <TextBlock x:Name="Heading" Foreground="{DynamicResource Ink}" FontSize="13" FontWeight="SemiBold"
+                  Text="图标与电量条" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
+            <Decorator x:Name="EditorHost"/>
             <UniformGrid x:Name="Presets" Rows="1" Columns="8"/>
-            <UniformGrid Rows="1" Margin="0,9,0,0">
+            <UniformGrid x:Name="PaletteActions" Rows="1" Margin="0,9,0,0">
               <Button x:Name="ResetColor" Content="恢复自动" Margin="0,0,3,0" Click="OnReset" Padding="6,4"/>
-              <Button x:Name="CustomColor" Content="自定义…" Margin="3,0,0,0" Click="OnCustom" Padding="6,4"
-                  Style="{StaticResource Quiet}" ToolTip="打开 Windows 选色器，可输入 RGB 数值"/>
+              <Button x:Name="CustomColor" Margin="3,0,0,0" Click="OnCustom" Padding="6,4"
+                  Style="{StaticResource Quiet}" ToolTip="展开调色盘，也可输入 HEX 或 RGB" AutomationProperties.Name="自定义颜色">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="自定义"/>
+                  <Path Data="M0,4 L4,0 L8,4" Margin="6,1,0,0" VerticalAlignment="Center"
+                      Stroke="{DynamicResource Accent}" StrokeThickness="1.3" StrokeLineJoin="Round"/>
+                </StackPanel>
+              </Button>
+            </UniformGrid>
+            <UniformGrid x:Name="EditActions" Visibility="Collapsed" Rows="1" Margin="0,9,0,0">
+              <Button x:Name="CancelColor" Content="取消" Margin="0,0,3,0" Click="OnCancel" Padding="6,4"/>
+              <Button x:Name="ApplyColor" Content="应用颜色" Margin="3,0,0,0" Click="OnApply" Padding="6,4"
+                  Style="{StaticResource Primary}"/>
             </UniformGrid>
           </StackPanel>
         </Border>

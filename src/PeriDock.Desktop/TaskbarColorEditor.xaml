@@ -1,0 +1,112 @@
+<UserControl x:Class="PeriDock.Desktop.TaskbarColorEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Focusable="False" FontFamily="Segoe UI, Microsoft YaHei UI">
+  <UserControl.Resources>
+    <Style x:Key="Channel" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+      <Setter Property="Padding" Value="2,3"/>
+      <Setter Property="MinHeight" Value="28"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="InputMethod.IsInputMethodEnabled" Value="False"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+      <EventSetter Event="TextChanged" Handler="OnInput"/>
+      <EventSetter Event="GotKeyboardFocus" Handler="SelectChannel"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="Invalid">
+          <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
+          <Setter Property="BorderBrush" Value="{DynamicResource Critical}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Axis" TargetType="Grid">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Focusable" Value="True"/>
+      <Setter Property="Cursor" Value="Cross"/>
+      <EventSetter Event="MouseLeftButtonDown" Handler="StartPicking"/>
+      <EventSetter Event="MouseMove" Handler="ContinuePicking"/>
+      <EventSetter Event="MouseLeftButtonUp" Handler="FinishPicking"/>
+      <EventSetter Event="LostMouseCapture" Handler="OnLostCapture"/>
+      <EventSetter Event="KeyDown" Handler="AdjustColor"/>
+      <EventSetter Event="SizeChanged" Handler="OnAxisSizeChanged"/>
+    </Style>
+    <Style x:Key="Caption" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Margin" Value="0,0,0,3"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+    </Style>
+    <ControlTemplate x:Key="Handle" TargetType="Control">
+      <Grid IsHitTestVisible="False">
+        <Ellipse Stroke="#66000000" StrokeThickness="1"/>
+        <Ellipse Margin="1" Stroke="White" StrokeThickness="2.5" Fill="{TemplateBinding Background}"/>
+      </Grid>
+    </ControlTemplate>
+  </UserControl.Resources>
+  <StackPanel Margin="3,3,3,8">
+    <Grid x:Name="Spectrum" Style="{StaticResource Axis}" Height="118" AutomationProperties.Name="饱和度与亮度"
+        AutomationProperties.HelpText="左右方向键调整饱和度，上下方向键调整亮度。按住 Shift 加快。">
+      <Border x:Name="HueBase" CornerRadius="8"/>
+      <Border CornerRadius="8">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Offset="0" Color="White"/><GradientStop Offset="1" Color="#00FFFFFF"/>
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Border CornerRadius="8">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Offset="0" Color="#00000000"/><GradientStop Offset="1" Color="Black"/>
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Ink}" Opacity="0.12"/>
+      <Canvas IsHitTestVisible="False">
+        <Control x:Name="ColorHandle" Template="{StaticResource Handle}" Width="16" Height="16"
+            Focusable="False" Canvas.Top="-8" Canvas.Left="-8"/>
+      </Canvas>
+    </Grid>
+    <Grid x:Name="HueBand" Style="{StaticResource Axis}" Height="26" Margin="0,7,0,4"
+        AutomationProperties.Name="色相" AutomationProperties.HelpText="方向键调整色相，按住 Shift 加快。">
+      <Border CornerRadius="5" Height="10">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#FF0000" Offset="0"/><GradientStop Color="#FFFF00" Offset="0.166667"/>
+            <GradientStop Color="#00FF00" Offset="0.333333"/><GradientStop Color="#00FFFF" Offset="0.5"/>
+            <GradientStop Color="#0000FF" Offset="0.666667"/><GradientStop Color="#FF00FF" Offset="0.833333"/>
+            <GradientStop Color="#FF0000" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+      </Border>
+      <Canvas IsHitTestVisible="False">
+        <Control x:Name="HueHandle" Template="{StaticResource Handle}" Width="18" Height="18"
+            Focusable="False" Canvas.Top="4" Canvas.Left="-9"/>
+      </Canvas>
+    </Grid>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="1.85*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/>
+      </Grid.ColumnDefinitions>
+      <StackPanel Margin="0,0,3,0">
+        <TextBlock Style="{StaticResource Caption}" Text="HEX"/>
+        <TextBox x:Name="Hex" Style="{StaticResource Channel}" AutomationProperties.Name="十六进制颜色"
+            ToolTip="输入 6 位十六进制色值，可带 #"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Margin="3,0">
+        <TextBlock Style="{StaticResource Caption}" Text="R"/>
+        <TextBox x:Name="Red" Style="{StaticResource Channel}" AutomationProperties.Name="红色" ToolTip="红色 0–255"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2" Margin="3,0">
+        <TextBlock Style="{StaticResource Caption}" Text="G"/>
+        <TextBox x:Name="Green" Style="{StaticResource Channel}" AutomationProperties.Name="绿色" ToolTip="绿色 0–255"/>
+      </StackPanel>
+      <StackPanel Grid.Column="3" Margin="3,0,0,0">
+        <TextBlock Style="{StaticResource Caption}" Text="B"/>
+        <TextBox x:Name="Blue" Style="{StaticResource Channel}" AutomationProperties.Name="蓝色" ToolTip="蓝色 0–255"/>
+      </StackPanel>
+    </Grid>
+  </StackPanel>
+</UserControl>

@@ -3,11 +3,9 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using PeriDock.Desktop.Shell;
 using PeriDock.Desktop.ViewModels;
-using Forms = System.Windows.Forms;
 
 namespace PeriDock.Desktop;
 
@@ -22,14 +20,16 @@ public partial class TaskbarColorPicker : System.Windows.Controls.UserControl
         "SelectedRgb", typeof(int?), typeof(TaskbarColorPicker),
         new PropertyMetadata(null, (d, e) => ((TaskbarColorPicker)d).Refresh((int?)e.NewValue)));
     private Window? owner;
+    private DeviceRow? editing;
+    internal TaskbarColorEditor? Editor => EditorHost.Child as TaskbarColorEditor;
 
     public TaskbarColorPicker()
     {
         InitializeComponent();
         SetBinding(SelectedRgbProperty, new Binding(nameof(DeviceRow.TaskbarColor)) { Mode = BindingMode.OneWay });
-        DataContextChanged += (_, _) => ColorPopup.IsOpen = false;
-        IsVisibleChanged += (_, _) => { if (!IsVisible) ColorPopup.IsOpen = false; };
-        Unloaded += (_, _) => ColorPopup.IsOpen = false;
+        DataContextChanged += (_, _) => Dismiss();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) Dismiss(); };
+        Unloaded += (_, _) => Dismiss();
     }
 
     private static SolidColorBrush Swatch(int rgb)
@@ -45,6 +45,11 @@ public partial class TaskbarColorPicker : System.Windows.Controls.UserControl
         else CurrentDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
         AutoHalf.Visibility = rgb == null ? Visibility.Visible : Visibility.Collapsed;
         CurrentLabel.Text = rgb == null ? "自动" : $"#{rgb:X6}";
+        Highlight(rgb);
+    }
+
+    private void Highlight(int? rgb)
+    {
         foreach (Button button in Presets.Children)
             button.BorderBrush = Equals(button.Tag, rgb) ? button.Background : Brushes.Transparent;
     }
@@ -83,24 +88,37 @@ public partial class TaskbarColorPicker : System.Windows.Controls.UserControl
         (selected ?? (rgb == null ? ResetColor : CustomColor)).Focus();
     }
 
-    private void OnOwnerChanged(object? sender, EventArgs e) => ColorPopup.IsOpen = false;
+    private void OnOwnerChanged(object? sender, EventArgs e) => Dismiss();
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        EndEdit();
         if (owner == null) return;
         owner.Deactivated -= OnOwnerChanged;
         owner.LocationChanged -= OnOwnerChanged;
         owner = null;
     }
 
+    private void Dismiss()
+    {
+        EndEdit();
+        ColorPopup.IsOpen = false;
+    }
+
     private void CloseAndFocus()
     {
-        ColorPopup.IsOpen = false;
+        Dismiss();
         if (IsVisible) ColorButton.Focus();
     }
 
     private void OnPopupKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && e.OriginalSource is not Button && Editor != null)
+        {
+            e.Handled = true;
+            ApplyDraft();
+            return;
+        }
         if (e.Key != Key.Escape) return;
         e.Handled = true;
         CloseAndFocus();
@@ -108,52 +126,82 @@ public partial class TaskbarColorPicker : System.Windows.Controls.UserControl
 
     private void OnPreset(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: int rgb }) Choose(rgb);
+        if (sender is not Button { Tag: int rgb }) return;
+        if (Editor is { } editor) editor.SelectRgb(rgb);
+        else Choose(rgb);
     }
     private void OnReset(object sender, RoutedEventArgs e) => Choose(null);
 
     private void Choose(int? rgb)
     {
+        var row = DataContext as DeviceRow;
         CloseAndFocus();
-        if (DataContext is DeviceRow row && row.TaskbarColor != rgb) row.TaskbarColor = rgb;
+        if (row != null && ReferenceEquals(DataContext, row) && row.TaskbarColor != rgb) row.TaskbarColor = rgb;
     }
 
-    private sealed class DialogOwner(nint handle) : Forms.IWin32Window
+    private void OnCustom(object sender, RoutedEventArgs e)
     {
-        public nint Handle { get; } = handle;
+        if (DataContext is not DeviceRow row || Editor != null) return;
+        editing = row;
+        var editor = new TaskbarColorEditor();
+        EditorHost.Child = editor;
+        PaletteActions.Visibility = CurrentLabel.Visibility = Visibility.Collapsed;
+        EditActions.Visibility = Comparison.Visibility = Visibility.Visible;
+        editor.DraftChanged += PreviewDraft;
+        editor.PickingChanged += OnPickingChanged;
+        DraftDot.Fill = editor.Preview;
+        var seed = (CurrentDot.Fill as SolidColorBrush)?.Color ?? Colors.DeepSkyBlue;
+        editor.SelectRgb(row.TaskbarColor ?? ((seed.R << 16) | (seed.G << 8) | seed.B));
+        editor.Spectrum.Focus();
     }
 
-    internal void ChooseCustom(Func<Color, int?> select)
-    {
-        CloseAndFocus();
-        if (DataContext is not DeviceRow row) return;
-        var current = (CurrentDot.Fill as SolidColorBrush)?.Color ?? Colors.DeepSkyBlue;
-        // A refresh can replace the row while the native modal dialog is running.
-        if (select(current) is int rgb && ReferenceEquals(DataContext, row)) Choose(rgb);
-    }
+    // Transfer capture to the active axis before a drag, then restore the popup's
+    // outside-click handling on release, including a lost capture.
+    private void OnPickingChanged(bool picking) => ColorPopup.StaysOpen = picking;
 
-    private void OnCustom(object sender, RoutedEventArgs e) => ChooseCustom(SelectColor);
-
-    private int? SelectColor(Color color)
+    private void PreviewDraft()
     {
-        if (Window.GetWindow(this) is not { IsVisible: true } window) return null;
-        try
+        if (Editor is not { } editor) return;
+        bool valid = editor.Error == null;
+        if (ApplyColor.IsEnabled != valid)
         {
-            using var dialog = new Forms.ColorDialog
-            {
-                AnyColor = true, FullOpen = true, SolidColorOnly = true,
-                Color = System.Drawing.Color.FromArgb(color.R, color.G, color.B)
-            };
-            var parent = new DialogOwner(new WindowInteropHelper(window).Handle);
-            return dialog.ShowDialog(parent) == Forms.DialogResult.OK && IsVisible
-                ? dialog.Color.ToArgb() & 0xFFFFFF : null;
+            Heading.SetResourceReference(TextBlock.ForegroundProperty, valid ? "Ink" : "Critical");
+            ApplyColor.IsEnabled = valid;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.ExternalException
-            or System.Security.SecurityException)
-        {
-            if (window.IsVisible) MessageBox.Show(window, "无法打开 Windows 选色器。可以先选择预设颜色。",
-                "任务栏颜色", MessageBoxButton.OK, MessageBoxImage.Information);
-            return null;
-        }
+        Heading.Text = editor.Error ?? "图标与电量条";
+        if (editor.Draft is not int rgb) return;
+        DraftDot.ToolTip = $"新颜色  #{rgb:X6}";
+        Highlight(rgb);
+    }
+
+    private void OnApply(object sender, RoutedEventArgs e) => ApplyDraft();
+
+    private void ApplyDraft()
+    {
+        if (Editor?.Draft is int rgb && editing != null && ReferenceEquals(editing, DataContext)) Choose(rgb);
+    }
+
+    private void OnCancel(object sender, RoutedEventArgs e)
+    {
+        EndEdit();
+        CustomColor.Focus();
+    }
+
+    private void EndEdit()
+    {
+        if (Editor is not { } editor) return;
+        editing = null;
+        editor.DraftChanged -= PreviewDraft;
+        editor.PickingChanged -= OnPickingChanged;
+        editor.ReleasePointer();
+        ColorPopup.StaysOpen = false;
+        DraftDot.Fill = null;
+        ApplyColor.IsEnabled = true;
+        EditorHost.Child = null;
+        EditActions.Visibility = Comparison.Visibility = Visibility.Collapsed;
+        PaletteActions.Visibility = CurrentLabel.Visibility = Visibility.Visible;
+        Heading.Text = "图标与电量条";
+        Heading.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+        Highlight((int?)GetValue(SelectedRgbProperty));
     }
 }
