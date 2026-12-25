@@ -76,7 +76,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
             monitor.Changed += ScheduleRender;
             model.Requested += Handle;
-            tray = new TrayService(model.Theme.TrayColor);
+            tray = new TrayService(model.Theme, () => model.CanRefresh);
             if (!smoke)
             {
                 taskbar = new TaskbarService(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position);
@@ -175,7 +175,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     {
         monitor.SetTheme(palette.Id);
         var cards = monitor.Snapshot();
-        tray?.SetAccent(palette.TrayColor, cards, gate.Paused);
+        tray?.SetTheme(palette, cards, gate.Paused);
         taskbar?.Update(cards, gate.Paused, palette);
         if (writer == null) model.Message("设置文件只读，当前配色仅在本次运行有效。");
     }

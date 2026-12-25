@@ -10,26 +10,18 @@ namespace PeriDock.Desktop.Shell;
 internal sealed class TrayService : IDisposable
 {
     private readonly Forms.NotifyIcon notify;
-    private readonly Forms.ContextMenuStrip menu;
-    private readonly Forms.ToolStripMenuItem pause;
+    private readonly TrayMenu menu;
     private Icon? icon;
-    private Color accent;
+    private ThemePalette theme;
     private (TrayIndicator State, int Pixels)? last;
     public TrayAlerts Notifications { get; }
     private bool disposed;
     public event Action<string, string?>? Requested;
 
-    public TrayService(Color accent)
+    public TrayService(ThemePalette palette, Func<bool> canRefresh)
     {
-        this.accent = accent;
-        menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-        Item("打开 PeriDock", "open");
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        Item("刷新设备", "refresh");
-        pause = Item("暂停全部监控", "pause-all");
-        Item("设置", "settings");
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        Item("退出", "exit");
+        theme = palette;
+        menu = new TrayMenu(theme, command => Requested?.Invoke(command, null), canRefresh);
         notify = new Forms.NotifyIcon { ContextMenuStrip = menu, Text = "PeriDock" };
         notify.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Requested?.Invoke("toggle", null); };
         Notifications = new TrayAlerts(TimeProvider.System, () => !disposed && WindowsIntegration.MayInterrupt(), ShowAlert);
@@ -39,17 +31,9 @@ internal sealed class TrayService : IDisposable
         notify.Visible = true;
     }
 
-    private Forms.ToolStripMenuItem Item(string label, string command)
+    public void SetTheme(ThemePalette palette, IReadOnlyList<DeviceCard> cards, bool paused)
     {
-        var item = new Forms.ToolStripMenuItem(label) { Padding = new Forms.Padding(6, 4, 6, 4) };
-        item.Click += (_, _) => Requested?.Invoke(command, null);
-        menu.Items.Add(item);
-        return item;
-    }
-
-    public void SetAccent(Color color, IReadOnlyList<DeviceCard> cards, bool paused)
-    {
-        accent = color;
+        theme = palette;
         last = null;
         Update(cards, paused);
     }
@@ -63,13 +47,13 @@ internal sealed class TrayService : IDisposable
         if (last != (key, pixels))
         {
             var old = icon;
-            icon = MakeIcon(key, accent, pixels);
+            icon = MakeIcon(key, theme.TrayColor, pixels);
             notify.Icon = icon;
             old?.Dispose();
             last = (key, pixels);
         }
         notify.Text = title;
-        pause.Text = paused ? "恢复全部监控" : "暂停全部监控";
+        menu.UpdateState(theme, paused);
     }
 
     private void ShowAlert(Alert alert)

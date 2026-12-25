@@ -103,7 +103,10 @@ public partial class App
                     return;
                 case "back": if (model.CanLeaveDetails()) model.Navigate(); return;
                 case "discard": model.Navigate(); return;
-                case "all": model.Navigate(manage: true); return;
+                case "all":
+                    if (model.CanLeaveDetails()) model.Navigate(manage: true);
+                    if (panel?.IsActive != true) Reveal();
+                    return;
                 case "manage": model.Navigate(manage: !model.Manage); return;
                 case "sort":
                     monitor.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);

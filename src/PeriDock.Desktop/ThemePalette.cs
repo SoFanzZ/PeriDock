@@ -59,6 +59,12 @@ public sealed class ThemePalette
         return brush;
     }
 
+    internal System.Drawing.Color DrawingColor(string key)
+    {
+        var color = brushes[key].Color;
+        return System.Drawing.Color.FromArgb(color.A, color.R, color.G, color.B);
+    }
+
     internal ResourceDictionary CreateResources()
     {
         var resources = new ResourceDictionary();
