@@ -37,20 +37,23 @@ public sealed class HistoryChart : FrameworkElement
     {
         base.OnRender(drawingContext);
         var data = Data;
-        if (data == null || ActualHeight < 10 || ActualWidth < 10 || data.End <= data.Start) return;
-        double width = ActualWidth - 8, height = ActualHeight - 8;
-        var rule = CreatePen(Guide, 1);
-        for (int i = 0; i <= 2; i++)
-        {
-            double y = 4 + i * height / 2;
-            drawingContext.DrawLine(rule, new(4, y), new(4 + width, y));
-        }
+        // Each end label occupies 16 DIPs. Center the guides on their baselines' visual midpoints.
+        const double left = 6, top = 8;
+        double width = ActualWidth - 2 * left, height = ActualHeight - 2 * top;
+        if (data == null || width <= 0 || height <= 0 || data.End <= data.Start) return;
+        double bottom = top + height;
+        var guide = CreatePen(Guide, 1, dashed: true);
+        drawingContext.DrawLine(guide, new(left, top), new(left + width, top));
+        drawingContext.DrawLine(guide, new(left, top + height / 2), new(left + width, top + height / 2));
+        drawingContext.DrawLine(CreatePen(Guide, 1), new(left, bottom), new(left + width, bottom));
         if (data.Points.Count == 0) return;
         // A single streamed path per visual style keeps long ranges compact. Never bridge
         // a disconnect, a change of source or two different power states.
         var discharge = new StreamGeometry();
         var charge = new StreamGeometry();
         var other = new StreamGeometry();
+        Point latest = default;
+        Brush latestInk = Stroke;
         using (var draining = discharge.Open())
         using (var charging = charge.Open())
         using (var neutral = other.Open())
@@ -59,7 +62,7 @@ public sealed class HistoryChart : FrameworkElement
             {
                 var point = data.Points[i];
                 var x = Math.Clamp((point.Second - data.Start) / (double)(data.End - data.Start), 0, 1);
-                var p = new Point(4 + x * width, 4 + (1 - point.Percent / 100.0) * height);
+                var p = new Point(left + x * width, top + (1 - point.Percent / 100.0) * height);
                 var (path, ink) = point.Phase switch
                 {
                     Phase.Charging => (charging, ChargingStroke),
@@ -67,18 +70,43 @@ public sealed class HistoryChart : FrameworkElement
                     _ => (neutral, OtherStroke)
                 };
                 bool first = i == 0 || !Connected(data.Points[i - 1], point);
-                if (first) path.BeginFigure(p, false, false);
+                bool last = i == data.Points.Count - 1 || !Connected(point, data.Points[i + 1]);
+                // Reuse the line's path for the wash. Its vertical edges have no stroke and
+                // every discontinuity starts a separate figure, leaving gaps transparent.
+                if (point.Phase == Phase.Discharging && first && !last)
+                {
+                    path.BeginFigure(new(p.X, bottom), true, false);
+                    path.LineTo(p, false, false);
+                }
+                else if (first) path.BeginFigure(p, false, false);
                 else path.LineTo(p, true, true);
-                if (i == data.Points.Count - 1 || (first && !Connected(point, data.Points[i + 1])))
+                if (point.Phase == Phase.Discharging && last && !first)
+                    path.LineTo(new(p.X, bottom), false, false);
+                if (i == data.Points.Count - 1) (latest, latestInk) = (p, ink);
+                else if (first && last)
                     drawingContext.DrawEllipse(ink, null, p, 2.5, 2.5);
             }
         }
         discharge.Freeze();
         charge.Freeze();
         other.Freeze();
+        LinearGradientBrush? wash = null;
+        if (Stroke is SolidColorBrush solid && !discharge.IsEmpty())
+        {
+            var tint = solid.Color;
+            tint.A = 34;
+            var clear = tint;
+            clear.A = 0;
+            wash = new LinearGradientBrush(tint, clear, new Point(0, 0), new Point(0, 1));
+            wash.Freeze();
+        }
+        drawingContext.DrawGeometry(wash, CreatePen(Stroke, 2), discharge);
         drawingContext.DrawGeometry(null, CreatePen(OtherStroke, 1.5), other);
-        drawingContext.DrawGeometry(null, CreatePen(Stroke, 2), discharge);
         drawingContext.DrawGeometry(null, CreatePen(ChargingStroke, 2, dashed: true), charge);
+        drawingContext.PushOpacity(0.16);
+        drawingContext.DrawEllipse(latestInk, null, latest, 5.5, 5.5);
+        drawingContext.Pop();
+        drawingContext.DrawEllipse(latestInk, null, latest, 3, 3);
     }
 
     private static bool Connected(HistoryPoint left, HistoryPoint right) =>

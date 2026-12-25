@@ -60,12 +60,12 @@
     <Popup x:Name="ColorPopup" PlacementTarget="{Binding ElementName=ColorButton}" Placement="Top"
         HorizontalOffset="-218" AllowsTransparency="True" StaysOpen="False"
         Opened="OnOpened" Closed="OnClosed">
-      <Border Padding="6" PreviewKeyDown="OnPopupKeyDown" TextOptions.TextFormattingMode="Display"
+      <Border Padding="6" PreviewKeyDown="OnPopupKeyDown" TextOptions.TextFormattingMode="Ideal"
+          TextOptions.TextRenderingMode="Grayscale" SnapsToDevicePixels="True"
           TextElement.FontFamily="Segoe UI, Microsoft YaHei UI">
         <Border x:Name="PalettePanel" Width="256" Padding="11" Background="{DynamicResource Surface}"
             BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="12"
             KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
-          <Border.Effect><DropShadowEffect Color="#102E45" BlurRadius="6" Opacity="0.18" ShadowDepth="1"/></Border.Effect>
           <StackPanel>
             <DockPanel Margin="3,0,3,8" Height="20">
               <TextBlock x:Name="CurrentLabel" DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}"

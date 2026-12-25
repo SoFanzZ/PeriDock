@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using PeriDock.Desktop.ViewModels;
@@ -9,6 +10,16 @@ using PeriDock.Windows.Shell;
 using Forms = System.Windows.Forms;
 
 namespace PeriDock.Desktop;
+
+// Use the measured card width in DIPs so the fallback also covers a narrow work area at high DPI.
+public sealed class CompactCardWidth : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        value is double width && width is > 0 and < 330;
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
+}
 
 public partial class MainWindow : Window
 {

@@ -1,8 +1,31 @@
+using System.Windows;
+using System.Windows.Media;
 using PeriDock.Application;
 using PeriDock.Core;
+using PeriDock.Desktop;
 using PeriDock.Desktop.ViewModels;
 
 namespace PeriDock.Windows.Tests;
+
+public sealed partial class DesktopTests
+{
+    private static void CheckHistoryChart(DependencyObject section)
+    {
+        var chart = Assert.Single(Descendants<HistoryChart>(section));
+        var drawing = VisualTreeHelper.GetDrawing(chart);
+        Assert.NotNull(drawing);
+        var area = Assert.Single(drawing.Children.OfType<GeometryDrawing>(), layer => layer.Brush is LinearGradientBrush);
+        // Probe well inside each interval of the 24-hour fixture, below the lowest sample.
+        // Geometry hit testing avoids assumptions about antialiasing, DPI or theme colors.
+        bool Filled(double hoursAgo) => area.Geometry.FillContains(
+            new Point(chart.ActualWidth * (1 - hoursAgo / 24), chart.ActualHeight * 0.75));
+        Assert.False(Filled(20));   // No samples yet
+        Assert.True(Filled(10));    // Discharge
+        Assert.False(Filled(7.5));  // Charging
+        Assert.False(Filled(5.75)); // Disconnected
+        Assert.True(Filled(3));     // Discharge after reconnecting
+    }
+}
 
 // In-memory view fixtures. They do not connect to devices, load preferences or write history.
 public sealed class HistoryViewTests

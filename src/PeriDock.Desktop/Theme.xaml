@@ -36,9 +36,9 @@
     <Setter Property="Background" Value="{DynamicResource Surface}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="13"/>
-    <Setter Property="Padding" Value="15"/>
-    <Setter Property="Margin" Value="0,0,0,10"/>
+    <Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Padding" Value="16"/>
+    <Setter Property="Margin" Value="0,0,0,12"/>
   </Style>
   <Style TargetType="Button">
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -54,7 +54,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border x:Name="face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-             BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="9">
+             BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="8">
             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/>
           </Border>
@@ -65,7 +65,7 @@
             <Trigger Property="IsKeyboardFocused" Value="True">
               <Setter TargetName="face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
             </Trigger>
-            <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Opacity" Value="0.65"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Opacity" Value="0.78"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -84,6 +84,20 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style x:Key="DeviceTile" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Face" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="13">
+            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Edge}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
     <Setter Property="Background" Value="{DynamicResource Surface}"/>
     <Style.Triggers>
       <Trigger Property="IsMouseOver" Value="True">
@@ -94,6 +108,42 @@
       </Trigger>
     </Style.Triggers>
   </Style>
+  <Style x:Key="ToolbarAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Padding" Value="8"/>
+    <Setter Property="MinWidth" Value="32"/>
+    <Setter Property="Margin" Value="2,0,0,0"/>
+    <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="LineIcon" TargetType="Path">
+    <Setter Property="Stroke" Value="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+    <Setter Property="StrokeThickness" Value="1.55"/>
+    <Setter Property="StrokeLineJoin" Value="Round"/>
+    <Setter Property="StrokeStartLineCap" Value="Round"/>
+    <Setter Property="StrokeEndLineCap" Value="Round"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="HorizontalAlignment" Value="Center"/>
+    <Setter Property="Stretch" Value="Uniform"/>
+    <Setter Property="Width" Value="16"/>
+    <Setter Property="Height" Value="16"/>
+  </Style>
+  <Style x:Key="BackAction" TargetType="Button" BasedOn="{StaticResource ToolbarAction}">
+    <Setter Property="ContentTemplate">
+      <Setter.Value>
+        <DataTemplate>
+          <Path Style="{StaticResource LineIcon}" Data="M8 2 L1 9 8 16 M1 9 H17"/>
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="Content" Value="返回"/>
+    <Setter Property="ToolTip" Value="返回 (Esc)"/>
+    <Setter Property="AutomationProperties.Name" Value="返回"/>
+  </Style>
   <Style x:Key="SectionToggle" TargetType="ToggleButton">
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -101,7 +151,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
           <Border x:Name="Face" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
-              Height="30" CornerRadius="7" Padding="4,0,3,0">
+              Height="32" CornerRadius="8" Padding="2,0,2,0">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="17"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
@@ -110,10 +160,10 @@
                   Stretch="None" HorizontalAlignment="Left" VerticalAlignment="Center" StrokeLineJoin="Round"
                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5"/>
               <TextBlock Grid.Column="1" FontSize="13" FontWeight="SemiBold" Text="{Binding Name}"/>
-              <Border Grid.Column="2" CornerRadius="8" Height="17" MinWidth="21" Margin="7,0,0,0"
-                  Padding="5,0" Background="{DynamicResource AccentSoft}">
-                <TextBlock Text="{Binding Count}" FontFamily="Segoe UI" FontSize="11" TextAlignment="Center"
-                    Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
+              <Border Grid.Column="2" CornerRadius="9" Height="18" MinWidth="22" Margin="7,0,0,0"
+                  Padding="5,0" Background="{DynamicResource Surface}">
+                <TextBlock Text="{Binding Count}" FontFamily="Segoe UI" FontSize="12" TextAlignment="Center"
+                    Foreground="{DynamicResource Secondary}" FontWeight="SemiBold"/>
               </Border>
               <Border Grid.Column="3" Height="1" Background="{DynamicResource Rule}" Margin="10,0,0,0"/>
             </Grid>
@@ -130,13 +180,13 @@
     </Setter>
   </Style>
   <Style x:Key="Symbol" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
     <Setter Property="FontSize" Value="15"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <Style TargetType="TextBox">
     <Setter Property="Padding" Value="9,6"/>
-    <Setter Property="MinHeight" Value="33"/>
+    <Setter Property="MinHeight" Value="35"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
@@ -145,7 +195,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
-          <Border x:Name="box" CornerRadius="6" BorderThickness="1"
+          <Border x:Name="box" CornerRadius="8" BorderThickness="1"
               Background="{DynamicResource CanvasBrush}" BorderBrush="{TemplateBinding BorderBrush}">
             <ScrollViewer x:Name="PART_ContentHost"/>
           </Border>
@@ -167,7 +217,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <DockPanel Background="Transparent">
-            <Border x:Name="Box" Width="16" Height="16" CornerRadius="4" BorderThickness="1" Margin="0,0,7,0"
+            <Border x:Name="Box" Width="16" Height="16" CornerRadius="5" BorderThickness="1" Margin="0,0,9,0"
                 BorderBrush="{DynamicResource Edge}" Background="{DynamicResource CanvasBrush}">
               <Path x:Name="Check" Visibility="Collapsed" Data="M3,7 L6,10 L11,4" StrokeThickness="1.7"
                   Stroke="{DynamicResource OnAccent}" StrokeStartLineCap="Round" StrokeLineJoin="Round" StrokeEndLineCap="Round"/>
@@ -182,6 +232,43 @@
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="SwitchRow" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+    <Setter Property="MinHeight" Value="25"/>
+    <Setter Property="Margin" Value="0,6"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <DockPanel Background="Transparent">
+            <Border x:Name="Track" DockPanel.Dock="Right" Width="38" Height="22" CornerRadius="11"
+                BorderThickness="1" BorderBrush="{DynamicResource Edge}" Background="{DynamicResource CanvasBrush}"
+                VerticalAlignment="Center">
+              <Ellipse x:Name="Knob" Width="14" Height="14" HorizontalAlignment="Left"
+                  Fill="{DynamicResource Secondary}" Margin="3,0"/>
+            </Border>
+            <ContentPresenter VerticalAlignment="Center" Margin="0,0,8,0"/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+              <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource OnAccent}"/>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Ink}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Knob" Property="Width" Value="17"/>
+            </Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -206,7 +293,7 @@
   </Style>
   <Style TargetType="ComboBox">
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-    <Setter Property="MinHeight" Value="33"/>
+    <Setter Property="MinHeight" Value="35"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBox">
@@ -215,7 +302,7 @@
                 IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
               <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
-                  <Border x:Name="Face" Background="{DynamicResource CanvasBrush}" CornerRadius="6" BorderThickness="1"
+                  <Border x:Name="Face" Background="{DynamicResource CanvasBrush}" CornerRadius="8" BorderThickness="1"
                       BorderBrush="{DynamicResource Edge}">
                     <Path Margin="0,0,10,0" HorizontalAlignment="Right" VerticalAlignment="Center"
                         StrokeThickness="1.4" Stroke="{DynamicResource Secondary}" Data="M0,0 L4,4 L8,0"/>
@@ -259,12 +346,13 @@
                   <Thumb MinHeight="18">
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
-                        <Border Background="Transparent" Padding="2,2">
-                          <Border x:Name="Grip" Background="{DynamicResource Edge}" CornerRadius="3"/>
+                        <Border Background="Transparent" Padding="0,3">
+                          <Border x:Name="Grip" Width="4" HorizontalAlignment="Center" Background="{DynamicResource Secondary}" Opacity="0.38" CornerRadius="3"/>
                         </Border>
                         <ControlTemplate.Triggers>
                           <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Grip" Property="Background" Value="{DynamicResource Secondary}"/>
+                            <Setter TargetName="Grip" Property="Width" Value="6"/>
+                            <Setter TargetName="Grip" Property="Opacity" Value="0.72"/>
                           </Trigger>
                         </ControlTemplate.Triggers>
                       </ControlTemplate>
@@ -281,15 +369,35 @@
       </Trigger>
     </Style.Triggers>
   </Style>
+  <!-- The page gutter already leaves room for the scrollbar. Keep the same
+       card width when the list grows enough to scroll. -->
+  <Style x:Key="PageScroll" TargetType="ScrollViewer">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollViewer">
+          <Grid Background="Transparent">
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                CanContentScroll="{TemplateBinding CanContentScroll}" Content="{TemplateBinding Content}"
+                ContentTemplate="{TemplateBinding ContentTemplate}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" Width="14" HorizontalAlignment="Right"
+                Style="{StaticResource {x:Type ScrollBar}}" Orientation="Vertical" Minimum="0"
+                Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                Value="{Binding VerticalOffset,RelativeSource={RelativeSource TemplatedParent},Mode=OneWay}"
+                Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ProgressBar">
-    <Setter Property="Height" Value="4"/>
+    <Setter Property="Height" Value="5"/>
     <Setter Property="Maximum" Value="100"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ProgressBar">
           <Grid x:Name="PART_Track">
-            <Border Background="{DynamicResource Rule}" CornerRadius="2"/>
-            <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="2"/>
+            <Border Background="{DynamicResource Rule}" CornerRadius="2.5"/>
+            <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="2.5"/>
           </Grid>
         </ControlTemplate>
       </Setter.Value>

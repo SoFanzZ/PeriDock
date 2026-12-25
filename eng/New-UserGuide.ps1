@@ -59,11 +59,12 @@ $page = @"
 <style>
 * { box-sizing: border-box }
 body { margin: 0; color: #142e42; font: 16px/1.85 "Segoe UI", "Microsoft YaHei UI", sans-serif; overflow-wrap: anywhere }
-header { background: #142e42; color: white; border-bottom: 4px solid #26ba9b }
+header { background: #153a35; color: white; border-bottom: 3px solid #39c3a4 }
 .bar, main { max-width: 70rem; margin: auto; padding-inline: 4% }
 .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem; padding-block: 1rem }
-.bar strong { font-size: 1.22rem; letter-spacing: .02em }
-.bar span { font-size: .92rem }
+.bar strong { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; letter-spacing: -.02em }
+.bar strong::before { content: ""; width: 1.35rem; height: .7rem; border: 2px solid; border-radius: .27rem; background: linear-gradient(90deg, #60e2c8 63%, transparent 63%) content-box; padding: 2px }
+.bar span { font-size: .9rem; color: #d1f1ea }
 main { display: grid; grid-template-columns: 17rem minmax(0,1fr); gap: 4%; padding-block: 2.5rem }
 a { color: #006c5c; text-underline-offset: .21em }
 a:hover { text-decoration-thickness: 2px }
@@ -72,7 +73,7 @@ nav { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2
 nav ol { padding-left: 1.6rem; margin: .45rem 0 0; list-style: decimal-leading-zero }
 nav li::marker { color: #586f82; font-size: .82rem }
 nav a { display: block; padding: .32rem .25rem; font-size: .95rem; text-decoration: none }
-nav a:hover { text-decoration: underline }
+nav a:hover { text-decoration: underline; background: #e5f4ef; border-radius: .35rem }
 article { min-width: 0; counter-reset: section }
 h1, h2, h3 { line-height: 1.45; text-wrap: balance; scroll-margin-top: 1rem }
 h1 { font-size: clamp(1.55rem, 3.6vw, 2.1rem); margin: 0 0 1rem }
@@ -88,6 +89,18 @@ code { font: .93em/1.65 Consolas, "Microsoft YaHei UI", monospace; color: #07584
 pre { white-space: pre-wrap; padding: 1rem; color: white; background: #142e42; border-radius: .6rem }
 pre code { color: inherit; background: none; padding: 0 }
 footer { margin: 2rem 0 0; border-top: 1px solid #dce5e9; padding-top: 1rem }
+@media screen and (prefers-color-scheme: dark) {
+  :root { color-scheme: dark }
+  body { color: #e5eaf2; background: #15171c }
+  header { background: #1c282a }
+  nav, pre { background: #22252d }
+  nav, h2, footer { border-color: #393f4c }
+  nav a:hover { background: #303742 }
+  nav li::marker { color: #a8b5c5 }
+  a, h2::before, h2:target, article li::marker { color: #76dbc6 }
+  code { color: #97e2cf; background: #203c39 }
+  pre code { color: inherit; background: none }
+}
 @media (max-width: 50rem) {
   main { display: block; padding-block: 1rem }
   nav { position: static; max-height: none; margin-bottom: 1.7rem }
@@ -101,7 +114,7 @@ footer { margin: 2rem 0 0; border-top: 1px solid #dce5e9; padding-top: 1rem }
   body { font-size: 10.5pt; line-height: 1.6 }
   main { display: block; padding: 0 }
   .bar { padding: 0 }
-  header, pre, code { color: black; background: none; border: none }
+  header, .bar span, pre, code { color: black; background: none; border: none }
   nav, footer, .skip { display: none }
   h1, h2, h3 { break-after: avoid }
   pre, li { break-inside: avoid }

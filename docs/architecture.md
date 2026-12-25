@@ -187,6 +187,12 @@ Explorer 获得前台时可能盖住置顶窗口。仅在挂件显示期间，`T
 
 拖动期间保留当前布局。来源组成员变化时作废，提交前在监控锁内再次校验完整的设备 ID 集合，拒绝重复、缺失或跨组的请求。`PanelPositions` 按设备 ID 分别保存三个可选位置。重排时保留暂离设备的位置，当前成员依次填入其余位置。最多保存 500 台。自定义顺序优先采用组内位置，没有位置的设备按原始默认顺序跟在后面。切换回电量优先时忽略位置但不清除。`DeviceSettings.Order` 保留原有数值，不受主页拖动影响。
 
+## ADR 027 · 托盘与任务栏的小尺寸排版
+
+托盘使用系统小图标的像素尺寸。沿用现有状态更新时机，把尺寸和电量状态一起作为缓存键。主题切换时使缓存失效，正常刷新只更新提示文字。渲染在 16 单位的坐标系内进行，按目标尺寸直接栅格化。一位和两位数字使用 Segoe UI Semibold 字形边界定位，三位数 100 单独保留两个零的内部空隙和数字间隔。生成图标后释放位图及临时句柄，替换后释放旧图标。
+
+任务栏仍按原来的单元宽度计算可见台数和悬停范围。图标、读数和标记分列布局，仅在文字超宽时缩小百分比。读数下方的轨道高 2 个设备无关像素，填充与数值共用一个有效百分比。悬停卡片的投影只作用于底板，文字独立绘制。主面板按卡片实际宽度收起驱动按钮文字，保留操作提示和辅助功能名称。视觉调整不另设计时器，不触发额外的设备查询。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

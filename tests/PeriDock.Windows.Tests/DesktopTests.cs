@@ -538,6 +538,7 @@ public sealed partial class DesktopTests
                 CheckTaskbarStrip();
                 CheckTransparentTaskbar();
                 CheckColoredMeters();
+                CheckShellSpacing();
                 var vm = new PanelViewModel();
                 vm.Working(false);
                 var window = new MainWindow(vm);
@@ -613,7 +614,22 @@ public sealed partial class DesktopTests
                 Assert.DoesNotContain(captions, text => text.Contains("HID", StringComparison.Ordinal)
                     || text.Contains("蓝牙电池服务", StringComparison.Ordinal)
                     || text.Contains("低功耗蓝牙", StringComparison.Ordinal));
+                void CheckDriverButtons(bool narrow)
+                {
+                    var drivers = Descendants<Button>(root).Where(b => b.Name == "DriverAction").ToArray();
+                    Assert.Equal(3, drivers.Length);
+                    foreach (var driver in drivers)
+                    {
+                        var caption = Assert.Single(Descendants<TextBlock>(driver), t => t.Name == "DriverCaption");
+                        Assert.Equal(narrow ? Visibility.Collapsed : Visibility.Visible, caption.Visibility);
+                        Assert.True(driver.ActualWidth >= 30 && driver.ActualHeight >= 30);
+                        Assert.False(string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(driver)));
+                        Assert.NotNull(driver.ToolTip);
+                    }
+                }
+                CheckDriverButtons(false);
                 Layout("compact-narrow", width: 345);
+                CheckDriverButtons(true);
                 Button Pencil(string id) => Descendants<Button>(root).Single(button =>
                     button.Command == vm.BeginRename && Equals(button.CommandParameter, id));
                 Assert.All(vm.Rows, item =>
@@ -745,6 +761,7 @@ public sealed partial class DesktopTests
                 }
                 vm.SetHistory(history, true, 7);
                 Layout("history");
+                CheckHistoryChart(details.HistorySection);
                 Assert.True(vm.Chart!.HasSamples);
                 Assert.Equal("50%", vm.Chart.CurrentLabel);
                 Assert.False(vm.AllowMonth);

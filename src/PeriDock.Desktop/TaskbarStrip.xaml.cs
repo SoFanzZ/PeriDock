@@ -77,18 +77,20 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
             }
         } = Brushes.Transparent;
         public double Fraction => Device.Percent / 100d;
-        public int MeterWidth => Compact ? 24 : 28;
-        public int MeterHeight => Compact ? 2 : 3;
+        // Stay inside the shell hit area. Reserve the symbol's space explicitly so
+        // switching between 9%, 99% and 100% never rescales the icon or the meter.
+        private bool Marked => Device.Charging || Device.Full || Warning;
+        public int MeterWidth => Compact ? (Marked ? 26 : 29) : (Marked ? 29 : 32);
+        public Thickness ReadingGap => new(Compact ? (Marked ? 3 : 5) : (Marked ? 4 : 6), 0, 0, 0);
         public string Glyph => DeviceRow.GlyphFor(Device.Kind);
         public string Value => $"{Device.Percent}%";
         public string AccessibleName => $"{Device.Title} {Value}，{TaskbarDetail.Status(Device)}";
         public bool Warning => Device.Low && !Device.Charging && !Device.Full;
-        public int ContentWidth => Width - 5;
         public bool Labelled => ShortName.Length != 0;
         public int Width => Compact ? TaskbarLayout.CompactWidth : TaskbarLayout.TileWidth;
         public int Height => Compact ? 24 : 32;
-        public int IconWidth => Labelled ? Compact ? 21 : 24 : IconSize;
-        public int IconSize => Labelled ? Compact ? 12 : 15 : Compact ? 16 : 19;
+        public int IconWidth => Compact ? (Marked ? 16 : 18) : (Marked ? 18 : 21);
+        public int IconSize => Labelled ? Compact ? 13 : 16 : IconWidth;
         public int FontSize => Compact ? 12 : 13;
     }
 }
