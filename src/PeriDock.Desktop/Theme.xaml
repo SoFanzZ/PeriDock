@@ -32,6 +32,38 @@
     <Setter Property="FontSize" Value="15"/>
     <Setter Property="Margin" Value="0,0,0,12"/>
   </Style>
+  <Style TargetType="{x:Type local:SectionStrip}" xmlns:local="clr-namespace:PeriDock.Desktop">
+    <Setter Property="Rows" Value="1"/>
+    <Setter Property="Margin" Value="16,0,16,10"/>
+  </Style>
+  <Style x:Key="SectionTab" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="MinHeight" Value="30"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="face" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" CornerRadius="8">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="face" Property="Background" Value="{DynamicResource Surface}"/>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+              <Setter Property="FontWeight" Value="SemiBold"/>
+              <Setter TargetName="face" Property="Background" Value="{DynamicResource AccentSoft}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="Box" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource Surface}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>

@@ -98,6 +98,23 @@ public sealed class DeviceRow : INotifyPropertyChanged
         get => card.Options.ShowOnTaskbar;
         set => TaskbarRequested?.Invoke(Id, value);
     }
+    public bool CanMoveEarlier { get; private set; }
+    public bool CanMoveLater { get; private set; }
+
+    internal void SetTaskbarMoves(bool earlier, bool later)
+    {
+        if (CanMoveEarlier != earlier)
+        {
+            CanMoveEarlier = earlier;
+            PropertyChanged?.Invoke(this, new(nameof(CanMoveEarlier)));
+        }
+        if (CanMoveLater != later)
+        {
+            CanMoveLater = later;
+            PropertyChanged?.Invoke(this, new(nameof(CanMoveLater)));
+        }
+    }
+
     public string TaskbarValue => Hidden ? "已隐藏" :
         Online && card.Active.Error == Failure.None && Percent != null && minimum?.EvidenceAt != null ? Value : Status;
     public bool Paused => card.Paused;
@@ -274,7 +291,8 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool ManyParts => HasReading && card.Active.Current.Count > 1 && Parts.Count < card.Active.Current.Count;
     public string ToolLabel => Windows.Shell.WindowsIntegration.OfficialLabel(card.Device.Vendor);
     public string? DefaultDriver => Windows.Shell.WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
-    public bool ShowOtherTool => DefaultDriver == null;
+    public bool ShowOtherTool => DefaultDriver == null &&
+        (card.Device.Vendor == Vendor.Huawei || card.Device.Link is LinkKind.Bluetooth or LinkKind.BluetoothLE);
     public string? DriverUrl => card.Options.DriverUrl ?? DefaultDriver;
     public bool HasDriver => driverHost != null;
     public string CardAction => HasReleasedChannel ? "恢复" : "驱动";

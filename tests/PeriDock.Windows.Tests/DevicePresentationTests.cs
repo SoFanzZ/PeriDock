@@ -12,6 +12,55 @@ public sealed class DevicePresentationTests
     private const string Address = "https://example.org/hub?device=keyboard&mode=web#/settings";
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
+    [Theory]
+    [InlineData("Low", "96", "95")]
+    [InlineData("Low", "", "95")]
+    [InlineData("Critical", "20", "低于")]
+    [InlineData("Order", "-1", "9999")]
+    [InlineData("Alias", "a\nb", "别名")]
+    [InlineData("DriverUrl", "file:///C:/", "https://")]
+    public void InvalidDraftExplainsTheProblemAndKeepsSettings(string field, string value, string hint)
+    {
+        var vm = new PanelViewModel();
+        var card = Card();
+        vm.Display([card], Now, false);
+        vm.Open(card.Id);
+        Assert.True(vm.CanLeaveDetails());
+        typeof(PanelViewModel).GetProperty(field)!.SetValue(vm, value);
+        Assert.True(vm.HasDraft);
+        Assert.False(vm.CanLeaveDetails());
+        Assert.Contains("放弃修改", vm.Notice);
+        Assert.False(vm.TryEdit(out var result));
+        Assert.Equal(card.Options, result);
+        Assert.Equal(field, vm.RejectedField);
+        Assert.Contains(hint, vm.Notice);
+    }
+
+    [Fact]
+    public void SavingPendingEditsPreservesTheLatestTaskbarAndPauseSwitches()
+    {
+        var vm = new PanelViewModel();
+        var card = Card();
+        vm.Display([card], Now, false);
+        vm.Open(card.Id);
+        vm.Muted = true;
+        vm.ChargeTargetIndex = 1;
+        Assert.True(vm.HasDraft);
+        var latest = card.Options with { Paused = true, ShowOnTaskbar = true, TaskbarColor = 0xAACCBB };
+        Assert.True(vm.TryEdit(latest, out var saved));
+        Assert.Equal(latest with { Muted = true, ChargeTarget = 80 }, saved);
+        vm.Muted = false;
+        vm.ChargeTargetIndex = 0;
+        Assert.True(vm.CanLeaveDetails());
+    }
+
+    [Fact]
+    public void UsbReceiversDoNotOfferAnUnrelatedBluetoothShortcut()
+    {
+        Assert.False(new DeviceRow(Card(), Now).ShowOtherTool);
+        Assert.True(new DeviceRow(Card(LinkKind.Bluetooth), Now).ShowOtherTool);
+    }
+
     [Fact]
     public void TextRemainsLegibleAcrossTheSixThemes()
     {

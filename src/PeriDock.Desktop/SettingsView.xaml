@@ -3,8 +3,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Ink}">
   <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-    <DockPanel Margin="7,5,17,11">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+    <DockPanel Margin="7,5,17,5">
       <Button DockPanel.Dock="Left" Style="{StaticResource BackAction}" Command="{Binding Do}" CommandParameter="back"/>
       <Button DockPanel.Dock="Right" Content="使用手册" FontSize="12" Padding="11,4" Style="{StaticResource Quiet}"
               ToolTip="在默认浏览器中打开随包附带的离线手册" Command="{Binding Do}" CommandParameter="guide"/>
@@ -16,7 +16,8 @@
       </Border>
       <TextBlock Text="设置" FontWeight="SemiBold" FontSize="20" Margin="4,0,0,0"/>
     </DockPanel>
-    <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0" Margin="0,0,0,5">
+    <local:SectionStrip Grid.Row="1" x:Name="Shortcuts" AutomationProperties.Name="设置快捷导航"/>
+    <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0" Margin="0,0,0,5">
       <StackPanel x:Name="SettingsSections">
         <Border Style="{StaticResource Box}">
           <StackPanel>
@@ -30,7 +31,7 @@
             </CheckBox>
             <CheckBox Style="{StaticResource SwitchRow}" Content="使用自定义设备顺序" IsChecked="{Binding CustomOrder,Mode=OneWay}"
                 ToolTip="在“我的外设”中同组拖动卡片。未拖动时按设备详情中的顺序排列。" Command="{Binding Do}" CommandParameter="sort"/>
-            <DockPanel Margin="0,4,0,3">
+            <DockPanel Margin="0,4,0,3" x:Name="TaskbarRow">
               <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="9,4" x:Name="TaskbarPicker"
                   AutomationProperties.Name="选择任务栏设备" Click="OnTaskbarPicker">
                 <StackPanel Orientation="Horizontal">
@@ -92,12 +93,18 @@
                       <local:TaskbarColorPicker DockPanel.Dock="Right" Margin="6,0,0,0"/>
                       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,0,0"
                                   Visibility="{Binding ShowOnTaskbar,Converter={StaticResource Show}}">
-                        <Button Content="↑" Padding="3,2" Width="23" FontSize="13" ToolTip="任务栏向前移动" AutomationProperties.Name="任务栏向前移动"
+                        <Button Padding="4,2" Width="26" MinHeight="28" ToolTip="任务栏向前移动" IsEnabled="{Binding CanMoveEarlier}"
+                                AutomationProperties.Name="{Binding Title,StringFormat=任务栏向前移动 {0}}" Foreground="{DynamicResource Accent}"
                                 Command="{Binding DataContext.TaskbarEarlier,RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                CommandParameter="{Binding Id}"/>
-                        <Button Content="↓" Padding="3,2" Width="23" FontSize="13" ToolTip="任务栏向后移动" AutomationProperties.Name="任务栏向后移动"
+                                CommandParameter="{Binding Id}">
+                          <Path Style="{StaticResource LineIcon}" Width="12" Height="9" Data="M1 7 L6 2 L11 7"/>
+                        </Button>
+                        <Button Padding="4,2" Width="26" MinHeight="28" ToolTip="任务栏向后移动" IsEnabled="{Binding CanMoveLater}"
+                                AutomationProperties.Name="{Binding Title,StringFormat=任务栏向后移动 {0}}" Foreground="{DynamicResource Accent}"
                                 Command="{Binding DataContext.TaskbarLater,RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                CommandParameter="{Binding Id}"/>
+                                CommandParameter="{Binding Id}">
+                          <Path Style="{StaticResource LineIcon}" Width="12" Height="9" Data="M1 2 L6 7 L11 2"/>
+                        </Button>
                       </StackPanel>
                       <CheckBox IsChecked="{Binding ShowOnTaskbar,Mode=TwoWay}" VerticalAlignment="Center"
                           AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Title}">
@@ -167,7 +174,7 @@
             </ListBox>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource Box}">
+        <Border x:Name="DevicesSection" Style="{StaticResource Box}">
           <StackPanel>
             <TextBlock Text="设备与历史" Style="{StaticResource Section}" Margin="0,0,0,4"/>
             <CheckBox Style="{StaticResource SwitchRow}" Content="记录本机电量历史" IsChecked="{Binding HistoryToggle,Mode=TwoWay}" CommandParameter="history"/>

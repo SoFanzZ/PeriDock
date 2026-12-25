@@ -24,16 +24,17 @@
   </UserControl.Resources>
   <Grid>
     <Grid.RowDefinitions>
-      <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
-    <DockPanel Margin="7,5,17,11">
+    <DockPanel Margin="7,5,17,5">
       <Button DockPanel.Dock="Left" Style="{StaticResource BackAction}" Command="{Binding Do}" CommandParameter="back"/>
       <TextBlock DockPanel.Dock="Right" DataContext="{Binding Selected}" Text="{Binding Value}" FontSize="22" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
           Style="{StaticResource StatusText}" Visibility="{Binding Online,Converter={StaticResource Show}}"/>
       <TextBlock Text="{Binding Selected.Title}" ToolTip="{Binding Selected.Title}" FontSize="18" FontWeight="SemiBold" Margin="4,0,10,0"/>
     </DockPanel>
-    <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0" Margin="0,0,0,5">
-      <StackPanel>
+    <local:SectionStrip Grid.Row="1" x:Name="Shortcuts" AutomationProperties.Name="设备详情快捷导航"/>
+    <ScrollViewer x:Name="DetailsScroll" Grid.Row="2" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0" Margin="0,0,0,5">
+      <StackPanel x:Name="DetailSections">
         <Border Style="{StaticResource Box}" Visibility="{Binding Selected.HasParts,Converter={StaticResource Show}}">
           <ItemsControl Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Selected.Parts}"/>
         </Border>
@@ -50,18 +51,20 @@
         <Border Style="{StaticResource Box}" Visibility="{Binding HistoryUnavailable,Converter={StaticResource Show}}">
           <TextBlock Text="电量历史文件无法读取，记录已暂停。原文件已保留。" Style="{StaticResource Body}"/>
         </Border>
-        <Border x:Name="HistorySection" Style="{StaticResource Box}" Visibility="{Binding ShowHistory,Converter={StaticResource Show}}">
+        <Border x:Name="HistorySection" Style="{StaticResource Box}" Padding="16,12" Visibility="{Binding ShowHistory,Converter={StaticResource Show}}">
           <StackPanel>
             <DockPanel>
               <TextBlock DockPanel.Dock="Right" Text="{Binding Chart.CountLabel}" Style="{StaticResource Body}"/>
               <TextBlock DockPanel.Dock="Left" Text="电量历史" FontSize="15" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Chart.PartLabel}" Foreground="{DynamicResource Accent}" FontSize="12" Margin="8,0"
+                  Visibility="{Binding Chart.ShowSingleLabel,Converter={StaticResource Show}}"/>
               <Button Content="{Binding Chart.PartLabel}" Command="{Binding Do}" CommandParameter="part"
                   Visibility="{Binding Chart.MultipleParts,Converter={StaticResource Show}}" Margin="6,0" Padding="6,2"
                   HorizontalAlignment="Left" MinHeight="26" Foreground="{DynamicResource Accent}" ToolTip="切换电池部件"/>
             </DockPanel>
             <ListBox x:Name="HistoryRange" SelectedIndex="{Binding HistoryRangeIndex,Mode=TwoWay}"
                 AutomationProperties.Name="历史时间范围" Background="Transparent" BorderThickness="0" Padding="0"
-                Margin="0,10,0,0" KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                Margin="0,7,0,0" KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                 ScrollViewer.VerticalScrollBarVisibility="Disabled">
               <ListBox.Template>
                 <ControlTemplate TargetType="ListBox">
@@ -115,7 +118,7 @@
               <ListBoxItem Content="30 天" IsEnabled="{Binding AllowMonth}"/>
             </ListBox>
             <StackPanel Visibility="{Binding Chart.HasSamples,Converter={StaticResource Show}}">
-              <UniformGrid Columns="4" Margin="0,11,0,0">
+              <UniformGrid Columns="4" Margin="0,6,0,0">
                 <StackPanel>
                   <TextBlock Text="当前" Style="{StaticResource MetricName}"/>
                   <TextBlock Text="{Binding Chart.CurrentLabel}" Style="{StaticResource HistoryMetric}" Foreground="{DynamicResource Accent}"/>
@@ -133,13 +136,14 @@
                   <TextBlock Text="{Binding Chart.ChangeLabel}" Style="{StaticResource HistoryMetric}" FontSize="15"/>
                 </StackPanel>
               </UniformGrid>
-              <Grid Margin="0,10,0,0">
+              <Grid Margin="0,6,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="31"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="102"/><RowDefinition Height="19"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="96"/><RowDefinition Height="17"/></Grid.RowDefinitions>
                 <TextBlock Text="100%" VerticalAlignment="Top" Style="{StaticResource HistoryAxis}"/>
                 <TextBlock Text="50%" Style="{StaticResource HistoryAxis}"/>
                 <TextBlock Text="0%" VerticalAlignment="Bottom" Style="{StaticResource HistoryAxis}"/>
-                <local:HistoryChart Grid.Column="1" Data="{Binding Chart}" AutomationProperties.Name="当前连接电量历史"
+                <local:HistoryChart x:Name="Plot" Grid.Column="1" Data="{Binding Chart}" AutomationProperties.Name="当前连接电量历史"
+                    AutomationProperties.HelpText="在曲线上移动鼠标或使用左右方向键逐条查看记录"
                     Stroke="{DynamicResource Accent}" ChargingStroke="{DynamicResource Charging}"
                     OtherStroke="{DynamicResource Secondary}" Guide="{DynamicResource Rule}"/>
                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Chart.StartLabel}" Style="{StaticResource HistoryAxis}"
@@ -147,16 +151,28 @@
                 <TextBlock Grid.Row="1" Grid.Column="1" Text="现在" Style="{StaticResource HistoryAxis}"
                     HorizontalAlignment="Right" Margin="0,0,6,0"/>
               </Grid>
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
-                <Line X2="18" Stroke="{DynamicResource Accent}" StrokeThickness="2" VerticalAlignment="Center"/>
-                <TextBlock Text="放电" Margin="6,0,20,0" Style="{StaticResource Body}"/>
-                <Line X2="18" Stroke="{DynamicResource Charging}" StrokeThickness="2" StrokeDashArray="2 2" VerticalAlignment="Center"/>
-                <TextBlock Text="充电" Margin="6,0,20,0" Style="{StaticResource Body}"/>
-                <Line X2="18" Stroke="{DynamicResource Secondary}" StrokeThickness="1.5" VerticalAlignment="Center"/>
-                <TextBlock Text="其他" Margin="6,0,0,0" Style="{StaticResource Body}" ToolTip="已满、外接电源或充放电状态未知"/>
-              </StackPanel>
+              <Grid Margin="0,2,0,0" MinHeight="20">
+                <TextBlock Text="{Binding Inspection,ElementName=Plot}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
+                    FontWeight="SemiBold" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                  <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Inspection,ElementName=Plot}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </StackPanel.Style>
+                  <Line X2="18" Stroke="{DynamicResource Accent}" StrokeThickness="2" VerticalAlignment="Center"/>
+                  <TextBlock Text="放电" Margin="6,0,20,0" Style="{StaticResource Body}"/>
+                  <Line X2="18" Stroke="{DynamicResource Charging}" StrokeThickness="2" StrokeDashArray="2 2" VerticalAlignment="Center"/>
+                  <TextBlock Text="充电" Margin="6,0,20,0" Style="{StaticResource Body}"/>
+                  <Line X2="18" Stroke="{DynamicResource Secondary}" StrokeThickness="1.5" VerticalAlignment="Center"/>
+                  <TextBlock Text="其他" Margin="6,0,0,0" Style="{StaticResource Body}" ToolTip="已满、外接电源或充放电状态未知"/>
+                </StackPanel>
+              </Grid>
             </StackPanel>
-            <TextBlock Text="{Binding Chart.Caption}" Style="{StaticResource Body}" Margin="0,10,0,0" Foreground="{DynamicResource Ink}"/>
+            <TextBlock Text="{Binding Chart.Caption}" Style="{StaticResource Body}" Margin="0,7,0,0" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
             <TextBlock Text="{Binding Chart.Statistics}" Style="{StaticResource Body}" Margin="0,3,0,0"
                 Visibility="{Binding Chart.HasSamples,Converter={StaticResource Show}}"/>
             <WrapPanel Margin="0,7,0,3">
@@ -176,7 +192,7 @@
             </TextBlock>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource Box}">
+        <Border x:Name="StatusSection" Style="{StaticResource Box}">
           <StackPanel>
             <DockPanel>
               <Border DockPanel.Dock="Right" DataContext="{Binding Selected}" Style="{StaticResource StatusBadge}"
@@ -289,29 +305,29 @@
             <TextBlock Style="{StaticResource Body}" Text="{Binding Selected.DriverNote}"/>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource Box}">
+        <Border x:Name="ReminderSection" Style="{StaticResource Box}">
           <StackPanel>
             <TextBlock Style="{StaticResource Section}" Text="设备与提醒"/>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,10,0">
                 <TextBlock Style="{StaticResource Body}" Text="显示名称（别名）"/>
-                <TextBox Text="{Binding Alias,UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Margin="0,4,0,0"
+                <TextBox x:Name="AliasEditor" Text="{Binding Alias,UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Margin="0,4,0,0"
                     AutomationProperties.Name="设备别名" ToolTip="仅在 PeriDock 中显示，留空恢复默认名称"/>
               </StackPanel>
               <StackPanel Grid.Column="1">
                 <TextBlock Style="{StaticResource Body}" Text="默认顺序" ToolTip="影响任务栏和未拖动排序的分组。数字越小越靠前。"/>
-                <TextBox Text="{Binding Order,UpdateSourceTrigger=PropertyChanged}" MaxLength="4" Margin="0,4,0,0" AutomationProperties.Name="显示顺序"/>
+                <TextBox x:Name="OrderEditor" Text="{Binding Order,UpdateSourceTrigger=PropertyChanged}" MaxLength="4" Margin="0,4,0,0" AutomationProperties.Name="显示顺序"/>
               </StackPanel>
             </Grid>
             <UniformGrid Columns="2" Margin="0,10,0,0">
               <StackPanel Margin="0,0,5,0">
                 <TextBlock Style="{StaticResource Body}" Text="低电量提醒 (%)"/>
-                <TextBox Text="{Binding Low,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="低电量阈值"/>
+                <TextBox x:Name="LowEditor" Text="{Binding Low,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="低电量阈值"/>
               </StackPanel>
               <StackPanel Margin="5,0,0,0">
                 <TextBlock Style="{StaticResource Body}" Text="紧急提醒 (%)"/>
-                <TextBox Text="{Binding Critical,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="紧急阈值"/>
+                <TextBox x:Name="CriticalEditor" Text="{Binding Critical,UpdateSourceTrigger=PropertyChanged}" MaxLength="2" Margin="0,4,0,0" AutomationProperties.Name="紧急阈值"/>
               </StackPanel>
             </UniformGrid>
             <DockPanel Margin="0,12,0,0">
@@ -331,7 +347,7 @@
             <TextBlock Style="{StaticResource Body}" Text="仅在充电状态明确时提醒。每轮充电到达目标提醒一次。低电提醒在电量回升至阈值以上 5 个百分点后重新计数。"/>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource Box}">
+        <Border x:Name="DisplaySection" Style="{StaticResource Box}">
           <StackPanel>
             <TextBlock Style="{StaticResource Section}" Text="显示与关联"/>
             <DockPanel Margin="0,0,0,10">
@@ -371,12 +387,26 @@
         </Border>
       </StackPanel>
     </ScrollViewer>
-    <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}"
+    <Border Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}"
         BorderThickness="0,1,0,0" CornerRadius="0,0,17,17" Padding="10,9,16,10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="保存设置" MinWidth="96"
-            Command="{Binding Do}" CommandParameter="save"/>
-        <Button HorizontalAlignment="Left" Content="返回设备列表" Command="{Binding Do}" CommandParameter="back"/>
+            ToolTip="保存并返回设备列表 (Ctrl+S)" AutomationProperties.AcceleratorKey="Ctrl+S" Command="{Binding Do}" CommandParameter="save"/>
+        <TextBlock DockPanel.Dock="Right" Text="未保存" Foreground="{DynamicResource Secondary}" FontSize="12"
+            Visibility="{Binding HasDraft,Converter={StaticResource Show}}" Margin="0,0,10,0"/>
+        <Button HorizontalAlignment="Left" Command="{Binding Do}" CommandParameter="discard">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+              <Setter Property="Content" Value="返回设备列表"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding HasDraft}" Value="True">
+                  <Setter Property="Content" Value="放弃修改"/>
+                  <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+        </Button>
       </DockPanel>
     </Border>
   </Grid>

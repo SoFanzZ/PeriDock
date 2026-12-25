@@ -11,6 +11,8 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     public SettingsView()
     {
         InitializeComponent();
+        Shortcuts.Attach(SettingsScroll, ("常用", SettingsSections), ("设备与历史", DevicesSection),
+            ("备份维护", BackupSection), ("版本更新", UpdateSection));
         SettingsScroll.ScrollChanged += OnScrollChanged;
     }
 
@@ -33,6 +35,9 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         if (!expand && DataContext is PanelViewModel model) model.TaskbarEditor.Finish(false);
         TaskbarOptions.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
         TaskbarArrow.RenderTransform = new System.Windows.Media.RotateTransform(expand ? 180 : 0);
+        // Keep the control available when the device list expands on a short work area.
+        if (expand) SettingsScroll.ScrollToVerticalOffset(Math.Max(0, TaskbarRow.TranslatePoint(default, SettingsSections).Y - 6));
+        else SettingsScroll.ScrollToTop();
     }
 
     private void ShowUpdates()

@@ -25,7 +25,7 @@ public partial class App
                 case "hide": panel?.Dismiss(); return;
                 case "device":
                     Reveal();
-                    if (id != null) model.Open(id);
+                    if (id != null && model.CanLeaveDetails()) model.Open(id);
                     return;
                 case "restore-card":
                 case "restore-interface":
@@ -48,6 +48,7 @@ public partial class App
                     return;
                 case "settings":
                 case "update-settings":
+                    if (!model.CanLeaveDetails()) { Reveal(); return; }
                     model.Navigate(settings: true, focusUpdates: action == "update-settings");
                     model.ReadStartup(WindowsIntegration.AutoStartEnabled);
                     Reveal();
@@ -102,7 +103,8 @@ public partial class App
                         model.Message(model.Startup != enabled ? "未能更新 Windows 启动项，请检查系统设置。" :
                             enabled ? "下次登录 Windows 时将在托盘启动。" : "已关闭开机自启。");
                     return;
-                case "back": model.Navigate(); return;
+                case "back": if (model.CanLeaveDetails()) model.Navigate(); return;
+                case "discard": model.Navigate(); return;
                 case "all": model.Navigate(manage: true); return;
                 case "manage": model.Navigate(manage: !model.Manage); return;
                 case "sort":
@@ -152,7 +154,7 @@ public partial class App
                         (DiagnosticProblem)model.ProblemIndex, model.IncludeHardware));
                     return;
                 case "save":
-                    if (!model.TryEdit(out var changed)) return;
+                    if (!model.TryEdit(card.Options, out var changed)) return;
                     monitor.Configure(id, changed);
                     model.Navigate();
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
@@ -214,13 +216,14 @@ public partial class App
                 case "select-suggestion": model.SelectSuggestion(); return;
                 case "merge":
                     if (model.MergeId is null) { model.Message("请先选择确认属于同一台设备的连接。"); return; }
-                    if (!model.TryEdit(out var keep)) return;
+                    if (!model.TryEdit(card.Options, out var keep)) return;
                     monitor.Configure(id, keep);
                     monitor.Merge(id, model.MergeId);
                     model.Navigate();
                     await RefreshAsync(true, id);
                     return;
                 case "split":
+                    if (!model.CanLeaveDetails()) return;
                     monitor.Split(id);
                     model.Navigate(manage: true);
                     await RefreshAsync();

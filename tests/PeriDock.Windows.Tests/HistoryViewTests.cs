@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Input;
 using PeriDock.Application;
 using PeriDock.Core;
 using PeriDock.Desktop;
@@ -24,6 +25,23 @@ public sealed partial class DesktopTests
         Assert.False(Filled(7.5));  // Charging
         Assert.False(Filled(5.75)); // Disconnected
         Assert.True(Filled(3));     // Discharge after reconnecting
+        void Hover(double hoursAgo) => chart.InspectAt(6 + (chart.ActualWidth - 12) * (1 - hoursAgo / 24));
+        Hover(20);
+        Assert.Empty(chart.Inspection);
+        Hover(5.75);
+        Assert.Empty(chart.Inspection);
+        Hover(7.5);
+        Assert.Contains("充电", chart.Inspection);
+        Assert.Contains("82%", chart.Inspection);
+        Assert.True(chart.Step(Key.Home));
+        Assert.Contains("72%", chart.Inspection);
+        Assert.True(chart.Step(Key.Right));
+        Assert.Contains("68%", chart.Inspection);
+        Assert.True(chart.Step(Key.End));
+        Assert.Contains("50%", chart.Inspection);
+        Assert.True(chart.Step(Key.Left));
+        Assert.Contains("53%", chart.Inspection);
+        Assert.False(chart.Step(Key.Tab));
     }
 }
 

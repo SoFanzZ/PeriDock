@@ -5,10 +5,11 @@ using PeriDock.Desktop.ViewModels;
 
 namespace PeriDock.Desktop;
 
-public sealed class HistoryChart : FrameworkElement
+public sealed partial class HistoryChart : FrameworkElement
 {
     public static readonly DependencyProperty DataProperty = DependencyProperty.Register(nameof(Data),
-        typeof(Trend), typeof(HistoryChart), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        typeof(Trend), typeof(HistoryChart), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender,
+            (owner, _) => ((HistoryChart)owner).Inspect(-1)));
     public Trend? Data { get => (Trend?)GetValue(DataProperty); set => SetValue(DataProperty, value); }
 
     public static readonly DependencyProperty StrokeProperty = DependencyProperty.Register(nameof(Stroke),
@@ -38,7 +39,8 @@ public sealed class HistoryChart : FrameworkElement
         base.OnRender(drawingContext);
         var data = Data;
         // Each end label occupies 16 DIPs. Center the guides on their baselines' visual midpoints.
-        const double left = 6, top = 8;
+        const double left = Side, top = Inset;
+        drawingContext.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         double width = ActualWidth - 2 * left, height = ActualHeight - 2 * top;
         if (data == null || width <= 0 || height <= 0 || data.End <= data.Start) return;
         double bottom = top + height;
@@ -107,6 +109,7 @@ public sealed class HistoryChart : FrameworkElement
         drawingContext.DrawEllipse(latestInk, null, latest, 5.5, 5.5);
         drawingContext.Pop();
         drawingContext.DrawEllipse(latestInk, null, latest, 3, 3);
+        DrawMarker();
     }
 
     private static bool Connected(HistoryPoint left, HistoryPoint right) =>

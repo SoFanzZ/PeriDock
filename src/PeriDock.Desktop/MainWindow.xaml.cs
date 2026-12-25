@@ -170,8 +170,14 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.OemComma) when viewModel.Home:
                 viewModel.Do.Execute("settings");
                 break;
+            case (ModifierKeys.Control, Key.S) when viewModel.Details:
+                viewModel.Do.Execute("save");
+                break;
             case (ModifierKeys.None, Key.Escape):
-                if (!viewModel.Home) viewModel.Navigate();
+                if (!viewModel.Home)
+                {
+                    if (viewModel.CanLeaveDetails()) viewModel.Navigate();
+                }
                 else if (viewModel.Manage) viewModel.Navigate(manage: false);
                 else Dismiss();
                 break;

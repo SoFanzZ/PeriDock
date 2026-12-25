@@ -12,6 +12,8 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     public string RangeLabel => $"近 {Duration}";
     public string StartLabel => $"{Duration}前";
     public string PartLabel => DeviceRow.PartName(Part, Position, Kind) + (MultipleParts ? "  ›" : "");
+    public bool ShowSingleLabel => !MultipleParts && Kind == DeviceKind.Headset &&
+        Position is BatteryPosition.Left or BatteryPosition.Right or BatteryPosition.Case;
     public bool HasSamples => Points.Count != 0;
     public int? CurrentPercent { get; init; }
     public string CurrentLabel => CurrentPercent is int value ? $"{value}%" : "—";
@@ -31,7 +33,14 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     };
     public string ChargingLabel => Analysis.LastCharging is { } charged ?
         $"上次记录到充电  {charged.ToLocalTime():MM/dd HH:mm}" : "所选时段内未记录到充电";
-    public string Statistics => string.Join("\n", new[] { RateLabel, SpanLabel, ChargingLabel }.Where(x => x.Length != 0));
+    public string Statistics
+    {
+        get
+        {
+            string discharge = string.Join("  ·  ", new[] { RateLabel, SpanLabel }.Where(x => x.Length != 0));
+            return discharge.Length == 0 ? ChargingLabel : $"{discharge}\n{ChargingLabel}";
+        }
+    }
 
     public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int partIndex, bool week) =>
         Create(history, row, now, partIndex, week ? 7 : 1);

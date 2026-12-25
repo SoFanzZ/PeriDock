@@ -183,27 +183,6 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public string PauseGlyph => MonitoringPaused ? "M3,1 L13,7 L3,13 Z" : "M2,1 H6 V13 H2 Z M9,1 H13 V13 H9 Z";
     public string Notice { get; private set; } = "";
     public bool HasNotice => Notice.Length > 0;
-    public string Alias { get; set; } = "";
-    public bool FocusDriver { get; private set; }
-    private string driverUrl = "";
-    public string DriverUrl
-    {
-        get => driverUrl;
-        set
-        {
-            if (driverUrl == value) return;
-            driverUrl = value;
-            Raise();
-            Raise(nameof(CanOpenDriver));
-        }
-    }
-    public bool CanOpenDriver => !string.IsNullOrWhiteSpace(DriverUrl) || Selected?.DefaultDriver != null;
-    internal string? CustomDriver => string.IsNullOrWhiteSpace(DriverUrl) ? null : DriverUrl.Trim();
-    public string Low { get; set; } = "";
-    public string Critical { get; set; } = "";
-    public string Order { get; set; } = "";
-    public bool Muted { get; set; }
-    public int ChargeTargetIndex { get; set; }
     public bool CanMerge => Others.Count > 0;
     public string? MergeId
     {
@@ -246,6 +225,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public int RetentionDays => retentionDays;
     public string RetentionLabel => $"保留 {Duration(retentionDays)}";
     public string HistoryOffer => $"开启后仅在本机记录所有设备的实测电量，{RetentionLabel}。";
+    public bool ShowOverview => !MonitoringPaused && Selected is { Online: true };
     public bool ShowHistoryOffer => !HistoryEnabled && !MonitoringPaused && Selected is { Online: true };
     public bool HistoryUnavailable => HistoryEnabled && history == null && !MonitoringPaused && Selected is { Online: true };
     public string HistoryRangeHint => AllowMonth ? "" : "查看更长历史，请在“设置 → 设备与历史”延长保留时间。";
@@ -371,7 +351,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     {
         Chart = HistoryEnabled && !MonitoringPaused && Selected is { Online: true } && history != null
             ? Trend.Create(history, Selected, renderedAt, partIndex, rangeDays) : null;
-        Raise(nameof(Chart)); Raise(nameof(ShowHistory));
+        Raise(nameof(Chart)); Raise(nameof(ShowHistory)); Raise(nameof(ShowOverview));
         Raise(nameof(ShowHistoryOffer)); Raise(nameof(HistoryUnavailable));
     }
 
@@ -432,8 +412,12 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (SettingsOpen)
         {
             var choices = all.Where(r => r.ShowOnTaskbar || !r.Hidden && !r.Card.UnnamedUsb)
-                .OrderBy(r => r.Card.Options.TaskbarRank ?? int.MaxValue).ThenBy(r => r.Card.Options.Order)
+                .OrderByDescending(r => r.ShowOnTaskbar)
+                .ThenBy(r => r.Card.Options.TaskbarRank ?? int.MaxValue).ThenBy(r => r.Card.Options.Order)
                 .ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
+            int selectedCount = choices.Count(r => r.ShowOnTaskbar);
+            for (int i = 0; i < choices.Length; i++)
+                choices[i].SetTaskbarMoves(i > 0 && i < selectedCount, i < selectedCount - 1);
             if (!TaskbarChoices.SequenceEqual(choices))
             {
                 TaskbarChoices = choices;
@@ -508,22 +492,6 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         RaiseAll();
     }
 
-    public bool TryEdit(out DeviceSettings result)
-    {
-        result = Selected?.Card.Options ?? new();
-        if (CustomDriver is { } address && !DriverAddress.TryParse(address, out _))
-        {
-            Message(DriverLauncher.InvalidAddress);
-            return false;
-        }
-        if (!int.TryParse(Low, out int low) || !int.TryParse(Critical, out int critical) ||
-            !int.TryParse(Order, out int order)) return InvalidSettings();
-        result = result.WithAlias(Alias) with { Low = low, Critical = critical, Order = order, Muted = Muted,
-            ChargeTarget = ChargeTargetIndex switch { 1 => 80, 2 => 90, 3 => 100, _ => 0 },
-            DriverUrl = CustomDriver };
-        return result.IsValid || InvalidSettings();
-    }
-
     internal bool CancelRename()
     {
         if (renaming == null) return false;
@@ -564,12 +532,6 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         save(id, updated);
         CancelRename();
         return true;
-    }
-
-    private bool InvalidSettings()
-    {
-        Message("请检查别名和顺序（0–9999）。紧急阈值需低于低电阈值，低电阈值最大 95%。");
-        return false;
     }
 
     public void Navigate(bool settings = false, bool? manage = null, bool focusUpdates = false)

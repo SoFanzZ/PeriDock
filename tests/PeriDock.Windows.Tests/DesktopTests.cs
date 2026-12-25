@@ -611,6 +611,10 @@ public sealed partial class DesktopTests
                 var solo = earbuds with { Active = sampleChannel with { Current = [partSamples[0]] } };
                 Assert.Equal("左耳", Assert.Single(new DeviceRow(solo, Now).Parts).Name);
                 Assert.Null(Assert.Single(TaskbarDevices.Select([solo], false)).Parts!.Case);
+                var soloRow = new DeviceRow(solo with { Active = solo.Active with { Last = solo.Active.Current } }, Now);
+                var soloTrend = Trend.Create(new BatteryHistory(null, Now), soloRow, Now, 0, 1);
+                Assert.True(soloTrend.ShowSingleLabel);
+                Assert.Equal("左耳", soloTrend.PartLabel);
                 Assert.Empty(new DeviceRow(solo with { Active = solo.Active with { State = LinkState.Offline } }, Now).Parts);
                 vm.Display([], Now, false);
                 Layout("empty");
@@ -736,6 +740,7 @@ public sealed partial class DesktopTests
                 Assert.Same(offline, vm.Selected);
                 var offlinePage = Assert.Single(Descendants<DeviceDetails>(root));
                 Assert.DoesNotContain(Descendants<TextBlock>(offlinePage), t => t.Text.Contains("82%", StringComparison.Ordinal));
+                Assert.Equal(Visibility.Collapsed, offlinePage.Shortcuts.Children[0].Visibility);
                 var address = (TextBox)offlinePage.FindName("DriverEditor");
                 var driverButton = Descendants<Button>(offlinePage).Single(b => b.CommandParameter as string == "driver");
                 Assert.False(driverButton.IsEnabled);
@@ -757,6 +762,26 @@ public sealed partial class DesktopTests
                 var details = Assert.Single(Descendants<DeviceDetails>(root));
                 Assert.Contains(Descendants<TextBlock>(details), t => t.Text.Contains("厂商 HID", StringComparison.Ordinal));
                 Assert.Empty(Descendants<SettingsView>(root));
+                static void Jump(SectionStrip strip, string label)
+                {
+                    var tab = strip.Children.OfType<RadioButton>().Single(t => (string)t.Content == label);
+                    tab.IsChecked = true;
+                    tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                void CheckDetailLink(string label, FrameworkElement target, string scenario)
+                {
+                    Jump(details.Shortcuts, label);
+                    Layout(scenario, width: 345);
+                    double top = target.TranslatePoint(default, details.DetailsScroll).Y;
+                    Assert.InRange(top, -1, details.DetailsScroll.ViewportHeight - 32);
+                    Assert.Equal(label, details.Shortcuts.Children.OfType<RadioButton>().Single(t => t.IsChecked == true).Content);
+                }
+                Layout("before-jump", width: 345);
+                CheckDetailLink("提醒", details.ReminderSection, "reminders");
+                CheckDetailLink("显示", details.DisplaySection, "display");
+                CheckDetailLink("驱动", details.DriverSection, "driver");
+                CheckDetailLink("诊断", details.StatusSection, "device-status");
+                CheckDetailLink("电量", details.DetailSections, "details-narrow");
                 Request(details, "retry", cards[0].Id);
                 static void ToggleViaAutomation(CheckBox box)
                 {
@@ -772,6 +797,22 @@ public sealed partial class DesktopTests
                     System.Windows.Automation.AutomationProperties.GetName(box) == "设备别名");
                 editor.SetCurrentValue(TextBox.TextProperty, "测试新别名");
                 Assert.Equal("测试新别名", vm.Alias);
+                Assert.True(vm.HasDraft);
+                Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
+                Assert.True(vm.Details);
+                Layout("draft", width: 345);
+                Assert.Contains(Descendants<Button>(details), button => button.Content as string == "放弃修改");
+                last = default;
+                Assert.True(window.TryHandleShortcut(ModifierKeys.Control, Key.S));
+                Assert.Equal(("save", cards[0].Id), last);
+                details.CriticalEditor.SetCurrentValue(TextBox.TextProperty, "99");
+                Assert.False(vm.TryEdit(out _));
+                Layout("draft-error", width: 345);
+                Assert.Equal("99", details.CriticalEditor.SelectedText);
+                Assert.InRange(details.CriticalEditor.TranslatePoint(default, details.DetailsScroll).Y, 0, details.DetailsScroll.ViewportHeight);
+                details.CriticalEditor.SetCurrentValue(TextBox.TextProperty, "10");
+                Assert.False(vm.HasNotice);
+                details.DetailsScroll.ScrollToTop();
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.M));
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.OemComma));
                 Assert.False(window.TryHandleShortcut(ModifierKeys.None, Key.Escape, isRepeat: true));
@@ -809,6 +850,8 @@ public sealed partial class DesktopTests
                 vm.SetHistory(history, true, 7);
                 Layout("history");
                 CheckHistoryChart(details.HistorySection);
+                Layout("history-inspect");
+                details.Plot.InspectAt(0);
                 Assert.True(vm.Chart!.HasSamples);
                 Assert.Equal("50%", vm.Chart.CurrentLabel);
                 Assert.Contains("每小时下降 6", vm.Chart.Statistics);
@@ -896,6 +939,22 @@ public sealed partial class DesktopTests
                     { ShowOnTaskbar = i < 2, TaskbarColor = i == 0 ? 0x0EA5E9 : i == 1 ? 0xF36D47 : null } }).ToArray();
                 vm.Display(picked, Now, false);
                 Layout("settings-taskbar", width: 345);
+                Assert.InRange(preferences.TaskbarRow.TranslatePoint(default, preferences.SettingsScroll).Y, 4, 8);
+                var enabledRows = vm.TaskbarChoices.Where(r => r.ShowOnTaskbar).ToList();
+                Assert.False(enabledRows[0].CanMoveEarlier);
+                Assert.True(enabledRows[0].CanMoveLater);
+                Assert.True(enabledRows[1].CanMoveEarlier);
+                Assert.False(enabledRows[1].CanMoveLater);
+                Assert.All(vm.TaskbarChoices.Skip(2), r => Assert.False(r.CanMoveEarlier || r.CanMoveLater));
+                Jump(preferences.Shortcuts, "备份维护");
+                Layout("jump-backup", width: 345);
+                Assert.InRange(preferences.BackupSection.TranslatePoint(default, preferences.SettingsScroll).Y, -1, 1);
+                Jump(preferences.Shortcuts, "版本更新");
+                Layout("jump-updates", width: 345);
+                Assert.Equal(preferences.SettingsScroll.ScrollableHeight, preferences.SettingsScroll.VerticalOffset, 1);
+                Jump(preferences.Shortcuts, "常用");
+                Layout("jump-start", width: 345);
+                Assert.Equal(0, preferences.SettingsScroll.VerticalOffset);
                 vm.TaskbarEditor.Begin.Execute(null);
                 vm.TaskbarEditor.Position = 460;
                 vm.TaskbarEditor.Density = 2;
