@@ -33,6 +33,10 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private bool smoke;
     private Measurement? measurement;
 
+    // Small, mostly static windows. Avoid retaining a GPU composition device after hiding the panel.
+    internal static void ConfigureRendering() =>
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -54,6 +58,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 log = new LocalLog(home);
                 log.Write(LogEvent.Startup);
             }
+            ConfigureRendering();
             platform = new WindowsPlatform(TimeProvider.System);
             var store = new JsonSettings(home);
             var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();

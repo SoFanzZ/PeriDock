@@ -217,6 +217,7 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <Style TargetType="TextBox">
+    <Setter Property="Validation.ErrorTemplate" Value="{x:Null}"/>
     <Setter Property="Padding" Value="9,6"/>
     <Setter Property="MinHeight" Value="35"/>
     <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
@@ -234,6 +235,11 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
               <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="Validation.HasError" Value="True">
+              <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Critical}"/>
+              <Setter TargetName="box" Property="Background" Value="{DynamicResource CriticalSoft}"/>
+              <Setter Property="AutomationProperties.HelpText" Value="{Binding (Validation.Errors)[0].ErrorContent,RelativeSource={RelativeSource Self}}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

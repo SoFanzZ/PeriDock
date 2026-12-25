@@ -561,6 +561,8 @@ public sealed partial class DesktopTests
             try
             {
                 var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                App.ConfigureRendering();
+                Assert.Equal(System.Windows.Interop.RenderMode.SoftwareOnly, RenderOptions.ProcessRenderMode);
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary
                 {
                     Source = new Uri("pack://application:,,,/PeriDock;component/Theme.xaml")
@@ -679,6 +681,7 @@ public sealed partial class DesktopTests
                 cards[0] = cards[0] with { Options = new(DriverUrl: "https://example.org/config") };
                 vm.Display(cards, Now, false);
                 Layout("home");
+                CheckPanelShadow(root);
                 Layout("home-150", 1.5);
                 Layout("home-200", 2);
                 CheckPanelSections(window, vm, cards, Layout);
@@ -859,9 +862,17 @@ public sealed partial class DesktopTests
                 Assert.False(vm.TryEdit(out _));
                 Layout("draft-error", width: 345);
                 Assert.Equal("99", details.CriticalEditor.SelectedText);
+                Assert.True(Validation.GetHasError(details.CriticalEditor));
+                Assert.False(Validation.GetHasError(details.LowEditor));
+                Assert.Equal(vm.Notice, System.Windows.Automation.AutomationProperties.GetHelpText(details.CriticalEditor));
+                var errorBox = (Border)details.CriticalEditor.Template.FindName("box", details.CriticalEditor);
+                Assert.Same(details.CriticalEditor.FindResource("Critical"), errorBox.BorderBrush);
                 Assert.InRange(details.CriticalEditor.TranslatePoint(default, details.DetailsScroll).Y, 0, details.DetailsScroll.ViewportHeight);
                 details.CriticalEditor.SetCurrentValue(TextBox.TextProperty, "10");
                 Assert.False(vm.HasNotice);
+                Layout("draft-corrected", width: 345);
+                Assert.False(Validation.GetHasError(details.CriticalEditor));
+                Assert.NotSame(details.CriticalEditor.FindResource("Critical"), errorBox.BorderBrush);
                 details.DetailsScroll.ScrollToTop();
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.M));
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.OemComma));
@@ -1060,7 +1071,7 @@ public sealed partial class DesktopTests
                     picker.SetCurrentValue(ListBox.SelectedItemProperty, choice);
                     Layout("settings-" + choice.Id);
                     Assert.Same(choice, vm.Theme);
-                    Assert.Same(window.FindResource("CanvasBrush"), ((Border)root).Background);
+                    Assert.Same(window.FindResource("CanvasBrush"), window.PanelSurface.Background);
                     Assert.Same(window.FindResource("Ink"), window.Foreground);
                     var choiceItem = (ListBoxItem)picker.ItemContainerGenerator.ContainerFromItem(choice);
                     Assert.True(choiceItem.IsSelected && choiceItem.ActualWidth > 70);

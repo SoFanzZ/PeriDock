@@ -229,7 +229,10 @@ dotnet test PeriDock.slnx -c Release --no-build --filter "FullyQualifiedName~Dis
 
 ```powershell
 dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel
+dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel --render
 ```
+
+第二条在相同布局路径上增加每帧 645 × 855、144 DPI 的离屏绘制。每个进程各跑四轮，第一轮用于预热。只比较相同选项、同一台机器下的结果。[1.0 研发记录](v1-progress.md)同时列出绘制 CPU 时间和 UI 线程累计分配。
 
 线程池对照用 `--workers`，每轮间隔 90 秒，共 8 轮。加 `--hour` 改为 41 轮。开发过程中要并行编译时，先把这个工具发布到独立目录再运行。测试结束前保留该目录。计时和分配随运行环境变化，持续集成只断言行身份和最终数据。
 

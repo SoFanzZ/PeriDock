@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PeriDock.Application;
 using PeriDock.Core;
@@ -9,7 +11,7 @@ using PeriDock.Desktop.ViewModels;
 
 namespace PeriDock.Benchmarks;
 
-// Layout only. Never starts the desktop composition root, shows a window, or creates a tray icon.
+// Optional off-screen rendering. Never shows a window, starts the monitor or creates a tray icon.
 internal static class PanelBenchmark
 {
     private static readonly DateTimeOffset Start = DateTimeOffset.UnixEpoch.AddDays(2000);
@@ -30,7 +32,7 @@ internal static class PanelBenchmark
         return DeviceLayout.Cards(channels, new()).ToArray();
     }
 
-    internal static void Run()
+    internal static void Run(bool render)
     {
         var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
@@ -46,7 +48,12 @@ internal static class PanelBenchmark
             long constructed = GC.GetAllocatedBytesForCurrentThread() - before;
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"Synthetic window construction on UI thread: {constructed} bytes allocated."));
-            try { Measure(vm, (FrameworkElement)window.Content); }
+            try
+            {
+                var target = render ? new RenderTargetBitmap(645, 855, 144, 144, PixelFormats.Pbgra32) : null;
+                if (target != null) Console.WriteLine("Full-frame WPF rasterization at 150% included.");
+                Measure(vm, (FrameworkElement)window.Content, target);
+            }
             finally
             {
                 window.AllowClose = true;
@@ -56,7 +63,7 @@ internal static class PanelBenchmark
         finally { app.Shutdown(); }
     }
 
-    private static void Measure(PanelViewModel vm, FrameworkElement root)
+    private static void Measure(PanelViewModel vm, FrameworkElement root, RenderTargetBitmap? target)
     {
         var frames = Enumerable.Range(0, 120).Select(Frame).ToArray();
         int changes = 0;
@@ -75,6 +82,11 @@ internal static class PanelBenchmark
                 root.Arrange(new Rect(0, 0, 430, 570));
                 root.UpdateLayout();
                 root.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                if (target != null)
+                {
+                    target.Clear();
+                    target.Render(root);
+                }
             }
             long delta = GC.GetAllocatedBytesForCurrentThread() - bytes;
             var span = process.TotalProcessorTime - cpu;

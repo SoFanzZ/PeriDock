@@ -34,6 +34,37 @@ public sealed class DevicePresentationTests
         Assert.Equal(card.Options, result);
         Assert.Equal(field, vm.RejectedField);
         Assert.Contains(hint, vm.Notice);
+        var errors = (System.ComponentModel.INotifyDataErrorInfo)vm;
+        Assert.True(errors.HasErrors);
+        Assert.Equal(vm.Notice, Assert.Single(errors.GetErrors(field)));
+        Assert.Empty(errors.GetErrors(nameof(vm.Muted)));
+        vm.DismissNotice.Execute(null);
+        Assert.False(errors.HasErrors);
+        Assert.Empty(errors.GetErrors(field));
+    }
+
+    [Fact]
+    public void ChangedLowLimitClearsObsoleteCriticalRangeWithoutDiscardingValues()
+    {
+        var vm = new PanelViewModel();
+        var card = Card();
+        vm.Display([card], Now, false);
+        vm.Open(card.Id);
+        vm.Critical = "23";
+        Assert.False(vm.TryEdit(out _));
+        vm.Order = "3";
+        Assert.True(vm.HasErrors);
+        vm.Low = "25";
+        Assert.False(vm.HasErrors);
+        Assert.False(vm.HasNotice);
+        Assert.True(vm.TryEdit(out var edited));
+        Assert.Equal(23, edited.Critical);
+        Assert.Equal(3, edited.Order);
+        vm.Low = "99";
+        Assert.False(vm.TryEdit(out _));
+        vm.Navigate();
+        Assert.False(vm.HasErrors);
+        Assert.Null(vm.RejectedField);
     }
 
     [Fact]

@@ -227,6 +227,14 @@ Explorer 获得前台时可能盖住置顶窗口。仅在挂件显示期间，`T
 
 设备身份、连接、来源、充电状态及布局均不变时，保留现有行和 WPF 控件，只通知读数、时间及提醒等相关属性。其他变化保留完整刷新路径。用属性对照和真实控件测试覆盖两条路径，保持用户编辑状态，分别测量 UI 线程分配与进程工作集。结果见[开发记录](v1-progress.md)。
 
+## ADR 034 · 主面板渲染与反馈
+
+使用 [WPF 进程级软件渲染](https://learn.microsoft.com/en-us/dotnet/api/system.windows.media.renderoptions.processrendermode?view=windowsdesktop-10.0)，仅在拥有托盘的实例与自检进程创建窗口前设置。小面板以文字和静态图形为主，本机四组对照中，收起面板后保留窗口的方案减少约 28 MiB 私有内存。保留窗口和编辑状态，避免定时销毁、强制垃圾回收或清空工作集。
+
+面板背后的投影按四边与四个圆角绘制，渐变画刷在首次使用时创建并冻结复用。内容变动不再对整窗做模糊处理。测试独立检查 100%、125%、150%、200% 缩放下四边的透明度和中心是否留空。开发工具支持 `--panel --render` 复测 150% 整帧离屏绘制。
+
+设置校验沿用应用层的合法性规则，向 WPF 报告当前未通过的字段。输入框、顶部说明和辅助技术共享同一条提示。用户编辑相关字段、关闭提示或离开页面时撤销旧提示。与失败无关的输入不改变它。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

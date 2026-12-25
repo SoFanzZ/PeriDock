@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PeriDock.Application;
 using PeriDock.Core;
 using PeriDock.Desktop;
@@ -10,6 +11,35 @@ namespace PeriDock.Windows.Tests;
 
 public sealed partial class DesktopTests
 {
+    private static void CheckPanelShadow(FrameworkElement root)
+    {
+        var panelShadow = Assert.Single(Descendants<PanelShadow>(root));
+        Assert.False(panelShadow.IsHitTestVisible);
+        Assert.InRange(panelShadow.ActualWidth, 429, 431);
+        Assert.InRange(panelShadow.ActualHeight, 569, 571);
+        var shadow = new PanelShadow();
+        var size = new Size(400, 240);
+        shadow.Measure(size);
+        shadow.Arrange(new Rect(size));
+        foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+        {
+            int w = (int)(size.Width * scale), h = (int)(size.Height * scale);
+            var bmp = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bmp.Render(shadow);
+            var data = new byte[w * h * 4];
+            bmp.CopyPixels(data, w * 4, 0);
+            int Alpha(int x, int y) => data[(y * w + x) * 4 + 3];
+            Assert.Equal(0, Alpha(w / 2, h / 2));
+            Assert.Equal(0, Alpha(0, 0));
+            int edge = (int)(10 * scale) - 1;
+            foreach (int opacity in new[] { Alpha(edge, h / 2), Alpha(w - edge - 1, h / 2),
+                Alpha(w / 2, edge), Alpha(w / 2, h - edge - 1) })
+                Assert.InRange(opacity, 17, 28);
+            for (int i = 1; i <= edge; i++)
+                Assert.InRange(Alpha(i, h / 2) - Alpha(i - 1, h / 2), 0, 5);
+        }
+    }
+
     private static void CheckShellSpacing()
     {
         // Include an unmarked three-digit reading. A reported 100% on its own has no full mark.

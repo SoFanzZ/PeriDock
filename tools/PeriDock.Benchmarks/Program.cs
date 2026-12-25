@@ -14,7 +14,8 @@ internal static class Program
             switch (args)
             {
                 case ["--panel"]:
-                    PanelBenchmark.Run();
+                case ["--panel", "--render"]:
+                    PanelBenchmark.Run(args.Length == 2);
                     return 0;
                 case ["--soak"]:
                 case ["--soak", "--real-time"]:
@@ -29,7 +30,7 @@ internal static class Program
                     WorkersAsync(args.Length == 1 ? 8 : 41).GetAwaiter().GetResult();
                     return 0;
                 default:
-                    Console.WriteLine("PeriDock.Benchmarks --panel | --workers [--hour] | --soak [--real-time] | --handoff [--stress]");
+                    Console.WriteLine("PeriDock.Benchmarks --panel [--render] | --workers [--hour] | --soak [--real-time] | --handoff [--stress]");
                     return args is [] or ["--help"] ? 0 : 2;
             }
         }

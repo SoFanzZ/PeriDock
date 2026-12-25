@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using PeriDock.Application;
 using PeriDock.Core;
@@ -5,7 +6,7 @@ using PeriDock.Desktop.Shell;
 
 namespace PeriDock.Desktop.ViewModels;
 
-public sealed partial class PanelViewModel
+public sealed partial class PanelViewModel : INotifyDataErrorInfo
 {
     private const string LeaveHint = "有修改尚未保存。请保存设置，或选择下方的“放弃修改”。";
     public bool FocusDriver { get; private set; }
@@ -20,7 +21,19 @@ public sealed partial class PanelViewModel
     internal string? CustomDriver => string.IsNullOrWhiteSpace(DriverUrl) ? null : DriverUrl.Trim();
     private int ChargeTarget => ChargeTargetIndex switch { 1 => 80, 2 => 90, 3 => 100, _ => 0 };
     internal string? RejectedField { get; private set; }
-    private string? rejectedHint;
+    public bool HasErrors => RejectedField != null;
+    public event EventHandler<DataErrorsChangedEventArgs>? ErrorsChanged;
+
+    System.Collections.IEnumerable INotifyDataErrorInfo.GetErrors(string? propertyName) =>
+        RejectedField != null && RejectedField == propertyName ? new[] { Notice } : Array.Empty<string>();
+
+    private void ClearRejection()
+    {
+        if (RejectedField is not { } field) return;
+        RejectedField = null;
+        ErrorsChanged?.Invoke(this, new(field));
+        Raise(nameof(HasErrors));
+    }
 
     // Immediate controls (pin, color, taskbar, pause) are never part of a pending edit.
     public bool HasDraft => Selected?.Card.Options is { } saved &&
@@ -34,7 +47,9 @@ public sealed partial class PanelViewModel
     {
         if (EqualityComparer<T>.Default.Equals(storage, value)) return;
         storage = value;
-        if (Notice == LeaveHint || (RejectedField == name && Notice == rejectedHint)) Message("");
+        // Changing the low threshold also changes the allowed range of the critical threshold.
+        if (Notice == LeaveHint || RejectedField == name ||
+            RejectedField == nameof(Critical) && name == nameof(Low)) Message("");
         Raise(name);
         if (name == nameof(DriverUrl)) Raise(nameof(CanOpenDriver));
         Raise(nameof(HasDraft));
@@ -71,9 +86,10 @@ public sealed partial class PanelViewModel
 
     private bool Reject(string fieldName, string hint)
     {
-        rejectedHint = hint;
-        RejectedField = fieldName;
         Message(hint);
+        RejectedField = fieldName;
+        ErrorsChanged?.Invoke(this, new(fieldName));
+        Raise(nameof(HasErrors));
         Raise(nameof(RejectedField));
         return false;
     }

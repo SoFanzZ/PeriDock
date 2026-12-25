@@ -469,6 +469,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
 
     public void Message(string message)
     {
+        ClearRejection();
         Notice = message;
         Raise(nameof(Notice)); Raise(nameof(HasNotice));
     }
