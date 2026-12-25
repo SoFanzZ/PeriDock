@@ -61,7 +61,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid Margin="17,7,17,7">
+        <Grid Margin="17,5,17,5">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="22"/>
@@ -159,8 +159,11 @@
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                       <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="&#xE718;" Margin="5,0" FontSize="12" Style="{StaticResource Symbol}" ToolTip="已固定到托盘"
-                            Visibility="{Binding Pinned,Converter={StaticResource Show}}" Foreground="{DynamicResource Accent}"/>
+                        <Path DockPanel.Dock="Left" Data="M4,1 H10 M5,1 V6 L3,8 V9 H11 V8 L9,6 V1 M7,9 V13"
+                            Margin="0,0,6,0" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round" Width="14" Height="14" VerticalAlignment="Center" ToolTip="已固定到托盘"
+                            Visibility="{Binding Pinned,Converter={StaticResource Show}}" Stroke="{DynamicResource Accent}"
+                            RenderTransformOrigin=".5,.5"><Path.RenderTransform><RotateTransform Angle="35"/></Path.RenderTransform></Path>
                         <Grid HorizontalAlignment="Left">
                           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                           <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14.5" FontWeight="SemiBold"/>
@@ -191,7 +194,7 @@
                       <TextBlock x:Name="StateLabel" Text="{Binding Status}" FontSize="12" HorizontalAlignment="Right" Style="{StaticResource StatusText}"
                           ToolTip="{Binding Explanation}"/>
                     </StackPanel>
-                    <ItemsControl Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="-5,9,-5,0"
+                    <ItemsControl x:Name="PartTiles" Grid.Row="1" Grid.ColumnSpan="3" Margin="-3,11,-60,0"
                         Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Parts}"
                         Visibility="{Binding HasParts,Converter={StaticResource Show}}"/>
                     <ProgressBar Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,9,0,0"
@@ -249,6 +252,8 @@
                   </DataTrigger>
                   <DataTrigger Binding="{Binding HasParts}" Value="True">
                     <Setter TargetName="DeviceBadge" Property="Grid.RowSpan" Value="1"/>
+                    <Setter TargetName="DriverAction" Property="VerticalAlignment" Value="Top"/>
+                    <Setter TargetName="DriverAction" Property="Margin" Value="0,14,10,0"/>
                   </DataTrigger>
                   <DataTrigger Binding="{Binding ActualWidth,ElementName=Card,Converter={StaticResource CompactCardWidth}}" Value="True">
                     <Setter TargetName="CardButton" Property="Padding" Value="10,8,50,8"/>
@@ -256,6 +261,7 @@
                     <Setter TargetName="DeviceBadge" Property="Width" Value="34"/>
                     <Setter TargetName="DeviceBadge" Property="Height" Value="34"/>
                     <Setter TargetName="ChargeCaption" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="PartTiles" Property="Margin" Value="-3,10,-39,0"/>
                     <Setter TargetName="DriverAction" Property="Width" Value="31"/>
                     <Setter TargetName="DriverCaption" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="DriverSymbol" Property="Margin" Value="0"/>
@@ -266,7 +272,7 @@
                 </DataTemplate.Triggers>
               </DataTemplate>
               <Style x:Key="CardContainer" TargetType="ContentPresenter">
-                <Setter Property="Margin" Value="0,0,0,7"/>
+                <Setter Property="Margin" Value="0,0,0,6"/>
                 <Setter Property="ContentTemplate" Value="{StaticResource RenameCard}"/>
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding Rename}" Value="{x:Null}">

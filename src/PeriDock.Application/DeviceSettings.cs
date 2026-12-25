@@ -60,6 +60,7 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
 {
     // Persisted manual associations survive a restart even if only one channel is discoverable.
     public int UndiscoveredChannels { get; init; }
+    public Cell? NoticeBattery { get; init; }
     public AlertSeverity LastNotice { get; init; }
     public bool CanSplit => Channels.Count + UndiscoveredChannels > 1;
     public bool Online => !Paused && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
@@ -101,12 +102,13 @@ public static class DeviceLayout
                 .ThenByDescending(x => x.LastSuccess)
                 .ThenBy(x => x.Device.Id, StringComparer.Ordinal).ToArray();
             var active = ordered[0];
-            var lowest = active.Current.MinBy(x => x.Value.Percent ?? 101);
+            var notice = Alerts.ForExplanation(active, options);
             return new DeviceCard(group.Key, string.IsNullOrWhiteSpace(options.Alias) ? active.Device.Label ?? active.Device.Name : options.Alias,
                 options, active, ordered, settings.Pinned == group.Key)
             {
-                LastNotice = lowest?.Value.Percent <= options.Low
-                    ? settings.Alerts.GetValueOrDefault(group.Key + "/" + lowest.Value.Part) : AlertSeverity.None,
+                NoticeBattery = notice,
+                LastNotice = notice != null
+                    ? settings.Alerts.GetValueOrDefault(group.Key + "/" + notice.Part) : AlertSeverity.None,
                 Positions = settings.PanelPositions.GetValueOrDefault(group.Key),
                 UndiscoveredChannels = saved is null ? 0 : Math.Max(0,
                     saved.GetValueOrDefault(group.Key) - ordered.Count(c => settings.Groups.ContainsKey(c.Device.Id)))

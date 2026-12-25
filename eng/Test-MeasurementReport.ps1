@@ -69,6 +69,13 @@ try {
     if ($new.TrayOnlySeconds -ne 180 -or $new.VisiblePanelSamples -ne 1 -or $new.TrayOnlyCpuPercent -ne 0.25) {
         throw 'Tray-only interval aggregation mismatch.'
     }
+    $rows[1].ManagedMiB = -1.041
+    $rows[2].ManagedMiB = $null
+    $rows | Export-Csv -LiteralPath $csv
+    $missing = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($missing.ManagedMedianMiB -ne 16.5 -or $missing.ManagedSamples -ne 8 -or $missing.Gen0Delta -ne 5) {
+        throw 'Invalid heap estimates must be omitted without changing the collection count.'
+    }
     $rows[8].FreshDevices = 0
     $rows | Export-Csv -LiteralPath $csv
     try {

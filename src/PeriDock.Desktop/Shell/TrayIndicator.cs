@@ -1,6 +1,7 @@
 using System.Drawing;
 using PeriDock.Application;
 using PeriDock.Core;
+using PeriDock.Desktop.ViewModels;
 
 namespace PeriDock.Desktop.Shell;
 
@@ -47,7 +48,9 @@ internal readonly record struct TrayIndicator(int? Percent, AlertSeverity Severi
             _ => mark == TrayMark.None ? " · 电量正常" : ""
         };
         var charge = mark switch { TrayMark.Charging => " · 充电中", TrayMark.Full => " · 已充满", _ => "" };
-        return (new(percent, severity, mark), Tip(card.Title, $"{percent}%{level}{charge}"));
+        var part = DeviceRow.HeadsetName(HeadsetLevels.From(card)?.PositionOf(minimum) ?? BatteryPosition.Unspecified);
+        string value = part.Length == 0 ? $"{percent}%" : $"{part} {percent}%";
+        return (new(percent, severity, mark), Tip(card.Title, $"{value}{level}{charge}"));
     }
 
     private static string Tip(string name, string status)

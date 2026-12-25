@@ -73,6 +73,23 @@ public sealed class TrayIndicatorTests
     }
 
     [Fact]
+    public void ExplicitPartKeepsTheMinimumAndItsOwnChargingStateAcrossSurfaces()
+    {
+        var left = Part(6, ChargeState.Charging, "a");
+        var right = Part(18, ChargeState.Discharging, "b");
+        var sample = Card("耳机", left with { Value = left.Value with { Position = BatteryPosition.Left } },
+            right with { Value = right.Value with { Position = BatteryPosition.Right } });
+        var card = Assert.Single(DeviceLayout.Cards([sample.Active], new()));
+        var tray = TrayIndicator.Resolve([card], false);
+        Assert.Contains("左耳 6% · 电量紧急 · 充电中", tray.Tip);
+        var row = new PeriDock.Desktop.ViewModels.DeviceRow(card, Now);
+        Assert.Equal("左耳充电中", row.Status);
+        Assert.Contains("右耳 18% 放电中", row.AccessibleName);
+        Assert.Contains("右耳 · 低电提醒待发送", row.ReminderNote);
+        Assert.DoesNotContain("暂停", row.ReminderNote);
+    }
+
+    [Fact]
     public void PausingOfflineOrLosingFreshEvidenceClearsThePercentageAndCharge()
     {
         var pinned = Card("耳机", Part(8, ChargeState.Charging)) with { Pinned = true };

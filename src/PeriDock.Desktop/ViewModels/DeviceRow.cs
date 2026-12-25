@@ -12,6 +12,7 @@ public sealed record BatteryTile(HeadsetLevel Level)
     public string Name => DeviceRow.PartName("", Level.Position, DeviceKind.Headset);
     public string Value => $"{Level.Percent}%";
     public string Charge => Level.Charge == ChargeState.Unknown ? "充电未知" : DeviceRow.ChargeName(Level.Charge);
+    public bool Charging => Level.Charge == ChargeState.Charging;
     public bool IsLow => Level.Low;
     public bool IsCritical => Level.Critical;
     public bool HasReading => Level.Percent is >= 0 and <= 100;
@@ -49,7 +50,9 @@ public sealed class DeviceRow : INotifyPropertyChanged
             driverHost = DriverAddress.TryParse(DriverUrl, out var address) ? address.Host : null;
         now = at;
         minimum = Online ? card.Active.Current.MinBy(x => x.Value.Percent ?? 101) : null;
-        Parts = BatteryTile.Create(HeadsetLevels.From(card));
+        var headset = HeadsetLevels.From(card);
+        Parts = BatteryTile.Create(headset);
+        MinimumPart = HeadsetName(headset?.PositionOf(minimum?.Value) ?? BatteryPosition.Unspecified);
         IsLow = card.IsLow;
         IsCritical = card.IsCritical;
         if (Rename == null) PropertyChanged?.Invoke(this, AllProperties);
@@ -77,6 +80,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string SystemName => card.Device.Name;
     public int? Percent => minimum?.Value.Percent;
     public IReadOnlyList<BatteryTile> Parts { get; private set; } = [];
+    public string MinimumPart { get; private set; } = "";
     public bool HasParts => Parts.Count > 0;
     public bool ShowProgress => Percent != null && !HasParts;
     public bool SingleReading => HasReading && !HasParts;
@@ -203,11 +207,14 @@ public sealed class DeviceRow : INotifyPropertyChanged
         card.Active.Error == Failure.Unsupported ? FailureText(Failure.Unsupported) :
         card.Active.State == LinkState.Offline ? "未连接" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
-        !Online ? "状态未知" : Current?.Charge == ChargeState.Charging ? "充电中" :
+        !Online ? "状态未知" : MinimumPart.Length > 0 ? MinimumPart + (Current?.Charge == ChargeState.Charging
+            ? "充电中" : IsCritical ? "电量紧急" : IsLow ? "偏低" : Parts.Count == 1 ? "在线" : "最低") :
+        Current?.Charge == ChargeState.Charging ? "充电中" :
         IsCritical ? "电量紧急" : IsLow ? "电量偏低" : "已连接";
 
     public string AccessibleName => $"{Title}，{Kind}，{Link}" + (HasReading ? $"，{Value}" : "") + $"，{Status}" +
-        (ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定到托盘" : "") + (Hidden ? "，已隐藏" : "");
+        (HasParts ? "，" + string.Join("，", Parts.Select(p => $"{p.Name} {p.Value} {p.Charge}")) :
+            ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定到托盘" : "") + (Hidden ? "，已隐藏" : "");
 
     public string Detail => minimum is { } sample ? $"{Link} · {Age(sample.EvidenceAt)}" : Link;
     public string Charge => Current is { } value ? ChargeName(value.Charge) : "";
@@ -219,16 +226,26 @@ public sealed class DeviceRow : INotifyPropertyChanged
         date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     public string Source => Current is { } c ? SourceName(c.Source) : "";
 
-    public string ReminderNote => Current == null ? "" : Alerts.Explain(Current, card.Options, card.LastNotice, now) switch
+    public string ReminderNote
     {
-        LowNotice.Muted => "此设备已静音，低电量只标红。",
-        LowNotice.Snoozed => $"已暂缓提醒，将在 {card.Options.SnoozeUntil?.ToLocalTime():HH:mm} 后复查。",
-        LowNotice.ChargeUnknown => "设备未报告充电状态，低电量只标红。",
-        LowNotice.Powered => "充电中或已充满，暂停低电提醒。",
-        LowNotice.AlreadySent => "本轮已发送该级别的低电提醒。",
-        LowNotice.Pending => "低电提醒待发送。全屏、勿扰或已有通知时会稍后复查。",
-        _ => ""
-    };
+        get
+        {
+            if (!Online || card.Active.Error != Failure.None || card.Active.BusReleased ||
+                card.NoticeBattery is not { } battery) return "";
+            string reason = Alerts.Explain(battery, card.Options, card.LastNotice, now) switch
+            {
+                LowNotice.Muted => "此设备已静音，仅显示低电标记。",
+                LowNotice.Snoozed => $"已暂缓提醒，将在 {card.Options.SnoozeUntil?.ToLocalTime():HH:mm} 后复查。",
+                LowNotice.ChargeUnknown => "未报告充电状态，仅显示低电标记。",
+                LowNotice.Powered => "充电中或已充满，暂停低电提醒。",
+                LowNotice.AlreadySent => "本轮已发送该级别的低电提醒。",
+                LowNotice.Pending => "低电提醒待发送。全屏、勿扰或已有通知时会稍后复查。",
+                _ => ""
+            };
+            string part = HasParts ? HeadsetName(battery.Position) : "";
+            return reason.Length == 0 || part.Length == 0 ? reason : $"{part} · {reason}";
+        }
+    }
     public bool ShowReminderNote => ReminderNote.Length > 0;
     public string Explanation => !card.Options.Paused && card.Active.BusReleased ?
         "这个接口已交给官方工具，监控暂时停止。" :
@@ -250,6 +267,10 @@ public sealed class DeviceRow : INotifyPropertyChanged
             _ when card.Device.Link == LinkKind.Receiver => "接收器已识别。鼠标的具体型号需单独确认。",
             _ => "仅读取状态。硬件配置请使用官方工具。"
         };
+
+    internal static string HeadsetName(BatteryPosition position) =>
+        position is BatteryPosition.Left or BatteryPosition.Right or BatteryPosition.Case
+            ? PartName("", position, DeviceKind.Headset) : "";
 
     public static string PartName(string part, BatteryPosition position = BatteryPosition.Unspecified,
         DeviceKind kind = DeviceKind.Other) => position switch

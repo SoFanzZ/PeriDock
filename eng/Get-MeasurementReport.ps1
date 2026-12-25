@@ -192,9 +192,12 @@ foreach ($row in $rows) {
 }
 
 $runtime = @()
+$managed = @()
 if ($rows[0].PSObject.Properties['Gen0'] -and $rows[0].PSObject.Properties['Gen2'] -and
     $rows[0].PSObject.Properties['ManagedMiB']) {
-    $runtime = @($steady | Where-Object { $_.Gen0 -ne '' -and $_.Gen2 -ne '' -and $_.ManagedMiB -ne '' })
+    $runtime = @($steady | Where-Object { $_.Gen0 -match '^\d+$' -and $_.Gen2 -match '^\d+$' })
+    # A transient invalid heap estimate does not invalidate the independent OS and GC counters.
+    $managed = @($steady | Where-Object { $_.ManagedMiB -match '^\d+(\.\d+)?$' -and [double]$_.ManagedMiB -gt 0 })
 }
 # The runtime counter need not equal the number of live OS threads on a Windows pool.
 $threads = @()
@@ -252,7 +255,8 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     SteadyMaxHandles = $handles.Maximum
     SteadyMinPrivateMiB = $private.Minimum
     SteadyMaxPrivateMiB = $private.Maximum
-    ManagedMedianMiB = if ($runtime.Count) { Get-PeriDockMedian $runtime ManagedMiB } else { $null }
+    ManagedMedianMiB = if ($managed.Count) { Get-PeriDockMedian $managed ManagedMiB } else { $null }
+    ManagedSamples = $managed.Count
     Gen0Delta = if ($runtime.Count -gt 1) { [int]$runtime[-1].Gen0 - [int]$runtime[0].Gen0 } else { $null }
     Gen2Delta = if ($runtime.Count -gt 1) { [int]$runtime[-1].Gen2 - [int]$runtime[0].Gen2 } else { $null }
     WindowSeconds = [math]::Round($window, 2)

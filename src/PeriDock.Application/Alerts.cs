@@ -14,6 +14,24 @@ public interface INotifications
 
 public static class Alerts
 {
+    // When a lower cell is charging, explain the alert for the lowest cell that can
+    // still trigger a notification. A quiet or already delivered alert keeps its own key.
+    internal static Cell? ForExplanation(ChannelView active, DeviceSettings options)
+    {
+        if (active.Paused || active.BusReleased || active.State != LinkState.Online || active.Error != Failure.None)
+            return null;
+        Cell? eligible = null, lowest = null;
+        foreach (var sample in active.Current)
+        {
+            var cell = sample.Value;
+            if (!sample.EvidenceAt.HasValue || cell.Percent is not int value || value > options.Low || !cell.IsValid) continue;
+            if (lowest == null || value < lowest.Percent) lowest = cell;
+            if (cell.Charge is ChargeState.Discharging or ChargeState.NotCharging &&
+                (eligible == null || value < eligible.Percent)) eligible = cell;
+        }
+        return eligible ?? lowest;
+    }
+
     // Use the very same decision for the detail view and the notification. Pending
     // deliberately covers both the OS quiet period and an occupied balloon slot.
     public static LowNotice Explain(Cell cell, DeviceSettings options, AlertSeverity previous, DateTimeOffset now)
@@ -51,12 +69,13 @@ public static class Alerts
     internal static bool Review(DeviceCard card, Preferences preferences, INotifications sink, DateTimeOffset now,
         bool? criticalOnly)
     {
-        if (card.Paused || card.Active.State != LinkState.Online || card.Active.Error != Failure.None) return false;
+        if (card.Paused || card.Active.BusReleased || card.Active.State != LinkState.Online || card.Active.Error != Failure.None) return false;
         bool changed = false;
         // Check the OS only if a cell reaches an actionable threshold.
         bool? allowed = null;
         foreach (var record in card.Active.Current.OrderBy(x => x.Value.Percent))
         {
+            if (record.EvidenceAt is not { } evidence || evidence > now) continue;
             var cell = record.Value;
             if (criticalOnly.HasValue && criticalOnly.Value != (cell.Percent <= card.Options.Critical)) continue;
             var key = card.Id + "/" + cell.Part;

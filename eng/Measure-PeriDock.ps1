@@ -63,7 +63,7 @@ try {
             PanelVisible = if ($panelCounters) { $health.panelVisible } else { $null }
             PanelTransitions = if ($panelCounters) { $health.panelTransitions } else { $null }
             PoolThreads = if ($runtimeCounters) { $health.poolThreads } else { $null }
-            ManagedMiB = if ($runtimeCounters) { [math]::Round($health.managedBytes/1MB, 3) } else { $null }
+            ManagedMiB = if ($runtimeCounters -and $health.managedBytes -gt 0) { [math]::Round($health.managedBytes/1MB, 3) } else { $null }
             Gen0 = if ($runtimeCounters) { $health.gen0 } else { $null }
             Gen2 = if ($runtimeCounters) { $health.gen2 } else { $null }
             FreshDevices = if ($health) { $health.fresh } else { $null }

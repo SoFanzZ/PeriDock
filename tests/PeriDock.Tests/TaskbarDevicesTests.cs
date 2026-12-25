@@ -162,6 +162,66 @@ public sealed class TaskbarDevicesTests
         Assert.Equal(charging, item.Charging);
     }
 
+    [Theory]
+    [InlineData(ChargeState.Charging, ChargeState.Discharging, true)]
+    [InlineData(ChargeState.Charging, ChargeState.Unknown, true)]
+    [InlineData(ChargeState.Charging, ChargeState.Charging, false)]
+    [InlineData(ChargeState.Full, ChargeState.Full, false)]
+    public void AChargingEarDoesNotMaskTheOtherEarInOverflow(ChargeState left, ChargeState right, bool warning)
+    {
+        var view = View("headset", 5);
+        var now = clock.GetUtcNow();
+        RecordedCell[] cells =
+        [
+            new(clock.Cell(5, "a", left, Origin.Gatt) with { Position = BatteryPosition.Left }, now),
+            new(clock.Cell(12, "b", right, Origin.Gatt) with { Position = BatteryPosition.Right }, now)
+        ];
+        view = view with { Device = view.Device with { Kind = DeviceKind.Headset }, Current = cells, Last = cells };
+        var settings = new Preferences();
+        settings.Devices[view.Device.Id] = new(ShowOnTaskbar: true);
+        settings.Alerts[view.Device.Id + "/b"] = AlertSeverity.Low;
+        var cards = DeviceLayout.Cards([view], settings);
+        var items = TaskbarDevices.Select(cards, false);
+        var tile = Assert.Single(items);
+        Assert.Equal((5, left, BatteryPosition.Left), (tile.Percent, tile.Charge, tile.Position));
+        Assert.False(tile.Warning);
+        Assert.False(TaskbarDevices.OverflowWarning(items, 1));
+        Assert.Equal(warning, TaskbarDevices.OverflowWarning(items, 0));
+        var row = Assert.Single(TaskbarDevices.Overflow(items, 0));
+        Assert.Equal(warning ? (12, right, BatteryPosition.Right) : (5, left, BatteryPosition.Left),
+            (row.Percent, row.Charge, row.Position));
+        Assert.Equal(warning, row.Warning);
+        var card = Assert.Single(cards);
+        if (right == ChargeState.Discharging)
+        {
+            Assert.Equal(BatteryPosition.Right, card.NoticeBattery?.Position);
+            Assert.Equal(AlertSeverity.Low, card.LastNotice);
+            Assert.Equal(LowNotice.AlreadySent, Alerts.Explain(card.NoticeBattery!, card.Options, card.LastNotice, now));
+        }
+        else Assert.Equal(BatteryPosition.Left, card.NoticeBattery?.Position);
+    }
+
+    [Fact]
+    public void MissingEvidenceOrAnInterfaceHandoffCannotCauseALowNotification()
+    {
+        var view = View("A", 7);
+        var now = clock.GetUtcNow();
+        var settings = new Preferences();
+        var sink = new Notifications();
+        foreach (var unusable in new[]
+        {
+            view with { BusReleased = true },
+            view with { Current = [new(clock.Cell(7), null)] },
+            view with { Current = [new(clock.Cell(7), now.AddMinutes(1))] }
+        })
+        {
+            var card = Assert.Single(DeviceLayout.Cards([unusable], settings));
+            Assert.False(Alerts.Review(card, settings, sink, now));
+        }
+        Assert.Empty(sink.Sent);
+        Assert.Empty(settings.Alerts);
+    }
+
     [Fact]
     public void MergedCardFollowsActiveTransportAndSplitRestoresPreviousChoices()
     {

@@ -15,8 +15,9 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
     {
         var level = item.Critical ? "电量紧急" : item.Low ? "电量偏低" : "";
         var charge = item.Charging ? "充电中" : item.Full ? "已充满" : "";
-        if (level.Length != 0) return charge.Length == 0 ? level : level + " · " + charge;
-        return charge.Length == 0 ? "电量正常" : charge;
+        string part = DeviceRow.HeadsetName(item.Position);
+        if (level.Length != 0) return part + (charge.Length == 0 ? level : level + " · " + charge);
+        return part + (charge.Length == 0 ? "电量正常" : charge);
     }
 
     internal void Display(TaskbarDevice item, ThemePalette palette, bool top)
@@ -36,12 +37,15 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         DeviceIcon.Stroke = device;
         IconSurface.Background = device == accent ? (Brush)Resources["AccentSoft"] :
             new SolidColorBrush(device.Color) { Opacity = 0.10 };
-        var color = item.Low ? "Critical" : item.Charging ? "Bolt" : item.Full ? "Charging" : "Accent";
+        var color = LevelColor(item);
         Percentage.Foreground = (Brush)Resources[color];
         Fill.Background = item.TaskbarColor.HasValue ? device : Percentage.Foreground;
         Fill.RenderTransform = new ScaleTransform(item.Percent / 100d, 1);
         SetArrow(top);
     }
+
+    private static string LevelColor(TaskbarDevice item) =>
+        item.Critical ? "Critical" : item.Low ? "Warning" : item.Charging ? "Bolt" : item.Full ? "Charging" : "Accent";
 
     internal static int HeightFor(TaskbarDevice item) => TaskbarLayout.DetailHeight + (item.Parts == null ? 0 : 79);
     internal const int PageSize = 6;
@@ -63,7 +67,7 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         foreach (var item in TaskbarDevices.Overflow(devices, visible).Skip(page * PageSize).Take(PageSize))
         {
             var row = new DockPanel { Height = 29 };
-            string color = item.Warning ? "Critical" : item.Charging ? "Bolt" : item.Full ? "Charging" : "Accent";
+            string color = LevelColor(item);
             var battery = new TextBlock
             {
                 Text = $"{item.Percent}%", Foreground = (Brush)Resources[color],

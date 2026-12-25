@@ -183,7 +183,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="ToggleButton">
           <Border x:Name="Face" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
-              Height="32" CornerRadius="8" Padding="2,0,2,0">
+              Height="28" CornerRadius="8" Padding="2,0,2,0">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="17"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/>
@@ -469,7 +469,11 @@
                 FontWeight="SemiBold" FontSize="17" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Center"/>
             <ProgressBar Height="4" Maximum="100" Margin="0,3,0,4" Value="{Binding Level.Percent,Mode=OneWay}"
                 Foreground="{Binding Foreground,ElementName=Number}" AutomationProperties.Name="{Binding Name}"/>
-            <TextBlock Text="{Binding Charge}" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+              <Path Data="M5,0 L1,6 H4 L3,11 L8,4.5 H5 Z" Fill="{DynamicResource Bolt}" Margin="0,1,3,0"
+                  Visibility="{Binding Charging,Converter={StaticResource Show}}" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Charge}" FontSize="11" Foreground="{DynamicResource Secondary}"/>
+            </StackPanel>
           </StackPanel>
         </DataTemplate>
       </Setter.Value>

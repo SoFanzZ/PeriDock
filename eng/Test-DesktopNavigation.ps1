@@ -82,6 +82,17 @@ try {
             "Located product panel with dimensions $($r.Width) x $($r.Height)."
             Invoke-PeriDockButton '设置'
             $null = Get-PeriDockControl '使用手册'
+            Invoke-PeriDockButton '选择任务栏设备'
+            $null = Get-PeriDockControl '调整屏幕与位置'
+            # Count controls without recording device names, colors or values. Do not toggle a device.
+            $byId = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'ColorButton')
+            $controls = (Find-PeriDockPanel).FindAll([System.Windows.Automation.TreeScope]::Descendants,$byId)
+            $shown = @($controls | Where-Object { $_.Current.ProcessId -eq $target -and !$_.Current.IsOffscreen })
+            if ($controls.Count -gt 0 -and $shown.Count -eq 0 -and $r.Height -ge 550) {
+                throw 'All taskbar choices are out of view after expanding.'
+            }
+            "Visible taskbar color controls: $($shown.Count) / $($controls.Count)"
+            Invoke-PeriDockButton '选择任务栏设备'
             Invoke-PeriDockButton '返回'
             Invoke-PeriDockButton '管理设备'
             Invoke-PeriDockButton '返回面板'

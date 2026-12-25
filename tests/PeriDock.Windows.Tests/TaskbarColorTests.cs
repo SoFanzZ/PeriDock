@@ -195,7 +195,7 @@ public sealed partial class DesktopTests
         detail.Arrange(new Rect(0, 0, 284, 120));
         detail.UpdateLayout();
         Assert.Same(detail.DeviceIcon.Stroke, detail.Fill.Background);
-        Assert.Same(detail.FindResource("Critical"), detail.Percentage.Foreground);
+        Assert.Same(detail.FindResource("Warning"), detail.Percentage.Foreground);
         Assert.Contains("充电中", detail.Connection.Text);
         Render(detail, "device-hover-color", 284, 120, 2);
     }

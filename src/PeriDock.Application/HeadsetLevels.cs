@@ -9,6 +9,33 @@ public readonly record struct HeadsetLevel(BatteryPosition Position, int Percent
 // identified, live batteries take part, never an aggregate or a missing sample.
 public sealed record HeadsetLevels(HeadsetLevel? Left, HeadsetLevel? Right, HeadsetLevel? Case)
 {
+    // The most depleted cell can be charging while another ear still needs attention.
+    internal HeadsetLevel? LowestWarning
+    {
+        get
+        {
+            HeadsetLevel? result = null;
+            void Consider(HeadsetLevel? part)
+            {
+                if (part is { Low: true, Charge: not (ChargeState.Charging or ChargeState.Full) } candidate &&
+                    (result == null || candidate.Percent < result.Value.Percent))
+                    result = candidate;
+            }
+            Consider(Left);
+            Consider(Right);
+            Consider(Case);
+            return result;
+        }
+    }
+
+    public BatteryPosition PositionOf(Cell? cell) => cell?.Position switch
+    {
+        BatteryPosition.Left when Left != null => BatteryPosition.Left,
+        BatteryPosition.Right when Right != null => BatteryPosition.Right,
+        BatteryPosition.Case when Case != null => BatteryPosition.Case,
+        _ => BatteryPosition.Unspecified
+    };
+
     public static HeadsetLevels? From(DeviceCard card)
     {
         if (card.Device.Kind != DeviceKind.Headset || !card.Online || card.Active.BusReleased ||

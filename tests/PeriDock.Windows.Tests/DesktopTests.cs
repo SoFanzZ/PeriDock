@@ -397,7 +397,7 @@ public sealed partial class DesktopTests
         var pair = new HeadsetLevels(new(BatteryPosition.Left, 82, ChargeState.Discharging, false, false),
             new(BatteryPosition.Right, 13, ChargeState.Discharging, true, false),
             new(BatteryPosition.Case, 51, ChargeState.Charging, false, false));
-        var headset = devices[2] with { Title = "无线耳机", Parts = pair, Percent = 13 };
+        var headset = devices[2] with { Title = "无线耳机", Parts = pair, Percent = 13, Position = BatteryPosition.Right };
         detail.Display(headset, ThemePalette.For(ColorTheme.Iris), false);
         int headsetHeight = TaskbarDetail.HeightFor(headset);
         detail.Measure(new Size(284, headsetHeight));
@@ -406,6 +406,8 @@ public sealed partial class DesktopTests
         Assert.Equal(3, detail.PartItems.Items.Count);
         Assert.Contains(Descendants<TextBlock>(detail.PartItems), t => t.Text == "充电盒");
         Assert.Contains(Descendants<TextBlock>(detail.PartItems), t => t.Text == "充电中");
+        Assert.Contains("右耳电量偏低", detail.Connection.Text);
+        Assert.Same(detail.FindResource("Warning"), detail.Percentage.Foreground);
         Render(detail, "hover-headset", 284, headsetHeight, 2);
         detail.Display(devices[2], ThemePalette.For(ColorTheme.Iris), false);
         Assert.Empty(detail.PartItems.Items);
@@ -1128,6 +1130,7 @@ public sealed partial class DesktopTests
                 Assert.True(vm.Home && !vm.Manage);
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
                 Assert.False(window.IsVisible);
+                RenderShowcase(vm, root, earbuds, Layout);
                 window.AllowClose = true;
                 window.Close();
                 app.Shutdown();
