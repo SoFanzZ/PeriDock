@@ -17,6 +17,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public DeviceFeatures? Extra;
         public Registration? Registration;
         public IAsyncDisposable? Subscription;
+        public int RetryCount;
+        public HashSet<string>? NotifiedDuringRead;
+        public PollDelay SnapshotDeadline;
     }
 
     private sealed class Route(Endpoint device, Telemetry telemetry)
@@ -96,6 +99,20 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     private bool Paused(Route route) => preferences.For(Group(route)).Paused || releasedBuses.Contains(route.Device.BusId);
     private void Save() => SaveRequested?.Invoke(preferences.Copy());
 
+    // A healthy watcher triggers discovery on changes. Between events only scan when a read
+    // is due, with a separate slow fallback in the desktop host for lost watcher events.
+    public bool HasDueReads()
+    {
+        lock (sync)
+            return !disposed && !suspended && routes.Values.Any(route => route.Present &&
+                !route.Session.Running && (!route.Device.IsBluetooth || route.Device.Connection == LinkState.Online) &&
+                !Paused(route) && NeedsRead(route));
+    }
+
+    private static bool NeedsRead(Route route) => route.Poll.Due ||
+        (route.Session.Subscription != null && route.Samples.MultipleParts &&
+            route.Session.SnapshotDeadline.Scheduled && route.Session.SnapshotDeadline.Due);
+
     // Scans serialize independently of channel queries. A slow mouse cannot delay publishing a Bluetooth result.
     public async Task RefreshAsync(bool force = false, string? only = null)
     {
@@ -134,7 +151,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 {
                     if (!route.Present || Paused(route) || route.Session.Running) continue;
                     bool requested = force && (only == null || Group(route) == only);
-                    if (!requested && !route.Poll.Due) continue;
+                    if (!requested && !NeedsRead(route)) continue;
                     if (route.Device.IsBluetooth && route.Device.Connection != LinkState.Online) continue;
                     if (route.Device.PreviewProtocol && !route.PreviewEnabled)
                     {
@@ -163,8 +180,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                         route.Poll = PollDelay.Disabled;
                         continue;
                     }
-                    if (requested && route.Session.Subscription == null && route.Session.Registration?.RetryOnRequest == true)
+                    if (route.Session.Subscription == null && route.Session.Registration is { RetryOnRequest: true } registration &&
+                        (requested || (registration.RetryAfter.Scheduled && registration.RetryAfter.Due)))
                         route.Session.Registration = null;
+                    route.Session.NotifiedDuringRead = null;
                     route.Session.Running = true;
                     route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
                     bool fresh = requested || MatchesOfflineCache(route.Device) || route.Samples.View(route.Device, false, time.GetUtcNow()).Stale ||
@@ -316,6 +335,15 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             {
                 if (!IsActive(route, active)) return;
                 if (start == route.UpdateNumber) Accept(route, report);
+                else if (active.NotifiedDuringRead is { Count: > 0 } newer && report.IsSnapshot &&
+                    report.Error == Failure.None && report.State == LinkState.Online && report.HasValidCells(time.GetUtcNow()))
+                {
+                    // A newer push wins for its own part. Keep independent siblings from the
+                    // concurrent read, without retiring a pushed part missing from that read.
+                    var other = report.Cells.Where(c => !newer.Contains(c.Part)).ToArray();
+                    if (other.Length != 0) Accept(route, report with { Cells = other, IsSnapshot = false });
+                }
+                if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
             }
             Changed?.Invoke();
             if (report.State == LinkState.Online && report.Error is Failure.None or Failure.Unsupported &&
@@ -332,13 +360,18 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 // A missing optional notification service must not invalidate a valid system property.
                 if (route.UpdateNumber == start) Accept(route, Observation.Fault(reason,
                     reason == Failure.Timeout ? LinkState.NoResponse : LinkState.Unknown));
+                if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
             }
             Fault?.Invoke(reason);
             Changed?.Invoke();
         }
         finally
         {
-            lock (sync) active.Running = false;
+            lock (sync)
+            {
+                active.NotifiedDuringRead = null;
+                active.Running = false;
+            }
         }
     }
 

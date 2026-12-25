@@ -198,6 +198,8 @@
             <TextBlock Text="{Binding Selected.CellDetails}" Style="{StaticResource Body}" Visibility="{Binding Selected.ManyParts,Converter={StaticResource Show}}"/>
             <TextBlock Text="{Binding Selected.Features}" Style="{StaticResource Body}" Visibility="{Binding Selected.HasFeatures,Converter={StaticResource Show}}"/>
             <TextBlock Text="{Binding Selected.Explanation}" Style="{StaticResource Body}" Margin="0,9,0,0"/>
+            <TextBlock Text="{Binding Selected.ReminderNote}" Style="{StaticResource Body}" Margin="0,5,0,0"
+                       Visibility="{Binding Selected.ShowReminderNote,Converter={StaticResource Show}}"/>
             <Button Content="读取固件版本" Visibility="{Binding Selected.CanReadFirmware,Converter={StaticResource Show}}"
                 ToolTip="仅访问已连接设备的标准蓝牙设备信息服务" Command="{Binding Do}" CommandParameter="firmware"
                 HorizontalAlignment="Left" Margin="0,9,0,0"/>

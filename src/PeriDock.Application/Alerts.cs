@@ -3,6 +3,7 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 public enum AlertSeverity { None, Low, Critical }
+public enum LowNotice { None, Pending, Muted, Snoozed, ChargeUnknown, Powered, AlreadySent }
 public sealed record Alert(string DeviceId, string Name, string Part, int Percent, AlertSeverity Severity,
     BatteryPosition Position = BatteryPosition.Unspecified, DeviceKind Kind = DeviceKind.Other);
 public interface INotifications
@@ -13,6 +14,19 @@ public interface INotifications
 
 public static class Alerts
 {
+    // Use the very same decision for the detail view and the notification. Pending
+    // deliberately covers both the OS quiet period and an occupied balloon slot.
+    public static LowNotice Explain(Cell cell, DeviceSettings options, AlertSeverity previous, DateTimeOffset now)
+    {
+        if (options.Paused || cell.Percent is not int value || !cell.IsValid || value > options.Low) return LowNotice.None;
+        if (options.Muted) return LowNotice.Muted;
+        if (options.SnoozeUntil > now) return LowNotice.Snoozed;
+        if (cell.Charge == ChargeState.Unknown) return LowNotice.ChargeUnknown;
+        if (cell.Charge is ChargeState.Charging or ChargeState.Full) return LowNotice.Powered;
+        var severity = value <= options.Critical ? AlertSeverity.Critical : AlertSeverity.Low;
+        return severity <= previous ? LowNotice.AlreadySent : LowNotice.Pending;
+    }
+
     public static AlertSeverity Evaluate(Cell cell, DeviceSettings options, AlertSeverity previous, DateTimeOffset now,
         bool mayInterrupt, out AlertSeverity next)
     {
@@ -23,12 +37,9 @@ public static class Alerts
             next = AlertSeverity.None;
             return AlertSeverity.None;
         }
-        if (options.Muted || options.SnoozeUntil > now || !mayInterrupt ||
-            cell.Charge is ChargeState.Unknown or ChargeState.Charging or ChargeState.Full)
+        if (!mayInterrupt || Explain(cell, options, previous, now) != LowNotice.Pending)
             return AlertSeverity.None;
-        var candidate = percent <= options.Critical ? AlertSeverity.Critical :
-            percent <= options.Low ? AlertSeverity.Low : AlertSeverity.None;
-        if (candidate <= previous) return AlertSeverity.None;
+        var candidate = percent <= options.Critical ? AlertSeverity.Critical : AlertSeverity.Low;
         next = candidate;
         return candidate;
     }

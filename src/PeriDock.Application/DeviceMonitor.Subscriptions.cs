@@ -8,6 +8,7 @@ public sealed partial class DeviceMonitor
     {
         public Queue<Observation>? Early = new();
         public bool RetryOnRequest;
+        public PollDelay RetryAfter;
     }
 
     private async Task SubscribeAsync(Route route, Session active, Endpoint endpoint,
@@ -36,6 +37,7 @@ public sealed partial class DeviceMonitor
                     {
                         active.Subscription = lease;
                         SetDue(route, Failure.None);
+                        active.SnapshotDeadline = route.Poll;
                         if (attempt.Early is { } buffer)
                         {
                             changed = buffer.Count > 0;
@@ -52,7 +54,18 @@ public sealed partial class DeviceMonitor
         }
         catch (Exception ex)
         {
-            lock (sync) attempt.RetryOnRequest = DeviceErrors.From(ex) != Failure.Unsupported;
+            lock (sync)
+            {
+                var reason = DeviceErrors.From(ex);
+                attempt.RetryOnRequest = reason != Failure.Unsupported;
+                // Two bounded retries on an already scheduled read. No extra wake-up or
+                // automatic retry for unsupported capabilities / denied permissions.
+                if (active.RetryCount < 2 && reason is Failure.Timeout or Failure.Unavailable or Failure.Busy)
+                {
+                    active.RetryCount++;
+                    attempt.RetryAfter = new(time, TimeSpan.FromMinutes(12 * active.RetryCount));
+                }
+            }
             throw;
         }
         finally { lock (sync) attempt.Early = null; }
@@ -71,6 +84,13 @@ public sealed partial class DeviceMonitor
                 return;
             }
             if (active.Subscription == null) return;
+            if (active.Running && update.State == LinkState.Online && update.Error == Failure.None &&
+                update.HasValidCells(time.GetUtcNow()))
+            {
+                var recent = active.NotifiedDuringRead ??= new(StringComparer.Ordinal);
+                foreach (var cell in update.Cells)
+                    if (recent.Count < Observation.MaxParts) recent.Add(cell.Part);
+            }
             Accept(route, update);
         }
         Changed?.Invoke();

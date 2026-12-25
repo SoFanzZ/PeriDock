@@ -27,6 +27,7 @@ public sealed class Telemetry
     private readonly Dictionary<string, (long Start, TimeSpan InitialAge)> ages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RecordedCell> accepted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> pendingZeros = new(StringComparer.Ordinal);
+    internal bool MultipleParts => accepted.Count > 1;
     internal bool HasPendingZero => pendingZeros.Count != 0;
     private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;

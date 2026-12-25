@@ -10,7 +10,8 @@ namespace PeriDock.Desktop.Shell;
 // Owns the non-activating detail window and the lifetime of the shell notification.
 internal sealed class TaskbarPointer : IDisposable
 {
-    private static readonly TimeSpan NormalInterval = TimeSpan.FromMilliseconds(110);
+    private static readonly TimeSpan NormalInterval = TimeSpan.FromMilliseconds(190);
+    private static readonly TimeSpan HoverInterval = TimeSpan.FromMilliseconds(75);
     private static readonly TimeSpan ActivationInterval = TimeSpan.FromMilliseconds(12);
     private readonly DispatcherTimer timer = new(DispatcherPriority.Input) { Interval = NormalInterval };
     private long settlingUntil;
@@ -79,8 +80,9 @@ internal sealed class TaskbarPointer : IDisposable
     private void Check(object? sender, EventArgs e)
     {
         if (overlay == 0) return;
-        if (timer.Interval != NormalInterval && Environment.TickCount64 >= settlingUntil)
-            timer.Interval = NormalInterval;
+        var interval = candidate.HasValue ? HoverInterval : NormalInterval;
+        if (timer.Interval != interval && Environment.TickCount64 >= settlingUntil)
+            timer.Interval = interval;
         Restore(); // Also handles repeated clicks while Explorer already has focus.
         var index = TaskbarLayout.HitTest(layout, frame.Dpi, TaskbarNative.HoverOffset(frame.Handle, layout.Bounds));
         if (index is not int slot)
@@ -94,6 +96,7 @@ internal sealed class TaskbarPointer : IDisposable
             Dismiss();
             candidate = slot;
             entered = Environment.TickCount64;
+            if (entered >= settlingUntil) timer.Interval = HoverInterval;
             if (!switching) return;
         }
         else if (showing != null || Environment.TickCount64 - entered < 220) return;

@@ -277,8 +277,9 @@ public sealed partial class DeviceMonitor
             foreach (var card in snapshot.Cards)
                 if (card.IsCritical) Review(card, true);
             foreach (var card in snapshot.Cards) Review(card, false);
-            if (changed) Save();
-            return snapshot;
+            if (!changed) return snapshot;
+            Save();
+            return Capture();
         }
     }
 

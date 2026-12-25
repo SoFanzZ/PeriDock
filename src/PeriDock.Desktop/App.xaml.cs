@@ -105,8 +105,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             {
                 if (gate.Paused) return;
                 MaintainDiscovery(start: false);
-                ScheduleRender();
-                if (nextScan.Due && refreshes == 0) _ = RefreshAsync();
+                if (refreshes == 0 && (nextScan.Due || monitor.HasDueReads())) _ = RefreshAsync();
+                else ScheduleRender();
             };
             rescan.Tick += (_, _) =>
             {
@@ -223,7 +223,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         try
         {
             await monitor.RefreshAsync(force, id);
-            nextScan = new(TimeProvider.System, TimeSpan.FromMinutes(1));
+            bool needsFallback = degradedWatch || monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None;
+            nextScan = new(TimeProvider.System, TimeSpan.FromMinutes(needsFallback ? 1 : 4));
             if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None)
             {
                 string area = monitor.BluetoothError != Failure.None ? "蓝牙" : "USB";

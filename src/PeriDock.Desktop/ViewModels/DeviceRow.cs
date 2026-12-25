@@ -178,6 +178,17 @@ public sealed class DeviceRow : INotifyPropertyChanged
         date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     public string Source => Current is { } c ? SourceName(c.Source) : "";
 
+    public string ReminderNote => Current == null ? "" : Alerts.Explain(Current, card.Options, card.LastNotice, now) switch
+    {
+        LowNotice.Muted => "此设备已静音，低电量只标红。",
+        LowNotice.Snoozed => $"已暂缓提醒，将在 {card.Options.SnoozeUntil?.ToLocalTime():HH:mm} 后复查。",
+        LowNotice.ChargeUnknown => "设备未报告充电状态，低电量只标红。",
+        LowNotice.Powered => "充电中或已充满，暂停低电提醒。",
+        LowNotice.AlreadySent => "本轮已发送该级别的低电提醒。",
+        LowNotice.Pending => "低电提醒待发送。全屏、勿扰或已有通知时会稍后复查。",
+        _ => ""
+    };
+    public bool ShowReminderNote => ReminderNote.Length > 0;
     public string Explanation => !card.Options.Paused && card.Active.BusReleased ?
         "这个接口已交给官方工具，监控暂时停止。" :
         Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
@@ -192,6 +203,8 @@ public sealed class DeviceRow : INotifyPropertyChanged
             Failure.Unsupported => "尚无匹配的电量接口。未对未知 USB 设备发送查询。",
             Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
             Failure.Timeout => "设备可能正在休眠。可在唤醒后重试。",
+            Failure.Unavailable => "尚未收到新的电量，连接恢复后将自动重试。",
+            Failure.SystemError => "系统读取异常。请检查连接，稍后重试或查看诊断。",
             _ when Current?.Source == Origin.Windows => "Windows 未提供测量时刻。显示首次观察到这一读数的时间。",
             _ when card.Device.Link == LinkKind.Receiver => "接收器已识别。鼠标的具体型号需单独确认。",
             _ => "仅读取状态。硬件配置请使用官方工具。"
