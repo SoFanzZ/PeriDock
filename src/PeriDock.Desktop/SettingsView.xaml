@@ -9,15 +9,27 @@
       </Button>
       <Button DockPanel.Dock="Right" Content="使用手册" Style="{StaticResource Quiet}"
               ToolTip="在默认浏览器中打开随包附带的离线手册" Command="{Binding Do}" CommandParameter="guide"/>
+      <Border DockPanel.Dock="Right" x:Name="UpdateShortcut" Visibility="Collapsed">
+        <Button Content="{Binding Updates.Badge}" Click="OnUpdateLink"
+            Visibility="{Binding Updates.HasUpdate,Converter={StaticResource Show}}"
+            Style="{StaticResource Quiet}" Padding="8,4" FontSize="12" Margin="0,0,6,0"
+            ToolTip="{Binding Updates.BadgeHint}" AutomationProperties.Name="跳转到版本更新"/>
+      </Border>
       <TextBlock Text="设置" FontWeight="Bold" FontSize="18" Margin="4,0,0,0"/>
     </DockPanel>
     <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
-      <StackPanel>
+      <StackPanel x:Name="SettingsSections">
         <Border Style="{StaticResource Box}">
           <StackPanel>
+            <TextBlock Style="{StaticResource Section}" Text="启动与显示" Margin="0,0,0,4"/>
+            <CheckBox Content="登录 Windows 后在托盘启动" IsChecked="{Binding Startup,Mode=TwoWay}"
+                Command="{Binding Do}" CommandParameter="startup"/>
+            <CheckBox Content="使用自定义设备顺序" IsChecked="{Binding CustomOrder,Mode=OneWay}"
+                ToolTip="在设备详情中设置顺序，数字越小越靠前。" Command="{Binding Do}" CommandParameter="sort"/>
+            <Border Height="1" Background="{DynamicResource Rule}" Margin="0,7,0,12"/>
             <DockPanel Margin="0,0,0,8">
               <TextBlock DockPanel.Dock="Right" Text="{Binding Theme.Name}" Foreground="{DynamicResource Accent}" FontSize="12"/>
-              <TextBlock Text="界面配色" FontSize="15" FontWeight="SemiBold"/>
+              <TextBlock Text="界面配色" FontSize="13" FontWeight="SemiBold"/>
             </DockPanel>
             <ListBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme,Mode=TwoWay}" x:Name="ThemePicker"
                 AutomationProperties.Name="界面配色" Background="Transparent" BorderThickness="0"
@@ -71,6 +83,49 @@
         </Border>
         <Border Style="{StaticResource Box}">
           <StackPanel>
+            <TextBlock Text="设备与历史" Style="{StaticResource Section}" Margin="0,0,0,4"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="{Binding RetentionLabel}" Padding="8,4" Style="{StaticResource Quiet}"
+                  ToolTip="切换历史保留时长" Command="{Binding Do}" CommandParameter="retention"
+                  Visibility="{Binding HistoryEnabled,Converter={StaticResource Show}}"/>
+              <CheckBox Content="记录本机电量历史" IsChecked="{Binding HistoryEnabled, Mode=OneWay}"
+                  Command="{Binding Do}" CommandParameter="history"/>
+            </DockPanel>
+            <TextBlock Text="仅在本机保存电量记录。关闭后会清空历史。" Style="{StaticResource Body}"/>
+            <WrapPanel Margin="0,12,0,0">
+              <Button Content="管理全部设备" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="all"/>
+              <Button Content="蓝牙设置" Command="{Binding Do}" CommandParameter="bluetooth" Margin="6,0,0,0"/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="生成预览" Command="{Binding Do}" CommandParameter="diagnostic"
+                  Style="{StaticResource Quiet}"/>
+              <TextBlock Text="诊断与维护" FontWeight="SemiBold" FontSize="15"/>
+            </DockPanel>
+            <TextBlock Text="诊断报告不含设备名称、地址或电量。保存前可预览。" Style="{StaticResource Body}" Margin="0,8,0,0"/>
+            <StackPanel Visibility="{Binding PreviewVisible, Converter={StaticResource Show}}">
+              <TextBox Text="{Binding DiagnosticPreview,Mode=OneWay}" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8"
+                  IsReadOnly="True" Height="155" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                  AutomationProperties.Name="诊断预览"/>
+              <WrapPanel>
+                <Button Content="保存 JSON 文件" Command="{Binding Do}" CommandParameter="export" Style="{StaticResource Quiet}"/>
+                <Button Content="关闭预览" Command="{Binding Do}" CommandParameter="clear-preview" Margin="6,0,0,0"/>
+              </WrapPanel>
+            </StackPanel>
+            <Border Height="1" Background="{DynamicResource Rule}" Margin="0,12,0,9"/>
+            <DockPanel LastChildFill="False">
+              <Button DockPanel.Dock="Left" Content="打开数据目录" Padding="5,5" Foreground="{DynamicResource Accent}"
+                  Command="{Binding Do}" CommandParameter="data-folder"/>
+              <Button DockPanel.Dock="Right" Content="退出 PeriDock" Padding="5,5" Foreground="{DynamicResource Critical}"
+                  Command="{Binding Do}" CommandParameter="exit"/>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+        <Border x:Name="UpdateSection" Style="{StaticResource Box}" Focusable="True" AutomationProperties.Name="版本更新">
+          <StackPanel>
             <DockPanel>
               <Grid DockPanel.Dock="Right">
                 <Button Content="检查更新" Command="{Binding Do}" CommandParameter="check-updates"
@@ -83,11 +138,12 @@
             <UniformGrid Columns="2" Margin="0,9,0,0">
               <StackPanel Margin="0,0,4,0">
                 <TextBlock Text="当前版本" Style="{StaticResource Body}"/>
-                <TextBlock Text="{Binding Version}" ToolTip="{Binding Version}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Version}" ToolTip="{Binding Version}" FontFamily="Segoe UI" FontWeight="SemiBold" TextWrapping="Wrap"/>
               </StackPanel>
               <StackPanel Margin="4,0,0,0">
                 <TextBlock Text="{Binding Updates.SourceName,StringFormat={}{0} 发布版}" Style="{StaticResource Body}"/>
-                <TextBlock Text="{Binding Updates.RemoteVersion}" ToolTip="{Binding Updates.RemoteVersion}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Updates.RemoteVersion}" ToolTip="{Binding Updates.RemoteVersion}"
+                    FontFamily="Segoe UI" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="36"/>
               </StackPanel>
             </UniformGrid>
             <TextBlock Text="{Binding Updates.Status}" Margin="0,10,0,0" Style="{StaticResource Body}"
@@ -107,66 +163,8 @@
               <TextBlock Text="{Binding Updates.LastCheck}" ToolTip="上次成功检查时间" FontSize="11.5" Margin="6,0,0,0"
                   Foreground="{DynamicResource Secondary}"/>
             </WrapPanel>
-            <CheckBox Content="打开设置时检查更新" Margin="0,8,0,0" IsChecked="{Binding Updates.Automatic,Mode=TwoWay}"
-                Command="{Binding Do}" CommandParameter="auto-updates" ToolTip="5 分钟内复用上次结果。手动检查会立即联网。"/>
-          </StackPanel>
-        </Border>
-        <Border Style="{StaticResource Box}">
-          <StackPanel>
-            <TextBlock Style="{StaticResource Section}" Text="启动与显示"/>
-            <CheckBox Content="登录 Windows 后在托盘启动" IsChecked="{Binding Startup,Mode=TwoWay}"
-                Command="{Binding Do}" CommandParameter="startup"/>
-            <CheckBox Content="使用自定义设备顺序" IsChecked="{Binding CustomOrder,Mode=OneWay}"
-                Command="{Binding Do}" CommandParameter="sort"/>
-            <TextBlock Text="托盘默认显示最低有效电量。可在设备详情里固定一台设备，或调整顺序和提醒阈值。" Style="{StaticResource Body}" Margin="0,4,0,0"/>
-          </StackPanel>
-        </Border>
-        <Border Style="{StaticResource Box}">
-          <StackPanel>
-            <TextBlock Text="连接与隐私" Style="{StaticResource Section}"/>
-            <TextBlock Text="偏好和读数只保存在本机。蓝牙断开后不主动连接，未知接收器不发送查询。全屏、系统静音或通知不可用时仍可查看面板。" Style="{StaticResource Body}"/>
-            <DockPanel Margin="0,9,0,0">
-              <Button DockPanel.Dock="Right" Content="{Binding RetentionLabel}" Padding="8,4" Style="{StaticResource Quiet}"
-                  ToolTip="切换历史保留时长" Command="{Binding Do}" CommandParameter="retention"
-                  Visibility="{Binding HistoryEnabled,Converter={StaticResource Show}}"/>
-              <CheckBox Content="记录本机电量历史" IsChecked="{Binding HistoryEnabled, Mode=OneWay}"
-                  Command="{Binding Do}" CommandParameter="history"/>
-            </DockPanel>
-            <TextBlock Text="仅记录直接读取的百分比。缩短期限会清理过期样本，关闭会清空曲线。" Style="{StaticResource Body}"/>
-            <WrapPanel Margin="0,12,0,0">
-              <Button Content="蓝牙设置" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="bluetooth"/>
-              <Button Content="管理全部设备" Command="{Binding Do}" CommandParameter="all" Margin="6,0,0,0"/>
-            </WrapPanel>
-          </StackPanel>
-        </Border>
-        <Border Style="{StaticResource Box}">
-          <StackPanel>
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Content="生成预览" Command="{Binding Do}" CommandParameter="diagnostic"
-                  Style="{StaticResource Quiet}"/>
-              <TextBlock Text="脱敏诊断" FontWeight="SemiBold" FontSize="15"/>
-            </DockPanel>
-            <TextBlock Text="仅含版本、设备类别、来源与错误状态。没有名称、地址、序列号、路径或电量数值。保存前可检查全文。" Style="{StaticResource Body}" Margin="0,8,0,0"/>
-            <StackPanel Visibility="{Binding PreviewVisible, Converter={StaticResource Show}}">
-              <TextBox Text="{Binding DiagnosticPreview,Mode=OneWay}" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8"
-                  IsReadOnly="True" Height="155" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                  AutomationProperties.Name="诊断预览"/>
-              <WrapPanel>
-                <Button Content="保存 JSON 文件" Command="{Binding Do}" CommandParameter="export" Style="{StaticResource Quiet}"/>
-                <Button Content="关闭预览" Command="{Binding Do}" CommandParameter="clear-preview" Margin="6,0,0,0"/>
-              </WrapPanel>
-            </StackPanel>
-          </StackPanel>
-        </Border>
-        <Border Style="{StaticResource Box}">
-          <StackPanel>
-            <TextBlock Text="关于 PeriDock" FontSize="15" FontWeight="SemiBold"/>
-            <TextBlock Style="{StaticResource Body}" Margin="0,9,0,6"
-                       Text="检查更新时只读取公开发布信息。备份时请保存本机数据目录中的设置和历史。"/>
-            <WrapPanel>
-              <Button Content="打开数据目录" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="data-folder"/>
-              <Button Content="退出 PeriDock" Margin="6,0,0,0" Command="{Binding Do}" CommandParameter="exit" Foreground="{DynamicResource Critical}"/>
-            </WrapPanel>
+            <CheckBox Content="启动时自动检查更新" Margin="0,8,0,0" IsChecked="{Binding Updates.CheckOnStartup,Mode=TwoWay}"
+                Command="{Binding Do}" CommandParameter="auto-updates" ToolTip="每次启动 PeriDock 时只查询一次，不会自动下载。"/>
           </StackPanel>
         </Border>
       </StackPanel>

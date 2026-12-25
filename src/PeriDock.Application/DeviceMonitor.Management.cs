@@ -166,8 +166,8 @@ public sealed partial class DeviceMonitor
     {
         lock (sync)
         {
-            if (preferences.CheckUpdatesOnSettings == enabled) return;
-            preferences = preferences with { CheckUpdatesOnSettings = enabled };
+            if (preferences.CheckUpdatesOnStartup == enabled) return;
+            preferences = preferences with { CheckUpdatesOnStartup = enabled };
             Save();
         }
     }

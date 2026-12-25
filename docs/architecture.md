@@ -145,7 +145,9 @@ Application 为每条连接维护会话，每个实际接收器共享一把异�
 
 `IReleaseSource` 封装发布列表、版本页面、附件地址和允许的下载跳转域名。`GitHubReleaseSource` 读取 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#list-releases) 首屏最多 100 项。限流或连接故障时回退到同一仓库的 [Atom 订阅](https://github.com/SoFanzZ/PeriDock/releases.atom)。订阅只使用本仓库发布链接中的合法版本标签。`ReleaseSelector` 按 [SemVer](https://semver.org/spec/v2.0.0.html) 比较，忽略构建元数据，排除草稿及不适用的预发布版。无匹配结果时单独提示。
 
-`UpdateViewModel` 只在设置页打开或用户请求时检查。自动检查有 5 分钟成功缓存，手动检查绕过缓存。检查超时 15 秒，离开页面取消查询。下载单独限时 10 分钟，可主动取消，应用退出时取消未完成操作。设备采样、提醒和电量历史不依赖联网结果。
+主实例在启动监控后发起一次可关闭的异步检查。登录到托盘也适用，第二实例、退出命令、冒烟测试和测量模式不触发。`CheckUpdatesOnStartup` 默认开启，旧版 `checkUpdatesOnSettings` 的关闭选择可迁移。`UpdateViewModel` 区分启动检查、手动检查和下载。收起面板或离开设置页只取消手动检查，关闭启动选项只取消正在进行的启动检查。检查超时 15 秒，本次运行不自动重试。下载单独限时 10 分钟，应用退出时取消未完成操作。设备采样、提醒和电量历史不依赖联网结果。
+
+设置页按使用频率分为四组，版本更新位于末尾。有新版本时，主面板提供“有新版本”入口，已校验的下载显示“更新已就绪”。设置页首次布局时按导航来源定位，普通入口保留页首，更新入口滚动至底部。版本提示独立于设备消息和低电量通知。
 
 `UpdateDownloader` 从本地规则构造包名，禁用自动重定向和 Cookie，仅接受来源许可的 HTTPS 跳转。限制下载总量 200 MiB，流式核对 GitHub 的 SHA-256 或精确匹配包名的同版 `.sha256`。临时文件在校验通过并写入 Windows 下载来源标记后才改名。取消或失败时清理本次临时文件。程序不会执行更新包。安装器与桌面应用共享互斥量，先退出再安装。
 

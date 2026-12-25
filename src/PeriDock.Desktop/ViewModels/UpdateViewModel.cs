@@ -12,10 +12,11 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
 {
     private readonly TimeProvider clock;
     private readonly string localVersion;
-    private long? checkedAt;
+    private bool startupHandled;
     private CancellationTokenSource? operation;
     private ReleaseMatch? match;
-    private bool downloading;
+    private enum Activity { Startup, Manual, Download }
+    private Activity activity;
     private string status = "尚未检查";
     internal UpdateViewModel(string localVersion, TimeProvider clock)
     {
@@ -24,12 +25,15 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-    public bool Automatic { get; set; } = true;
+    public bool CheckOnStartup { get; set; } = true;
     public bool Busy => operation != null;
     public bool CanCheck => !Busy;
-    public bool CanDownload => !Busy && match?.Relation == VersionRelation.NewerAvailable && !Ready;
-    public bool Ready => DownloadPath != null && match?.Relation == VersionRelation.NewerAvailable && downloadedTag == Tag;
-    public bool Downloading => Busy && downloading;
+    public bool HasUpdate => match?.Relation == VersionRelation.NewerAvailable;
+    public string Badge => Ready ? "更新已就绪" : Downloading ? "正在下载" : "有新版本";
+    public string BadgeHint => $"查看 {SourceName} 版本 {RemoteVersion}";
+    public bool CanDownload => !Busy && HasUpdate && !Ready;
+    public bool Ready => DownloadPath != null && HasUpdate && downloadedTag == Tag;
+    public bool Downloading => Busy && activity == Activity.Download;
     public int Progress { get; private set; }
     public string Status => status;
     public string SourceName { get; private set; } = "GitHub";
@@ -43,14 +47,18 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
 
     internal Task CheckAsync(IReleaseSource source, bool manual)
     {
-        if (Busy || (!manual && (!Automatic || (checkedAt is long stamp &&
-            clock.GetElapsedTime(stamp) < TimeSpan.FromMinutes(5))))) return Task.CompletedTask;
+        if (!manual)
+        {
+            if (startupHandled) return Task.CompletedTask;
+            startupHandled = true;
+            if (!CheckOnStartup) return Task.CompletedTask;
+        }
+        if (Busy) return Task.CompletedTask;
         SourceName = source.Name;
         match = null;
         LastCheck = "";
-        checkedAt = null;
         status = "正在检查更新…";
-        return Pending = RunAsync(false, async token =>
+        return Pending = RunAsync(manual ? Activity.Manual : Activity.Startup, async token =>
         {
             var releases = await source.GetReleasesAsync(token);
             token.ThrowIfCancellationRequested();
@@ -67,7 +75,6 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
                 DownloadPath = null;
             if (Ready) status = ReadyHint;
             LastCheck = clock.GetLocalNow().ToString("MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-            checkedAt = clock.GetTimestamp();
         });
     }
 
@@ -81,7 +88,7 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
         if (!CanDownload || match is not { } selected) return Task.CompletedTask;
         Progress = 0;
         status = "正在下载更新…";
-        return Pending = RunAsync(true, async token =>
+        return Pending = RunAsync(Activity.Download, async token =>
         {
             var progress = new Progress<int>(value =>
             {
@@ -97,18 +104,26 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
         });
     }
 
-    internal void Cancel(bool checksOnly = false)
+    internal void Cancel() => operation?.Cancel();
+
+    internal void CancelManualCheck()
     {
-        if (!checksOnly || !downloading) operation?.Cancel();
+        if (activity == Activity.Manual) Cancel();
     }
 
-    private async Task RunAsync(bool download, Func<CancellationToken, Task> run)
+    internal void CancelStartupCheck()
     {
+        if (activity == Activity.Startup) Cancel();
+    }
+
+    private async Task RunAsync(Activity action, Func<CancellationToken, Task> run)
+    {
+        bool download = action == Activity.Download;
         using var stop = new CancellationTokenSource();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         timeout.CancelAfter(download ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(15));
         operation = stop;
-        downloading = download;
+        activity = action;
         Refresh();
         try { await run(timeout.Token); }
         catch (OperationCanceledException)
@@ -130,7 +145,6 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
         finally
         {
             operation = null;
-            downloading = false;
             Refresh();
         }
     }

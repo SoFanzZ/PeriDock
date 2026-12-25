@@ -22,7 +22,7 @@ public sealed record Preferences
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
     public ColorTheme Theme { get; init; }
-    public bool CheckUpdatesOnSettings { get; init; } = true;
+    public bool CheckUpdatesOnStartup { get; init; } = true;
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];

@@ -14,13 +14,28 @@ public sealed class StorageTests : IDisposable
         var store = new JsonSettings(path);
         File.WriteAllText(store.FilePath, """{"schema":2,"devices":{"A":{"alias":"键盘"}}}""");
         var old = store.Load();
-        Assert.True(old.Value.CheckUpdatesOnSettings);
+        Assert.True(old.Value.CheckUpdatesOnStartup);
         await using var monitor = new DeviceMonitor(new Inventory(), [], old.Value, new Clock());
         monitor.SaveRequested += store.Save;
         monitor.SetUpdateChecks(false);
         var saved = store.Load().Value;
-        Assert.False(saved.CheckUpdatesOnSettings);
+        Assert.False(saved.CheckUpdatesOnStartup);
         Assert.Equal("键盘", saved.For("A").Alias);
+    }
+
+    [Theory]
+    [InlineData("{\"schema\":2,\"checkUpdatesOnSettings\":false}", false)]
+    [InlineData("{\"schema\":2,\"checkUpdatesOnSettings\":true}", true)]
+    [InlineData("{\"schema\":2,\"checkUpdatesOnSettings\":false,\"checkUpdatesOnStartup\":true}", true)]
+    public void StartupCheckPreservesThePreviousOptOutUnlessExplicitlyChanged(string json, bool enabled)
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, json);
+        var settings = store.Load();
+        Assert.Equal(LoadStatus.Loaded, settings.Status);
+        Assert.Equal(enabled, settings.Value.CheckUpdatesOnStartup);
+        store.Save(settings.Value);
+        Assert.Equal(enabled, store.Load().Value.CheckUpdatesOnStartup);
     }
 
     [Fact]

@@ -1,10 +1,35 @@
+using System.Windows;
+using System.Windows.Controls;
+using PeriDock.Desktop.ViewModels;
+
 namespace PeriDock.Desktop;
 
 public partial class SettingsView : System.Windows.Controls.UserControl
 {
+    private bool initialLayout = true;
+
     public SettingsView()
     {
         InitializeComponent();
-        IsVisibleChanged += (_, _) => { if (IsVisible) SettingsScroll.ScrollToHome(); };
+        SettingsScroll.ScrollChanged += OnScrollChanged;
+    }
+
+    private void OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource != SettingsScroll || e.ExtentHeight <= 0) return;
+        // Only offer a shortcut while the bottom card is out of view.
+        UpdateShortcut.Visibility = SettingsScroll.ScrollableHeight - e.VerticalOffset >= UpdateSection.ActualHeight
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (!initialLayout) return;
+        initialLayout = false;
+        if (DataContext is PanelViewModel { FocusUpdates: true }) ShowUpdates();
+    }
+
+    private void OnUpdateLink(object sender, RoutedEventArgs e) => ShowUpdates();
+
+    private void ShowUpdates()
+    {
+        if (IsVisible) UpdateSection.Focus();
+        SettingsScroll.ScrollToEnd();
     }
 }

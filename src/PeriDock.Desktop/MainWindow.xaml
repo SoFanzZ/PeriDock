@@ -232,12 +232,23 @@
         </ScrollViewer>
         <Border Grid.Row="2" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Padding="13,9" Margin="0,6,0,0">
           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Button HorizontalAlignment="Left" Command="{Binding Do}" CommandParameter="manage" Foreground="{DynamicResource Accent}"
                 AutomationProperties.Name="{Binding ManageLabel}" AutomationProperties.AcceleratorKey="Ctrl+M" ToolTip="切换设备管理 (Ctrl+M)">
               <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE772;"/>
                 <TextBlock Text="{Binding ManageLabel}" Margin="8,0,0,0" FontWeight="SemiBold"/></StackPanel>
             </Button>
-            <Button HorizontalAlignment="Right" Command="{Binding Do}" CommandParameter="settings" ToolTip="打开设置 (Ctrl+,)"
+            <Button Grid.Column="1" HorizontalAlignment="Right" Margin="2,0,4,0" Style="{StaticResource Quiet}"
+                Visibility="{Binding Updates.HasUpdate,Converter={StaticResource Show}}" Padding="8,4" MinHeight="28"
+                Command="{Binding Do}" CommandParameter="update-settings" ToolTip="{Binding Updates.BadgeHint}"
+                AutomationProperties.Name="{Binding Updates.Badge}" AutomationProperties.LiveSetting="Polite">
+              <StackPanel Orientation="Horizontal">
+                <Path Data="M1,6 L6,1 L11,6 M6,1 V12" Stroke="{DynamicResource Accent}" StrokeThickness="1.5"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Updates.Badge}" FontSize="12" Margin="6,0,0,0"/>
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="2" HorizontalAlignment="Right" Command="{Binding Do}" CommandParameter="settings" ToolTip="打开设置 (Ctrl+,)"
                 AutomationProperties.Name="设置" AutomationProperties.AcceleratorKey="Ctrl+,">
               <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE713;"/>
                 <TextBlock Text="设置" Margin="8,0,0,0"/></StackPanel>

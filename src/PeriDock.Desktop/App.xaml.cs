@@ -59,7 +59,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System);
             drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
-            model.Updates.Automatic = loaded.Value.CheckUpdatesOnSettings;
+            model.Updates.CheckOnStartup = loaded.Value.CheckUpdatesOnStartup;
             model.Updates.Kind = IdentifyPackage(AppContext.BaseDirectory);
             if (!smoke && loaded.Status != LoadStatus.ReadOnly)
             {
@@ -105,6 +105,9 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             };
             poll.Start();
             _ = RefreshAsync();
+            // Only the owning desktop instance reaches this point, including login-to-tray starts.
+            if (measurement == null && model.Updates.CheckOnStartup)
+                Handle("startup-update", null);
         }
         catch (Exception ex)
         {

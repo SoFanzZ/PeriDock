@@ -61,6 +61,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool Home => Selected is null && !SettingsOpen;
     public bool Details => Selected is not null;
     public bool SettingsOpen { get; private set; }
+    internal bool FocusUpdates { get; private set; }
     public bool Manage { get; private set; }
     public bool ShowPlaceholder => Rows.Count == 0;
     public bool Empty => ShowPlaceholder && (!Busy || MonitoringPaused);
@@ -275,7 +276,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public void Open(string id, bool editDriver = false)
     {
         if (all.FirstOrDefault(r => r.Id == id) is not { } selected) return;
-        Updates.Cancel(checksOnly: true);
+        Updates.CancelManualCheck();
         CancelRename();
         Selected = selected;
         partIndex = 0;
@@ -358,9 +359,9 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         return false;
     }
 
-    public void Navigate(bool settings = false, bool? manage = null)
+    public void Navigate(bool settings = false, bool? manage = null, bool focusUpdates = false)
     {
-        if (!settings) Updates.Cancel(checksOnly: true);
+        if (!settings) Updates.CancelManualCheck();
         CancelRename();
         Selected = null;
         FocusDriver = false;
@@ -368,6 +369,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         Chart = null;
         SetDiagnostic("");
         SettingsOpen = settings;
+        FocusUpdates = settings && focusUpdates;
         Manage = manage ?? Manage;
         Message("");
         UpdateRows();

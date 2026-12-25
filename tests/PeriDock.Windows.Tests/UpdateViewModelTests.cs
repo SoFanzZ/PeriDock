@@ -38,23 +38,81 @@ public sealed class UpdateViewModelTests
         Assert.Contains(status, checks.Status);
         Assert.Equal(tag[1..], checks.RemoteVersion);
         Assert.Equal(canDownload, checks.CanDownload);
+        Assert.Equal(canDownload, checks.HasUpdate);
         Assert.False(checks.Busy);
         Assert.NotEmpty(checks.LastCheck);
     }
 
     [Fact]
-    public async Task AutomaticCheckIsOptionalCachedAndNeverBlocksManualRefresh()
+    public async Task StartupCheckIsOptionalAndDoesNotBlockManualRefresh()
     {
-        var checks = new UpdateViewModel("1.0.0", TimeProvider.System) { Automatic = false };
+        var checks = new UpdateViewModel("1.0.0", TimeProvider.System) { CheckOnStartup = false };
         var source = new TestReleases();
         await checks.CheckAsync(source, false);
         Assert.Equal(0, source.Requests);
         await checks.CheckAsync(source, true);
         Assert.Contains("暂无", checks.Status);
-        checks.Automatic = true;
+        checks.CheckOnStartup = true;
         await checks.CheckAsync(source, false);
         Assert.Equal(1, source.Requests);
         await checks.CheckAsync(source, true);
+        Assert.Equal(2, source.Requests);
+    }
+
+    [Fact]
+    public async Task StartupFinishesWhileNavigatingAndNeverRepeatsUntilRestart()
+    {
+        var vm = new PanelViewModel();
+        var result = new TaskCompletionSource<IReadOnlyList<ReleaseInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new TestReleases { Respond = token => result.Task.WaitAsync(token) };
+        var startup = vm.Updates.CheckAsync(source, manual: false);
+        vm.Navigate(settings: true);
+        vm.Navigate(manage: true);
+        vm.Updates.CancelManualCheck();
+        Assert.True(vm.Updates.Busy);
+        Assert.False(vm.Updates.HasUpdate);
+        result.SetResult([new ReleaseInfo("v99.0.0", false, false)]);
+        await startup;
+        Assert.True(vm.Updates.HasUpdate);
+        Assert.Equal("有新版本", vm.Updates.Badge);
+        Assert.Contains("99.0.0", vm.Updates.BadgeHint);
+        vm.Navigate();
+        await vm.Updates.CheckAsync(source, manual: false);
+        Assert.Equal(1, source.Requests);
+        source.Respond = null;
+        await vm.Updates.CheckAsync(source, manual: true);
+        Assert.Equal(2, source.Requests);
+        Assert.False(vm.Updates.HasUpdate);
+        await new PanelViewModel().Updates.CheckAsync(source, manual: false);
+        Assert.Equal(3, source.Requests);
+    }
+
+    [Fact]
+    public async Task CancelledOrFailedStartupIsQuietWithoutRetryingOnNavigation()
+    {
+        var vm = new PanelViewModel();
+        var source = new TestReleases
+        {
+            Respond = async token =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return [];
+            }
+        };
+        var check = vm.Updates.CheckAsync(source, manual: false);
+        vm.Updates.CancelStartupCheck();
+        await check.WaitAsync(TimeSpan.FromSeconds(3));
+        vm.Navigate(settings: true);
+        await vm.Updates.CheckAsync(source, manual: false);
+        Assert.False(vm.Updates.HasUpdate);
+        Assert.False(vm.HasNotice);
+        Assert.Equal(1, source.Requests);
+        source.Respond = _ => throw new HttpRequestException("offline");
+        var restarted = new PanelViewModel();
+        await restarted.Updates.CheckAsync(source, manual: false);
+        await restarted.Updates.CheckAsync(source, manual: false);
+        Assert.False(restarted.Updates.HasUpdate);
+        Assert.False(restarted.HasNotice);
         Assert.Equal(2, source.Requests);
     }
 
@@ -106,6 +164,8 @@ public sealed class UpdateViewModelTests
             using var client = new HttpClient(new PackageResponse(bytes));
             await checks.DownloadAsync(new UpdateDownloader(client, source), temp.FullName);
             Assert.True(checks.Ready);
+            Assert.True(checks.HasUpdate);
+            Assert.Equal("更新已就绪", checks.Badge);
             Assert.False(checks.CanDownload);
             Assert.Equal(100, checks.Progress);
             Assert.Contains("校验通过", checks.Status);

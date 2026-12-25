@@ -36,19 +36,21 @@ public partial class App
                     await RefreshAsync(true, selected);
                     return;
                 case "settings":
+                case "update-settings":
                     model.Startup = WindowsIntegration.AutoStartEnabled();
-                    model.Navigate(settings: true);
+                    model.Navigate(settings: true, focusUpdates: action == "update-settings");
                     Reveal();
+                    return;
+                case "startup-update":
                     await model.Updates.CheckAsync(Releases, manual: false);
                     return;
                 case "check-updates":
                     await model.Updates.CheckAsync(Releases, manual: true);
                     return;
                 case "auto-updates":
-                    monitor.SetUpdateChecks(model.Updates.Automatic);
+                    monitor.SetUpdateChecks(model.Updates.CheckOnStartup);
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
-                    if (model.Updates.Automatic) await model.Updates.CheckAsync(Releases, manual: false);
-                    else model.Updates.Cancel(checksOnly: true);
+                    if (!model.Updates.CheckOnStartup) model.Updates.CancelStartupCheck();
                     return;
                 case "download-update":
                     await model.Updates.DownloadAsync(new UpdateDownloader(updateHttp, Releases),

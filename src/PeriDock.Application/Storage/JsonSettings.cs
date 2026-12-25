@@ -63,6 +63,10 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                 var (version, aliases) = ReadHeader(doc.RootElement);
                 if (version > Preferences.CurrentSchema) return ReadOnly();
                 var value = JsonSerializer.Deserialize<Preferences>(data, Format) ?? throw new JsonException();
+                // Respect the automatic-check opt-out from preview.6 when upgrading.
+                if (doc.RootElement.TryGetProperty("checkUpdatesOnSettings", out var legacy) &&
+                    legacy.ValueKind == JsonValueKind.False && !doc.RootElement.TryGetProperty("checkUpdatesOnStartup", out _))
+                    value = value with { CheckUpdatesOnStartup = false };
                 if (version == 1)
                 {
                     // v1 stored a flat map from channel IDs to aliases.
