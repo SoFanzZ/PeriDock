@@ -5,14 +5,15 @@
     Foreground="{DynamicResource Ink}" TextOptions.TextFormattingMode="Display">
   <Grid>
     <Border Margin="8,9" CornerRadius="12" Background="{DynamicResource Surface}"
-            BorderBrush="{DynamicResource Rule}" BorderThickness="1" Padding="14,12">
+            BorderBrush="{DynamicResource Rule}" BorderThickness="1" Padding="14,10">
       <Border.Effect><DropShadowEffect BlurRadius="10" Opacity="0.24" ShadowDepth="1" Color="#0C1624"/></Border.Effect>
       <Grid>
         <Grid.RowDefinitions>
-          <RowDefinition Height="22"/><RowDefinition Height="19"/><RowDefinition Height="*"/>
+          <RowDefinition Height="21"/><RowDefinition Height="18"/><RowDefinition Height="*"/>
+          <RowDefinition Height="9"/>
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition Width="39"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Border Width="31" Height="31" CornerRadius="9" Background="{DynamicResource AccentSoft}"
+        <Border x:Name="IconSurface" Width="31" Height="31" CornerRadius="9" Background="{DynamicResource AccentSoft}"
                 Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Left">
           <Viewbox Width="21" Height="21">
             <Canvas Width="24" Height="24">
@@ -23,15 +24,10 @@
         </Border>
         <TextBlock Grid.Column="1" x:Name="DeviceTitle" FontWeight="SemiBold" FontSize="14"/>
         <TextBlock Grid.Column="1" Grid.Row="1" x:Name="Connection" Foreground="{DynamicResource Secondary}" FontSize="12"/>
-        <Grid Grid.Row="2" Grid.ColumnSpan="2" Margin="0,3,0,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="79"/><ColumnDefinition/><ColumnDefinition Width="5"/></Grid.ColumnDefinitions>
-          <TextBlock x:Name="Percentage" FontFamily="Segoe UI" FontSize="25" FontWeight="Bold"/>
-          <Border Grid.Column="1" BorderBrush="{DynamicResource Edge}" CornerRadius="4" BorderThickness="1.4"
-                  Height="17" VerticalAlignment="Center" Padding="2">
-            <Grid><Border x:Name="Fill" CornerRadius="2" RenderTransformOrigin="0,0.5"/></Grid>
-          </Border>
-          <Border Grid.Column="2" CornerRadius="1.5" Background="{DynamicResource Edge}" Height="8"
-                  Margin="1,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="Percentage" FontFamily="Segoe UI" FontSize="23" FontWeight="Bold"/>
+        <Grid Grid.Row="3" Grid.ColumnSpan="2" Height="5" VerticalAlignment="Bottom" Margin="0,0,0,1">
+          <Border CornerRadius="2.5" Background="{DynamicResource Ink}" Opacity="0.15"/>
+          <Border x:Name="Fill" CornerRadius="2.5" RenderTransformOrigin="0,0.5"/>
         </Grid>
       </Grid>
     </Border>

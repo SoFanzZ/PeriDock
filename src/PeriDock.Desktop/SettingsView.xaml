@@ -1,4 +1,5 @@
 <UserControl x:Class="PeriDock.Desktop.SettingsView"
+    xmlns:local="clr-namespace:PeriDock.Desktop"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Ink}">
   <Grid>
@@ -73,14 +74,17 @@
               <ItemsControl ItemsSource="{Binding TaskbarChoices}" Margin="0,3,0,0">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <CheckBox Margin="0,6" IsChecked="{Binding ShowOnTaskbar,Mode=TwoWay}"
-                        AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Title}">
-                      <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding TaskbarValue}" Margin="5,0,0,0"
-                            FontSize="12" Foreground="{DynamicResource Secondary}"/>
-                        <TextBlock Text="{Binding Title}"/>
-                      </DockPanel>
-                    </CheckBox>
+                    <DockPanel Margin="0,2">
+                      <local:TaskbarColorPicker DockPanel.Dock="Right" Margin="6,0,0,0"/>
+                      <CheckBox IsChecked="{Binding ShowOnTaskbar,Mode=TwoWay}" VerticalAlignment="Center"
+                          AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Title}">
+                        <DockPanel>
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding TaskbarValue}" Margin="5,0,0,0"
+                              FontSize="12" Foreground="{DynamicResource Secondary}"/>
+                          <TextBlock Text="{Binding Title}"/>
+                        </DockPanel>
+                      </CheckBox>
+                    </DockPanel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

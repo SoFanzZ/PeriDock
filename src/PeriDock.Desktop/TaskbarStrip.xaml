@@ -21,7 +21,7 @@
                   <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center">
                     <Canvas Width="24" Height="24">
                       <Path Data="{Binding Glyph}" StrokeThickness="2.1" StrokeLineJoin="Round" StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round" Stroke="{DynamicResource Accent}"/>
+                          StrokeEndLineCap="Round" Stroke="{Binding Accent}"/>
                     </Canvas>
                   </Viewbox>
                   <Viewbox Height="11" Width="{Binding IconWidth}" StretchDirection="DownOnly"
@@ -30,8 +30,9 @@
                         TextAlignment="Center" Foreground="{DynamicResource Secondary}"/>
                   </Viewbox>
                 </StackPanel>
-                <Grid Margin="2,0,0,0" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Value}" FontWeight="SemiBold" FontSize="{Binding FontSize}">
+                <Grid Margin="3,0,0,0" VerticalAlignment="Center" MinWidth="{Binding MeterWidth}">
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <TextBlock Text="{Binding Value}" TextAlignment="Center" FontWeight="SemiBold" FontSize="{Binding FontSize}">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -46,6 +47,13 @@
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
+                  <Grid Grid.Row="1" Height="{Binding MeterHeight}" Margin="0,1,0,0">
+                    <Border CornerRadius="1.5" Background="{DynamicResource Ink}" Opacity="0.21"/>
+                    <Border x:Name="MeterFill" Background="{Binding Accent}" CornerRadius="1.5"
+                        RenderTransformOrigin="0,0.5">
+                      <Border.RenderTransform><ScaleTransform ScaleX="{Binding Fraction}"/></Border.RenderTransform>
+                    </Border>
+                  </Grid>
                 </Grid>
                 <Path Width="9" Height="14" Stretch="Fill" VerticalAlignment="Center" Margin="2,0,0,0"
                     Fill="{DynamicResource Bolt}" Data="M5,0 H10 L6,6 H10 L1,17 L4,9 H0 Z"

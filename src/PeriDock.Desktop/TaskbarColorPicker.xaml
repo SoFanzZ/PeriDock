@@ -1,0 +1,85 @@
+<UserControl x:Class="PeriDock.Desktop.TaskbarColorPicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Width="44" Height="28" Focusable="False" VerticalAlignment="Center">
+  <UserControl.Resources>
+    <Style x:Key="Swatch" TargetType="Button">
+      <Setter Property="Height" Value="29"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid Background="Transparent">
+              <Ellipse x:Name="Ring" Margin="1" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1.5"/>
+              <Ellipse Margin="4.5" Fill="{TemplateBinding Background}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Edge}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Ink}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.7"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+  <Grid>
+    <Button x:Name="ColorButton" Padding="0" MinHeight="28" Click="OnOpen"
+        ToolTip="{Binding RelativeSource={RelativeSource Self},Path=(AutomationProperties.Name)}"
+        Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource Rule}">
+      <Button.Style>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding IsOpen,ElementName=ColorPopup}" Value="True">
+              <Setter Property="IsHitTestVisible" Value="False"/>
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Button.Style>
+      <AutomationProperties.Name>
+        <MultiBinding StringFormat="{}{0} · 任务栏颜色 · {1}">
+          <Binding Path="Title"/>
+          <Binding ElementName="CurrentLabel" Path="Text"/>
+        </MultiBinding>
+      </AutomationProperties.Name>
+      <StackPanel Orientation="Horizontal">
+        <Grid Width="16" Height="16">
+          <Ellipse x:Name="CurrentDot" Fill="{DynamicResource Accent}"/>
+          <Path x:Name="AutoHalf" Fill="{DynamicResource Surface}" Data="M8,0 A8,8 0 0 1 8,16 Z"/>
+          <Ellipse Stroke="{DynamicResource Ink}" Opacity="0.28" StrokeThickness="1"/>
+        </Grid>
+        <Path Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Secondary}" StrokeThickness="1.4"
+            StrokeLineJoin="Round" Margin="5,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+    </Button>
+    <Popup x:Name="ColorPopup" PlacementTarget="{Binding ElementName=ColorButton}" Placement="Bottom"
+        HorizontalOffset="-218" AllowsTransparency="True" StaysOpen="False"
+        Opened="OnOpened" Closed="OnClosed">
+      <Border Padding="6" PreviewKeyDown="OnPopupKeyDown">
+        <Border x:Name="PalettePanel" Width="256" Padding="11" Background="{DynamicResource Surface}"
+            BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="12"
+            KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+          <Border.Effect><DropShadowEffect Color="#102E45" BlurRadius="6" Opacity="0.18" ShadowDepth="1"/></Border.Effect>
+          <StackPanel>
+            <DockPanel Margin="3,0,3,8">
+              <TextBlock x:Name="CurrentLabel" DockPanel.Dock="Right" Foreground="{DynamicResource Secondary}"
+                  FontSize="12" Text="自动"/>
+              <TextBlock Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Text="图标与电量条"/>
+            </DockPanel>
+            <UniformGrid x:Name="Presets" Rows="1" Columns="8"/>
+            <UniformGrid Rows="1" Margin="0,9,0,0">
+              <Button x:Name="ResetColor" Content="恢复自动" Margin="0,0,3,0" Click="OnReset" Padding="6,4"/>
+              <Button x:Name="CustomColor" Content="自定义…" Margin="3,0,0,0" Click="OnCustom" Padding="6,4"
+                  Style="{StaticResource Quiet}" ToolTip="打开 Windows 选色器，可输入 RGB 数值"/>
+            </UniformGrid>
+          </StackPanel>
+        </Border>
+      </Border>
+    </Popup>
+  </Grid>
+</UserControl>

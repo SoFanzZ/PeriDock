@@ -17,7 +17,7 @@ using PeriDock.Windows.Transport;
 
 namespace PeriDock.Windows.Tests;
 
-public sealed class DesktopTests
+public sealed partial class DesktopTests
 {
     private static readonly string[] Hosts =
         ["hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com"];
@@ -537,6 +537,7 @@ public sealed class DesktopTests
                 });
                 CheckTaskbarStrip();
                 CheckTransparentTaskbar();
+                CheckColoredMeters();
                 var vm = new PanelViewModel();
                 vm.Working(false);
                 var window = new MainWindow(vm);
@@ -699,6 +700,7 @@ public sealed class DesktopTests
                     ((System.Windows.Automation.Provider.IToggleProvider)peer).Toggle();
                 }
                 Assert.False(details.ShowOnTaskbar.IsChecked);
+                Assert.Same(vm.Selected, Assert.Single(Descendants<TaskbarColorPicker>(details)).DataContext);
                 ToggleViaAutomation(details.ShowOnTaskbar);
                 Assert.Equal(("taskbar-on", cards[0].Id), last);
                 Request(details, "save", cards[0].Id);
@@ -815,9 +817,11 @@ public sealed class DesktopTests
                 vm.Message("");
                 Assert.Equal(Visibility.Collapsed, preferences.TaskbarOptions.Visibility);
                 preferences.TaskbarPicker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                var picked = cards.Select((c, i) => c with { Options = c.Options with { ShowOnTaskbar = i < 2 } }).ToArray();
+                var picked = cards.Select((c, i) => c with { Options = c.Options with
+                    { ShowOnTaskbar = i < 2, TaskbarColor = i == 0 ? 0x0EA5E9 : i == 1 ? 0xF36D47 : null } }).ToArray();
                 vm.Display(picked, Now, false);
                 Layout("settings-taskbar", width: 345);
+                CheckTaskbarPalette(preferences, vm, picked);
                 var choices = Descendants<CheckBox>(preferences.TaskbarOptions).Where(b => b.DataContext is DeviceRow).ToArray();
                 var modes = new List<bool>();
                 vm.TaskbarStyleChanged += modes.Add;

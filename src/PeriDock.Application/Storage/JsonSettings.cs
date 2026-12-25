@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using PeriDock.Core;
 
 namespace PeriDock.Application.Storage;
@@ -26,8 +27,37 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         AllowDuplicateProperties = false,
         WriteIndented = true,
         MaxDepth = 24,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ConfigureTaskbarColor } },
         Converters = { new ThemeConverter(), new JsonStringEnumConverter() }
     };
+
+    // Keep recovery local to this optional preference. Other nullable integers, such as
+    // battery percentages, must still be validated without a permissive converter.
+    private static void ConfigureTaskbarColor(JsonTypeInfo type)
+    {
+        if (type.Type != typeof(DeviceSettings)) return;
+        string name = JsonNamingPolicy.CamelCase.ConvertName(nameof(DeviceSettings.TaskbarColor));
+        var color = type.Properties.Single(p => p.Name == name);
+        color.CustomConverter = new TaskbarColorConverter();
+        color.ShouldSerialize = static (_, value) => value != null;
+    }
+
+    private sealed class TaskbarColorConverter : JsonConverter<int?>
+    {
+        public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var rgb)
+                && DeviceSettings.ValidTaskbarColor(rgb)) return rgb;
+            reader.Skip();
+            return null;
+        }
+
+        public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
+        {
+            if (value is int rgb) writer.WriteNumberValue(rgb);
+            else writer.WriteNullValue();
+        }
+    }
 
     // Optional appearance preferences must not invalidate other settings on downgrade.
     private sealed class ThemeConverter : JsonConverter<ColorTheme>

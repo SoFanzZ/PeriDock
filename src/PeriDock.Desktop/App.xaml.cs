@@ -80,6 +80,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 taskbar = new TaskbarService(model.SetTaskbarStatus);
                 taskbar.SetTransparent(model.TransparentTaskbar);
                 model.TaskbarStyleChanged += ApplyTaskbarStyle;
+                model.TaskbarColorChanged += ApplyTaskbarColor;
             }
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
@@ -123,6 +124,21 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             if (!smoke) MessageBox.Show("启动失败。请检查系统组件和本地配置权限。", "PeriDock");
             Shutdown(1);
         }
+    }
+
+    private void ApplyTaskbarColor(string id, int? color)
+    {
+        // The device or its settings can change while the native color dialog is open.
+        if (stopping) return;
+        var card = monitor.Snapshot().FirstOrDefault(c => c.Id == id);
+        if (card == null)
+        {
+            model.Message("设备列表已更新，请重新选择设备。");
+            return;
+        }
+        if (card.Options.TaskbarColor == color) return;
+        monitor.Configure(id, card.Options with { TaskbarColor = color });
+        if (writer == null) model.Message("设置文件只读，当前颜色仅在本次运行有效。");
     }
 
     private void ApplyTaskbarStyle(bool transparent)
@@ -290,6 +306,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (taskbar != null)
         {
             model.TaskbarStyleChanged -= ApplyTaskbarStyle;
+            model.TaskbarColorChanged -= ApplyTaskbarColor;
             taskbar.Dispose();
         }
         tray?.Dispose();

@@ -3,7 +3,7 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 public sealed record TaskbarDevice(string Id, string Title, DeviceKind Kind, int Percent, ChargeState Charge,
-    bool Low, bool Critical, LinkKind Link)
+    bool Low, bool Critical, LinkKind Link, int? TaskbarColor = null)
 {
     public bool Charging => Charge == ChargeState.Charging;
     public bool Full => Charge == ChargeState.Full;
@@ -23,7 +23,7 @@ public static class TaskbarDevices
 
             selected ??= [];
             selected.Add((options.Order, new(card.Id, card.Title, card.Device.Kind, percent,
-                minimum.Charge, percent <= options.Low, percent <= options.Critical, card.Device.Link)));
+                minimum.Charge, percent <= options.Low, percent <= options.Critical, card.Device.Link, options.TaskbarColor)));
         }
 
         // Keep devices in place even when the panel reorders them by battery level.

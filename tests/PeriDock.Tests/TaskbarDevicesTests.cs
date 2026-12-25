@@ -65,6 +65,25 @@ public sealed class TaskbarDevicesTests
     }
 
     [Fact]
+    public void RecoloringKeepsPercentSeverityAndOrderButChangesTheRenderedSelection()
+    {
+        var a = View("A", 9);
+        var b = View("B", 75);
+        var settings = new Preferences();
+        settings.Devices[a.Device.Id] = new(ShowOnTaskbar: true, TaskbarColor: 0xAE47A9);
+        settings.Devices[b.Device.Id] = new(ShowOnTaskbar: true, TaskbarColor: 0x158EFC);
+        var original = TaskbarDevices.Select(DeviceLayout.Cards([a, b], settings), false);
+        Assert.True(original[0].Low && original[0].Critical);
+        Assert.Equal(0xAE47A9, original[0].TaskbarColor);
+        Assert.Equal(0x158EFC, original[1].TaskbarColor);
+        settings.Devices[a.Device.Id] = settings.For(a.Device.Id) with { TaskbarColor = null };
+        var updated = TaskbarDevices.Select(DeviceLayout.Cards([a, b], settings), false);
+        Assert.NotEqual(original[0], updated[0]);
+        Assert.Equal(original[0] with { TaskbarColor = null }, updated[0]);
+        Assert.Equal(original[1], updated[1]);
+    }
+
+    [Fact]
     public void PausedHiddenDisconnectedAndUnverifiedReadingsNeverAppear()
     {
         var view = View("A", 45);
@@ -150,16 +169,18 @@ public sealed class TaskbarDevicesTests
         clock.Advance();
         var cable = View("cable", 44, LinkKind.Cable);
         var settings = new Preferences();
-        settings.Devices[radio.Device.Id] = new("primary", ShowOnTaskbar: true);
-        settings.Devices[cable.Device.Id] = new("secondary");
+        settings.Devices[radio.Device.Id] = new("primary", ShowOnTaskbar: true, TaskbarColor: 0x123456);
+        settings.Devices[cable.Device.Id] = new("secondary", TaskbarColor: 0x9461E7);
         var cards = DeviceLayout.Cards([radio, cable], settings);
         DeviceLayout.Merge(settings, cards[0], cards[1]);
         var merged = DeviceLayout.Cards([radio, cable], settings);
         var item = Assert.Single(TaskbarDevices.Select(merged, false));
         Assert.Equal("primary", item.Title);
+        Assert.Equal(0x123456, item.TaskbarColor);
         Assert.Equal(44, item.Percent);
         Assert.Equal(item, Assert.Single(TaskbarDevices.Select(DeviceLayout.Cards([cable], settings), false)));
         DeviceLayout.Split(settings, Assert.Single(merged));
+        Assert.Equal(0x9461E7, settings.For(cable.Device.Id).TaskbarColor);
         var split = TaskbarDevices.Select(DeviceLayout.Cards([radio, cable], settings), false);
         Assert.Equal(item with { Percent = 12, Low = true, Link = radio.Device.Link }, Assert.Single(split));
     }
@@ -173,10 +194,12 @@ public sealed class TaskbarDevicesTests
         b = b with { Device = b.Device with { ConfirmedIdentity = "unit" } };
         var settings = new Preferences();
         var group = DeviceLayout.GroupOf(a.Device, settings);
-        settings.Devices[group] = new(ShowOnTaskbar: true);
+        settings.Devices[group] = new(ShowOnTaskbar: true, TaskbarColor: 0x123456);
         DeviceLayout.Split(settings, Assert.Single(DeviceLayout.Cards([a, b], settings)));
         var split = DeviceLayout.Cards([a, b], settings);
         Assert.Equal(2, split.Count);
         Assert.Equal(group, Assert.Single(TaskbarDevices.Select(split, false)).Id);
+        Assert.Equal(0x123456, Assert.Single(split, c => c.Id == group).Options.TaskbarColor);
+        Assert.Null(Assert.Single(split, c => c.Id != group).Options.TaskbarColor);
     }
 }

@@ -58,6 +58,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
     public IReadOnlyList<DeviceRow> TaskbarChoices { get; private set; } = [];
     public event Action<bool>? TaskbarStyleChanged;
+    public event Action<string, int?>? TaskbarColorChanged;
     public bool TransparentTaskbar
     {
         get;
@@ -272,6 +273,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public UpdateViewModel Updates { get; } = new(AppVersion.Current, TimeProvider.System);
 
     private void ChangeTaskbar(string id, bool enabled) => Requested?.Invoke(enabled ? "taskbar-on" : "taskbar-off", id);
+    private void ChangeTaskbarColor(string id, int? color) => TaskbarColorChanged?.Invoke(id, color);
 
     public void Display(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, bool custom)
     {
@@ -289,7 +291,11 @@ public sealed class PanelViewModel : INotifyPropertyChanged
             foreach (var card in cards)
             {
                 if (existing.TryGetValue(card.Id, out var row)) row.Update(card, now);
-                else row = new DeviceRow(card, now) { TaskbarRequested = ChangeTaskbar };
+                else row = new DeviceRow(card, now)
+                {
+                    TaskbarRequested = ChangeTaskbar,
+                    TaskbarColorRequested = ChangeTaskbarColor
+                };
                 next.Add(row);
             }
             all = next;

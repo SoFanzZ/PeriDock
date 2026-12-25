@@ -22,6 +22,74 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public async Task TaskbarColorsRoundTripByDeviceAndResetIndependently()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """{"schema":2,"devices":{"A":{"alias":"键盘","showOnTaskbar":true}}}""");
+        var old = store.Load();
+        Assert.Equal(LoadStatus.Loaded, old.Status);
+        Assert.Null(old.Value.For("A").TaskbarColor);
+        await using var monitor = new DeviceMonitor(new Inventory(), [], old.Value, new Clock());
+        monitor.SaveRequested += store.Save;
+        monitor.Configure("A", old.Value.For("A") with { TaskbarColor = 0 });
+        monitor.Configure("B", new(TaskbarColor: 0xFFFFFF));
+        var first = store.Load().Value;
+        Assert.Equal(new DeviceSettings(Alias: "键盘", ShowOnTaskbar: true, TaskbarColor: 0), first.For("A"));
+        Assert.Equal(0xFFFFFF, first.For("B").TaskbarColor);
+        monitor.Configure("B", first.For("B") with { ShowOnTaskbar = true, TaskbarColor = 0x00B9E7 });
+        monitor.Configure("A", first.For("A") with { TaskbarColor = null });
+        var second = new JsonSettings(path).Load().Value;
+        Assert.Equal(old.Value.For("A"), second.For("A"));
+        Assert.Equal(new DeviceSettings(ShowOnTaskbar: true, TaskbarColor: 0x00B9E7), second.For("B"));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0x1000000)]
+    public async Task InvalidTaskbarColorCannotOverwriteSavedSettings(int rgb)
+    {
+        var store = new JsonSettings(path);
+        var saved = new Preferences();
+        saved.Devices["A"] = new(TaskbarColor: 0x77BBDD);
+        store.Save(saved);
+        await using var monitor = new DeviceMonitor(new Inventory(), [], saved, new Clock());
+        var invalid = saved.For("A") with { TaskbarColor = rgb };
+        Assert.Throws<ArgumentException>(() => monitor.Configure("A", invalid));
+        var rejected = saved.Copy();
+        rejected.Devices["A"] = invalid;
+        Assert.Throws<InvalidDataException>(() => store.Save(rejected));
+        Assert.Equal(saved.For("A"), monitor.Settings.For("A"));
+        Assert.Equal(saved.For("A"), store.Load().Value.For("A"));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("16777216")]
+    [InlineData("4294967296")]
+    [InlineData("3.5")]
+    [InlineData("null")]
+    [InlineData("true")]
+    [InlineData("\"blue\"")]
+    [InlineData("""{"x":[1]}""")]
+    public void InvalidOptionalTaskbarColorOnlyResetsThatColor(string token)
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, $$"""
+            {
+              "schema":3,"historyDays":30,"devices":{
+                "A":{"taskbarColor":{{token}},"alias":"键盘","showOnTaskbar":true},
+                "B":{"taskbarColor":100,"muted":true}
+              }
+            }
+            """);
+        var loaded = store.Load();
+        Assert.Equal(LoadStatus.Loaded, loaded.Status);
+        Assert.Equal(30, loaded.Value.HistoryDays);
+        Assert.Equal(new DeviceSettings(Alias: "键盘", ShowOnTaskbar: true), loaded.Value.For("A"));
+        Assert.Equal(new DeviceSettings(Muted: true, TaskbarColor: 100), loaded.Value.For("B"));
+    }
+
+    [Fact]
     public async Task TransparentTaskbarChoiceDoesNotResetTheDeviceList()
     {
         var store = new JsonSettings(path);

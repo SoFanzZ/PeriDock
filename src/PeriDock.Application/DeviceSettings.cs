@@ -7,12 +7,16 @@ public enum ColorTheme { Jade, Graphite, Iris, Chestnut, Ocean, Rose }
 
 public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool Hidden = false, bool Paused = false,
     bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null,
-    bool ShowOnTaskbar = false)
+    bool ShowOnTaskbar = false, int? TaskbarColor = null)
 {
+    // Store opaque RGB independently of the desktop UI. Null follows the current taskbar style.
+    internal static bool ValidTaskbarColor(int? rgb) => rgb is null or (>= 0 and <= 0xFFFFFF);
+
     public DeviceSettings WithAlias(string? name) =>
         this with { Alias = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
 
     public bool IsValid => Critical >= 0 && Low > Critical && Low <= 95 && Order is >= 0 and <= 9999
+        && ValidTaskbarColor(TaskbarColor)
         && (Alias is null || (Alias.Length <= 60 && !Alias.Any(char.IsControl)))
         && (DriverUrl is null || DriverAddress.TryParse(DriverUrl, out _));
 }
@@ -143,7 +147,7 @@ public static class DeviceLayout
             if (original == device.Id || retained.Add(original)) continue;
             settings.Groups[device.Id] = device.Id;
             if (settings.Devices.TryGetValue(original, out var inherited))
-                settings.Devices.TryAdd(device.Id, inherited with { Alias = null, ShowOnTaskbar = false });
+                settings.Devices.TryAdd(device.Id, inherited with { Alias = null, ShowOnTaskbar = false, TaskbarColor = null });
         }
     }
 }

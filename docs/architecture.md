@@ -169,6 +169,14 @@ Explorer 获得前台时可能盖住置顶窗口。仅在挂件显示期间，`T
 
 `DeviceCard.ConfirmedBattery` 为任务栏和托盘选择同一块有效电池，电量、充电状态均来自该部件。低电标记按个人阈值计算，通知另行检查放电状态、静音及重置条件。自启开关读取当前用户注册的程序路径，修改后重新读取，失败时回显实际状态。历史保留天数与图表范围分离，只有缩短保留时间或关闭时需要确认清理。选择 30 天时将配置标为 schema 3，旧程序读取未来版本会进入只读模式。其余保留时间继续写入 schema 2。
 
+## ADR 025 · 每台设备的任务栏颜色
+
+`DeviceSettings.TaskbarColor` 使用可空的 24 位 RGB 整数。空值跟随任务栏样式，黑色 0 是有效颜色。读取时仅对该字段容错，非法值回到自动配色，其他字段仍严格校验。旧设置缺省为自动，手动合并保留主设备设置，拆分优先还原已有设置。颜色选择与 `ShowOnTaskbar` 分开保存。
+
+设置和设备详情复用 `TaskbarColorPicker`。首次展开后再构建预设按钮，自定义调用现有 Windows Forms 的颜色对话框，关闭后释放。确认时复核绑定设备，使用当前设置快照只更新颜色字段。没有新依赖、设备探测或刷新定时器。
+
+任务栏和悬停详情分别根据实际背景选择图标与电量条画笔。正常模式下，原色与背景对比度达到 3∶1 时直接使用，否则逐步调亮或调暗。高对比度模式保留自动前景色。原始 RGB 不被校正结果覆盖。百分比仍按告警状态着色，条形长度来自同一个有效读数。普通及紧凑布局沿用原有尺寸、悬停区域和折叠规则。
+
 ## 资料
 
 [WinRT 桌面目标框架](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps) · [.NET 安装与支持范围](https://learn.microsoft.com/en-us/dotnet/core/install/windows) · [Win10 版本](https://learn.microsoft.com/en-us/windows/release-health/release-information) · [Win11 版本](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) · [设备容器](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/devpkey-device-containerid) · [DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher) · [GATT Client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) · [BAS 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) · [键鼠集合](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers) · [HID 读取](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [托盘通知](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)。

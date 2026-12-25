@@ -60,6 +60,16 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public int BarValue => Percent ?? 0;
     public bool Hidden => card.Options.Hidden;
     internal Action<string, bool>? TaskbarRequested { get; init; }
+    internal Action<string, int?>? TaskbarColorRequested { get; init; }
+    public int? TaskbarColor
+    {
+        get => card.Options.TaskbarColor;
+        set
+        {
+            if (value != TaskbarColor && value is not (< 0 or > 0xFFFFFF))
+                TaskbarColorRequested?.Invoke(Id, value);
+        }
+    }
     public bool ShowOnTaskbar
     {
         get => card.Options.ShowOnTaskbar;

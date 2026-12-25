@@ -5,7 +5,8 @@ using Microsoft.Win32;
 namespace PeriDock.Desktop.Shell;
 
 // Only the taskbar overlay uses these colors. The application palette remains unchanged.
-internal readonly record struct TaskbarInk(Color Text, Color Low, Color Critical, Color Charging, Color Full)
+internal readonly record struct TaskbarInk(Color Text, Color Low, Color Critical, Color Charging, Color Full,
+    int? Background = null)
 {
     internal static int FallbackBackground()
     {
@@ -29,23 +30,35 @@ internal readonly record struct TaskbarInk(Color Text, Color Low, Color Critical
 
         // Keep the familiar warning colors where possible. With a mid-tone shell accent,
         // move each one towards the contrasting endpoint until the glyph stays legible.
-        Color Readable(int lightInk, int darkInk, double target = 4.5)
-        {
-            var chosen = FromRgb(dark ? lightInk : darkInk);
-            if (Contrast(background, Luminance(chosen)) >= target) return chosen;
-            for (int step = 1; step < 10; step++)
-            {
-                byte Mix(byte channel) => (byte)((channel * (10 - step) + strongest.R * step) / 10);
-                var tinted = Color.FromRgb(Mix(chosen.R), Mix(chosen.G), Mix(chosen.B));
-                if (Contrast(background, Luminance(tinted)) >= target) return tinted;
-            }
-            return strongest;
-        }
+        Color Readable(int lightInk, int darkInk, double target = 4.5) =>
+            EnsureContrast(FromRgb(dark ? lightInk : darkInk), background, target);
         return new(Readable(0xFAFBFC, 0x16181B), Readable(0xFFAFAB, 0xB12A23),
-            Readable(0xFF9BA7, 0xB01D35), Readable(0x79C7FF, 0x045ACE, 3), Readable(0x69E6AC, 0x007449, 3));
+            Readable(0xFF9BA7, 0xB01D35), Readable(0x79C7FF, 0x045ACE, 3), Readable(0x69E6AC, 0x007449, 3), rgb);
     }
 
-    private static Color FromRgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    // The picker always shows the saved RGB. Adjust only its display on the current surface.
+    internal static SolidColorBrush DeviceBrush(int? rgb, SolidColorBrush automatic, Color surface, bool highContrast)
+    {
+        if (highContrast || rgb is not (>= 0 and <= 0xFFFFFF)) return automatic;
+        var brush = new SolidColorBrush(EnsureContrast(FromRgb(rgb.Value), Luminance(surface), 3));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Color EnsureContrast(Color chosen, double background, double target)
+    {
+        if (Contrast(background, Luminance(chosen)) >= target) return chosen;
+        var strongest = Contrast(background, 1) >= Contrast(background, 0) ? Colors.White : Colors.Black;
+        for (int step = 1; step < 10; step++)
+        {
+            byte Mix(byte channel) => (byte)((channel * (10 - step) + strongest.R * step) / 10);
+            var tinted = Color.FromRgb(Mix(chosen.R), Mix(chosen.G), Mix(chosen.B));
+            if (Contrast(background, Luminance(tinted)) >= target) return tinted;
+        }
+        return strongest;
+    }
+
+    internal static Color FromRgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     internal static double Luminance(Color color)
     {
