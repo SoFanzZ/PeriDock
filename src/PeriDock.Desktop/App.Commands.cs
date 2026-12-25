@@ -89,7 +89,15 @@ public partial class App
                     await SetPauseAsync(PauseCause.ScreenLock, action == "lock");
                     return;
             }
-            if (id == null || monitor.Snapshot().FirstOrDefault(x => x.Id == id) is not { } card) return;
+            if (id == null) return;
+            var card = monitor.Snapshot().FirstOrDefault(x => x.Id == id);
+            if (action == "rename")
+            {
+                if (model.CommitRename(id, card, monitor.Configure) && writer == null)
+                    model.Message("设置文件只读，当前修改仅在本次运行有效。");
+                return;
+            }
+            if (card == null) return;
             switch (action)
             {
                 case "save":

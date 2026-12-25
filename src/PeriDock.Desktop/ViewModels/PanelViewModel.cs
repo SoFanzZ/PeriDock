@@ -20,6 +20,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public event Action<string, string?>? Requested;
     public ICommand Do { get; }
     public ICommand SelectDevice { get; }
+    public ICommand BeginRename { get; }
     public ICommand OpenDriver { get; }
     public ICommand OpenLowest { get; }
     public ICommand DismissNotice { get; }
@@ -28,6 +29,13 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
+        BeginRename = new ActionCommand(o =>
+        {
+            if (!Home || o is not string id || Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
+            CancelRename();
+            renaming = row;
+            row.Rename = new DeviceRename(row, () => Requested?.Invoke("rename", id), () => CancelRename());
+        });
         OpenDriver = new ActionCommand(o =>
         {
             if (!Home || o is not string id || Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
@@ -44,6 +52,9 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     }
 
     private List<DeviceRow> all = [];
+    private DeviceRow? renaming;
+    internal DeviceRow? Renaming => renaming;
+    private const string InvalidAlias = "别名最多 60 个字符，不能包含控制字符。";
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Others => all.Where(r => r.Id != Selected?.Id).ToList();
     public DeviceRow? Selected { get; private set; }
@@ -223,7 +234,10 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         IReadOnlyList<DeviceRow> visible = Manage ? all : all.Where(r => !r.Hidden &&
             (r.Card.Device.Link != LinkKind.Usb || r.Card.Device.Kind != DeviceKind.Other || r.Card.Options.Alias is not null)).ToArray();
-        if (!Rows.SequenceEqual(visible))
+        if (renaming != null && !visible.Contains(renaming)) EndRename();
+        // Keep the existing input control (including IME composition) during battery-driven reorders.
+        if (!Rows.SequenceEqual(visible) &&
+            (renaming == null || Rows.Count != visible.Count || !Rows.ToHashSet().SetEquals(visible)))
         {
             Rows = visible;
             Raise(nameof(Rows));
@@ -260,6 +274,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public void Open(string id, bool editDriver = false)
     {
         if (all.FirstOrDefault(r => r.Id == id) is not { } selected) return;
+        CancelRename();
         Selected = selected;
         partIndex = 0;
         SetDiagnostic("");
@@ -288,9 +303,51 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         }
         if (!int.TryParse(Low, out int low) || !int.TryParse(Critical, out int critical) ||
             !int.TryParse(Order, out int order)) return InvalidSettings();
-        result = result with { Low = low, Critical = critical, Order = order, Muted = Muted,
-            Alias = string.IsNullOrWhiteSpace(Alias) ? null : Alias.Trim(), DriverUrl = CustomDriver };
+        result = result.WithAlias(Alias) with { Low = low, Critical = critical, Order = order, Muted = Muted,
+            DriverUrl = CustomDriver };
         return result.IsValid || InvalidSettings();
+    }
+
+    internal bool CancelRename()
+    {
+        if (renaming == null) return false;
+        EndRename();
+        UpdateRows();
+        return true;
+    }
+
+    private void EndRename()
+    {
+        var row = renaming;
+        renaming = null;
+        if (row != null) row.Rename = null;
+        if (Notice == InvalidAlias) Message("");
+    }
+
+    internal bool CommitRename(string id, DeviceCard? current, Action<string, DeviceSettings> save)
+    {
+        if (renaming?.Id != id || renaming.Rename is not { } draft) return false;
+        if (current?.Id != id)
+        {
+            CancelRename();
+            Message("设备列表已更新，请重新选择要改名的设备。");
+            return false;
+        }
+        // An untouched default name must continue to follow the device, including after a link change.
+        var updated = current.Options.WithAlias(draft.Text);
+        if (draft.Text == draft.Original || updated == current.Options)
+        {
+            CancelRename();
+            return false;
+        }
+        if (!updated.IsValid)
+        {
+            Message(InvalidAlias);
+            return false;
+        }
+        save(id, updated);
+        CancelRename();
+        return true;
     }
 
     private bool InvalidSettings()
@@ -301,6 +358,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
 
     public void Navigate(bool settings = false, bool? manage = null)
     {
+        CancelRename();
         Selected = null;
         FocusDriver = false;
         DriverUrl = "";

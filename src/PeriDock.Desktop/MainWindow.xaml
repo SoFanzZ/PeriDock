@@ -97,16 +97,38 @@
         </Grid>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
             Padding="16,0,16,0" CanContentScroll="False" IsTabStop="False">
-          <ItemsControl ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Grid Margin="0,0,0,8">
+          <ItemsControl x:Name="DeviceList" ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch">
+            <ItemsControl.Resources>
+              <DataTemplate x:Key="RenameCard">
+                <Border DataContext="{Binding Rename}" Background="{DynamicResource Surface}" Padding="10,9"
+                    BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="9" MinHeight="81">
+                  <StackPanel VerticalAlignment="Center">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="60"
+                          Loaded="OnRenameLoaded" AutomationProperties.Name="设备显示名"
+                          ToolTip="回车保存，Esc 取消，留空恢复默认名称"/>
+                      <Button Grid.Column="1" Command="{Binding Save}" Style="{StaticResource Primary}" Padding="10,5"
+                          Content="保存" Margin="6,0,0,0" AutomationProperties.Name="保存名称" ToolTip="保存名称 (Enter)"/>
+                      <Button Grid.Column="2" Command="{Binding Cancel}" Content="取消" Padding="8,5"
+                          Margin="2,0,0,0" AutomationProperties.Name="取消重命名" ToolTip="取消重命名 (Esc)"/>
+                    </Grid>
+                    <TextBlock Text="仅在 PeriDock 中显示，留空恢复默认名称" Margin="1,6,0,0"
+                        FontSize="11.5" Foreground="{DynamicResource Secondary}"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+              <DataTemplate x:Key="DeviceCard">
+                <Grid>
                 <Button HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Style="{StaticResource DeviceTile}"
-                    BorderBrush="{DynamicResource Rule}" Padding="9,9,69,9"
+                    BorderBrush="{DynamicResource Rule}" Padding="9,9,66,9"
+                    AutomationProperties.AcceleratorKey="F2"
                     Command="{Binding DataContext.SelectDevice,RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding}" AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Detail}">
                   <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="47"/><ColumnDefinition/><ColumnDefinition Width="67"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="43"/><ColumnDefinition/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center" Width="40">
                       <Border Width="32" Height="32" CornerRadius="10" Style="{StaticResource StatusBadge}">
                       <Path Stroke="{Binding Foreground,ElementName=StateLabel}" Data="{Binding Glyph}" Width="19" Height="19" Stretch="Uniform"
@@ -120,7 +142,18 @@
                             Visibility="{Binding Hidden,Converter={StaticResource Show}}" Foreground="{DynamicResource Secondary}"/>
                         <TextBlock DockPanel.Dock="Right" Text="&#xE718;" Margin="5,0" FontSize="12" Style="{StaticResource Symbol}" ToolTip="已固定到托盘"
                             Visibility="{Binding Pinned,Converter={StaticResource Show}}" Foreground="{DynamicResource Accent}"/>
-                        <TextBlock Text="{Binding Title}" ToolTip="{Binding SystemName}" FontSize="14" FontWeight="SemiBold"/>
+                        <Grid HorizontalAlignment="Left">
+                          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14" FontWeight="SemiBold"/>
+                          <Button Grid.Column="1" Margin="3,-1,0,-1" Width="23" MinHeight="22" Padding="0"
+                              Command="{Binding DataContext.BeginRename,RelativeSource={RelativeSource AncestorType=Window}}"
+                              CommandParameter="{Binding Id}" ToolTip="重命名 (F2)" AutomationProperties.AcceleratorKey="F2"
+                              AutomationProperties.Name="{Binding Title,StringFormat=重命名 {0}}">
+                            <Path Margin="0,2,0,0" Stroke="{DynamicResource Secondary}" StrokeThickness="1.3" StrokeLineJoin="Round"
+                                StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                Data="M1,12 L1.8,8.9 L9.6,1.1 Q10.4,0.3 11.2,1.1 L12,1.9 Q12.8,2.7 12,3.5 L4.2,11.3 Z M8.1,2.6 L10.5,5"/>
+                          </Button>
+                        </Grid>
                       </DockPanel>
                       <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" Margin="0,5,0,0" FontSize="11.5" Foreground="{DynamicResource Secondary}"/>
                       <ProgressBar Margin="0,9,0,0" Foreground="{Binding Foreground,ElementName=StateLabel}" Value="{Binding BarValue,Mode=OneWay}"
@@ -163,7 +196,18 @@
                 </Button>
                 </Grid>
               </DataTemplate>
-            </ItemsControl.ItemTemplate>
+            </ItemsControl.Resources>
+            <ItemsControl.ItemContainerStyle>
+              <Style TargetType="ContentPresenter">
+                <Setter Property="Margin" Value="0,0,0,8"/>
+                <Setter Property="ContentTemplate" Value="{StaticResource RenameCard}"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Rename}" Value="{x:Null}">
+                    <Setter Property="ContentTemplate" Value="{StaticResource DeviceCard}"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </ItemsControl.ItemContainerStyle>
           </ItemsControl>
         </ScrollViewer>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsTabStop="False"

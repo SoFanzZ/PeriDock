@@ -8,6 +8,9 @@ public enum ColorTheme { Jade, Graphite, Iris, Chestnut, Ocean, Rose }
 public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool Hidden = false, bool Paused = false,
     bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null)
 {
+    public DeviceSettings WithAlias(string? name) =>
+        this with { Alias = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
+
     public bool IsValid => Critical >= 0 && Low > Critical && Low <= 95 && Order is >= 0 and <= 9999
         && (Alias is null || (Alias.Length <= 60 && !Alias.Any(char.IsControl)))
         && (DriverUrl is null || DriverAddress.TryParse(DriverUrl, out _));

@@ -61,6 +61,80 @@ public sealed class DevicePresentationTests
         return new(device.Id, device.Name, new(), view, [view], true);
     }
 
+    [Fact]
+    public void QuickRenameSurvivesReorderingAndWritesOnlyTheCurrentGroupAlias()
+    {
+        var vm = new PanelViewModel();
+        var card = Card() with { Id = "group" };
+        var other = Card(LinkKind.Bluetooth);
+        vm.Display([card, other], Now, false);
+        vm.BeginRename.Execute(card.Id);
+        var draft = Assert.IsType<DeviceRename>(vm.Rows[0].Rename);
+        Assert.Equal(card.Title, draft.Text);
+        draft.Text = "  我的耳机  ";
+        var current = card with { Options = new(Order: 7, Muted: true, Low: 25, DriverUrl: "https://example.org/") };
+        vm.Display([other, current], Now.AddSeconds(30), false);
+        Assert.Same(draft, vm.Rows[0].Rename);
+        var settings = new Preferences();
+        settings.Groups[card.Device.Id] = card.Id;
+        vm.Requested += (action, id) =>
+        {
+            Assert.Equal("rename", action);
+            Assert.NotNull(id);
+            Assert.Equal(card.Id, id);
+            Assert.True(vm.CommitRename(id, current, settings.Devices.Add));
+        };
+        draft.Save.Execute(null);
+        Assert.Equal(card.Id, vm.Rows[1].Id);
+        Assert.Null(vm.Rows[1].Rename);
+        Assert.Equal(current.Options with { Alias = "我的耳机" }, settings.For(card.Id));
+        var saved = Assert.Single(DeviceLayout.Cards(card.Channels, settings));
+        Assert.Equal("我的耳机", saved.Title);
+        Assert.Equal(card.Device.Name, saved.Device.Name);
+        vm.Display([saved], Now, false);
+        vm.Open(card.Id);
+        Assert.Equal(saved.Title, vm.Alias);
+        vm.Navigate();
+        vm.BeginRename.Execute(saved.Id);
+        vm.Rows[0].Rename!.Text = "   ";
+        Assert.True(vm.CommitRename(saved.Id, saved, (key, value) => settings.Devices[key] = value));
+        Assert.Equal(current.Options, settings.For(card.Id));
+        Assert.Equal(card.Title, Assert.Single(DeviceLayout.Cards(card.Channels, settings)).Title);
+    }
+
+    [Fact]
+    public void RenameCannotWriteUntouchedInvalidCancelledOrRemovedDevices()
+    {
+        static void NeverSave(string id, DeviceSettings options) => Assert.Fail("Unexpected write");
+        var vm = new PanelViewModel();
+        var card = Card();
+        vm.Display([card], Now, false);
+        var row = vm.Rows[0];
+        vm.BeginRename.Execute(card.Id);
+        Assert.False(vm.CommitRename(card.Id, card, NeverSave));
+        Assert.Null(row.Rename);
+        vm.BeginRename.Execute(card.Id);
+        var draft = Assert.IsType<DeviceRename>(row.Rename);
+        foreach (var invalid in new[] { "名称\t中", new string('长', 61) })
+        {
+            draft.Text = invalid;
+            Assert.False(vm.CommitRename(card.Id, card, NeverSave));
+            Assert.Same(draft, row.Rename);
+        }
+        draft.Cancel.Execute(null);
+        Assert.Null(row.Rename);
+        Assert.False(vm.HasNotice);
+        vm.BeginRename.Execute(card.Id);
+        draft.Cancel.Execute(null);
+        row.Rename!.Text = "未提交";
+        Assert.False(vm.CommitRename(card.Id, null, NeverSave));
+        Assert.Null(row.Rename);
+        vm.BeginRename.Execute(card.Id);
+        vm.Display([], Now, false);
+        Assert.Null(row.Rename);
+        Assert.False(vm.CommitRename(card.Id, card, NeverSave));
+    }
+
     [Theory]
     [InlineData(LinkKind.Bluetooth, "蓝牙")]
     [InlineData(LinkKind.BluetoothLE, "蓝牙")]

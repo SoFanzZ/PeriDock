@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using PeriDock.Desktop.ViewModels;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
 
     public void Dismiss()
     {
+        viewModel.CancelRename();
         hiddenAt = Stopwatch.GetTimestamp();
         Hide();
     }
@@ -61,7 +63,7 @@ public partial class MainWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        if (viewModel.Home && !AllowClose) Dismiss();
+        if (viewModel.Home && viewModel.Renaming == null && !AllowClose) Dismiss();
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -71,16 +73,49 @@ public partial class MainWindow : Window
         Dismiss();
     }
 
-    private void OnKeyDown(object sender, KeyEventArgs e)
+    private void OnRenameLoaded(object sender, RoutedEventArgs e)
     {
-        if (TryHandleShortcut(Keyboard.Modifiers, e.Key, e.IsRepeat)) e.Handled = true;
+        if (sender is not TextBox { DataContext: DeviceRename draft } box) return;
+        box.Focus();
+        if (draft.Text == draft.Original) box.SelectAll();
+        else box.CaretIndex = box.Text.Length;
     }
 
-    internal bool TryHandleShortcut(ModifierKeys modifiers, Key key, bool isRepeat = false)
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (TryHandleShortcut(Keyboard.Modifiers, e.Key, e.IsRepeat, e.OriginalSource)) e.Handled = true;
+    }
+
+    private void RestoreCardFocus(DeviceRow row)
+    {
+        if (!IsActive || viewModel.Renaming != null) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (IsActive && viewModel.Home && viewModel.Renaming == null &&
+                DeviceList.ItemContainerGenerator.ContainerFromItem(row) is UIElement tile)
+                tile.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    internal bool TryHandleShortcut(ModifierKeys modifiers, Key key, bool isRepeat = false, object? source = null)
     {
         if (isRepeat) return false;
         switch (modifiers, key)
         {
+            case (ModifierKeys.None, Key.F2) when source is Button { DataContext: DeviceRow row } button &&
+                (button.Command == viewModel.SelectDevice || button.Command == viewModel.BeginRename):
+                viewModel.BeginRename.Execute(row.Id);
+                break;
+            // Leave ImeProcessed alone so confirming an IME candidate doesn't submit the draft.
+            case (ModifierKeys.None, Key.Enter) when source is TextBox { DataContext: DeviceRename draft } &&
+                viewModel.Renaming is { } editing && editing.Rename == draft:
+                draft.Save.Execute(null);
+                RestoreCardFocus(editing);
+                break;
+            case (ModifierKeys.None, Key.Escape) when viewModel.Renaming is { } cancelling:
+                viewModel.CancelRename();
+                RestoreCardFocus(cancelling);
+                break;
             case (ModifierKeys.None, Key.F5) when viewModel.CanRefresh:
                 viewModel.Do.Execute("refresh");
                 break;

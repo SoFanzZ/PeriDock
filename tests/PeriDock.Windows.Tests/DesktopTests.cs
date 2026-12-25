@@ -448,6 +448,50 @@ public sealed class DesktopTests
                     || text.Contains("蓝牙电池服务", StringComparison.Ordinal)
                     || text.Contains("低功耗蓝牙", StringComparison.Ordinal));
                 Layout("compact-narrow", width: 345);
+                Button Pencil(string id) => Descendants<Button>(root).Single(button =>
+                    button.Command == vm.BeginRename && Equals(button.CommandParameter, id));
+                Assert.All(vm.Rows, item =>
+                {
+                    var pencil = Pencil(item.Id);
+                    Assert.True(pencil.ActualWidth >= 22);
+                    Assert.Equal("重命名 " + item.Title, System.Windows.Automation.AutomationProperties.GetName(pencil));
+                });
+                ExecuteBoundCommand(Pencil(connected.Id));
+                Layout("rename");
+                var name = Assert.Single(Descendants<TextBox>(root));
+                Assert.Equal(connected.Title, name.Text);
+                Assert.Equal(60, name.MaxLength);
+                Assert.True(vm.Home);
+                name.SetCurrentValue(TextBox.TextProperty, "办公键盘");
+                name.Select(1, 2);
+                vm.Display([connected, cards[0], cards[1]], Now.AddMinutes(4), false);
+                Layout("rename-narrow", width: 345);
+                Assert.Same(name, Assert.Single(Descendants<TextBox>(root)));
+                Assert.Equal("公键", name.SelectedText);
+                Assert.True(name.ActualWidth > 120);
+                Assert.Equal("办公键盘", name.Text);
+                var draft = Assert.IsType<DeviceRename>(name.DataContext);
+                Assert.Equal("办公键盘", draft.Text);
+                Assert.False(window.TryHandleShortcut(ModifierKeys.None, Key.ImeProcessed, source: name));
+                Assert.False(window.TryHandleShortcut(ModifierKeys.None, Key.Enter, isRepeat: true, source: name));
+                ExecuteBoundCommand(Descendants<Button>(root).Single(b => b.Command == draft.Save));
+                Assert.Equal(("rename", connected.Id), last);
+                Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
+                Layout("rename-cancelled");
+                Assert.True(vm.Home);
+                Assert.Empty(Descendants<TextBox>(root));
+                Assert.Equal(connected.Title, vm.Rows[0].Title);
+                var tile = Descendants<Button>(root).Single(b => b.CommandParameter == vm.Rows[1]);
+                Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.F2, source: tile));
+                Layout("rename-switch");
+                var mouseName = Assert.Single(Descendants<TextBox>(root));
+                Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Enter, source: mouseName));
+                Assert.Equal(("rename", cards[0].Id), last);
+                ExecuteBoundCommand(Pencil(connected.Id));
+                Layout("rename-switched");
+                var switched = Assert.IsType<DeviceRename>(Assert.Single(Descendants<TextBox>(root)).DataContext);
+                ExecuteBoundCommand(Descendants<Button>(root).Single(b => b.Command == switched.Cancel));
+                Assert.All(vm.Rows, item => Assert.Null(item.Rename));
                 vm.Theme = ThemePalette.For(ColorTheme.Jade);
                 vm.Display(cards, Now, false);
                 Layout("connections-restored");
@@ -571,6 +615,11 @@ public sealed class DesktopTests
                 Request(settings, "all");
                 vm.Navigate(manage: true);
                 Layout("manage");
+                ExecuteBoundCommand(Pencil(offline.Id));
+                Layout("rename-offline");
+                Assert.Equal(offline.Title, Assert.Single(Descendants<TextBox>(root)).Text);
+                Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
+                Assert.True(vm.Manage && vm.Home);
                 Assert.Empty(Descendants<SettingsView>(root));
                 Assert.False(vm.PreviewVisible);
                 Request(root, "manage");

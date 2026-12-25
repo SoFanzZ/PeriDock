@@ -32,12 +32,28 @@ public sealed class DeviceRow : INotifyPropertyChanged
         minimum = Online ? card.Active.Current.MinBy(x => x.Value.Percent ?? 101) : null;
         IsLow = card.IsLow;
         IsCritical = card.IsCritical;
-        PropertyChanged?.Invoke(this, AllProperties);
+        if (Rename == null) PropertyChanged?.Invoke(this, AllProperties);
+        else
+        {
+            // A blanket reset recreates the WPF editor. Only the lowest-battery badge uses this row meanwhile.
+            PropertyChanged?.Invoke(this, new(nameof(Value)));
+            PropertyChanged?.Invoke(this, new(nameof(IsLow)));
+            PropertyChanged?.Invoke(this, new(nameof(IsCritical)));
+        }
     }
 
     public DeviceCard Card => card;
     public string Id => card.Id;
     public string Title => card.Title;
+    public DeviceRename? Rename
+    {
+        get;
+        internal set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(Rename)));
+        }
+    }
     public string SystemName => card.Device.Name;
     public int? Percent => minimum?.Value.Percent;
     public bool ShowProgress => Percent != null;

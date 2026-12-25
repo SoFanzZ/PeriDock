@@ -123,8 +123,9 @@
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,10,0">
-                <TextBlock Style="{StaticResource Body}" Text="别名"/>
-                <TextBox Text="{Binding Alias,UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Margin="0,4,0,0" AutomationProperties.Name="设备别名"/>
+                <TextBlock Style="{StaticResource Body}" Text="显示名称（别名）"/>
+                <TextBox Text="{Binding Alias,UpdateSourceTrigger=PropertyChanged}" MaxLength="60" Margin="0,4,0,0"
+                    AutomationProperties.Name="设备别名" ToolTip="仅在 PeriDock 中显示，留空恢复默认名称"/>
               </StackPanel>
               <StackPanel Grid.Column="1">
                 <TextBlock Style="{StaticResource Body}" Text="顺序"/>
