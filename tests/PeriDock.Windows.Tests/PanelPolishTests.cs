@@ -66,6 +66,71 @@ public sealed class PanelPolishTests
         Assert.DoesNotContain("0%", list[1].AccessibleName);
     }
 
+    [Theory]
+    [InlineData(BatteryPosition.Unspecified)]
+    [InlineData(BatteryPosition.Left)]
+    public void SingleBatteryChangesNotifyEveryChangedScalarWithoutResettingTheCard(BatteryPosition position)
+    {
+        var options = new Preferences();
+        var original = Card("耳机", 75);
+        options.Devices[original.Id] = new(SnoozeUntil: Now.AddMinutes(3));
+        DeviceCard Frame(int level, int minute, ChargeState charge = ChargeState.Discharging)
+        {
+            var time = Now.AddMinutes(minute);
+            var sample = new RecordedCell(new("battery", level, null, Origin.Gatt, time, time, charge, Position: position), time);
+            var active = original.Active with { Current = [sample], Last = [sample] };
+            return Assert.Single(DeviceLayout.Cards([active], options));
+        }
+
+        var row = new DeviceRow(Frame(75, 0), Now);
+        HashSet<string> raised = [];
+        row.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? "");
+        var properties = typeof(DeviceRow).GetProperties().Where(p => p.PropertyType.IsValueType ||
+            p.PropertyType == typeof(string)).ToArray();
+        void Compare(DeviceCard frame, int minute)
+        {
+            var before = properties.Select(p => p.GetValue(row)).ToArray();
+            raised.Clear();
+            row.Update(frame, Now.AddMinutes(minute));
+            Assert.DoesNotContain("", raised);
+            var expected = new DeviceRow(frame, Now.AddMinutes(minute));
+            for (int i = 0; i < properties.Length; i++)
+            {
+                var property = properties[i];
+                var actual = property.GetValue(row);
+                Assert.Equal(property.GetValue(expected), actual);
+                if (!Equals(before[i], actual)) Assert.Contains(property.Name, raised);
+            }
+            Assert.Equal(expected.Parts.ToArray(), row.Parts.ToArray());
+        }
+
+        Compare(Frame(21, 0), 1);
+        Compare(Frame(20, 2), 2);
+        Assert.Contains("暂缓", row.ReminderNote);
+        Compare(Frame(20, 2), 3);
+        Assert.Contains("待发送", row.ReminderNote);
+        options.Alerts[original.Id + "/battery"] = AlertSeverity.Low;
+        Compare(Frame(19, 4), 4);
+        Assert.Contains("已发送", row.ReminderNote);
+        Compare(Frame(10, 5), 5);
+        Compare(Frame(0, 6), 6);
+        Compare(Frame(100, 7), 7);
+        row.Update(Frame(100, 8, ChargeState.Full), Now.AddMinutes(8));
+        Assert.Contains("", raised);
+        Assert.Equal("已充满", row.Charge);
+        raised.Clear();
+        row.Update(Card("耳机", 55, stale: true), Now.AddMinutes(9));
+        Assert.Contains("", raised);
+        Assert.False(row.HasReading);
+        Assert.Empty(row.Parts);
+        Assert.Equal("--", row.Value);
+        Assert.Equal("读数已过期", row.Status);
+        var offline = row.Card.Active with { State = LinkState.Offline };
+        row.Update(row.Card with { Active = offline, Channels = [offline] }, Now.AddMinutes(10));
+        Assert.Equal("未连接", row.Status);
+        Assert.Empty(row.Value);
+    }
+
     [Fact]
     public void RetentionAndDeletionNeedDistinctConsentBeforeAnyChange()
     {

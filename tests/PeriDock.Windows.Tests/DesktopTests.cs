@@ -681,6 +681,22 @@ public sealed partial class DesktopTests
                     }
                 }
                 CheckDriverButtons(false);
+                Button KeyboardButton() => Descendants<Button>(root).Single(b =>
+                    b.Name == "CardButton" && b.DataContext is DeviceRow r && r.Id == connected.Id);
+                var originalButton = KeyboardButton();
+                void SetKeyboardLevel(RecordedCell point)
+                {
+                    var view = active with { Current = [point], Last = [point] };
+                    var changed = connected with { Active = view, Channels = [view] };
+                    vm.Display([cards[0], changed, cards[1]], Now.AddMinutes(3), false);
+                    Layout("level-" + point.Value.Percent);
+                    Assert.Same(originalButton, KeyboardButton());
+                    Assert.Contains(Descendants<TextBlock>(originalButton), t => t.Text == $"{point.Value.Percent}%");
+                    Assert.Equal(point.Value.Percent!.Value, Assert.Single(Descendants<ProgressBar>(originalButton)).Value);
+                }
+                SetKeyboardLevel(sample with { Value = sample.Value with { Percent = 9 } });
+                Assert.Contains(Descendants<TextBlock>(originalButton), t => t.Text == "电量紧急");
+                SetKeyboardLevel(sample);
                 Layout("compact-narrow", width: 345);
                 CheckDriverButtons(true);
                 Button Pencil(string id) => Descendants<Button>(root).Single(button =>

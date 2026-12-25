@@ -44,6 +44,11 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     internal void Update(DeviceCard value, DateTimeOffset at)
     {
+        if (PropertyChanged is { } notify && Rename == null && SamplesOnly(card, value))
+        {
+            UpdateSamples(value, at, notify);
+            return;
+        }
         var priorDriver = DriverUrl;
         card = value;
         if (priorDriver != DriverUrl || driverHost == null)
@@ -63,6 +68,64 @@ public sealed class DeviceRow : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new(nameof(IsLow)));
             PropertyChanged?.Invoke(this, new(nameof(IsCritical)));
         }
+    }
+
+    // A blanket reset makes WPF rebuild bindings, including the device card template.
+    // Take the short path only for one unchanged route. Changes to the hardware, labels,
+    // options, measurement source, charge state or battery layout get a full refresh.
+    private static bool SamplesOnly(DeviceCard prior, DeviceCard next)
+    {
+        if (prior.Channels.Count != 1 || next.Channels.Count != 1 ||
+            prior.Channels[0] != prior.Active || next.Channels[0] != next.Active) return false;
+        var before = prior.Active;
+        var after = next.Active;
+        if (prior with { Active = after, Channels = next.Channels, NoticeBattery = next.NoticeBattery,
+                LastNotice = next.LastNotice } != next ||
+            before with { Last = after.Last, Current = after.Current } != after) return false;
+        if (before.Current.SequenceEqual(after.Current)) return before.Last.SequenceEqual(after.Last);
+        return before.Current is [{ Value: { Percent: not null } first, EvidenceAt: not null }] &&
+            after.Current is [{ Value: { Percent: not null } second, EvidenceAt: not null }] &&
+            first with { Percent = second.Percent, ReadAt = second.ReadAt, SampledAt = second.SampledAt } == second;
+    }
+
+    private void UpdateSamples(DeviceCard value, DateTimeOffset at, PropertyChangedEventHandler notify)
+    {
+        bool snoozeChanged = (card.Options.SnoozeUntil > now) != (value.Options.SnoozeUntil > at);
+        bool successChanged = card.Active.LastSuccess != value.Active.LastSuccess ||
+            (card.Active.LastSuccess > now) != (value.Active.LastSuccess > at);
+        bool noticeChanged = card.LastNotice != value.LastNotice || card.NoticeBattery != value.NoticeBattery;
+        int? oldPercent = Percent;
+        bool low = IsLow, critical = IsCritical;
+        card = value;
+        now = at;
+        if (minimum != null && card.Active.Current.Count == 1) minimum = card.Active.Current[0];
+        IsLow = card.IsLow;
+        IsCritical = card.IsCritical;
+        if (oldPercent != Percent && HasParts) Parts = BatteryTile.Create(HeadsetLevels.From(card));
+        void Changed(string property) => notify(this, new(property));
+        Changed(nameof(Card));
+        if (minimum != null)
+        {
+            Changed(nameof(Detail));
+            Changed(nameof(CellDetails));
+            Changed(nameof(ChannelDetails));
+        }
+        if (successChanged) Changed(nameof(LastSuccess));
+        if (noticeChanged || snoozeChanged)
+        {
+            Changed(nameof(ReminderNote));
+            Changed(nameof(ShowReminderNote));
+        }
+        if (oldPercent == Percent) return;
+        if (HasParts) Changed(nameof(Parts));
+        if (low != IsLow) Changed(nameof(IsLow));
+        if (critical != IsCritical) Changed(nameof(IsCritical));
+        Changed(nameof(Percent));
+        Changed(nameof(BarValue));
+        Changed(nameof(Value));
+        Changed(nameof(TaskbarValue));
+        Changed(nameof(Status));
+        Changed(nameof(AccessibleName));
     }
 
     public DeviceCard Card => card;
