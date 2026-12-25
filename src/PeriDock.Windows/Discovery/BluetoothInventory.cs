@@ -32,10 +32,10 @@ internal static partial class BluetoothInventory
     internal static (int? Percent, Failure Error) MatchLevel(string? address, Guid? container, LevelSnapshot snapshot)
     {
         if (snapshot.Error != Failure.None) return (null, snapshot.Error);
-        var normalized = address?.Replace(":", "").Replace("-", "").ToUpperInvariant();
+        var normalized = Normalize(address);
         if (!IsAddress(normalized)) normalized = null;
         var matches = snapshot.Items.Where(n => normalized != null && n.Address == normalized).ToArray();
-        if (matches.Length == 0 && container.HasValue && container != Guid.Empty)
+        if (matches.Length == 0 && DeviceNames.ValidContainer(container))
         {
             matches = snapshot.Items.Where(n => n.Container == container).ToArray();
             // Containers can be shared by several functions. Never override a contradictory radio identity.
@@ -48,6 +48,14 @@ internal static partial class BluetoothInventory
         if (values.Length == 0) return (null, Failure.None);
         return values.Length == 1 && values[0] is >= 0 and <= 100
             ? (values[0], Failure.None) : (null, Failure.InvalidReport);
+    }
+
+    private static string? Normalize(string? address) => address?.Replace(":", "").Replace("-", "").ToUpperInvariant();
+
+    internal static string? RadioHint(string? address)
+    {
+        var normalized = Normalize(address);
+        return IsAddress(normalized) ? DeviceNames.Key("radio:" + normalized) : null;
     }
 
     private static bool IsAddress(string? value) => value is { Length: 12 } and not ("000000000000" or "FFFFFFFFFFFF")
@@ -73,7 +81,8 @@ internal static partial class BluetoothInventory
             var key = new ChannelKey(DeviceNames.Key("bt:" + item.Id), le ? LinkKind.BluetoothLE : LinkKind.Bluetooth);
             paths[key.Id] = item.Id;
             result.Add(new Endpoint(key, name, DeviceNames.Kind(name), state, DeviceNames.Brand(name),
-                level, DiscoveryError: error));
+                level, DiscoveryError: error)
+                { ContainerHint = DeviceNames.ContainerHint(container), RadioHint = RadioHint(address) });
         }
         return result;
     }

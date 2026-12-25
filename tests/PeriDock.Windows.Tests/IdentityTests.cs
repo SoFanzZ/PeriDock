@@ -1,4 +1,6 @@
+using PeriDock.Application;
 using PeriDock.Core;
+using PeriDock.Desktop.ViewModels;
 using PeriDock.Windows.Discovery;
 using Windows.Devices.Enumeration;
 
@@ -9,6 +11,56 @@ public sealed class IdentityTests
     private static readonly Guid Container = Guid.Parse("56781234-0000-0000-0000-000000000001");
     private static readonly string First = new('A', 12);
     private static readonly string Second = new('B', 12);
+
+    private static DeviceCard Headset(string instance, LinkKind link, string? radio = null, Guid? container = null)
+    {
+        var endpoint = new Endpoint(new(instance, link), "Same Name", DeviceKind.Headset, LinkState.Online)
+        {
+            ContainerHint = DeviceNames.ContainerHint(container), RadioHint = BluetoothInventory.RadioHint(radio)
+        };
+        var view = new ChannelView(endpoint, LinkState.Online, Failure.None, [], [], false);
+        return new(endpoint.Id, endpoint.Name, new(), view, [view], false);
+    }
+
+    [Fact]
+    public void MatchingByRadioOffersAChoiceWithoutCombiningChannelsOrLeakingTheHint()
+    {
+        var ble = Headset("BLE", LinkKind.BluetoothLE, "aa:aa:aa:aa:aa:aa");
+        var classic = Headset("BT", LinkKind.Bluetooth, First);
+        var cards = new[] { ble, classic };
+        Assert.Equal(classic.Id, DeviceAssociations.Suggest(ble, cards)?.Id);
+        Assert.Equal(2, DeviceLayout.Cards(cards.Select(c => c.Active), new()).Count);
+        var vm = new PanelViewModel();
+        vm.Display(cards, DateTimeOffset.UtcNow, false);
+        vm.Open(ble.Id);
+        Assert.True(vm.HasSuggestion);
+        Assert.Null(vm.MergeId);
+        vm.SelectSuggestion();
+        Assert.Equal(classic.Id, vm.MergeId);
+        Assert.False(vm.Selected!.Combined);
+        var report = DiagnosticReport.Create(cards, new(10, 0), Failure.None, Failure.None,
+            DateTimeOffset.UtcNow, includeHardware: true);
+        Assert.DoesNotContain(First, report);
+        Assert.DoesNotContain(ble.Device.RadioHint!, report);
+    }
+
+    [Fact]
+    public void AmbiguousNamesSharedContainersAndConflictingRadioIdentitiesAreNeverEnough()
+    {
+        var ble = Headset("BLE", LinkKind.BluetoothLE, First, Container);
+        var other = Headset("BT", LinkKind.Bluetooth, Second, Container);
+        var cable = Headset("USB", LinkKind.Cable, null, Container);
+        var clone = Headset("CLONE", LinkKind.BluetoothLE, First, Container);
+        var plain = Headset("PLAIN", LinkKind.Bluetooth);
+        Assert.Null(DeviceAssociations.Suggest(ble, [ble, other]));
+        Assert.Null(DeviceAssociations.Suggest(ble, [ble, plain]));
+        Assert.Null(DeviceAssociations.Suggest(ble, [ble, clone]));
+        Assert.Null(DeviceAssociations.Suggest(ble, [ble, other, cable]));
+        Assert.Equal(cable, DeviceAssociations.Suggest(ble, [ble, cable]));
+        Assert.Null(DeviceNames.ContainerHint(Guid.Empty));
+        Assert.Null(DeviceNames.ContainerHint(new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF")));
+        Assert.Null(BluetoothInventory.RadioHint("00:00:00:00:00:00"));
+    }
 
     [Fact]
     public void WatcherRemovalUsesTheSameOpaqueKeyAsEnumeration()

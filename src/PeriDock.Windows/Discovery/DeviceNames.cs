@@ -14,6 +14,12 @@ internal static class DeviceNames
     public static string Key(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value.ToUpperInvariant())))[..32];
 
+    public static bool ValidContainer(Guid? id) => id is { } value && value != Guid.Empty &&
+        value != new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF") &&
+        value != new Guid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+
+    public static string? ContainerHint(Guid? id) => ValidContainer(id) ? Key($"container:{id:D}") : null;
+
     public static string Display(string? value, string fallback)
     {
         var label = value is null ? "" : new string(value.Where(c => !char.IsControl(c)).Take(100).ToArray()).Trim();

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using PeriDock.Application;
+using PeriDock.Application.Storage;
 using PeriDock.Core;
 using PeriDock.Desktop.Shell;
 
@@ -96,6 +97,29 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public bool Home => Selected is null && !SettingsOpen;
     public bool Details => Selected is not null;
     public bool SettingsOpen { get; private set; }
+    public bool BackupAliases { get; set; }
+    public bool BackupBusy
+    {
+        get;
+        internal set { field = value; Raise(nameof(CanTransfer)); }
+    }
+    public bool CanTransfer => !BackupBusy;
+    internal SettingsRestore? RestorePreview
+    {
+        get;
+        set { field = value; Raise(nameof(ShowRestorePreview)); Raise(nameof(RestoreSummary)); }
+    }
+    public bool ShowRestorePreview => RestorePreview != null;
+    public string RestoreSummary => RestorePreview is not { } p ? "" :
+        $"{ThemePalette.For(p.Theme).Name}  ·  {(p.Sort == ListOrder.Custom ? "自定义顺序" : "电量优先")}  ·  {(p.Transparent ? "透明挂件" : "有底色挂件")}\n" +
+        $"匹配 {p.Matched} 台，更改 {p.Changed} 台，跳过 {p.Skipped} 台。\n" +
+        $"匹配设备中将隐藏 {p.Hidden} 台、静音 {p.Muted} 台。{(p.IncludesAliases ? "将覆盖匹配设备的别名。" : "保留现有别名。")}";
+    private void ResetBackup()
+    {
+        RestorePreview = null;
+        BackupAliases = false;
+        Raise(nameof(BackupAliases));
+    }
     internal bool FocusUpdates { get; private set; }
     public bool Manage { get; private set; }
     public bool ShowPlaceholder => all.Count == 0;
@@ -181,7 +205,27 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public bool Muted { get; set; }
     public int ChargeTargetIndex { get; set; }
     public bool CanMerge => Others.Count > 0;
-    public string? MergeId { get; set; }
+    public string? MergeId
+    {
+        get;
+        set { if (field != value) { field = value; Raise(); } }
+    }
+    private DeviceCard? suggestion;
+    public bool HasSuggestion => suggestion != null;
+    public string AssociationHint => suggestion is not { } other ? "" :
+        $"可能是同一台外设  ·  {other.Title}（{DeviceRow.LinkName(other.Device.Link)}）";
+
+    private void UpdateSuggestion()
+    {
+        suggestion = Selected == null ? null : DeviceAssociations.Suggest(Selected.Card, all.Select(r => r.Card));
+        Raise(nameof(HasSuggestion)); Raise(nameof(AssociationHint));
+    }
+
+    public void SelectSuggestion()
+    {
+        UpdateSuggestion();
+        if (suggestion != null) MergeId = suggestion.Id;
+    }
     private BatteryHistory? history;
     private DateTimeOffset renderedAt;
     private int partIndex;
@@ -366,6 +410,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             Raise(nameof(Others)); Raise(nameof(CanMerge)); Raise(nameof(MergeId));
         }
         UpdateRows();
+        UpdateSuggestion();
         DrawHistory();
         Raise(nameof(CanOpenDriver));
         Raise(nameof(Troubleshooting));
@@ -447,6 +492,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         SetDiagnostic("");
         DrawHistory();
         SettingsOpen = false;
+        ResetBackup();
         var settings = selected.Card.Options;
         Alias = settings.Alias ?? "";
         FocusDriver = editDriver;
@@ -457,6 +503,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         Muted = settings.Muted;
         ChargeTargetIndex = settings.ChargeTarget switch { 80 => 1, 90 => 2, 100 => 3, _ => 0 };
         MergeId = null;
+        UpdateSuggestion();
         Message("");
         RaiseAll();
     }
@@ -531,12 +578,14 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (!settings) Updates.CancelManualCheck();
         CancelRename();
         Selected = null;
+        suggestion = null;
         FocusDriver = false;
         DriverUrl = "";
         Chart = null;
         InspectDevice = IncludeHardware = false;
         SetDiagnostic("");
         SettingsOpen = settings;
+        ResetBackup();
         FocusUpdates = settings && focusUpdates;
         Manage = manage ?? Manage;
         Message("");

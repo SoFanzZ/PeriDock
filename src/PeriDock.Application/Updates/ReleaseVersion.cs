@@ -1,10 +1,11 @@
 namespace PeriDock.Application.Updates;
 
-public sealed record ReleaseAsset(string Name, string? Digest, long Size);
+public sealed record ReleaseAsset(string Name, string? Digest, long? Size);
 
 public sealed record ReleaseInfo(string Tag, bool Prerelease, bool Draft)
 {
     public IReadOnlyList<ReleaseAsset> Assets { get; init; } = [];
+    public bool RequireChecksum { get; init; }
 }
 
 public enum VersionRelation { Current, NewerAvailable, LocalNewer }

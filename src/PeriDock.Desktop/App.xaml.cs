@@ -62,6 +62,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             model.Theme = ThemePalette.For(loaded.Value.Theme);
             model.TransparentTaskbar = loaded.Value.TransparentTaskbar;
             model.Updates.CheckOnStartup = loaded.Value.CheckUpdatesOnStartup;
+            model.Updates.MirrorAvailable = Sources.MirrorAvailable;
+            model.Updates.SelectSource(Sources.Select(loaded.Value.PreferGitee));
             model.Updates.Kind = IdentifyPackage(AppContext.BaseDirectory);
             if (!smoke && loaded.Status != LoadStatus.ReadOnly)
             {

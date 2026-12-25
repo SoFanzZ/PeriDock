@@ -33,7 +33,41 @@ public class LatestWriter<T> : IAsyncDisposable
     }
 }
 
-public sealed class SettingsWriter(ISettingsStore store) : LatestWriter<Preferences>(store.Save)
+public sealed class SettingsWriter : IAsyncDisposable
 {
-    public void Schedule(Preferences value) => Publish(value.Copy());
+    private readonly ISettingsStore store;
+    private readonly LatestWriter<(long Id, Preferences Value)> queued;
+    private readonly object io = new();
+    private long sequence, saved;
+
+    public SettingsWriter(ISettingsStore store)
+    {
+        this.store = store;
+        queued = new(item => Write(item.Id, item.Value));
+    }
+
+    public event Action? Failed
+    {
+        add => queued.Failed += value;
+        remove => queued.Failed -= value;
+    }
+
+    public void Schedule(Preferences value) =>
+        queued.Publish((Interlocked.Increment(ref sequence), value.Copy()));
+
+    // Called on a worker while the monitor admits no other settings changes.
+    // An older queued snapshot must never overwrite an acknowledged import.
+    internal void SaveImport(Preferences value) => Write(Interlocked.Increment(ref sequence), value);
+
+    private void Write(long id, Preferences value)
+    {
+        lock (io)
+        {
+            if (id <= saved) return;
+            store.Save(value);
+            saved = id;
+        }
+    }
+
+    public ValueTask DisposeAsync() => queued.DisposeAsync();
 }

@@ -13,8 +13,18 @@ public partial class App
         AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(6),
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
-    private IReleaseSource? releaseSource;
-    private IReleaseSource Releases => releaseSource ??= new GitHubReleaseSource(updateHttp);
+    private ReleaseSources? releaseSources;
+    // Opt in at build time only after the mirror's ownership, assets, digest
+    // checks and download hosts have been verified against a live release.
+    private ReleaseSources Sources => releaseSources ??= new ReleaseSources(updateHttp, mirrorAvailable: false);
+    private IReleaseSource Releases => Sources.Select(model.Updates.UseMirror);
+
+    private void SwitchSource()
+    {
+        if (!Sources.MirrorAvailable || model.Updates.Busy) return;
+        model.Updates.SelectSource(Sources.Select(!model.Updates.UseMirror));
+        monitor.SetUpdateSource(model.Updates.UseMirror);
+    }
 
     internal static PackageKind IdentifyPackage(string directory)
     {
@@ -32,8 +42,9 @@ public partial class App
         using var process = Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true });
     }
 
-    private bool ShowUpdateFolder()
+    private async Task<bool> ShowUpdateFolderAsync()
     {
+        if (!await model.Updates.VerifyReadyAsync() || stopping) return false;
         var path = model.Updates.DownloadPath;
         if (!model.Updates.Ready || !File.Exists(path) || Path.GetDirectoryName(path) is not { } folder)
         {

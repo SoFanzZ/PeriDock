@@ -8,7 +8,7 @@ namespace PeriDock.Windows.Discovery;
 
 internal static class HidInventory
 {
-    private sealed record Collection(string Bus, string Product, string Path, HidInterface Info);
+    private sealed record Collection(string Bus, string Product, string Path, HidInterface Info, string? ContainerHint);
 
     internal static IReadOnlyList<Endpoint> Enumerate(Dictionary<string, string> paths, CancellationToken token)
     {
@@ -38,7 +38,8 @@ internal static class HidInventory
                 $"USB 设备 {primary.ProductId}");
             var vendor = DeviceNames.Brand(name, primary.Vid);
             results.Add(HidCatalog.Classify(new Endpoint(new(group.Key, LinkKind.Usb), name, DeviceNames.Kind(name),
-                LinkState.Unknown, vendor, Interfaces: interfaces)));
+                LinkState.Unknown, vendor, Interfaces: interfaces)
+                { ContainerHint = group.First().ContainerHint }));
         }
         return results;
     }
@@ -65,6 +66,6 @@ internal static class HidInventory
         string bus = DeviceNames.Key($"hid:{attr.Vid:x4}:{attr.Pid:x4}:{container?.ToString() ?? path}");
         var iface = new HidInterface(DeviceNames.Key(path), attr.Vid, attr.Pid, attr.Revision,
             mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature);
-        return new(bus, Product(file) ?? Name(set, device, BusName) ?? "", path, iface);
+        return new(bus, Product(file) ?? Name(set, device, BusName) ?? "", path, iface, DeviceNames.ContainerHint(container));
     }
 }

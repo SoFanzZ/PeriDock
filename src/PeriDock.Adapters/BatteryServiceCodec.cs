@@ -98,6 +98,17 @@ public static class BatteryServiceCodec
         return cell with { Charge = charging, Power = source };
     }
 
+    // BAS 1.1 §3.2: a status indication can omit Battery Level entirely. Never
+    // give an older percentage a new timestamp just because power changed.
+    public static Cell? ParseStatus(ReadOnlySpan<byte> payload, string part, DateTimeOffset readAt,
+        BatteryPosition position = BatteryPosition.Unspecified, ushort? description = null)
+    {
+        if (payload.Length is < 4 or > 7 || (payload[0] & 2) == 0) return null;
+        int offset = (payload[0] & 1) == 0 ? 3 : 5;
+        if (payload.Length <= offset || Parse(payload.Slice(offset, 1), part, readAt) is not { } level) return null;
+        return WithStatus(level with { Position = position }, payload, description);
+    }
+
     public static Cell? Parse(ReadOnlySpan<byte> payload, string part, DateTimeOffset readAt)
     {
         if (payload.Length != 1 || payload[0] > 100 || string.IsNullOrWhiteSpace(part)) return null;

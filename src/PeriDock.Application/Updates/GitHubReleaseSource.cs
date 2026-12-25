@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
+using static PeriDock.Application.Updates.ReleasePaths;
 
 namespace PeriDock.Application.Updates;
 
@@ -63,7 +64,8 @@ public sealed class GitHubReleaseSource(HttpClient client) : IReleaseSource
         var releases = new List<ReleaseInfo>(entries.Length);
         foreach (var entry in entries)
         {
-            if (entry == null || string.IsNullOrWhiteSpace(entry.TagName)) throw new JsonException();
+            if (entry == null || string.IsNullOrWhiteSpace(entry.TagName) || entry.Assets.Length > 100)
+                throw new JsonException();
             var assets = new List<ReleaseAsset>(entry.Assets.Length);
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var asset in entry.Assets)
@@ -85,6 +87,7 @@ public sealed class GitHubReleaseSource(HttpClient client) : IReleaseSource
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
             .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+        if (response.StatusCode != HttpStatusCode.OK) throw new InvalidDataException();
         await response.Content.LoadIntoBufferAsync(MaxBytes, token).ConfigureAwait(false);
         using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var reader = XmlReader.Create(stream, new XmlReaderSettings
@@ -112,7 +115,11 @@ public sealed class GitHubReleaseSource(HttpClient client) : IReleaseSource
     public Uri GetPage(string? tag) => new(tag == null ? Releases : $"{Releases}/tag/{Segment(tag)}");
     public Uri GetDownload(string tag, string name) => new($"{Releases}/download/{Segment(tag)}/{Segment(name)}");
 
-    private static string Segment(string value)
+}
+
+internal static class ReleasePaths
+{
+    internal static string Segment(string value)
     {
         ArgumentException.ThrowIfNullOrEmpty(value);
         if (value.Length > 255 || !char.IsAsciiLetterOrDigit(value[0]) ||

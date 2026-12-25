@@ -989,6 +989,21 @@ public sealed partial class DesktopTests
                 vm.SetHistory(history, true, 7);
                 Assert.NotEqual(FontWeights.SemiBold, monthChoice.FontWeight);
                 Request(settings, "retain-day");
+                Request(settings, "history-pause");
+                Request(settings, "backup-export");
+                Request(settings, "backup-read");
+                var example = new Preferences { Theme = ColorTheme.Iris, Devices = { ["matched"] = new(Hidden: true) } };
+                var serialized = PeriDock.Application.Storage.SettingsBackup.Export(example);
+                vm.RestorePreview = PeriDock.Application.Storage.SettingsBackup.Parse(
+                    System.Text.Encoding.UTF8.GetBytes(serialized)).Preview(new(), ["matched"]);
+                settings.SettingsScroll.ScrollToVerticalOffset(settings.BackupSection.TranslatePoint(new Point(0, 0),
+                    settings.SettingsSections).Y - 4);
+                Layout("backup", 2, 345);
+                Assert.Contains(Descendants<TextBlock>(settings.BackupSection), b => b.Text.Contains("匹配 1 台", StringComparison.Ordinal));
+                Request(settings, "backup-apply");
+                Request(settings, "backup-cancel");
+                vm.RestorePreview = null;
+                Layout("backup-close");
                 Request(settings, "guide");
                 Request(settings, "data-folder");
                 Request(settings, "releases");

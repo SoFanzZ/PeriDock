@@ -170,12 +170,38 @@ public sealed class UpdateViewModelTests
             Assert.Equal(100, checks.Progress);
             Assert.Contains("校验通过", checks.Status);
             Assert.NotNull(checks.DownloadPath);
-            File.Delete(checks.DownloadPath);
+            Assert.True(await checks.VerifyReadyAsync());
+            await File.WriteAllBytesAsync(checks.DownloadPath, [42, 123, 48]);
+            Assert.False(await checks.VerifyReadyAsync());
+            Assert.False(checks.Ready);
+            Assert.Contains("重新下载", checks.Status);
+            await checks.DownloadAsync(new UpdateDownloader(client, source), temp.FullName);
+            Assert.True(checks.Ready);
+            File.Delete(checks.DownloadPath!);
             await checks.CheckAsync(source, true);
             Assert.False(checks.Ready);
             Assert.True(checks.CanDownload);
         }
         finally { temp.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SwitchingFromANewerOriginToALaggingMirrorCannotOfferAnOlderDownload()
+    {
+        var checks = new UpdateViewModel("1.0.0", TimeProvider.System);
+        using var origin = new HttpClient(new PackageResponse(
+            """[{"tag_name":"v1.1.1","draft":false,"prerelease":false,"assets":[]}]"""u8.ToArray()));
+        await checks.CheckAsync(new GitHubReleaseSource(origin), true);
+        Assert.True(checks.HasUpdate);
+        using var replica = new HttpClient(new PackageResponse(
+            """[{"tag_name":"v1.0.1","prerelease":false,"assets":[{"name":"PeriDock-1.0.1.zip"},{"name":"PeriDock-1.0.1.zip.sha256"}]}]"""u8.ToArray()));
+        var mirror = new GiteeReleaseSource(replica);
+        checks.SelectSource(mirror);
+        Assert.False(checks.HasUpdate);
+        Assert.True(checks.UseMirror);
+        await checks.CheckAsync(mirror, true);
+        Assert.Contains("镜像版本落后", checks.Status);
+        Assert.False(checks.CanDownload);
     }
 
     private sealed class PackageResponse(byte[] bytes) : HttpMessageHandler

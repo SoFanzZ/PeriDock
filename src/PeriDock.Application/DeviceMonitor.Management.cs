@@ -1,3 +1,4 @@
+using PeriDock.Application.Storage;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -162,6 +163,16 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
+    public void SetUpdateSource(bool preferGitee)
+    {
+        lock (sync)
+        {
+            if (preferences.PreferGitee == preferGitee) return;
+            preferences = preferences with { PreferGitee = preferGitee };
+            Save();
+        }
+    }
+
     public void SetUpdateChecks(bool enabled)
     {
         lock (sync)
@@ -170,6 +181,25 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { CheckUpdatesOnStartup = enabled };
             Save();
         }
+    }
+
+    public SettingsRestore Preview(SettingsBackup backup)
+    {
+        lock (sync) return backup.Preview(preferences, routes.Values.Select(Group));
+    }
+
+    public bool Restore(SettingsRestore preview, SettingsWriter writer)
+    {
+        lock (sync)
+        {
+            if (disposed || preview.Merge(preferences) is not { } candidate) return false;
+            // On any disk error the atomic settings store retains the original.
+            // Paused routes, association data and active sessions are unchanged.
+            writer.SaveImport(candidate);
+            preferences = candidate;
+        }
+        Changed?.Invoke();
+        return true;
     }
 
     public void SetTheme(ColorTheme theme)

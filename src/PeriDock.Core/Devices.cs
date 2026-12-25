@@ -34,6 +34,12 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     Vendor Vendor = Vendor.Other, int? SystemPercent = null, IReadOnlyList<HidInterface>? Interfaces = null,
     string? ConfirmedIdentity = null, Failure DiscoveryError = Failure.None, string? Label = null, bool PreviewProtocol = false)
 {
+    // Ephemeral, pseudonymous correlation hints. They are not display names,
+    // persistent grouping keys, or protocol-confirmed identity.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ContainerHint { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? RadioHint { get; init; }
     public string Id => Key.Id;
     public string BusId => Key.Instance;
     public LinkKind Link => Key.Link;

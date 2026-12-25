@@ -31,6 +31,7 @@ public sealed record Preferences
     public bool TransparentTaskbar { get; init; } = true;
     public TaskbarPreferences Taskbar { get; init; } = new();
     public bool CheckUpdatesOnStartup { get; init; } = true;
+    public bool PreferGitee { get; init; }
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, PanelPositions> PanelPositions { get; init; } = [];

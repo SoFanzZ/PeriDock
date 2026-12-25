@@ -41,6 +41,11 @@
 - [NSIS 3.13 官方分发](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/)使用便携 ZIP。已核对归档内 COPYING 和 [Scoop 包清单](https://github.com/ScoopInstaller/Extras/blob/master/bucket/nsis.json) 中的版本与校验值。编译前对照 `eng/Publish-Installer.ps1` 固定的 SHA-256。向导明确选择 zlib 压缩和内置简体中文界面，随安装版附完整 `notices/NSIS-COPYING.txt`。编译器不随软件分发。另见 [NSIS 许可说明](https://nsis.sourceforge.io/License)。
 - 离线手册由 PowerShell 自带的 ConvertFrom-Markdown 从项目手册生成。运行桌面程序无需 PowerShell 7。
 
+### 更新源和下载
+
+- [Gitee 发行版说明](https://help.gitee.com/repository/release/create)和[固定附件路径格式](https://blog.gitee.com/2022/08/18/update/)用于实现未来的国内镜像。2026-12-26 只读核对 Gitee v5 公开示例的 tag_name、prerelease、assets 与附件名称，发现部分附件无 size。未复用仓库代码，未执行附件。
+- [蓝牙标准第 3.2 节](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html)与上面的 GATT 状态字段说明用于核对 2BED 的可选电量、供电和充电位。缺百分比的通知不构成电量样本。
+
 ### 开发依赖
 - [Microsoft.Extensions.TimeProvider.Testing 10.0.0](https://www.nuget.org/packages/Microsoft.Extensions.TimeProvider.Testing/10.0.0) 仅作两套测试项目的私有依赖。[FakeTimeProvider](https://learn.microsoft.com/en-us/dotnet/core/extensions/timeprovider-testing) 用于确定性推进超时。检查过该包的 MIT 许可表达式及 net10.0 依赖组（空），本地离线撤销模式下 NuGet 验证作者和仓库签名通过。程序本身使用平台的 TimeProvider。
 

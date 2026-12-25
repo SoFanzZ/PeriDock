@@ -133,6 +133,23 @@ public sealed class BluetoothTests
         Assert.Null(BatteryServiceCodec.WithStatus(time.Cell(31), Convert.FromHexString(hex)));
 
     [Fact]
+    public void OnlySelfContainedStatusNotificationsMayUpdateThePercentage()
+    {
+        var now = time.GetUtcNow();
+        Assert.Null(BatteryServiceCodec.ParseStatus([0, 0x29, 0], Cell.Main, now));
+        Assert.Null(BatteryServiceCodec.ParseStatus([1, 0x29, 0, 0x0d, 1], Cell.Main, now));
+        Assert.Null(BatteryServiceCodec.ParseStatus([3, 0x29, 0, 0x0d], Cell.Main, now));
+        Assert.Null(BatteryServiceCodec.ParseStatus([2, 0x29, 0, 101], Cell.Main, now));
+        Assert.Null(BatteryServiceCodec.ParseStatus([3, 0x29, 0, 0x0d, 1, 50], "right", now, BatteryPosition.Right));
+        var level = BatteryServiceCodec.ParseStatus([3, 0x29, 0, 0x0d, 1, 73], "left", now, BatteryPosition.Left);
+        Assert.Equal(73, level?.Percent);
+        Assert.Equal(ChargeState.Charging, level?.Charge);
+        Assert.Equal(PowerSource.External, level?.Power);
+        Assert.Equal(0, BatteryServiceCodec.ParseStatus([2, 0x41, 0, 0], Cell.Main, now)?.Percent);
+        Assert.Equal(100, BatteryServiceCodec.ParseStatus([2, 0x41, 0, 100], Cell.Main, now)?.Percent);
+    }
+
+    [Fact]
     public void FirmwareRevisionRequiresBoundedWellFormedUtf8()
     {
         Assert.Equal("v1.2.7", FirmwareRevision.Decode("v1.2.7\0"u8));

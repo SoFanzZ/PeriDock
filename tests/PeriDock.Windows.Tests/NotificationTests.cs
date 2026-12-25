@@ -17,6 +17,17 @@ public sealed class NotificationTests
     public void OnlyAdvertisedDeliveryModesAreEnabled(GattCharacteristicProperties flags, Mode expected) =>
         Assert.Equal(expected, GattBatteryService.SubscriptionMode(flags));
 
+    [Fact]
+    public void StatusIndicationsAreOnlyUsedWhenLevelNotificationsAreUnavailable()
+    {
+        Assert.True(GattBatteryService.UseStatusNotifications(GattCharacteristicProperties.Read,
+            GattCharacteristicProperties.Indicate));
+        Assert.False(GattBatteryService.UseStatusNotifications(GattCharacteristicProperties.Notify,
+            GattCharacteristicProperties.Indicate));
+        Assert.False(GattBatteryService.UseStatusNotifications(GattCharacteristicProperties.Read,
+            GattCharacteristicProperties.Read));
+    }
+
     private sealed class Lease : IAsyncDisposable
     {
         public int Closed { get; private set; }

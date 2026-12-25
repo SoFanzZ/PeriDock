@@ -129,7 +129,7 @@ internal static partial class NativeDevices
     {
         Guid value;
         return Property(set, ref device, Container, out var type, (byte*)&value, 16, out var size, 0) != 0
-            && type == 13 && size == 16 && value != Guid.Empty && value != new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF")
+            && type == 13 && size == 16 && DeviceNames.ValidContainer(value)
             ? value : null;
     }
 

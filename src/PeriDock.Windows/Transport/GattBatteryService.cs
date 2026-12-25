@@ -25,21 +25,24 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             var failure = Failure.Unsupported;
             foreach (var (characteristic, part) in session.Characteristics)
             {
-                if (!characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)) continue;
+                bool readLevel = characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read);
+                if (!session.Status.TryGetValue(part, out var status) ||
+                    !status.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)) status = null;
+                if (!readLevel && status == null) continue;
                 session.EnsureConnected();
-                var result = await characteristic.ReadValueAsync(BluetoothCacheMode.Uncached)
+                var result = await (readLevel ? characteristic : status!).ReadValueAsync(BluetoothCacheMode.Uncached)
                     .AsTask(cancellationToken).ConfigureAwait(false);
                 if (result.Status != GattCommunicationStatus.Success)
                 {
                     failure = Map(result.Status);
                     continue;
                 }
-                if (session.Decode(result.Value, part) is not { } cell)
+                if (session.Decode(result.Value, part, !readLevel) is not { } cell)
                 {
                     failure = Failure.InvalidReport;
                     continue;
                 }
-                if (session.Status.TryGetValue(part, out var status))
+                if (readLevel && status != null)
                 {
                     session.EnsureConnected();
                     var detail = await status.ReadValueAsync(BluetoothCacheMode.Uncached)
@@ -78,7 +81,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         CancellationToken cancellationToken)
     {
         var session = await OpenAsync(endpoint, cancellationToken).ConfigureAwait(false);
-        return await ConfigureAsync(session, session.Characteristics.Keys.Select(c => (c, c.CharacteristicProperties)),
+        return await ConfigureAsync(session, session.Notifiers.Keys.Select(c => (c, c.CharacteristicProperties)),
             (characteristic, mode, ct) => session.ListenAsync(characteristic, mode, update, ct), cancellationToken)
             .ConfigureAwait(false);
     }
@@ -135,14 +138,19 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                     .AsTask(ct).ConfigureAwait(false);
                 if (result.Status != GattCommunicationStatus.Success) throw new DeviceException(Map(result.Status));
                 var levels = result.Characteristics.Where(c => c.Uuid == LevelId).ToArray();
-                var details = result.Characteristics.Where(c => c.Uuid == StatusId &&
-                    c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read)).ToArray();
+                var details = result.Characteristics.Where(c => c.Uuid == StatusId).ToArray();
                 foreach (var value in levels)
                 {
                     string part = session.Services.Count == 1 && levels.Length == 1
                         ? Cell.Main : $"bas-{value.AttributeHandle:X4}";
                     session.Characteristics[value] = part;
-                    if (levels.Length == 1 && details.Length == 1) session.Status[part] = details[0];
+                    var status = levels.Length == 1 && details.Length == 1 ? details[0] : null;
+                    if (status != null) session.Status[part] = status;
+                    // One subscription per component. Prefer the direct percentage;
+                    // use a status indication only when the level has no notification mode.
+                    var notifier = status != null && UseStatusNotifications(value.CharacteristicProperties,
+                        status.CharacteristicProperties) ? status : value;
+                    session.Notifiers[notifier] = part;
                 }
             }
             if (session.Characteristics.Count == 0) throw new DeviceException(Failure.Unsupported);
@@ -166,6 +174,9 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             throw;
         }
     }
+
+    internal static bool UseStatusNotifications(GattCharacteristicProperties level, GattCharacteristicProperties status) =>
+        SubscriptionMode(level) == Mode.None && SubscriptionMode(status) != Mode.None;
 
     internal static GattClientCharacteristicConfigurationDescriptorValue SubscriptionMode(GattCharacteristicProperties flags) =>
         flags.HasFlag(GattCharacteristicProperties.Notify) ? GattClientCharacteristicConfigurationDescriptorValue.Notify :
@@ -213,6 +224,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         public List<GattDeviceService> Services { get; } = [];
         public Dictionary<GattCharacteristic, string> Characteristics { get; } = [];
         public Dictionary<string, GattCharacteristic> Status { get; } = [];
+        public Dictionary<GattCharacteristic, string> Notifiers { get; } = [];
         public Dictionary<string, ushort?> Descriptions { get; } = [];
         public IReadOnlyDictionary<string, BatteryPosition>? Positions { get; set; }
         private readonly List<GattCharacteristic> subscribed = [];
@@ -220,12 +232,20 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         private Action<Observation>? callback;
         private int disposed;
 
-        public Cell? Decode(IBuffer? buffer, string part)
+        public Cell? Decode(IBuffer? buffer, string part, bool status)
         {
-            if (buffer?.Length != 1) return null;
+            if (buffer == null || (status ? buffer.Length is < 4 or > 7 : buffer.Length != 1)) return null;
             using var reader = DataReader.FromBuffer(buffer);
-            var cell = BatteryServiceCodec.Parse([reader.ReadByte()], part, time.GetUtcNow());
-            if (cell == null || Positions == null || !Positions.TryGetValue(part, out var position)) return cell;
+            var position = Positions?.GetValueOrDefault(part) ?? BatteryPosition.Unspecified;
+            Cell? cell;
+            if (status)
+            {
+                byte[] bytes = new byte[buffer.Length];
+                reader.ReadBytes(bytes);
+                cell = BatteryServiceCodec.ParseStatus(bytes, part, time.GetUtcNow(), position, Descriptions.GetValueOrDefault(part));
+            }
+            else cell = BatteryServiceCodec.Parse([reader.ReadByte()], part, time.GetUtcNow());
+            if (cell == null) return null;
             // A single earbud can appear alone on a later connection. Do not let the
             // "main" aggregate or a reused attribute handle splice different histories.
             var identity = Headset ? position switch
@@ -263,11 +283,11 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
 
         private void OnValue(GattCharacteristic sender, GattValueChangedEventArgs args)
         {
-            if (Volatile.Read(ref disposed) != 0 || !Characteristics.TryGetValue(sender, out var part)) return;
+            if (Volatile.Read(ref disposed) != 0 || !Notifiers.TryGetValue(sender, out var part)) return;
             try
             {
                 EnsureConnected();
-                if (Decode(args.CharacteristicValue, part) is { } value &&
+                if (Decode(args.CharacteristicValue, part, sender.Uuid == StatusId) is { } value &&
                     Notification(value, args.Timestamp, time.GetElapsedTime(started)) is { } notification)
                     callback?.Invoke(Observation.Report(notification));
             }

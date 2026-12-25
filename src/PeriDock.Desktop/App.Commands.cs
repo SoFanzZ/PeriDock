@@ -55,6 +55,7 @@ public partial class App
                 case "startup-update":
                     await model.Updates.CheckAsync(Releases, manual: false);
                     return;
+                case "update-source": SwitchSource(); return;
                 case "check-updates":
                     await model.Updates.CheckAsync(Releases, manual: true);
                     return;
@@ -68,9 +69,9 @@ public partial class App
                         System.IO.Path.Combine(home, "Updates"));
                     return;
                 case "cancel-update": model.Updates.Cancel(); return;
-                case "open-update": ShowUpdateFolder(); return;
+                case "open-update": await ShowUpdateFolderAsync(); return;
                 case "exit-update":
-                    if (ShowUpdateFolder()) await StopAsync();
+                    if (await ShowUpdateFolderAsync()) await StopAsync();
                     return;
                 case "history":
                     ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
@@ -83,6 +84,8 @@ public partial class App
                 case "history-csv": await ExportHistoryAsync(); return;
                 case "range": model.ChangeTrend(false); return;
                 case "part": model.ChangeTrend(true); return;
+                case "backup-export" or "backup-read" or "backup-apply": await BackupAsync(action); return;
+                case "backup-cancel": model.RestorePreview = null; model.Message(""); return;
                 case "diagnostic":
                     model.SetDiagnostic(DiagnosticReport.Create(monitor.Snapshot(),
                         Environment.OSVersion.Version, monitor.BluetoothError,
@@ -208,6 +211,7 @@ public partial class App
                     monitor.Snooze(id, TimeSpan.FromHours(1));
                     model.Message("此设备的提醒已延后 1 小时。");
                     return;
+                case "select-suggestion": model.SelectSuggestion(); return;
                 case "merge":
                     if (model.MergeId is null) { model.Message("请先选择确认属于同一台设备的连接。"); return; }
                     if (!model.TryEdit(out var keep)) return;
