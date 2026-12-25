@@ -88,9 +88,9 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     public static string LinkName(LinkKind link) => link switch
     {
-        LinkKind.Bluetooth => "蓝牙", LinkKind.BluetoothLE => "低功耗蓝牙",
-        LinkKind.Receiver => "2.4G", LinkKind.Cable => "USB 有线",
-        LinkKind.NearLink => "星闪", _ => "USB HID"
+        LinkKind.Bluetooth or LinkKind.BluetoothLE => "蓝牙",
+        LinkKind.Receiver => "2.4G", LinkKind.Cable => "有线",
+        LinkKind.NearLink => "星闪", LinkKind.Usb => "USB", _ => "未知"
     };
 
     public static string FailureText(Failure error) => error switch
@@ -133,9 +133,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string AccessibleName => $"{Title}，{Kind}，{Link}" + (HasReading ? $"，{Value}" : "") + $"，{Status}" +
         (ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定到托盘" : "") + (Hidden ? "，已隐藏" : "");
 
-    public string Detail => Current is { } cell
-        ? $"{Link}  ·  {SourceName(cell.Source)}  ·  {Age(minimum?.EvidenceAt)}"
-        : Link;
+    public string Detail => minimum is { } sample ? $"{Link} · {Age(sample.EvidenceAt)}" : Link;
     public string Charge => Current is { } value ? ChargeName(value.Charge) : "";
     public string Power => !HasReading ? "" : Current?.Power switch
     {

@@ -61,6 +61,27 @@ public sealed class DevicePresentationTests
         return new(device.Id, device.Name, new(), view, [view], true);
     }
 
+    [Theory]
+    [InlineData(LinkKind.Bluetooth, "蓝牙")]
+    [InlineData(LinkKind.BluetoothLE, "蓝牙")]
+    [InlineData(LinkKind.Receiver, "2.4G")]
+    [InlineData(LinkKind.Cable, "有线")]
+    [InlineData(LinkKind.NearLink, "星闪")]
+    [InlineData(LinkKind.Usb, "USB")]
+    public void CardsUseShortLinkNamesAndShowAgeOnlyForLiveSamples(LinkKind link, string name)
+    {
+        var card = Card(link);
+        var row = new DeviceRow(card, Now.AddMinutes(3));
+        Assert.Equal(name, row.Link);
+        Assert.Equal($"{name} · 3 分钟前", row.Detail);
+        Assert.Contains(name, row.AccessibleName);
+        Assert.StartsWith(name + "  ·  ", row.ChannelDetails);
+        var stale = card.Active with { Current = [] };
+        row.Update(card with { Active = stale, Channels = [stale] }, Now.AddHours(1));
+        Assert.Equal(name, row.Detail);
+        Assert.Empty(row.Source);
+    }
+
     [Fact]
     public void DisconnectHidesAllReadingsAndHistoryButReconnectRestoresThem()
     {

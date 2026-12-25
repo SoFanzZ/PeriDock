@@ -116,7 +116,7 @@ public sealed class DesktopTests
         var items = vm.Selected!.ReleasedInterfaces.ToList();
         Assert.Equal(2, items.Count);
         Assert.Equal(cable.Device.Id, items[1].ChannelId);
-        Assert.Contains("USB 有线", items[1].Caption);
+        Assert.StartsWith("恢复 有线 · ", items[1].Caption);
         var actions = new List<(string, string?)>();
         vm.Requested += (action, target) => actions.Add((action, target));
         vm.RestoreInterface.Execute(items[1]);
@@ -430,6 +430,27 @@ public sealed class DesktopTests
                 Layout("home");
                 Layout("home-150", 1.5);
                 Layout("home-200", 2);
+                var keyboard = cards.Single(c => c.Device.Kind == DeviceKind.Keyboard);
+                var sample = new RecordedCell(new(Cell.Main, 100, null, Origin.Gatt, Now, Now), Now);
+                var active = keyboard.Active with
+                {
+                    Device = keyboard.Device with { Connection = LinkState.Online },
+                    State = LinkState.Online, Error = Failure.None, Current = [sample], Last = [sample]
+                };
+                var connected = keyboard with { Active = active, Channels = [active] };
+                vm.Display([cards[0], connected, cards[1]], Now.AddMinutes(3), false);
+                vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
+                Layout("compact-connections");
+                var captions = Descendants<TextBlock>(root).Select(t => t.Text).ToArray();
+                Assert.Contains("2.4G · 3 分钟前", captions);
+                Assert.Contains("蓝牙 · 3 分钟前", captions);
+                Assert.DoesNotContain(captions, text => text.Contains("HID", StringComparison.Ordinal)
+                    || text.Contains("蓝牙电池服务", StringComparison.Ordinal)
+                    || text.Contains("低功耗蓝牙", StringComparison.Ordinal));
+                Layout("compact-narrow", width: 345);
+                vm.Theme = ThemePalette.For(ColorTheme.Jade);
+                vm.Display(cards, Now, false);
+                Layout("connections-restored");
                 var links = Descendants<Button>(root).Where(b => b.Command == vm.OpenDriver).ToList();
                 Assert.Equal(cards.Length, links.Count);
                 ExecuteBoundCommand(links[0]);
@@ -461,6 +482,7 @@ public sealed class DesktopTests
                 Assert.True(vm.Details);
                 Assert.Same(vm.Rows[0], vm.Selected);
                 var details = Assert.Single(Descendants<DeviceDetails>(root));
+                Assert.Contains(Descendants<TextBlock>(details), t => t.Text.Contains("厂商 HID", StringComparison.Ordinal));
                 Assert.Empty(Descendants<SettingsView>(root));
                 Request(details, "retry", cards[0].Id);
                 Request(details, "save", cards[0].Id);

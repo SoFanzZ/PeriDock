@@ -35,7 +35,7 @@ internal static class HidInventory
             var interfaces = group.Select(c => c.Info).OrderBy(i => i.HandleKey).ToArray();
             var primary = interfaces[0];
             var name = DeviceNames.Display(group.Select(c => c.Product).FirstOrDefault(n => n.Length > 0),
-                $"USB HID {primary.ProductId}");
+                $"USB 设备 {primary.ProductId}");
             var vendor = DeviceNames.Brand(name, primary.Vid);
             results.Add(HidCatalog.Classify(new Endpoint(new(group.Key, LinkKind.Usb), name, DeviceNames.Kind(name),
                 LinkState.Unknown, vendor, Interfaces: interfaces)));

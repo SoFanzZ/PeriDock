@@ -69,7 +69,7 @@ internal static partial class BluetoothInventory
             var address = item.Properties.GetValueOrDefault(Address) as string;
             var container = item.Properties.GetValueOrDefault(ContainerProperty) as Guid?;
             var (level, error) = MatchLevel(address, container, snapshot);
-            string name = DeviceNames.Display(item.Name, le ? "低功耗蓝牙设备" : "蓝牙设备");
+            string name = DeviceNames.Display(item.Name, "蓝牙设备");
             var key = new ChannelKey(DeviceNames.Key("bt:" + item.Id), le ? LinkKind.BluetoothLE : LinkKind.Bluetooth);
             paths[key.Id] = item.Id;
             result.Add(new Endpoint(key, name, DeviceNames.Kind(name), state, DeviceNames.Brand(name),
