@@ -1,0 +1,35 @@
+name: 使用问题 / Bug
+description: 报告读数、提醒、任务栏、安装或其他异常
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先看[已知问题](https://github.com/SoFanzZ/PeriDock/blob/main/docs/known-issues.md)。敏感的安全问题请按[安全说明](https://github.com/SoFanzZ/PeriDock/blob/main/SECURITY.md)私下反馈。
+        请勿上传完整设置、历史、日志、蓝牙地址、序列号、个人路径或令牌。截图请裁掉无关信息。
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本与安装方式
+      description: 在设置的“版本更新”中查看完整版本号，并注明安装版、自包含便携版或轻量便携版。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows 版本与架构
+      placeholder: Windows 11 25H2 x64，主屏 150%，副屏 100%
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何重现
+      description: 依次写下操作、期望效果和实际表现。如果偶尔出现，请写出频率。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充线索
+      description: 可提供设备型号、连接方式、厂商软件是否打开，或截图中已脱敏的提示。任务栏问题请注明对齐、自动隐藏和全屏情况。

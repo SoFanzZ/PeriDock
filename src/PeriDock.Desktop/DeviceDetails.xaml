@@ -304,8 +304,8 @@
                 <Button Command="{Binding Do}" CommandParameter="export" Content="保存 JSON" Margin="4,0,0,0"
                         Visibility="{Binding PreviewVisible,Converter={StaticResource Show}}"/>
               </WrapPanel>
-              <TextBox Visibility="{Binding PreviewVisible,Converter={StaticResource Show}}" AutomationProperties.Name="此设备的诊断预览"
-                       Text="{Binding DiagnosticPreview,Mode=OneWay}" IsReadOnly="True" Height="128" FontFamily="Consolas"
+              <TextBox x:Name="DiagnosticPanel" Visibility="{Binding PreviewVisible,Converter={StaticResource Show}}" AutomationProperties.Name="此设备的诊断预览"
+                       Text="{Binding DiagnosticPreview,Mode=OneWay}" IsReadOnly="True" Height="120" VerticalContentAlignment="Top" FontFamily="Consolas"
                        FontSize="11" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
             </StackPanel>
           </StackPanel>

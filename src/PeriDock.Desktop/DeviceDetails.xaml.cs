@@ -12,6 +12,7 @@ public partial class DeviceDetails : System.Windows.Controls.UserControl
         InitializeComponent();
         Shortcuts.Attach(DetailsScroll, ("电量", DetailSections), ("诊断", StatusSection),
             ("驱动", DriverSection), ("提醒", ReminderSection), ("显示", DisplaySection));
+        DetailsScroll.RevealOnExpansion(StatusSection, DiagnosticPanel, m => m.Details && m.InspectDevice && m.PreviewVisible);
         ((FrameworkElement)Shortcuts.Children[0]).SetBinding(VisibilityProperty, new Binding(nameof(PanelViewModel.ShowOverview))
         {
             Converter = new System.Windows.Controls.BooleanToVisibilityConverter()

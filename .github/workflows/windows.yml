@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
+      - name: Check documentation links, screenshots and bilingual download targets
+        run: ./eng/Test-Documentation.ps1
       - name: Restore and audit
         run: dotnet restore PeriDock.slnx --runtime win-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all
       - name: Release build

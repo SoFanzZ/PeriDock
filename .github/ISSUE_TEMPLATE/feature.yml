@@ -1,0 +1,23 @@
+name: 功能建议 / Feature request
+description: 提出使用场景、界面改进或新的工作方式
+title: "[建议] "
+body:
+  - type: textarea
+    id: usecase
+    attributes:
+      label: 想解决什么问题
+      description: 什么情况下会遇到这个问题？现在如何处理？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望看到的效果
+      description: 可以举一个具体的操作例子。示意图请去掉个人信息。
+    validations:
+      required: true
+  - type: textarea
+    id: needs
+    attributes:
+      label: 其他考虑
+      description: 可说明是否涉及后台联网、额外读取设备、显示缩放或键盘操作。

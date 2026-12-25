@@ -1075,8 +1075,6 @@ public sealed partial class DesktopTests
                 Assert.Single(Descendants<SettingsView>(root)).SettingsScroll.ScrollToHome();
                 Assert.Same(vm.Theme, picker.SelectedItem);
                 Layout("settings-dark");
-                vm.SetDiagnostic(DiagnosticReport.Create(cards, new(10, 0, 19045),
-                    Failure.None, Failure.None, Now));
                 var settings = Assert.Single(Descendants<SettingsView>(root));
                 var historyToggle = Descendants<CheckBox>(settings).Single(b => b.CommandParameter as string == "history");
                 Assert.True(historyToggle.IsChecked);
@@ -1105,9 +1103,22 @@ public sealed partial class DesktopTests
                 var serialized = PeriDock.Application.Storage.SettingsBackup.Export(example);
                 vm.RestorePreview = PeriDock.Application.Storage.SettingsBackup.Parse(
                     System.Text.Encoding.UTF8.GetBytes(serialized)).Preview(new(), ["matched"]);
-                settings.SettingsScroll.ScrollToVerticalOffset(settings.BackupSection.TranslatePoint(new Point(0, 0),
-                    settings.SettingsSections).Y - 4);
+                Layout("backup-open", 2, 345);
                 Layout("backup", 2, 345);
+                static void CheckPreview(ScrollViewer viewer, FrameworkElement panel, SectionStrip strip, string tab)
+                {
+                    var y = panel.TranslatePoint(default, viewer).Y;
+                    Assert.InRange(y, -1, viewer.ViewportHeight - panel.ActualHeight + 1);
+                    Assert.Equal(tab, strip.Children.OfType<RadioButton>().Single(b => b.IsChecked == true).Content);
+                }
+                CheckPreview(settings.SettingsScroll, settings.RestorePanel, settings.Shortcuts, "备份维护");
+                var backupTop = settings.BackupSection.TranslatePoint(default, settings.SettingsSections).Y;
+                settings.SettingsScroll.ScrollToVerticalOffset(backupTop - 24);
+                Layout("backup-offset", width: 345);
+                Assert.Equal("备份维护", settings.Shortcuts.Children.OfType<RadioButton>().Single(b => b.IsChecked == true).Content);
+                settings.SettingsScroll.ScrollToTop();
+                Layout("backup-scroll", width: 345);
+                Assert.Equal(0, settings.SettingsScroll.VerticalOffset);
                 Assert.Contains(Descendants<TextBlock>(settings.BackupSection), b => b.Text.Contains("匹配 1 台", StringComparison.Ordinal));
                 Request(settings, "backup-apply");
                 Request(settings, "backup-cancel");
@@ -1117,12 +1128,16 @@ public sealed partial class DesktopTests
                 Request(settings, "data-folder");
                 Request(settings, "releases");
                 Request(settings, "diagnostic");
+                vm.SetDiagnostic(DiagnosticReport.Create(cards, new(10, 0, 19045),
+                    Failure.None, Failure.None, Now));
                 Assert.Contains(Descendants<TextBlock>(settings), block =>
                     block.Text.Contains(AppVersion.Current, StringComparison.Ordinal));
                 var scroll = (ScrollViewer)settings.FindName("SettingsScroll");
                 var preview = Assert.Single(Descendants<TextBox>(settings));
-                scroll.ScrollToVerticalOffset(preview.TranslatePoint(new Point(0, 0), settings.SettingsSections).Y - 120);
+                Layout("diagnostic-open");
                 Layout("diagnostic");
+                CheckPreview(scroll, settings.DiagnosticPanel, settings.Shortcuts, "备份维护");
+                Assert.True(preview.IsReadOnly);
                 Request(settings, "clear-preview");
                 Request(settings, "all");
                 vm.Navigate(manage: true);
@@ -1150,10 +1165,16 @@ public sealed partial class DesktopTests
                 vm.Theme = ThemePalette.For(ColorTheme.Graphite);
                 vm.Open(cards[0].Id);
                 Layout("detail-dark");
+                Layout("detail-dark-stable");
+                Assert.Equal(0, Assert.Single(Descendants<DeviceDetails>(root)).DetailsScroll.VerticalOffset);
                 vm.InspectDevice = true;
                 vm.ProblemIndex = 2;
                 vm.SetDiagnostic("{ \"problem\": \"Accuracy\" }");
                 Assert.True(vm.PreviewVisible);
+                Layout("single-diagnostic-open");
+                Layout("single-diagnostic");
+                var inspect = Assert.Single(Descendants<DeviceDetails>(root));
+                CheckPreview(inspect.DetailsScroll, inspect.DiagnosticPanel, inspect.Shortcuts, "诊断");
                 vm.IncludeHardware = true;
                 Assert.False(vm.PreviewVisible);
                 vm.InspectDevice = false;
@@ -1167,7 +1188,11 @@ public sealed partial class DesktopTests
                 ((ScrollViewer)Assert.Single(Descendants<DeviceDetails>(root)).FindName("DetailsScroll")).ScrollToEnd();
                 Layout("detail-dark-end");
                 vm.Navigate(manage: true);
+                Layout("return-after-diagnostic");
                 vm.Navigate(settings: true);
+                Layout("after-diagnostic-settings");
+                Layout("after-diagnostic-stable");
+                Assert.Equal(0, Assert.Single(Descendants<SettingsView>(root)).SettingsScroll.VerticalOffset);
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.M));
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
                 Assert.True(vm.Home && vm.Manage);

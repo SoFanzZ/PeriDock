@@ -257,7 +257,7 @@
               <Button Content="导出备份" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="backup-export"/>
               <Button Content="选择备份…" Command="{Binding Do}" CommandParameter="backup-read" Margin="6,0,0,0"/>
             </WrapPanel>
-            <Border Visibility="{Binding ShowRestorePreview,Converter={StaticResource Show}}"
+            <Border x:Name="RestorePanel" Visibility="{Binding ShowRestorePreview,Converter={StaticResource Show}}"
                 Background="{DynamicResource CanvasBrush}" CornerRadius="9" Margin="0,12,0,0" Padding="11">
               <StackPanel>
                 <TextBlock Text="恢复预览" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
@@ -270,7 +270,7 @@
             </Border>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource Box}">
+        <Border x:Name="DiagnosticSection" Style="{StaticResource Box}">
           <StackPanel>
             <DockPanel>
               <Button DockPanel.Dock="Right" Content="生成预览" Command="{Binding Do}" CommandParameter="diagnostic"
@@ -278,9 +278,9 @@
               <TextBlock Text="诊断与维护" Style="{StaticResource Section}" Margin="0"/>
             </DockPanel>
             <TextBlock Text="找不到设备时请先检查隐藏组和系统蓝牙。全局报告不含设备名称、地址或电量。单台排查可在设备详情中打开诊断。" Style="{StaticResource Body}" Margin="0,8,0,0"/>
-            <StackPanel Visibility="{Binding PreviewVisible, Converter={StaticResource Show}}">
+            <StackPanel x:Name="DiagnosticPanel" Visibility="{Binding PreviewVisible, Converter={StaticResource Show}}">
               <TextBox Text="{Binding DiagnosticPreview,Mode=OneWay}" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8"
-                  IsReadOnly="True" Height="155" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                  IsReadOnly="True" Height="155" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                   AutomationProperties.Name="诊断预览"/>
               <WrapPanel>
                 <Button Content="保存 JSON 文件" Command="{Binding Do}" CommandParameter="export" Style="{StaticResource Quiet}"/>

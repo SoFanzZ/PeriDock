@@ -45,12 +45,15 @@ public sealed class SectionStrip : UniformGrid
         viewer.ScrollChanged += (_, e) =>
         {
             if (e.OriginalSource != viewer || e.ExtentHeight <= 0) return;
+            // A heading inside the top padding already belongs to the visible card.
+            // Keep the first shortcut at the very top unless it is hidden (e.g. offline).
+            double lead = e.VerticalOffset <= 1 ? 1 : Math.Clamp(e.ViewportHeight * 0.12, 1, 44);
             int active = 0;
             if (viewer.ScrollableHeight > 0 && viewer.ScrollableHeight - e.VerticalOffset <= 1)
                 active = sections.Length - 1;
             else
                 for (int i = 1; i < sections.Length; i++)
-                    if (Offset(sections[i].Start) <= e.VerticalOffset + 1) active = i;
+                    if (tabs[i].Visibility == Visibility.Visible && Offset(sections[i].Start) <= e.VerticalOffset + lead) active = i;
             scrolling = true;
             try { tabs[active].IsChecked = true; }
             finally { scrolling = false; }

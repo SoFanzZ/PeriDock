@@ -1,5 +1,11 @@
 # 参考项目与许可核对
 
+## 1.0 项目主页
+
+2026-12-26 只读对照 [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/README.md)、[HaloBattery](https://github.com/HeyOkay/HaloBattery/blob/ee15d11bf5a360d84db7ef44b9a38930b18ec0fb/README.zh-CN.md)、[Wireless Device Battery Monitor](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/README.md) 和 [Battery Hub](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/README.md) 的说明结构。借鉴其按用户场景列出下载选择、设备兼容性、可见操作和限制的方式。文字、界面图与程序代码均由本项目独立制作。图中合成数据与硬件验证记录分开标注。
+
+## 软件与协议参考
+
 2026-12-25 核对 [Wireless Device Battery Monitor 的任务栏展示说明](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/c46ba83205b33097d26b7e22fb43f7fad679c5ec) 和 [GPLv3 许可](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/LICENSE)。参考其多设备横排、窄空间布局，以及用户提供的悬停详情、状态标记和历史区间交互示例。PeriDock 独立实现设备快照、矢量图标、布局、WPF 窗口与历史存储，未复制上游代码或资源。
 
 2026-12-21 本地只读检查下列上游快照的 LICENSE、设备表和相关说明。上游的 Verified 不直接计入本项目。未复制其源码、图标、设备库或二进制，未运行第三方程序。仓库起点没有给出本项目分发许可，保留项目所有者的决定权。

@@ -1,0 +1,147 @@
+<p align="center">
+  <img src="assets/logo/peridock.png" alt="PeriDock" width="84">
+</p>
+
+<h1 align="center">PeriDock</h1>
+
+<p align="center"><strong>Battery levels for your mouse, keyboard and headphones, right on the Windows taskbar.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?include_prereleases&amp;label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
+  <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
+</p>
+
+<p align="center">
+  <a href="https://github.com/SoFanzZ/PeriDock/releases"><strong>Download</strong></a> ·
+  <a href="docs/portable.md">User guide (中文)</a> ·
+  <a href="docs/compatibility.md">Device list</a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">Feedback</a> ·
+  <a href="README.md">简体中文</a>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-shell-standard-200.png" width="440" alt="Taskbar strips on dark and light backgrounds"><br>
+  <sub>Transparent taskbar strip · Synthetic data</sub>
+</p>
+
+PeriDock is a tray app for Windows 10 and 11 x64. It monitors Bluetooth peripherals and selected 2.4 GHz receivers. Offline devices keep their names and hide old readings.
+
+## Download for Windows x64
+
+The code on main is a 1.0 preview. Check [Releases](https://github.com/SoFanzZ/PeriDock/releases) for the available builds. Earlier versions have fewer features. Choose **one** package. The UI and bundled guide are in Simplified Chinese.
+
+| Package | Choose it if… |
+| --- | --- |
+| [Lite ZIP](https://github.com/SoFanzZ/PeriDock/releases) · <code>desktop-runtime.zip</code> | You already have the **.NET 10 Desktop Runtime x64**. Extract the entire folder and launch <code>PeriDock.exe</code>. |
+| [Portable ZIP](https://github.com/SoFanzZ/PeriDock/releases) · <code>self-contained.zip</code> | You want to try it without installing a runtime. Extract to a new folder. |
+| [Installer](https://github.com/SoFanzZ/PeriDock/releases) · <code>setup.exe</code> | You want a per-user install with the runtime and a Start menu shortcut on native x64. |
+
+Check the [SHA-256 list](https://github.com/SoFanzZ/PeriDock/releases) before starting. Exit the old copy from the tray and back up <code>%LOCALAPPDATA%\PeriDock</code> before upgrading. All editions share this folder. See [release notes](docs/preview.md) for rollback limitations.
+
+## A closer look
+
+Real PeriDock controls rendered with **synthetic data**. See the [device list](docs/compatibility.md) for hardware evidence.
+
+<p align="center">
+  <img src="assets/screenshots/simulated-showcase-home.png" alt="Grouped devices and earbud levels" width="32%">
+  <img src="assets/screenshots/simulated-showcase-sample.png" alt="Inspecting a mouse battery history sample" width="32%">
+  <img src="assets/screenshots/simulated-showcase-taskbar.png" alt="Taskbar devices, order and colors" width="32%">
+</p>
+
+<details>
+<summary>Explore all six themes, hover cards, tray icons and the color picker</summary>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-showcase-manage.png" alt="Manage devices" width="32%">
+  <img src="assets/screenshots/simulated-showcase-reminders.png" alt="Low battery and charge targets" width="32%">
+  <img src="assets/screenshots/simulated-showcase-settings.png" alt="Settings and six themes" width="32%">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-hover-headset.png" alt="Earbud and case hover card" width="42%">
+  <img src="assets/screenshots/simulated-hover-overflow.png" alt="Overflow warnings" width="42%">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-earbuds-case.png" alt="Filter history by component" width="36%">
+  <img src="assets/screenshots/simulated-picker-chestnut.png" alt="Inline RGB and HEX palette" width="31%">
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-tray-icons.png" alt="Tray numbers and status symbols" width="400">
+</p>
+
+</details>
+
+## First run
+
+1. Pair your device in Windows, or plug in its receiver and wake the device. Open PeriDock and click its icon near the clock. Check the tray overflow if the icon is hidden.
+2. Open **设置 → 常用 → 任务栏电量** (Settings → General → Taskbar). Select devices, use the arrows to reorder them and choose an accent for each icon and battery bar. Numbers adapt to the background and retain warning colors.
+3. Open a device card and select **提醒** (Alerts). Set low and critical thresholds or a charging target, then press `Ctrl+S`. On the home screen, use the pencil or focus the card and press `F2` to rename it.
+4. For a graph, enable local history in **设置 → 设备与历史**. Closing the panel keeps monitoring active. Right-click the tray icon to pause or exit.
+
+## Everyday use
+
+| Goal | What to try |
+| --- | --- |
+| Watch several devices | Choose a screen, position, density and order. Hover to see details or inspect the `+N` overflow. Low batteries in the overflow get a warning. |
+| Follow one device | Pin it to the tray. Drag cards within a group or return to battery sorting. |
+| Check an earbud | Separate left, right and case readings appear only when the device reports and identifies them. Select a component to view its history. |
+| Reduce interruptions | Mute a device, snooze for an hour or choose an 80%, 90% or confirmed full charge alert. |
+| Investigate battery drain | Inspect samples over 24 hours, 7 days or 30 days with the pointer or arrow keys. Export CSV or check the estimate when enough discharge data is available. |
+| Use a web driver | Save the vendor URL on a device card. Open it in the default browser, then close the site and choose **恢复** to resume monitoring. Restore multiple interfaces individually in device details. |
+| Organize connections | Review suggested matches before merging. Split connections again if needed. Preview matches when restoring exported preferences. |
+
+## Hardware evidence
+
+| Device or link | What has been checked |
+| --- | --- |
+| Bluetooth mice, keyboards and headsets | Windows battery properties and the standard BLE Battery Service. The panel, taskbar and hover card agreed on a real Bluetooth keyboard. |
+| HUAWEI FreeClip 2 | Windows 10 reported a combined level. Proprietary support and separate earbud or case readings remain unverified. |
+| ATK `373B:1303` receiver | Three different battery values on one physical setup. The mouse model, firmware and accuracy still need confirmation. |
+| Specific interfaces on ATK X1 Ultimate, LAMZU Maya X and NuPhy WH80 | Protocol tests only. Experimental queries are off by default. Unrecognized HID interfaces are only enumerated. |
+
+Check the [device and transport matrix](docs/compatibility.md). Targets are Windows 10 22H2 and Windows 11 25H2 on native x64. Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, multi-device stability and physical reconnect cycles on both systems remain on the [acceptance checklist](docs/acceptance.md).
+
+## FAQ
+
+**Why is a connected device missing its level?**
+
+Windows may still have an old value after reconnection. Wake the device, press `F5` in **管理设备** and open **诊断** in device details. Unsupported devices are grouped under **隐藏**. Going offline hides levels and retains history until it expires.
+
+**Why is the taskbar empty?**
+
+PeriDock needs a fresh level and a safe gap on a horizontal taskbar. Full-screen windows, auto-hide, limited space or an unfamiliar layout can hide the strip. Expand the taskbar section for its status, or use the tray icon.
+
+**Does 100% mean fully charged?**
+
+The check mark requires an explicit full state. Low-battery notifications are suppressed if the charging state is unknown, readings are stale, the device is offline or alerts are muted. The device page explains restrictions.
+
+**How do I keep history while taking a break?**
+
+Choose **暂停记录** to pause. Retention still applies. Turning history off and confirming clears every device. To clear just one, open that device and choose **清除本设备历史**.
+
+## Privacy and updates
+
+- Device monitoring, alerts and history run locally. Launch at sign-in, taskbar display and history are off by default. Export diagnostics manually and review them before sharing.
+- PeriDock checks GitHub Releases once at startup by default. Turn it off under **设置 → 版本更新**. Requests omit device data. Downloads are checked against SHA-256 before you install or extract them. The Gitee mirror is disabled.
+- Preference exports omit aliases by default and exclude vendor links, history, associations, startup registration and update consent. Back up the data folder separately before upgrading. See [security and privacy](SECURITY.md).
+
+## Build and contribute
+
+Use PowerShell 7 on Windows x64 with the .NET 10 SDK. Run these commands from the repository root.
+
+```powershell
+dotnet restore PeriDock.slnx -r win-x64
+dotnet build PeriDock.slnx -c Release --no-restore
+dotnet test PeriDock.slnx -c Release --no-build
+dotnet run --project src/PeriDock.Desktop -c Release --no-build
+```
+
+[Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Adapters](docs/adapters.md) · [Test results](docs/v1-progress.md) · [Distribution](docs/distribution.md) · [Changelog](CHANGELOG.md) · [Known issues](docs/known-issues.md)
+
+## Acknowledgments and licensing
+
+Thanks to BatteryTray, HaloBattery, Wireless Device Battery Monitor and Battery Hub for their public device notes and examples. See [references and third-party licenses](docs/references.md) and [UI render sources](assets/README.md). The owner has not selected an open-source license for PeriDock's own code.

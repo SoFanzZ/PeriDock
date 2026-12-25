@@ -1,0 +1,47 @@
+name: 设备适配 / Device support
+description: 申请新设备或补充某种连接方式的实测结果
+title: "[设备] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先核对[设备与连接方式](https://github.com/SoFanzZ/PeriDock/blob/main/docs/compatibility.md)。相同型号的不同接收器和固件可能使用不同协议。
+        请勿提供序列号、设备实例路径、蓝牙地址、原始数据包或包含个人信息的文件。
+  - type: input
+    id: model
+    attributes:
+      label: 品牌及完整型号
+      description: 若使用接收器，请分别写外设和接收器型号。固件版本可选。
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: 本次测试的连接方式
+      multiple: true
+      options:
+        - 蓝牙
+        - 2.4G 接收器
+        - USB 有线
+        - 星闪
+        - 其他或不确定
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Windows 和 PeriDock 版本
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: 实际读数与对照
+      description: Windows、PeriDock 和厂商工具分别能读到什么？请注明连接状态、充电状态及观察时间。未测试的项目可以留空。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: 可选的脱敏诊断摘要
+      description: 请先在设备详情的“诊断”中预览。仅摘录有关信息，勿上传完整数据目录或个人设备标识。

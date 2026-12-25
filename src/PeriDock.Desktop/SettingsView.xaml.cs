@@ -14,6 +14,8 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         Shortcuts.Attach(SettingsScroll, ("常用", SettingsSections), ("设备与历史", DevicesSection),
             ("备份维护", BackupSection), ("版本更新", UpdateSection));
         SettingsScroll.ScrollChanged += OnScrollChanged;
+        SettingsScroll.RevealOnExpansion(BackupSection, RestorePanel, m => m.SettingsOpen && m.ShowRestorePreview);
+        SettingsScroll.RevealOnExpansion(DiagnosticSection, DiagnosticPanel, m => m.SettingsOpen && m.PreviewVisible);
     }
 
     private void OnScrollChanged(object sender, ScrollChangedEventArgs e)

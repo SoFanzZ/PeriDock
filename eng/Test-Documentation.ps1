@@ -1,0 +1,63 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
+$pages = Get-ChildItem -File -Path "$root/*.md","$root/docs/*.md","$root/assets/README.md","$root/.github/*.md"
+$references = @{}
+$count = 0
+foreach ($page in $pages) {
+    $html = (ConvertFrom-Markdown -LiteralPath $page.FullName).Html
+    $links = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($match in [regex]::Matches($html, '(?:href|src)="([^"]+)"')) {
+        $url = [Net.WebUtility]::HtmlDecode($match.Groups[1].Value)
+        $null = $links.Add($url)
+        if ($url.StartsWith('https://', [StringComparison]::OrdinalIgnoreCase) -or $url.StartsWith('#')) { continue }
+        $relative = [Uri]::UnescapeDataString($url.Split([char[]]'#?')[0])
+        $candidate = [IO.Path]::GetFullPath($relative, $page.DirectoryName)
+        if (!$candidate.StartsWith($root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+            !(Test-Path -LiteralPath $candidate)) {
+            throw "Broken local link in $($page.Name) -> $url"
+        }
+        # Windows file lookup can succeed even when the checkout link would fail on GitHub.
+        $current = $root
+        foreach ($segment in [IO.Path]::GetRelativePath($root, $candidate).Split([IO.Path]::DirectorySeparatorChar)) {
+            if ($segment -eq '.') { continue }
+            if ($segment -cnotin (Get-ChildItem -LiteralPath $current -Name -Force)) {
+                throw "Path case mismatch in $($page.Name) -> $url"
+            }
+            $current = Join-Path $current $segment
+        }
+        $count++
+    }
+    if ($page.DirectoryName -eq $root) { $references[$page.Name] = $links }
+}
+
+$zh = $references['README.md']
+$en = $references['README.en.md']
+foreach ($link in 'assets/logo/peridock.png','docs/portable.md','docs/compatibility.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md',
+    'https://github.com/SoFanzZ/PeriDock/issues/new/choose') {
+    if (!$zh.Contains($link) -or !$en.Contains($link)) { throw "Missing README entry $link" }
+}
+foreach ($image in Get-ChildItem -LiteralPath "$root/assets/screenshots" -Filter '*.png' -File) {
+    $link = "assets/screenshots/$($image.Name)"
+    if (!$zh.Contains($link) -or !$en.Contains($link)) { throw "Unreferenced UI example $link" }
+}
+$downloads = @($zh | Where-Object { $_ -match '/releases/download/' })
+$other = @($en | Where-Object { $_ -match '/releases/download/' })
+if ($downloads.Count -ne $other.Count -or @($downloads | Where-Object { $_ -cnotin $other }).Count) {
+    throw 'English and Chinese package links differ.'
+}
+if ($downloads.Count) {
+    $versions = foreach ($url in $downloads) {
+        if ($url -cnotmatch '^https://github\.com/SoFanzZ/PeriDock/releases/download/v(?<version>[\d.]+(?:-preview\.\d+)?)/PeriDock-\k<version>-win-x64-(?<asset>desktop-runtime\.zip|self-contained\.zip|setup\.exe|SHA256SUMS\.txt)$') {
+            throw "Unexpected package link $url"
+        }
+        $Matches.version
+    }
+    if ($downloads.Count -ne 4 -or @($versions | Sort-Object -Unique).Count -ne 1) {
+        throw 'Expected the three matching Windows packages and checksums.'
+    }
+}
+Write-Output "Verified $count local references across $($pages.Count) files and $($downloads.Count) matching release links."
