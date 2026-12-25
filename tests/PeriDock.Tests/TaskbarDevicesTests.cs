@@ -89,6 +89,22 @@ public sealed class TaskbarDevicesTests
     }
 
     [Fact]
+    public void AFullPercentageOrExternalPowerIsNotAChargingOrFullReport()
+    {
+        var view = View("keyboard", 100);
+        var options = new Preferences();
+        options.Devices[view.Device.Id] = new(ShowOnTaskbar: true);
+        foreach (var state in new[] { ChargeState.Unknown, ChargeState.NotCharging, ChargeState.Charging, ChargeState.Full })
+        {
+            var cell = clock.Cell(100) with { Power = PowerSource.External, Charge = state };
+            var route = view with { Current = [new(cell, clock.GetUtcNow())] };
+            var device = Assert.Single(TaskbarDevices.Select(DeviceLayout.Cards([route], options), false));
+            Assert.Equal(state == ChargeState.Charging, device.Charging);
+            Assert.Equal(state == ChargeState.Full, device.Full);
+        }
+    }
+
+    [Fact]
     public void ExpiredReadingsDisappearWithoutRemovingTheSelection()
     {
         var device = View("A", 25).Device;
@@ -123,7 +139,8 @@ public sealed class TaskbarDevicesTests
         var settings = new Preferences();
         settings.Devices[view.Device.Id] = new("耳机", Low: 30, Critical: 15, ShowOnTaskbar: true);
         var item = Assert.Single(TaskbarDevices.Select(DeviceLayout.Cards([view], settings), false));
-        Assert.Equal(new TaskbarDevice(view.Device.Id, "耳机", DeviceKind.Headset, percent, charging, low, critical), item);
+        Assert.Equal(new TaskbarDevice(view.Device.Id, "耳机", DeviceKind.Headset, percent, left, low, critical, LinkKind.BluetoothLE), item);
+        Assert.Equal(charging, item.Charging);
     }
 
     [Fact]
@@ -144,7 +161,7 @@ public sealed class TaskbarDevicesTests
         Assert.Equal(item, Assert.Single(TaskbarDevices.Select(DeviceLayout.Cards([cable], settings), false)));
         DeviceLayout.Split(settings, Assert.Single(merged));
         var split = TaskbarDevices.Select(DeviceLayout.Cards([radio, cable], settings), false);
-        Assert.Equal(item with { Percent = 12, Low = true }, Assert.Single(split));
+        Assert.Equal(item with { Percent = 12, Low = true, Link = radio.Device.Link }, Assert.Single(split));
     }
 
     [Fact]

@@ -19,10 +19,11 @@ public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool 
 
 public sealed record Preferences
 {
-    public const int CurrentSchema = 2;
+    public const int CurrentSchema = 3;
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
     public ColorTheme Theme { get; init; }
+    public bool TransparentTaskbar { get; init; } = true;
     public bool CheckUpdatesOnStartup { get; init; } = true;
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
@@ -33,7 +34,7 @@ public sealed record Preferences
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
-    public int HistoryDays { get; init; } = 7;
+    public int HistoryDays { get; init; } = BatteryHistory.DefaultDays;
     public DeviceSettings For(string deviceId) => Devices.GetValueOrDefault(deviceId) ?? new();
 
     public Preferences Copy() => this with
@@ -53,6 +54,10 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
     public bool Online => !Paused && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
     public int? Percent => Online ? Active.Percent : null;
     public bool Paused => Options.Paused || Active.Paused;
+    // The notification icon and the taskbar must use the same fresh cell for both charge and level.
+    public Cell? ConfirmedBattery => !Online || Active.BusReleased || Active.Error != Failure.None ? null :
+        Active.Current.Where(c => c.EvidenceAt.HasValue && c.Value is { Percent: not null, IsValid: true })
+            .MinBy(c => c.Value.Percent)?.Value;
     public bool IsLow => Percent <= Options.Low;
     public bool IsCritical => Percent <= Options.Critical;
     public Endpoint Device => Active.Device;

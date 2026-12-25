@@ -2,7 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace PeriDock.Windows.Shell;
 
-public readonly record struct TaskbarFrame(nint Handle, PixelRect Bounds, PixelRect? Tray, uint Dpi, nint Foreground);
+public readonly record struct TaskbarFrame(nint Handle, PixelRect Bounds, PixelRect? Tray, uint Dpi, nint Foreground,
+    bool AtTop = false);
 
 public static partial class TaskbarNative
 {
@@ -42,6 +43,12 @@ public static partial class TaskbarNative
     private static partial int SetWindowLong(nint window, int index, int value);
     [LibraryImport("user32.dll")]
     private static partial int SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+    [LibraryImport("user32.dll")]
+    private static partial nint GetDC(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(nint window, nint dc);
+    [LibraryImport("gdi32.dll")]
+    private static partial int GetPixel(nint dc, int x, int y);
 
     // Reacquire handles on every read. Explorer can restart or rebuild its notification area.
     public static TaskbarFrame? Read()
@@ -71,7 +78,7 @@ public static partial class TaskbarNative
             area.Left >= bounds.Left && area.Right <= bounds.Right && area.Right > area.Left &&
             area.Top >= bounds.Top && area.Bottom <= bounds.Bottom && area.Bottom > area.Top)
             tray = area.Pixels;
-        return new TaskbarFrame(bar, bounds.Pixels, tray, dpi, foreground);
+        return new TaskbarFrame(bar, bounds.Pixels, tray, dpi, foreground, top);
     }
 
     private static unsafe bool CoversScreen(nint window, Rect screen)
@@ -83,6 +90,37 @@ public static partial class TaskbarNative
         int length = GetClassName(window, name, 80);
         var className = new ReadOnlySpan<char>(name, length);
         return !className.SequenceEqual("WorkerW") && !className.SequenceEqual("Progman");
+    }
+
+    // Sample halfway through the reserved 6 DIP margin, outside the overlay itself.
+    public static int? SampleBackground(TaskbarFrame frame, PixelRect gap)
+    {
+        var bar = frame.Bounds;
+        if (frame.Dpi is < 48 or > 960 || bar.Height < 4 || gap.Width <= 0 ||
+            gap.X < bar.X || gap.Y != bar.Y || gap.Height != bar.Height) return null;
+        long x = (long)gap.X + gap.Width + (int)Math.Round(3 * frame.Dpi / 96d, MidpointRounding.AwayFromZero);
+        if (x > int.MaxValue || x >= (long)bar.X + bar.Width || (long)bar.Y + bar.Height > int.MaxValue ||
+            (frame.Tray is { } tray && x >= tray.X) || Read() != frame) return null;
+
+        var dc = GetDC(0);
+        if (dc == 0) return null;
+        try
+        {
+            const int invalid = -1;
+            int top = GetPixel(dc, (int)x, bar.Y + bar.Height / 4);
+            int middle = GetPixel(dc, (int)x, bar.Y + bar.Height / 2);
+            int bottom = GetPixel(dc, (int)x, bar.Y + (int)(3L * bar.Height / 4));
+            if (top == invalid || middle == invalid || bottom == invalid) return null;
+
+            // COLORREF is 0x00BBGGRR. Take the median of each channel independently.
+            int Channel(int shift)
+            {
+                int a = (top >> shift) & 255, b = (middle >> shift) & 255, c = (bottom >> shift) & 255;
+                return a + b + c - Math.Min(a, Math.Min(b, c)) - Math.Max(a, Math.Max(b, c));
+            }
+            return (Channel(0) << 16) | (Channel(8) << 8) | Channel(16);
+        }
+        finally { _ = ReleaseDC(0, dc); }
     }
 
     // Only change our own layered overlay. GWL_EXSTYLE is a 32-bit style mask on both architectures.

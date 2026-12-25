@@ -14,9 +14,10 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         Counter.Width = TaskbarLayout.CounterWidth;
     }
 
-    internal void Display(IReadOnlyList<TaskbarDevice> devices, TaskbarPlacement placement, ThemePalette palette)
+    internal void Display(IReadOnlyList<TaskbarDevice> devices, TaskbarPlacement placement, ThemePalette palette,
+        TaskbarInk? ink = null)
     {
-        Resources = palette.CreateResources();
+        ApplyStyle(palette, ink);
         var names = devices.Select(d => Abbreviate(d.Title)).ToArray();
         var kinds = devices.CountBy(d => d.Kind).ToDictionary();
         var duplicates = names.CountBy(n => n).ToDictionary();
@@ -29,10 +30,20 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
             if (name.Length > 0 && duplicates[name] > 1) name = $"#{i + 1}";
             tiles[i] = new(device, name, placement.Compact, i > 0);
         }
+        // The host HWND may still have its previous width as devices reconnect. Give the
+        // items panel the full target width now, before Explorer placement resizes the host.
+        Tiles.Width = tiles.Sum(t => t.Width);
         Tiles.ItemsSource = tiles;
         int remaining = devices.Count - tiles.Length;
         Counter.Text = $"+{remaining}";
         Counter.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void ApplyStyle(ThemePalette palette, TaskbarInk? ink)
+    {
+        var colors = ink?.CreateResources() ?? palette.CreateResources();
+        if (ink == null) colors["Warning"] = colors["LowPower"];
+        Resources = colors;
     }
 
     private static string Abbreviate(string title)
@@ -46,7 +57,9 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
     {
         public string Glyph => DeviceRow.GlyphFor(Device.Kind);
         public string Value => $"{Device.Percent}%";
-        public string AccessibleName => $"{Device.Title} {Value}" + (Device.Charging ? " 充电中" : "");
+        public string AccessibleName => $"{Device.Title} {Value}，{TaskbarDetail.Status(Device)}";
+        public bool Warning => Device.Low && !Device.Charging && !Device.Full;
+        public int ContentWidth => Width - 5;
         public bool Labelled => ShortName.Length != 0;
         public int Width => Compact ? TaskbarLayout.CompactWidth : TaskbarLayout.TileWidth;
         public int Height => Compact ? 24 : 32;

@@ -371,13 +371,29 @@ public sealed class DesktopTests
     {
         TaskbarDevice[] devices =
         [
-            new("a", "鼠标", DeviceKind.Mouse, 65, false, false, false),
-            new("b", "键盘", DeviceKind.Keyboard, 100, true, false, false),
-            new("c", "Air", DeviceKind.Headset, 15, false, true, false),
-            new("d", "音乐耳机", DeviceKind.Headset, 0, false, true, true)
+            new("a", "鼠标", DeviceKind.Mouse, 65, ChargeState.Unknown, false, false, LinkKind.Receiver),
+            new("b", "键盘", DeviceKind.Keyboard, 100, ChargeState.Charging, false, false, LinkKind.BluetoothLE),
+            new("c", "Air", DeviceKind.Headset, 15, ChargeState.Discharging, true, false, LinkKind.Bluetooth),
+            new("d", "音乐耳机", DeviceKind.Headset, 0, ChargeState.Unknown, true, true, LinkKind.Bluetooth)
         ];
         var strip = new TaskbarStrip();
         Assert.False(strip.IsHitTestVisible);
+        var detail = new TaskbarDetail();
+        Assert.False(detail.IsHitTestVisible);
+        foreach (var device in devices.Append(devices[1] with { Id = "e", Charge = ChargeState.Full }))
+        {
+            bool top = device.Critical;
+            detail.Display(device, ThemePalette.For(top ? ColorTheme.Graphite : ColorTheme.Ocean), top);
+            detail.Measure(new Size(284, 120));
+            detail.Arrange(new Rect(0, 0, 284, 120));
+            detail.UpdateLayout();
+            Assert.Equal(device.Title, detail.DeviceTitle.Text);
+            Assert.Equal($"{device.Percent}%", detail.Percentage.Text);
+            Assert.Equal(top ? VerticalAlignment.Top : VerticalAlignment.Bottom, detail.Arrow.VerticalAlignment);
+            Assert.Contains(DeviceRow.LinkName(device.Link), detail.Connection.Text, StringComparison.Ordinal);
+            Assert.Equal(device.Percent / 100d, ((ScaleTransform)detail.Fill.RenderTransform).ScaleX);
+            Render(detail, "hover-" + device.Id, 284, 120, 2);
+        }
         foreach (var (theme, width) in new[] { (ColorTheme.Chestnut, 264), (ColorTheme.Graphite, 264), (ColorTheme.Jade, 154) })
         {
             var placement = TaskbarLayout.Fit(new(0, 0, width, 40), 96, devices.Length)!.Value;
@@ -391,7 +407,7 @@ public sealed class DesktopTests
             Assert.Equal(placement.VisibleCount, strip.Tiles.Items.Count);
             Assert.Contains(text, t => t.Text == "65%");
             Assert.Contains(text, t => t.Text == "100%");
-            Assert.Contains(Descendants<Border>(strip), b => b.Background == strip.FindResource("Charging") &&
+            Assert.Contains(Descendants<System.Windows.Shapes.Path>(strip), b => b.Fill == strip.FindResource("Bolt") &&
                 b.Visibility == Visibility.Visible);
             if (placement.Compact)
             {
@@ -421,6 +437,91 @@ public sealed class DesktopTests
         Assert.Contains(Descendants<TextBlock>(strip), t => t.Text == "#2" && t.Visibility == Visibility.Visible);
     }
 
+    private static void CheckTransparentTaskbar()
+    {
+        TaskbarDevice[] devices =
+        [
+            new("m", "鼠标", DeviceKind.Mouse, 65, ChargeState.Discharging, false, false, LinkKind.Receiver),
+            new("k", "键盘", DeviceKind.Keyboard, 100, ChargeState.Full, false, false, LinkKind.BluetoothLE),
+            new("h", "耳机", DeviceKind.Headset, 9, ChargeState.NotCharging, true, true, LinkKind.Bluetooth)
+        ];
+        var palette = ThemePalette.For(ColorTheme.Chestnut);
+        var placement = TaskbarLayout.Fit(new(0, 0, 198, 40), 96, devices.Length)!.Value;
+        const int light = 0xDBDDE1, dark = 0x222529;
+        var strip = new TaskbarStrip { Width = 198, Height = 32 };
+        strip.Display(devices, placement, palette);
+        var collection = strip.Tiles.ItemsSource;
+        foreach (TaskbarInk? ink in new TaskbarInk?[] { null, TaskbarInk.ForBackground(dark), TaskbarInk.ForBackground(light), null })
+        {
+            strip.ApplyStyle(palette, ink);
+            strip.Measure(new Size(198, 32));
+            strip.Arrange(new Rect(0, 0, 198, 32));
+            strip.UpdateLayout();
+            Assert.Same(collection, strip.Tiles.ItemsSource);
+            var bitmap = new RenderTargetBitmap(198, 32, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(strip);
+            byte[] pixels = new byte[198 * 32 * 4];
+            bitmap.CopyPixels(pixels, 198 * 4, 0);
+            Assert.Equal(ink.HasValue ? 0 : 255, pixels[(198 * 16 + 2) * 4 + 3]);
+            Assert.Contains(Descendants<TextBlock>(strip), t => t.Text == "65%" && t.Foreground == strip.FindResource("Ink"));
+            Assert.Contains(Descendants<TextBlock>(strip), t => t.Text == "9%" && t.Foreground == strip.FindResource("Critical"));
+            if (ink is not { } adaptive) continue;
+            Assert.Equal(adaptive.Text, ((SolidColorBrush)strip.FindResource("Accent")).Color);
+            Assert.Same(Brushes.Transparent, strip.FindResource("Rule"));
+        }
+
+        // With a live overlay the content can be measured once at the old HWND width.
+        // Simulate a device reconnecting, then the taskbar shrinking and growing again.
+        var live = new TaskbarStrip();
+        int oldWidth = 66;
+        foreach (int width in new[] { 66, 132, 198, 154, 66, 132 })
+        {
+            int count = width == 154 ? 3 : width / 66;
+            var target = TaskbarLayout.Fit(new(0, 0, width, 40), 96, count)!.Value;
+            live.Display(devices[..count], target, palette, TaskbarInk.ForBackground(dark));
+            foreach (int hostWidth in new[] { oldWidth, width })
+            {
+                live.Measure(new Size(hostWidth, 32));
+                live.Arrange(new Rect(0, 0, hostWidth, 32));
+                live.UpdateLayout();
+            }
+            Assert.Equal(width == 154 ? 116 : width, live.Tiles.ActualWidth);
+            var percentages = Descendants<TextBlock>(live).Where(t => t.Text.EndsWith('%')).ToArray();
+            Assert.Equal(target.VisibleCount, percentages.Length);
+            foreach (var label in percentages)
+            {
+                double x = label.TranslatePoint(new Point(0, 0), live).X;
+                Assert.InRange(x, 0, live.Tiles.ActualWidth - label.ActualWidth);
+            }
+            oldWidth = width;
+        }
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PERIDOCK_TEST_RENDER"))) return;
+        var board = new StackPanel { Width = 496, Background = Brushes.White };
+        var labels = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Height = 36 };
+        foreach (var title in new[] { "A    原版底色", "B    透明自适应" })
+            labels.Children.Add(new TextBlock { Text = title, FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontWeight = FontWeights.SemiBold, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(39, 47, 57)),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        board.Children.Add(labels);
+        foreach (int rgb in new[] { light, dark })
+        {
+            var row = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Height = 48,
+                Background = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)) };
+            foreach (bool transparent in new[] { false, true })
+            {
+                var variant = new TaskbarStrip { Width = 198, Height = 32, VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center };
+                variant.Display(devices, placement, palette, transparent ? TaskbarInk.ForBackground(rgb) : null);
+                row.Children.Add(variant);
+            }
+            board.Children.Add(row);
+        }
+        board.Measure(new Size(496, 132));
+        board.Arrange(new Rect(0, 0, 496, 132));
+        board.UpdateLayout();
+        Render(board, "taskbar-comparison", 496, 132, 2);
+    }
+
     [Fact]
     public void WpfRendersEachPageAndRespondsToCommandsOnSta()
     {
@@ -435,6 +536,7 @@ public sealed class DesktopTests
                     Source = new Uri("pack://application:,,,/PeriDock;component/Theme.xaml")
                 });
                 CheckTaskbarStrip();
+                CheckTransparentTaskbar();
                 var vm = new PanelViewModel();
                 vm.Working(false);
                 var window = new MainWindow(vm);
@@ -629,14 +731,28 @@ public sealed class DesktopTests
                     var time = Now.AddMinutes((i - 23) * 30);
                     if (i is 11 or 12) { history.Observe([], time); continue; }
                     var t = new Telemetry();
-                    t.Apply(Observation.Report(new Cell(Cell.Main, 93 - i * 3, null, Origin.VendorHid,
-                        time, time, ChargeState.Discharging)), time);
-                    history.Observe([cards[0] with { Active = t.View(cards[0].Device, false, time),
-                        Channels = [t.View(cards[0].Device, false, time)] }], time);
+                    bool charging = i is >= 6 and <= 9;
+                    int level = i switch { < 6 => 72 - i * 4, <= 9 => 52 + (i - 5) * 10, _ => 92 - (i - 9) * 3 };
+                    t.Apply(Observation.Report(new Cell(Cell.Main, level, null, Origin.VendorHid,
+                        time, time, charging ? ChargeState.Charging : ChargeState.Discharging)), time);
+                    var view = t.View(cards[0].Device, false, time);
+                    var observed = cards[0] with { Active = view, Channels = [view] };
+                    history.Observe([observed], time);
+                    if (i == 23) vm.Display([observed, .. cards.Skip(1)], time, false);
                 }
                 vm.SetHistory(history, true, 7);
                 Layout("history");
                 Assert.True(vm.Chart!.HasSamples);
+                Assert.Equal("50%", vm.Chart.CurrentLabel);
+                Assert.False(vm.AllowMonth);
+                vm.SetHistory(history, true, 30);
+                details.HistoryRange.SelectedIndex = 2;
+                Layout("history-month", width: 345);
+                Assert.Equal(30, vm.Chart!.Days);
+                Assert.Equal(22, vm.Chart.Points.Count);
+                details.HistoryRange.SelectedIndex = 1;
+                Assert.Equal(7, vm.Chart!.Days);
+                vm.SetHistory(history, true, 7);
                 Request(details, "back", cards[0].Id);
                 vm.Navigate();
                 vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
@@ -684,12 +800,33 @@ public sealed class DesktopTests
                 vm.Navigate(settings: true);
                 Layout("settings");
                 var preferences = Assert.Single(Descendants<SettingsView>(root));
+                // Exercise the real automation peer, with a test state reader instead of modifying Windows startup.
+                Assert.False(preferences.StartupSwitch.IsChecked);
+                ToggleViaAutomation(preferences.StartupSwitch);
+                Assert.Equal("startup-on", last.Action);
+                vm.ReadStartup(() => true);
+                Layout("startup-on");
+                Assert.True(preferences.StartupSwitch.IsChecked);
+                ToggleViaAutomation(preferences.StartupSwitch);
+                Assert.Equal("startup-off", last.Action);
+                vm.ReadStartup(() => throw new UnauthorizedAccessException());
+                Assert.False(preferences.StartupSwitch.IsEnabled);
+                vm.ReadStartup(() => false);
+                vm.Message("");
                 Assert.Equal(Visibility.Collapsed, preferences.TaskbarOptions.Visibility);
                 preferences.TaskbarPicker.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var picked = cards.Select((c, i) => c with { Options = c.Options with { ShowOnTaskbar = i < 2 } }).ToArray();
                 vm.Display(picked, Now, false);
                 Layout("settings-taskbar", width: 345);
-                var choices = Descendants<CheckBox>(preferences.TaskbarOptions).ToArray();
+                var choices = Descendants<CheckBox>(preferences.TaskbarOptions).Where(b => b.DataContext is DeviceRow).ToArray();
+                var modes = new List<bool>();
+                vm.TaskbarStyleChanged += modes.Add;
+                Assert.True(preferences.TransparentTaskbar.IsChecked);
+                ToggleViaAutomation(preferences.TransparentTaskbar);
+                Assert.False(vm.TransparentTaskbar);
+                ToggleViaAutomation(preferences.TransparentTaskbar);
+                Assert.True(vm.TransparentTaskbar);
+                Assert.Equal([false, true], modes);
                 Assert.Equal(2, choices.Count(box => box.IsChecked == true));
                 Assert.Equal("已选 2 台", vm.TaskbarLabel);
                 foreach (var choice in choices)
@@ -743,13 +880,24 @@ public sealed class DesktopTests
                 var settings = Assert.Single(Descendants<SettingsView>(root));
                 var historyToggle = Descendants<CheckBox>(settings).Single(b => b.CommandParameter as string == "history");
                 Assert.True(historyToggle.IsChecked);
-                historyToggle.SetCurrentValue(CheckBox.IsCheckedProperty, false);
-                Assert.False(historyToggle.IsChecked);
+                last = default;
+                ToggleViaAutomation(historyToggle);
+                Assert.Equal("history", last.Action);
                 Assert.False(vm.ConfirmHistoryChange(false, 7, _ => false));
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 Assert.True(historyToggle.IsChecked);
                 Assert.True(vm.HistoryEnabled && vm.AllowWeek);
-                Request(settings, "retention");
+                Request(settings, "retain-month");
+                vm.SetHistory(history, true, 30);
+                Layout("history-retention");
+                var monthChoice = Descendants<Button>(settings).Single(b => b.CommandParameter as string == "retain-month");
+                Assert.Equal(FontWeights.SemiBold, monthChoice.FontWeight);
+                Request(settings, "retain-week");
+                Assert.False(vm.ConfirmHistoryChange(true, 7, _ => false));
+                Assert.Equal(30, vm.RetentionDays);
+                vm.SetHistory(history, true, 7);
+                Assert.NotEqual(FontWeights.SemiBold, monthChoice.FontWeight);
+                Request(settings, "retain-day");
                 Request(settings, "guide");
                 Request(settings, "data-folder");
                 Request(settings, "releases");

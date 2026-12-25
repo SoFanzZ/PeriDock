@@ -37,8 +37,8 @@ public partial class App
                     return;
                 case "settings":
                 case "update-settings":
-                    model.Startup = WindowsIntegration.AutoStartEnabled();
                     model.Navigate(settings: true, focusUpdates: action == "update-settings");
+                    model.ReadStartup(WindowsIntegration.AutoStartEnabled);
                     Reveal();
                     return;
                 case "startup-update":
@@ -64,8 +64,9 @@ public partial class App
                 case "history":
                     ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
                     return;
-                case "retention":
-                    ConfigureHistory(model.HistoryEnabled, model.AllowWeek ? 1 : 7);
+                case "retain-day" or "retain-week" or "retain-month":
+                    int days = action switch { "retain-day" => 1, "retain-week" => 7, _ => 30 };
+                    if (model.HistoryEnabled && model.RetentionDays != days) ConfigureHistory(true, days);
                     return;
                 case "range": model.ChangeTrend(false); return;
                 case "part": model.ChangeTrend(true); return;
@@ -76,9 +77,14 @@ public partial class App
                     return;
                 case "clear-preview": model.SetDiagnostic(""); return;
                 case "export": await ExportAsync(); return;
-                case "startup":
-                    WindowsIntegration.SetAutoStart(model.Startup);
-                    model.Message(model.Startup ? "下次登录后将在托盘启动。" : "已关闭登录启动。");
+                case "startup-on":
+                case "startup-off":
+                    bool enabled = action == "startup-on";
+                    try { WindowsIntegration.SetAutoStart(enabled); }
+                    finally { model.ReadStartup(WindowsIntegration.AutoStartEnabled); }
+                    if (model.StartupAvailable)
+                        model.Message(model.Startup != enabled ? "未能更新 Windows 启动项，请检查系统设置。" :
+                            enabled ? "下次登录 Windows 时将在托盘启动。" : "已关闭开机自启。");
                     return;
                 case "back": model.Navigate(); return;
                 case "all": model.Navigate(manage: true); return;

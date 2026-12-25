@@ -2,7 +2,12 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
-public sealed record TaskbarDevice(string Id, string Title, DeviceKind Kind, int Percent, bool Charging, bool Low, bool Critical);
+public sealed record TaskbarDevice(string Id, string Title, DeviceKind Kind, int Percent, ChargeState Charge,
+    bool Low, bool Critical, LinkKind Link)
+{
+    public bool Charging => Charge == ChargeState.Charging;
+    public bool Full => Charge == ChargeState.Full;
+}
 
 public static class TaskbarDevices
 {
@@ -13,18 +18,12 @@ public static class TaskbarDevices
         foreach (var card in cards)
         {
             var options = card.Options;
-            if (!options.ShowOnTaskbar || options.Hidden || !card.Online ||
-                card.Active.BusReleased || card.Active.Error != Failure.None) continue;
-
-            // DeviceLayout already chose the active transport. Only Current has passed freshness checks.
-            var minimum = card.Active.Current
-                .Where(c => c.EvidenceAt.HasValue && c.Value is { Percent: not null, IsValid: true })
-                .MinBy(c => c.Value.Percent);
-            if (minimum?.Value.Percent is not int percent) continue;
+            if (!options.ShowOnTaskbar || options.Hidden ||
+                card.ConfirmedBattery is not { Percent: int percent } minimum) continue;
 
             selected ??= [];
             selected.Add((options.Order, new(card.Id, card.Title, card.Device.Kind, percent,
-                minimum.Value.Charge == ChargeState.Charging, percent <= options.Low, percent <= options.Critical)));
+                minimum.Charge, percent <= options.Low, percent <= options.Critical, card.Device.Link)));
         }
 
         // Keep devices in place even when the panel reorders them by battery level.

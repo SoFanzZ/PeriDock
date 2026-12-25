@@ -57,6 +57,18 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     private const string InvalidAlias = "别名最多 60 个字符，不能包含控制字符。";
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
     public IReadOnlyList<DeviceRow> TaskbarChoices { get; private set; } = [];
+    public event Action<bool>? TaskbarStyleChanged;
+    public bool TransparentTaskbar
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            Raise();
+            TaskbarStyleChanged?.Invoke(value);
+        }
+    } = true;
     public string TaskbarLabel => TaskbarChoices.Count(r => r.ShowOnTaskbar) is > 0 and var n ? $"已选 {n} 台" : "选择设备";
     public string TaskbarHint => TaskbarChoices.Count == 0 ? "连接外设后，可在这里选择要显示的设备。" :
         TaskbarChoices.Any(r => r.ShowOnTaskbar) ? taskbarStatus : "可多选，勾选即生效。仅显示在线设备的有效电量。";
@@ -86,7 +98,26 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         HasHiddenRows ? "有设备已隐藏，可在管理页取消隐藏。" : "连接蓝牙外设或插入接收器，按 F5 刷新。";
     public string EmptyAction => MonitoringPaused ? "恢复监控" : HasHiddenRows ? "查看隐藏设备" : "打开蓝牙设置";
     public string EmptyCommand => MonitoringPaused ? "pause-all" : HasHiddenRows ? "all" : "bluetooth";
-    public bool Startup { get; set; }
+    private bool startup;
+    public bool Startup
+    {
+        get => startup;
+        set
+        {
+            if (value != startup && StartupAvailable) Requested?.Invoke(value ? "startup-on" : "startup-off", null);
+        }
+    }
+    public bool StartupAvailable { get; private set; } = true;
+    internal void ReadStartup(Func<bool> read)
+    {
+        try { startup = read(); StartupAvailable = true; }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        {
+            StartupAvailable = false;
+            Message("暂时无法读取 Windows 启动项，请检查系统权限。");
+        }
+        Raise(nameof(Startup)); Raise(nameof(StartupAvailable));
+    }
     private ThemePalette theme = ThemePalette.For(ColorTheme.Jade);
     public event Action<ThemePalette>? ThemeChanged;
     public static IReadOnlyList<ThemePalette> Themes => ThemePalette.All;
@@ -142,10 +173,34 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     private BatteryHistory? history;
     private DateTimeOffset renderedAt;
     private int partIndex;
-    private bool week;
+    private int retentionDays = BatteryHistory.DefaultDays;
+    private int rangeDays = 1;
     public bool HistoryEnabled { get; private set; }
-    public bool AllowWeek { get; private set; } = true;
-    public string RetentionLabel => AllowWeek ? "保留 7 天" : "保留 24 小时";
+    public bool HistoryToggle
+    {
+        get => HistoryEnabled;
+        set { if (value != HistoryEnabled) Requested?.Invoke("history", null); }
+    }
+    public bool AllowWeek => retentionDays >= 7;
+    public bool AllowMonth => retentionDays >= 30;
+    public int RetentionDays => retentionDays;
+    public string RetentionLabel => $"保留 {Duration(retentionDays)}";
+    public string HistoryOffer => $"开启后仅在本机记录所有设备的实测电量，{RetentionLabel}。";
+    public bool ShowHistoryOffer => !HistoryEnabled && !MonitoringPaused && Selected is { Online: true };
+    public bool HistoryUnavailable => HistoryEnabled && history == null && !MonitoringPaused && Selected is { Online: true };
+    public string HistoryRangeHint => AllowMonth ? "" : "查看更长历史，请在“设置 → 设备与历史”延长保留时间。";
+    public int HistoryRangeIndex
+    {
+        get => rangeDays switch { 7 => 1, 30 => 2, _ => 0 };
+        set
+        {
+            int days = value switch { 0 => 1, 1 => 7, 2 => 30, _ => 0 };
+            if (days == 0 || days > retentionDays || rangeDays == days) return;
+            rangeDays = days;
+            Raise();
+            DrawHistory();
+        }
+    }
     public Trend? Chart { get; private set; }
     public bool ShowHistory => Chart != null;
     public string DiagnosticPreview { get; private set; } = "";
@@ -156,6 +211,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
         if (paused) lowest = null;
+        DrawHistory();
         Raise(nameof(MonitoringPaused)); Raise(nameof(Summary)); Raise(nameof(PauseLabel)); Raise(nameof(PauseGlyph));
         Raise(nameof(CanRefresh)); Raise(nameof(Empty));
         RefreshListActions();
@@ -167,15 +223,17 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         Raise(nameof(DiagnosticPreview)); Raise(nameof(PreviewVisible));
     }
 
+    private static string Duration(int days) => days == 1 ? "24 小时" : $"{days} 天";
+
     internal bool ConfirmHistoryChange(bool enabled, int days, Func<string, bool> ask)
     {
-        if (!HistoryEnabled || (enabled && (!AllowWeek || days == 7))) return true;
-        string question = enabled ? "只保留最近 24 小时会清理更早的电量记录。确定缩短保留时间吗？"
+        if (!HistoryEnabled || (enabled && days >= retentionDays)) return true;
+        string question = enabled ? $"只保留最近 {Duration(days)}，将删除所有设备更早的本机电量记录。确定缩短保留时间吗？"
             : "关闭后会清空所有设备的本机电量历史。确定关闭吗？";
         if (ask(question)) return true;
 
-        // WPF has already toggled the one-way CheckBox before executing its command.
-        Raise(nameof(HistoryEnabled));
+        // Restore the toggle after a declined destructive change.
+        Raise(nameof(HistoryEnabled)); Raise(nameof(HistoryToggle));
         return false;
     }
 
@@ -183,24 +241,31 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         history = book;
         HistoryEnabled = enabled;
-        AllowWeek = days == 7;
-        if (!AllowWeek) week = false;
-        Raise(nameof(HistoryEnabled)); Raise(nameof(AllowWeek)); Raise(nameof(RetentionLabel));
+        retentionDays = days;
+        if (rangeDays > days) rangeDays = days;
+        Raise(nameof(HistoryEnabled)); Raise(nameof(HistoryToggle));
+        Raise(nameof(AllowWeek)); Raise(nameof(AllowMonth));
+        Raise(nameof(RetentionDays)); Raise(nameof(RetentionLabel)); Raise(nameof(HistoryOffer)); Raise(nameof(HistoryRangeHint));
+        Raise(nameof(HistoryRangeIndex));
         DrawHistory();
     }
 
     public void ChangeTrend(bool changePart)
     {
-        if (changePart) partIndex++;
-        else week = AllowWeek && !week;
-        DrawHistory();
+        if (changePart)
+        {
+            partIndex++;
+            DrawHistory();
+        }
+        else HistoryRangeIndex = rangeDays >= retentionDays ? 0 : HistoryRangeIndex + 1;
     }
 
     private void DrawHistory()
     {
-        Chart = HistoryEnabled && Selected is { Online: true } && history != null
-            ? Trend.Create(history, Selected, renderedAt, partIndex, week) : null;
+        Chart = HistoryEnabled && !MonitoringPaused && Selected is { Online: true } && history != null
+            ? Trend.Create(history, Selected, renderedAt, partIndex, rangeDays) : null;
         Raise(nameof(Chart)); Raise(nameof(ShowHistory));
+        Raise(nameof(ShowHistoryOffer)); Raise(nameof(HistoryUnavailable));
     }
 
     public static string Version => AppVersion.Current;

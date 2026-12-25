@@ -49,6 +49,31 @@ public sealed class TaskbarLayoutTests
     }
 
     [Fact]
+    public void HoverHonorsDpiAndIgnoresTheOverflowCounterAndOutsideEdges()
+    {
+        var strip = TaskbarLayout.Fit(new(0, 1040, 231, 60), 144, 4)!.Value;
+        Assert.Null(TaskbarLayout.HitTest(strip, 144, null));
+        Assert.Null(TaskbarLayout.HitTest(strip, 144, -1));
+        Assert.Equal(0, TaskbarLayout.HitTest(strip, 144, 86));
+        Assert.Equal(1, TaskbarLayout.HitTest(strip, 144, 87));
+        Assert.Equal(1, TaskbarLayout.HitTest(strip, 144, 173));
+        Assert.Null(TaskbarLayout.HitTest(strip, 144, 174));
+        Assert.Null(TaskbarLayout.HitTest(strip, 144, 231));
+    }
+
+    [Theory]
+    [InlineData(false, 920)]
+    [InlineData(true, 1080)]
+    public void HoverCardStaysWithinMonitorAndOutsideTheBar(bool top, int y)
+    {
+        var left = TaskbarLayout.Fit(new(0, 1040, 66, 40), 96, 1)!.Value;
+        var right = TaskbarLayout.Fit(new(1854, 1040, 66, 40), 96, 1)!.Value;
+        var frame = Frame with { AtTop = top };
+        Assert.Equal(new PixelRect(0, y, 284, 120), TaskbarLayout.Detail(frame, left, 0));
+        Assert.Equal(new PixelRect(1636, y, 284, 120), TaskbarLayout.Detail(frame, right, 0));
+    }
+
+    [Fact]
     public void DoesNotUseSpaceReservedForAWindows10DeskBand()
     {
         var gap = TaskbarLayout.FindGap(Frame,

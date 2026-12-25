@@ -63,6 +63,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                 var (version, aliases) = ReadHeader(doc.RootElement);
                 if (version > Preferences.CurrentSchema) return ReadOnly();
                 var value = JsonSerializer.Deserialize<Preferences>(data, Format) ?? throw new JsonException();
+                if (version == 2) value = value with { Schema = Preferences.CurrentSchema };
                 // Respect the automatic-check opt-out from preview.6 when upgrading.
                 if (doc.RootElement.TryGetProperty("checkUpdatesOnSettings", out var legacy) &&
                     legacy.ValueKind == JsonValueKind.False && !doc.RootElement.TryGetProperty("checkUpdatesOnStartup", out _))
@@ -136,7 +137,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
 
     private static bool Validate(Preferences settings) =>
         settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort) && Enum.IsDefined(settings.Theme)
-        && settings.HistoryDays is 1 or 7
+        && BatteryHistory.SupportsRetention(settings.HistoryDays)
         && settings.Devices is { Count: <= 500 } && settings.Devices.Values.All(x => x is { IsValid: true })
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
         && settings.PreviouslySeparate is { Count: <= 500 }
@@ -152,6 +153,9 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     {
         if (readOnly) throw new UnauthorizedAccessException();
         if (!Validate(value)) throw new InvalidDataException();
-        AtomicJson.Write(FilePath, BackupPath, value, Format, MaxBytes);
+        // Older builds quarantine v2 documents containing a 30-day period as corrupt. Mark
+        // only that incompatible option as v3, which those builds open in read-only mode.
+        var persisted = value.HistoryDays == 30 ? value : value with { Schema = 2 };
+        AtomicJson.Write(FilePath, BackupPath, persisted, Format, MaxBytes);
     }
 }

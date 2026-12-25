@@ -60,6 +60,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System);
             drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
+            model.TransparentTaskbar = loaded.Value.TransparentTaskbar;
             model.Updates.CheckOnStartup = loaded.Value.CheckUpdatesOnStartup;
             model.Updates.Kind = IdentifyPackage(AppContext.BaseDirectory);
             if (!smoke && loaded.Status != LoadStatus.ReadOnly)
@@ -74,7 +75,12 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor.Changed += ScheduleRender;
             model.Requested += Handle;
             tray = new TrayService(model.Theme.TrayColor);
-            if (!smoke) taskbar = new TaskbarService(model.SetTaskbarStatus);
+            if (!smoke)
+            {
+                taskbar = new TaskbarService(model.SetTaskbarStatus);
+                taskbar.SetTransparent(model.TransparentTaskbar);
+                model.TaskbarStyleChanged += ApplyTaskbarStyle;
+            }
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
             if (loaded.Status is LoadStatus.Restored or LoadStatus.Reset or LoadStatus.ReadOnly)
@@ -117,6 +123,13 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             if (!smoke) MessageBox.Show("启动失败。请检查系统组件和本地配置权限。", "PeriDock");
             Shutdown(1);
         }
+    }
+
+    private void ApplyTaskbarStyle(bool transparent)
+    {
+        taskbar?.SetTransparent(transparent);
+        monitor.SetTaskbarTransparency(transparent);
+        if (writer == null) model.Message("设置文件只读，任务栏样式仅在本次运行有效。");
     }
 
     private void ApplyTheme(ThemePalette palette)
@@ -274,7 +287,11 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
         if (monitor is not null) monitor.Changed -= ScheduleRender;
         model.ThemeChanged -= ApplyTheme;
-        taskbar?.Dispose();
+        if (taskbar != null)
+        {
+            model.TaskbarStyleChanged -= ApplyTaskbarStyle;
+            taskbar.Dispose();
+        }
         tray?.Dispose();
         if (panel is not null)
         {

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using PeriDock.Application;
 using PeriDock.Application.Storage;
 using PeriDock.Core;
@@ -178,5 +180,131 @@ public sealed class HistoryTests
         Invalid(a, a);
         Invalid(a, a with { Second = a.Second - 1200 });
         Invalid(a with { Source = Origin.Windows });
+        Invalid(a with { Second = DateTimeOffset.MaxValue.ToUnixTimeSeconds() + 1 });
+    }
+
+    [Fact]
+    public async Task OldSettingsRemainOptInAndThirtyDaysRoundTripsThroughMonitorAndStore()
+    {
+        var directory = Directory.CreateTempSubdirectory("PeriDock-history-settings-");
+        try
+        {
+            var store = new JsonSettings(directory.FullName);
+            File.WriteAllText(store.FilePath, """{"schema":2,"devices":{"A":{"alias":"键盘"}}}""");
+            var old = store.Load();
+            Assert.Equal(LoadStatus.Loaded, old.Status);
+            Assert.False(old.Value.HistoryEnabled);
+            Assert.Equal(7, old.Value.HistoryDays);
+            await using var monitor = new DeviceMonitor(new Inventory(), [], old.Value, clock);
+            monitor.SaveRequested += store.Save;
+            foreach (int days in new[] { 1, 7, 30 })
+            {
+                monitor.SetHistory(true, days);
+                Assert.Equal(days, monitor.Capture().HistoryDays);
+                var saved = store.Load();
+                Assert.Equal(LoadStatus.Loaded, saved.Status);
+                Assert.True(saved.Value.HistoryEnabled);
+                Assert.Equal(days, saved.Value.HistoryDays);
+                Assert.Equal("键盘", saved.Value.For("A").Alias);
+            }
+            Assert.Throws<ArgumentOutOfRangeException>(() => monitor.SetHistory(false, 31));
+            Assert.Throws<InvalidDataException>(() => store.Save(monitor.Settings with { HistoryDays = 14 }));
+            Assert.Equal(30, store.Load().Value.HistoryDays);
+            monitor.SetHistory(false, 30);
+            Assert.False(store.Load().Value.HistoryEnabled);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void ThirtyDaysKeepsRealBucketsAndShorteningCannotResurrectDeletedSamples()
+    {
+        var start = Now;
+        Assert.True(book.Observe([Card(Sample(90))], Now, 30));
+        clock.Advance(23 * 24 * 60);
+        Assert.True(book.Observe([Card(Sample(75))], Now, 30));
+        clock.Advance(7 * 24 * 60);
+        Assert.True(book.Observe([Card(Sample(50))], Now, 30));
+        var all = book.For(Mouse.Id, Cell.Main, start);
+        Assert.Equal(3, all.Count);
+        Assert.True(all[1].BreakBefore);
+        Assert.True(all[2].BreakBefore);
+        Assert.Null(BatteryHistory.Estimate(all, Sample(50), Now));
+        clock.Advance();
+        Assert.True(book.Observe([Card(Sample(49))], Now, 30));
+        var recent = book.For(Mouse.Id, Cell.Main, start);
+        Assert.Equal(2, recent.Count);
+        Assert.Equal(49, recent[^1].Percent);
+        Assert.True(recent[^1].BreakBefore);
+        Assert.True(book.Observe([], Now, 7));
+        Assert.False(book.Observe([], Now, 30));
+        Assert.Equal(49, Assert.Single(book.For(Mouse.Id, Cell.Main, start)).Percent);
+        Assert.Throws<ArgumentOutOfRangeException>(() => book.Observe([], Now, 29));
+    }
+
+    [Fact]
+    public void FullThirtyDayV1ArchiveFitsAndStartupPruningIsSavedEvenWhileOffline()
+    {
+        var directory = Directory.CreateTempSubdirectory("PeriDock-history-capacity-");
+        try
+        {
+            var store = new JsonHistory(directory.FullName);
+            var now = DateTimeOffset.MaxValue;
+            var first = now.AddDays(-30).ToUnixTimeSeconds();
+            var points = Enumerable.Range(0, 4321).Select(i =>
+                new HistoryPoint(first + 600L * i, 100, Phase.Full, Origin.StandardHid, false)).ToArray();
+            Assert.Equal(78, JsonSerializer.SerializeToUtf8Bytes(points[0]).Length);
+            var series = Enumerable.Range(0, 24).ToDictionary(i => i.ToString("X32", CultureInfo.InvariantCulture), _ => points);
+            store.Save(new(series));
+            Assert.Equal(8_193_516L, new FileInfo(store.FilePath).Length);
+            var full = store.Load(now, 30).Snapshot().Series;
+            Assert.Equal(24, full.Count);
+            Assert.All(full.Values, samples => Assert.Equal(4321, samples.Length));
+            var week = store.Load(now);
+            Assert.All(week.Snapshot().Series.Values, samples => Assert.Equal(1009, samples.Length));
+            var day = store.Load(now, 1);
+            Assert.True(day.Observe([], now, 1));
+            Assert.False(day.Observe([], now, 1));
+            store.Save(day.Snapshot());
+            var restored = store.Load(now, 30).Snapshot().Series;
+            Assert.Equal(24, restored.Count);
+            Assert.All(restored.Values, samples => Assert.Equal(145, samples.Length));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void InvalidArchiveSizesCannotReplaceAValidSnapshotOrBypassTheReadLimit()
+    {
+        var directory = Directory.CreateTempSubdirectory("PeriDock-history-invalid-");
+        try
+        {
+            var store = new JsonHistory(directory.FullName);
+            book.Observe([Card(Sample(90))], Now);
+            store.Save(book.Snapshot());
+            var key = new string('A', 32);
+            var tooMany = new HistorySnapshot(new() { [key] = new HistoryPoint[4322] });
+            Assert.Throws<InvalidDataException>(() => store.Save(tooMany));
+            Assert.Single(store.Load(Now).Snapshot().Series);
+            var oversized = new HistorySnapshot(Enumerable.Range(0, 25)
+                .ToDictionary(i => i.ToString("X32", CultureInfo.InvariantCulture), _ => Array.Empty<HistoryPoint>()));
+            File.WriteAllText(store.FilePath, JsonSerializer.Serialize(oversized));
+            Assert.Throws<InvalidDataException>(() => store.Load(Now, 30));
+            File.WriteAllText(store.FilePath, JsonSerializer.Serialize(tooMany));
+            Assert.Throws<InvalidDataException>(() => store.Load(Now, 30));
+            using (var file = File.OpenWrite(store.FilePath)) file.SetLength(8 * 1024 * 1024 + 1);
+            Assert.Throws<InvalidDataException>(() => store.Load(Now, 30));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new BatteryHistory(null, Now, 0));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void OlderDeclinesDoNotExtendTheEstimationWindow()
+    {
+        var end = Now.ToUnixTimeSeconds();
+        var points = Enumerable.Range(0, 61).Select(i => new HistoryPoint(
+            end - (60 - i) * 1800L, (byte)Math.Max(70, 80 - i), Phase.Discharging, Origin.VendorHid, false)).ToArray();
+        Assert.Null(BatteryHistory.Estimate(points, Sample(70), Now));
     }
 }

@@ -8,6 +8,26 @@ internal readonly record struct TaskbarPlacement(PixelRect Bounds, int VisibleCo
 internal static class TaskbarLayout
 {
     internal const int TileWidth = 66, CompactWidth = 58, CounterWidth = 38;
+    internal const int DetailWidth = 284, DetailHeight = 120;
+
+    internal static int? HitTest(TaskbarPlacement strip, uint dpi, int? offset)
+    {
+        if (offset is not int x || x < 0 || x >= strip.Bounds.Width || dpi is < 48 or > 960) return null;
+        double width = (strip.Compact ? CompactWidth : TileWidth) * dpi / 96d;
+        int index = (int)(x / width);
+        return index < strip.VisibleCount ? index : null;
+    }
+
+    internal static PixelRect Detail(TaskbarFrame frame, TaskbarPlacement strip, int index)
+    {
+        double scale = frame.Dpi / 96d;
+        var bar = frame.Bounds;
+        int w = Math.Min(bar.Width, (int)Math.Ceiling(DetailWidth * scale));
+        int h = (int)Math.Ceiling(DetailHeight * scale);
+        double center = strip.Bounds.X + (index + 0.5) * (strip.Compact ? CompactWidth : TileWidth) * scale;
+        int x = Math.Clamp((int)Math.Round(center - w / 2d), bar.X, bar.X + bar.Width - w);
+        return new(x, frame.AtTop ? bar.Y + bar.Height : bar.Y - h, w, h);
+    }
 
     // All shell geometry is in physical pixels. Don't assume that the task list starts at the left edge.
     internal static PixelRect? FindGap(TaskbarFrame frame, IReadOnlyList<TaskbarElement> elements)

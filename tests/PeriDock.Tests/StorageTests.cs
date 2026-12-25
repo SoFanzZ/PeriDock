@@ -8,6 +8,36 @@ public sealed class StorageTests : IDisposable
     private readonly string path = Directory.CreateTempSubdirectory("PeriDock-test-").FullName;
     public void Dispose() => Directory.Delete(path, recursive: true);
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(7, 2)]
+    [InlineData(30, 3)]
+    public void ExtendedHistoryIsProtectedFromOlderBuilds(int days, int schema)
+    {
+        var store = new JsonSettings(path);
+        store.Save(new Preferences { HistoryDays = days, HistoryEnabled = true });
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(store.FilePath));
+        Assert.Equal(schema, json.RootElement.GetProperty("schema").GetInt32());
+        Assert.Equal(days, store.Load().Value.HistoryDays);
+    }
+
+    [Fact]
+    public async Task TransparentTaskbarChoiceDoesNotResetTheDeviceList()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """{"schema":2,"devices":{"A":{"showOnTaskbar":true}}}""");
+        var saved = store.Load().Value;
+        Assert.True(saved.TransparentTaskbar);
+        await using var monitor = new DeviceMonitor(new Inventory(), [], saved, new Clock());
+        monitor.SaveRequested += store.Save;
+        monitor.SetTaskbarTransparency(false);
+        var updated = store.Load().Value;
+        Assert.False(updated.TransparentTaskbar);
+        Assert.True(updated.For("A").ShowOnTaskbar);
+        monitor.SetTaskbarTransparency(true);
+        Assert.True(store.Load().Value.TransparentTaskbar);
+    }
+
     [Fact]
     public async Task UpdatePreferenceSurvivesRestartAndDoesNotChangeDeviceSettings()
     {

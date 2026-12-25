@@ -43,6 +43,8 @@ public sealed class ThemePalette
             ["NeutralSoft"] = Brush(dark ? "#323641" : "#EEF1F5"),
             ["NeutralInk"] = Brush(dark ? "#C2CAD8" : "#526173"),
             ["Charging"] = Brush(dark ? "#5CE3A9" : "#07845A"),
+            ["Bolt"] = Brush(dark ? "#79C7FF" : "#045ACE"),
+            ["LowPower"] = Brush(dark ? "#FFAFAB" : "#B12A23"),
             ["Warning"] = Brush(dark ? "#FFC17C" : "#954803"),
             ["WarningSoft"] = Brush(dark ? "#4D331E" : "#FFF0DB"),
             ["Critical"] = Brush(dark ? "#FF9EA7" : "#AF2339"),

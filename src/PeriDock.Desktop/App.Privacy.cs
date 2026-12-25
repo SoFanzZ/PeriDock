@@ -15,7 +15,7 @@ public partial class App
     {
         if (settings.HistoryEnabled)
         {
-            try { history = new JsonHistory(home).Load(DateTimeOffset.UtcNow); }
+            try { history = new JsonHistory(home).Load(DateTimeOffset.UtcNow, settings.HistoryDays); }
             catch (Exception)
             {
                 model.Message("历史文件无法读取，已停止记录并保留原文件。关闭历史可清空后重新启用。");
@@ -46,6 +46,11 @@ public partial class App
             model.Message("当前配置只读，暂时无法修改历史设置。");
             return;
         }
+        if (enabled && model.HistoryEnabled && history == null)
+        {
+            model.Message("历史文件无法读取，已保留原文件，暂时无法调整保留时间。");
+            return;
+        }
         if (!model.ConfirmHistoryChange(enabled, days, AskHistoryChange)) return;
         if (!enabled)
         {
@@ -55,8 +60,14 @@ public partial class App
         else if (!model.HistoryEnabled)
             history = new BatteryHistory(null, DateTimeOffset.UtcNow);
         monitor.SetHistory(enabled, days);
+        if (history != null)
+        {
+            // Apply an approved shorter retention before another change can supersede the queued render.
+            var snapshot = monitor.Capture();
+            if (history.Observe(snapshot.Cards, snapshot.CapturedAt, days)) PublishHistory(history.Snapshot());
+        }
         model.SetHistory(history, enabled, days);
-        model.Message(enabled ? $"已设为保留最近 {days} 天实测记录。" : "已关闭历史记录并请求清空本机曲线。");
+        model.Message(enabled ? $"已开启本机电量历史，{model.RetentionLabel}。" : "已关闭历史记录并请求清空本机曲线。");
     }
 
     private async Task ExportAsync()

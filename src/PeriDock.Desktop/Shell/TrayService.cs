@@ -1,6 +1,5 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
 using PeriDock.Application;
@@ -16,7 +15,7 @@ internal sealed class TrayService : IDisposable
     private readonly Forms.ToolStripMenuItem pause;
     private Icon? icon;
     private Color accent;
-    private (int? Percent, bool Warning, bool Critical, bool Paused)? last;
+    private TrayIndicator? last;
     public TrayAlerts Notifications { get; }
     private bool disposed;
     public event Action<string, string?>? Requested;
@@ -58,21 +57,16 @@ internal sealed class TrayService : IDisposable
     public void Update(IReadOnlyList<DeviceCard> cards, bool paused)
     {
         if (disposed) return;
-        var card = DeviceLayout.TrayCard(cards);
-        var value = card?.Percent;
-        var key = (value, card?.IsLow == true, card?.IsCritical == true, paused);
+        var (key, title) = TrayIndicator.Resolve(cards, paused);
         if (last != key)
         {
             var old = icon;
-            icon = MakeIcon(value, key.Item2, key.Item3, paused, accent);
+            icon = MakeIcon(key, accent);
             notify.Icon = icon;
             old?.Dispose();
             last = key;
         }
-        var title = paused ? "PeriDock · 监控已暂停" : card is null ? "PeriDock · 等待设备连接"
-            : !card.Online ? $"PeriDock · {card.Title}  {(card.Paused ? "已暂停" : "未连接")}"
-            : $"PeriDock · {card.Title}  {(value.HasValue ? value + "%" : "--")}";
-        notify.Text = title.Length > 62 ? title[..61] + "…" : title;
+        notify.Text = title;
         pause.Text = paused ? "恢复全部监控" : "暂停全部监控";
     }
 
@@ -83,16 +77,13 @@ internal sealed class TrayService : IDisposable
             $"{alert.Name}{part} 剩余 {alert.Percent}%，请及时充电。", Forms.ToolTipIcon.Warning);
     }
 
-    private static Icon MakeIcon(int? percent, bool warning, bool critical, bool paused, Color accent)
+    private static Icon MakeIcon(TrayIndicator state, Color accent)
     {
         using var bitmap = new Bitmap(64, 64);
         using (var graphics = Graphics.FromImage(bitmap))
         {
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using var brush = new SolidBrush(paused ? Color.FromArgb(73, 93, 109) :
-                critical ? Color.FromArgb(177, 33, 56) : warning ? Color.FromArgb(168, 76, 0) :
-                accent);
+            using var brush = new SolidBrush(state.Background(accent));
             using var shape = new GraphicsPath();
             shape.AddArc(1, 2, 20, 20, 180, 90);
             shape.AddArc(43, 2, 20, 20, 270, 90);
@@ -100,17 +91,15 @@ internal sealed class TrayService : IDisposable
             shape.AddArc(1, 42, 20, 20, 90, 90);
             shape.CloseFigure();
             graphics.FillPath(brush, shape);
-            if (paused)
+            if (state.Mark == TrayMark.Paused)
             {
                 graphics.FillRectangle(Brushes.White, 18, 16, 10, 32);
                 graphics.FillRectangle(Brushes.White, 36, 16, 10, 32);
             }
-            else if (percent is int n)
+            else if (state.Percent is int n)
             {
-                using var font = new Font("Segoe UI", n == 100 ? 32 : 45, FontStyle.Bold, GraphicsUnit.Pixel);
-                using var format = new StringFormat(StringFormat.GenericTypographic)
-                    { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                graphics.DrawString(n.ToString(System.Globalization.CultureInfo.InvariantCulture), font, Brushes.White, new PointF(32, 30), format);
+                if (state.HasSymbol) DrawSymbol(graphics, state.Mark);
+                DrawPercent(graphics, n, state.HasSymbol);
             }
             else
             {
@@ -128,6 +117,46 @@ internal sealed class TrayService : IDisposable
             return (Icon)wrapper.Clone();
         }
         finally { DestroyIcon(raw); }
+    }
+
+    private static void DrawSymbol(Graphics graphics, TrayMark mark)
+    {
+        if (mark == TrayMark.Charging)
+        {
+            graphics.FillPolygon(Brushes.White, new Point[]
+            {
+                new(33, 4), new(21, 16), new(30, 16), new(26, 24),
+                new(44, 10), new(35, 10), new(39, 4)
+            });
+        }
+        else if (mark == TrayMark.Full)
+        {
+            using var tick = new Pen(Color.White, 5)
+                { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            graphics.DrawLines(tick, new Point[] { new(22, 13), new(29, 20), new(42, 7) });
+        }
+        else
+        {
+            graphics.FillRectangle(Brushes.White, 29, 5, 6, 11);
+            graphics.FillEllipse(Brushes.White, 29, 18, 6, 6);
+        }
+    }
+
+    // Fit the actual glyphs below the mark so a three-digit reading remains unobstructed.
+    private static void DrawPercent(Graphics graphics, int percent, bool hasSymbol)
+    {
+        using var family = new FontFamily("Segoe UI");
+        using var digits = new GraphicsPath();
+        using var format = StringFormat.GenericTypographic;
+        digits.AddString(percent.ToString(System.Globalization.CultureInfo.InvariantCulture), family,
+            (int)FontStyle.Bold, 48, PointF.Empty, format);
+        var box = digits.GetBounds();
+        var scale = Math.Min(54 / box.Width, (hasSymbol ? 30 : 40) / box.Height);
+        using var transform = new Matrix(scale, 0, 0, scale,
+            32 - (box.Left + box.Width / 2) * scale,
+            (hasSymbol ? 42 : 32) - (box.Top + box.Height / 2) * scale);
+        digits.Transform(transform);
+        graphics.FillPath(Brushes.White, digits);
     }
 
     [DllImport("user32.dll")]

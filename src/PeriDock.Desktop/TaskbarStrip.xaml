@@ -4,17 +4,19 @@
     Focusable="False" IsHitTestVisible="False" FontFamily="Segoe UI, Microsoft YaHei UI"
     Foreground="{DynamicResource Ink}" TextOptions.TextFormattingMode="Display">
   <Border CornerRadius="7" Background="{DynamicResource CanvasBrush}">
-    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
       <ItemsControl x:Name="Tiles" Focusable="False">
         <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+          <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Grid Width="{Binding Width}" Height="{Binding Height}" AutomationProperties.Name="{Binding AccessibleName}">
               <Border HorizontalAlignment="Left" Width="1" Height="15" Background="{DynamicResource Rule}"
                   Visibility="{Binding Divider,Converter={StaticResource Show}}"/>
-              <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <Viewbox MaxWidth="{Binding ContentWidth}" StretchDirection="DownOnly"
+                       VerticalAlignment="Center" HorizontalAlignment="Center">
+               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <StackPanel Width="{Binding IconWidth}" VerticalAlignment="Center">
                   <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center">
                     <Canvas Width="24" Height="24">
@@ -44,10 +46,19 @@
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
-                  <Border Height="2" CornerRadius="1" VerticalAlignment="Bottom" Background="{DynamicResource Charging}"
-                      Visibility="{Binding Device.Charging,Converter={StaticResource Show}}" Margin="1,0,1,-2"/>
                 </Grid>
-              </StackPanel>
+                <Path Width="9" Height="14" Stretch="Fill" VerticalAlignment="Center" Margin="2,0,0,0"
+                    Fill="{DynamicResource Bolt}" Data="M5,0 H10 L6,6 H10 L1,17 L4,9 H0 Z"
+                    Visibility="{Binding Device.Charging,Converter={StaticResource Show}}"/>
+                <Path Stroke="{DynamicResource Charging}" StrokeThickness="1.9" StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,5 L4,8 L10,1"
+                    VerticalAlignment="Center" Margin="2,0,0,0"
+                    Visibility="{Binding Device.Full,Converter={StaticResource Show}}"/>
+                <Path Stroke="{DynamicResource Critical}" StrokeThickness="2" StrokeStartLineCap="Round"
+                    StrokeEndLineCap="Round" Data="M1,1 V6 M1,9.5 V10" VerticalAlignment="Center" Margin="3,0,0,0"
+                    Visibility="{Binding Warning,Converter={StaticResource Show}}"/>
+               </StackPanel>
+              </Viewbox>
             </Grid>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

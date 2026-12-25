@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
 using PeriDock.Application;
 using PeriDock.Windows.Shell;
@@ -17,9 +16,13 @@ internal sealed class TaskbarService : IDisposable
     private IReadOnlyList<TaskbarDevice> devices = [];
     private ThemePalette? theme;
     private Window? window;
+    private readonly TaskbarPointer pointer = new();
     private TaskbarFrame? current;
     private PixelRect? gap;
     private TaskbarPlacement? last;
+    private bool transparent;
+    private int? background;
+    private TaskbarInk? currentInk;
     private long nextScan, scanStarted;
     private int generation;
     private bool scanning, disposed;
@@ -29,6 +32,25 @@ internal sealed class TaskbarService : IDisposable
         this.status = status;
         timer.Tick += Tick;
     }
+
+    internal void SetTransparent(bool enabled)
+    {
+        if (disposed || transparent == enabled) return;
+        transparent = enabled;
+        if (!timer.IsEnabled) return;
+        if (enabled) nextScan = 0;
+        Tick(null, EventArgs.Empty);
+    }
+
+    private static (PixelRect? Gap, int? Background) Locate(TaskbarFrame frame, bool sample)
+    {
+        var area = TaskbarLocator.FindGap(frame);
+        if (!sample || area is not { } space) return (area, null);
+        return (area, TaskbarNative.SampleBackground(frame, space) ?? TaskbarInk.FallbackBackground());
+    }
+
+    private TaskbarInk? Ink => transparent && background is int rgb
+        ? TaskbarInk.ForBackground(rgb, SystemParameters.HighContrast) : null;
 
     internal void Update(IReadOnlyList<DeviceCard> cards, bool paused, ThemePalette palette)
     {
@@ -71,18 +93,24 @@ internal sealed class TaskbarService : IDisposable
             // On a change of selection, remove invalid readings before waiting on Explorer.
             if (scanning && now - scanStarted > 3000) Hide(NoSpace);
             else if (gap.HasValue && last == null) Present(frame.Value);
+            else if (window?.Content is TaskbarStrip strip && currentInk != Ink)
+            {
+                currentInk = Ink;
+                strip.ApplyStyle(theme!, currentInk);
+            }
             if (scanning || now < nextScan) return;
             // Keep at most one UIA call in flight, even if Explorer stops responding.
             int epoch = generation;
             scanning = true;
             scanStarted = now;
-            PixelRect? found;
-            try { found = await Task.Run(() => TaskbarLocator.FindGap(frame.Value)); }
+            bool sample = transparent;
+            (PixelRect? Gap, int? Background) found;
+            try { found = await Task.Run(() => Locate(frame.Value, sample)); }
             finally { scanning = false; }
             if (disposed || generation != epoch || frame != current || frame != TaskbarNative.Read()) return;
-            nextScan = now + 10000;
-            if (Environment.TickCount64 - now > 3000) found = null;
-            gap = found;
+            nextScan = transparent && !sample ? 0 : now + 10000;
+            gap = Environment.TickCount64 - now > 3000 ? null : found.Gap;
+            if (found.Background.HasValue) background = found.Background;
             Present(frame.Value);
         }
         catch (Exception)
@@ -101,16 +129,12 @@ internal sealed class TaskbarService : IDisposable
             Hide(NoSpace);
             return;
         }
-        window ??= new Window
-        {
-            Title = "PeriDock · 任务栏电量",
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.Manual,
-            AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
-            ShowInTaskbar = false, ShowActivated = false, Focusable = false,
-            Content = new TaskbarStrip()
-        };
-        if (layout != last) ((TaskbarStrip)window.Content).Display(devices, layout, theme!);
+        window ??= TaskbarPointer.CreateWindow("PeriDock · 任务栏电量", new TaskbarStrip());
+        var strip = (TaskbarStrip)window.Content;
+        var ink = Ink;
+        if (layout != last) strip.Display(devices, layout, theme!, ink);
+        else if (currentInk != ink) strip.ApplyStyle(theme!, ink);
+        currentInk = ink;
         var handle = new WindowInteropHelper(window).EnsureHandle();
         if (!TaskbarNative.Place(handle, layout.Bounds))
         {
@@ -118,6 +142,7 @@ internal sealed class TaskbarService : IDisposable
             return;
         }
         if (!window.IsVisible) window.Show();
+        pointer.Attach(handle, frame, layout, devices, theme!);
         last = layout;
         status(layout.VisibleCount == devices.Count ? $"正在任务栏显示 {devices.Count} 台，仅显示有效电量。" :
             $"正在显示 {layout.VisibleCount} 台，另有 {devices.Count - layout.VisibleCount} 台因空间不足折叠。");
@@ -125,8 +150,11 @@ internal sealed class TaskbarService : IDisposable
 
     private void Hide(string message)
     {
+        background = null;
+        currentInk = null;
         gap = null;
         last = null;
+        pointer.Detach();
         if (window?.IsVisible == true) window.Hide();
         status(message);
     }
@@ -136,9 +164,12 @@ internal sealed class TaskbarService : IDisposable
         timer.Stop();
         generation++;
         current = null;
+        background = null;
+        currentInk = null;
         gap = null;
         last = null;
         devices = [];
+        pointer.Detach();
         window?.Close();
         window = null;
     }
@@ -148,5 +179,6 @@ internal sealed class TaskbarService : IDisposable
         disposed = true;
         timer.Tick -= Tick;
         Stop();
+        pointer.Dispose();
     }
 }

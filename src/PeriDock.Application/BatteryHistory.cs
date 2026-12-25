@@ -13,32 +13,50 @@ public sealed record HistorySnapshot(Dictionary<string, HistoryPoint[]> Series);
 public sealed class BatteryHistory
 {
     public const int MaxSeries = 24;
+    public const int DefaultDays = 7;
+    public const int MaxDays = 30;
     private const int Bucket = 600;
-    private const int Week = 7 * 24 * 3600;
+    private const int Day = 24 * 3600;
+    // Both boundaries can be sampled, e.g. 09:00 on day one and exactly 09:00 thirty days later.
+    internal const int MaxPointsPerSeries = MaxDays * Day / Bucket + 1;
     private const int MaxGap = 35 * 60;
     private readonly Dictionary<string, List<HistoryPoint>> history = [];
     private HashSet<string> continuous = [];
+    private bool prunedOnLoad;
 
-    public BatteryHistory(HistorySnapshot? snapshot, DateTimeOffset now)
+    public static bool SupportsRetention(int days) => days is 1 or DefaultDays or MaxDays;
+
+    public BatteryHistory(HistorySnapshot? snapshot, DateTimeOffset now, int days = DefaultDays)
     {
+        if (!SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         if (snapshot == null) return;
-        if (snapshot.Series is null || snapshot.Series.Count > MaxSeries) throw new InvalidDataException();
+        Validate(snapshot);
         long end = now.ToUnixTimeSeconds();
+        long cutoff = end - days * Day;
+        foreach (var (key, points) in snapshot.Series)
+        {
+            var kept = points.Where(p => p.Second >= cutoff && p.Second <= end).ToList();
+            prunedOnLoad |= kept.Count != points.Length;
+            if (kept.Count > 0) history.Add(key, kept);
+        }
+    }
+
+    internal static void Validate(HistorySnapshot snapshot)
+    {
+        if (snapshot.Series is null || snapshot.Series.Count > MaxSeries) throw new InvalidDataException();
         foreach (var (key, points) in snapshot.Series)
         {
             if (key.Length != 32 || !key.All(char.IsAsciiHexDigit) ||
-                points is null || points.Length > Week / Bucket + 1) throw new InvalidDataException();
-            var kept = new List<HistoryPoint>();
+                points is null || points.Length > MaxPointsPerSeries) throw new InvalidDataException();
             long previous = -1;
             foreach (var point in points)
             {
-                if (point.Second < 0 || point.Second / Bucket <= previous ||
+                if (point.Second < 0 || point.Second > DateTimeOffset.MaxValue.ToUnixTimeSeconds() ||
+                    point.Second / Bucket <= previous ||
                     point.Percent > 100 || !Enum.IsDefined(point.Source) || point.Source == Origin.Windows ||
                     !Enum.IsDefined(point.Phase)) throw new InvalidDataException();
                 previous = point.Second / Bucket;
-                if (point.Second >= end - Week && point.Second <= end) kept.Add(point);
             }
-            if (kept.Count > 0) history.Add(key, kept);
         }
     }
 
@@ -52,14 +70,18 @@ public sealed class BatteryHistory
         history.TryGetValue(Key(channel, part), out var series)
             ? series.Where(p => p.Second >= since.ToUnixTimeSeconds()).ToArray() : [];
 
-    public bool Observe(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, int days = 7)
+    public bool Observe(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, int days = DefaultDays)
     {
-        if (days is not (1 or 7)) throw new ArgumentOutOfRangeException(nameof(days));
+        if (!SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         long end = now.ToUnixTimeSeconds();
-        long cutoff = end - days * 86400;
-        bool changed = false;
+        long cutoff = end - days * Day;
+        // Persist startup pruning on the next background write, even with all devices offline.
+        bool changed = prunedOnLoad;
+        prunedOnLoad = false;
         foreach (var (key, series) in history.ToArray())
         {
+            // Most renders only need the two boundaries of each ordered series.
+            if (series[0].Second >= cutoff && series[^1].Second <= end) continue;
             changed |= series.RemoveAll(p => p.Second < cutoff || p.Second > end) != 0;
             if (series.Count == 0) history.Remove(key);
         }
@@ -74,7 +96,6 @@ public sealed class BatteryHistory
                     at.ToUnixTimeSeconds() < cutoff || cell.Source == Origin.Windows || !cell.IsValid) continue;
                 long second = at.ToUnixTimeSeconds();
                 var key = Key(channel.Device.Id, cell.Part);
-                current.Add(key);
                 if (!history.TryGetValue(key, out var list))
                 {
                     if (history.Count >= MaxSeries)
@@ -86,6 +107,7 @@ public sealed class BatteryHistory
                     }
                     history.Add(key, list = []);
                 }
+                current.Add(key);
                 var phase = StateOf(cell);
                 var point = new HistoryPoint(second, (byte)level, phase, cell.Source, false);
                 if (list.Count > 0)
@@ -110,7 +132,7 @@ public sealed class BatteryHistory
         return changed;
     }
 
-    private static Phase StateOf(Cell cell) => cell switch
+    public static Phase StateOf(Cell cell) => cell switch
     {
         { Charge: ChargeState.Charging } => Phase.Charging,
         { Charge: ChargeState.Full } => Phase.Full,
@@ -136,7 +158,7 @@ public sealed class BatteryHistory
             var left = points[start - 1];
             if (right.BreakBefore || left.Phase != Phase.Discharging || left.Source != last.Source ||
                 left.Percent < right.Percent || right.Second - left.Second is <= 0 or > MaxGap ||
-                last.Second - left.Second > 24 * 3600) break;
+                last.Second - left.Second > Day) break;
             if (left.Percent > right.Percent) falls++;
             start--;
         }
@@ -145,6 +167,6 @@ public sealed class BatteryHistory
         var drop = first.Percent - last.Percent;
         if (points.Count - start < 6 || falls < 3 || elapsed < 2 * 3600 || drop < 5) return null;
         double seconds = (double)elapsed * last.Percent / drop;
-        return seconds > 30 * 86400 ? null : TimeSpan.FromSeconds(seconds);
+        return seconds > 30 * Day ? null : TimeSpan.FromSeconds(seconds);
     }
 }

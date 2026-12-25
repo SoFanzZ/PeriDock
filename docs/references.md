@@ -1,6 +1,6 @@
 # 参考项目与许可核对
 
-2026-12-25 核对 [Wireless Device Battery Monitor 的任务栏展示说明](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/c46ba83205b33097d26b7e22fb43f7fad679c5ec) 和 [GPLv3 许可](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/LICENSE)。仅参考多设备横排、图标与百分比、空间不足时收紧的交互。PeriDock 使用自己的设备快照、矢量图标、布局算法和 WPF 窗口，未复制上游代码或资源。
+2026-12-25 核对 [Wireless Device Battery Monitor 的任务栏展示说明](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/c46ba83205b33097d26b7e22fb43f7fad679c5ec) 和 [GPLv3 许可](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/LICENSE)。参考其多设备横排、窄空间布局，以及用户提供的悬停详情、状态标记和历史区间交互示例。PeriDock 独立实现设备快照、矢量图标、布局、WPF 窗口与历史存储，未复制上游代码或资源。
 
 2026-12-21 本地只读检查下列上游快照的 LICENSE、设备表和相关说明。上游的 Verified 不直接计入本项目。未复制其源码、图标、设备库或二进制，未运行第三方程序。仓库起点没有给出本项目分发许可，保留项目所有者的决定权。
 

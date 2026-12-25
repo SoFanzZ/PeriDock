@@ -151,9 +151,9 @@ public sealed partial class DeviceMonitor
         finally { lock (sync) active.ReadingDetails = false; }
     }
 
-    public void SetHistory(bool enabled, int days = 7)
+    public void SetHistory(bool enabled, int days = BatteryHistory.DefaultDays)
     {
-        if (days is not (1 or 7)) throw new ArgumentOutOfRangeException(nameof(days));
+        if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         lock (sync)
         {
             preferences = preferences with { HistoryEnabled = enabled, HistoryDays = days };
@@ -179,6 +179,16 @@ public sealed partial class DeviceMonitor
         {
             if (preferences.Theme == theme) return;
             preferences = preferences with { Theme = theme };
+            Save();
+        }
+    }
+
+    public void SetTaskbarTransparency(bool enabled)
+    {
+        lock (sync)
+        {
+            if (preferences.TransparentTaskbar == enabled) return;
+            preferences = preferences with { TransparentTaskbar = enabled };
             Save();
         }
     }
