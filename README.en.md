@@ -4,17 +4,17 @@
 
 <h1 align="center">PeriDock</h1>
 
-<p align="center"><strong>Battery levels for your mouse, keyboard and headphones, right on the Windows taskbar.</strong></p>
+<p align="center"><strong>Mouse, keyboard and headset batteries on your Windows taskbar.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?include_prereleases&amp;label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?include_prereleases&amp;label=release&amp;color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases"><strong>Download</strong></a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1"><strong>Download</strong></a> ·
   <a href="docs/portable.md">User guide (中文)</a> ·
   <a href="docs/compatibility.md">Device list</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">Feedback</a> ·
@@ -28,45 +28,45 @@
 
 PeriDock is a tray app for Windows 10 and 11 x64. It monitors Bluetooth peripherals and selected 2.4 GHz receivers. Offline devices keep their names and hide old readings.
 
-## Download for Windows x64
+## Downloads
 
-The code on main is a 1.0 preview. Check [Releases](https://github.com/SoFanzZ/PeriDock/releases) for the available builds. Earlier versions have fewer features. Choose **one** package. The UI and bundled guide are in Simplified Chinese.
+[v1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) is an **unsigned prerelease**. Choose **one** Windows x64 package. All editions have the same features. The UI and bundled guide are in Simplified Chinese.
 
-| Package | Choose it if… |
-| --- | --- |
-| [Lite ZIP](https://github.com/SoFanzZ/PeriDock/releases) · <code>desktop-runtime.zip</code> | You already have the **.NET 10 Desktop Runtime x64**. Extract the entire folder and launch <code>PeriDock.exe</code>. |
-| [Portable ZIP](https://github.com/SoFanzZ/PeriDock/releases) · <code>self-contained.zip</code> | You want to try it without installing a runtime. Extract to a new folder. |
-| [Installer](https://github.com/SoFanzZ/PeriDock/releases) · <code>setup.exe</code> | You want a per-user install with the runtime and a Start menu shortcut on native x64. |
+- **[Lite ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-desktop-runtime.zip) · 7.28&nbsp;MiB**　Requires .NET 10 Desktop Runtime x64. Uses 27 MiB after extraction.
+- **[Portable ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-self-contained.zip) · 74.36&nbsp;MiB**　Includes the runtime. Uses 182 MiB after extraction.
+- **[Installer](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-setup.exe) · 71.50&nbsp;MiB**　Includes the runtime and adds a Start menu shortcut for the current user on native x64.
 
-Check the [SHA-256 list](https://github.com/SoFanzZ/PeriDock/releases) before starting. Exit the old copy from the tray and back up <code>%LOCALAPPDATA%\PeriDock</code> before upgrading. All editions share this folder. See [release notes](docs/preview.md) for rollback limitations.
+Check the [SHA-256 list](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-SHA256SUMS.txt) before starting. For either ZIP, extract all files to a new folder, then launch <code>PeriDock.exe</code>.
+
+Exit the old copy from the tray and back up <code>%LOCALAPPDATA%\PeriDock</code> before upgrading. All editions share this folder. See [release notes](docs/preview.md) for rollback limitations.
 
 ## A closer look
 
 Real PeriDock controls rendered with **synthetic data**. See the [device list](docs/compatibility.md) for hardware evidence.
 
 <p align="center">
-  <img src="assets/screenshots/simulated-showcase-home.png" alt="Grouped devices and earbud levels" width="32%">
-  <img src="assets/screenshots/simulated-showcase-sample.png" alt="Inspecting a mouse battery history sample" width="32%">
-  <img src="assets/screenshots/simulated-showcase-taskbar.png" alt="Taskbar devices, order and colors" width="32%">
+  <img src="assets/screenshots/simulated-showcase-home.png" alt="Grouped devices and earbud levels" width="268">
+  <img src="assets/screenshots/simulated-showcase-sample.png" alt="Inspecting a mouse battery history sample" width="268">
+  <img src="assets/screenshots/simulated-showcase-taskbar.png" alt="Taskbar devices, order and colors" width="268">
 </p>
 
 <details>
 <summary>Explore all six themes, hover cards, tray icons and the color picker</summary>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-showcase-manage.png" alt="Manage devices" width="32%">
-  <img src="assets/screenshots/simulated-showcase-reminders.png" alt="Low battery and charge targets" width="32%">
-  <img src="assets/screenshots/simulated-showcase-settings.png" alt="Settings and six themes" width="32%">
+  <img src="assets/screenshots/simulated-showcase-manage.png" alt="Manage devices" width="268">
+  <img src="assets/screenshots/simulated-showcase-reminders.png" alt="Low battery and charge targets" width="268">
+  <img src="assets/screenshots/simulated-showcase-settings.png" alt="Settings and six themes" width="268">
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-hover-headset.png" alt="Earbud and case hover card" width="42%">
-  <img src="assets/screenshots/simulated-hover-overflow.png" alt="Overflow warnings" width="42%">
+  <img src="assets/screenshots/simulated-hover-headset.png" alt="Earbud and case hover card" width="320">
+  <img src="assets/screenshots/simulated-hover-overflow.png" alt="Overflow warnings" width="320">
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-earbuds-case.png" alt="Filter history by component" width="36%">
-  <img src="assets/screenshots/simulated-picker-chestnut.png" alt="Inline RGB and HEX palette" width="31%">
+  <img src="assets/screenshots/simulated-earbuds-case.png" alt="Filter history by component" width="315">
+  <img src="assets/screenshots/simulated-picker-chestnut.png" alt="Inline RGB and HEX palette" width="265">
 </p>
 
 <p align="center">
@@ -106,6 +106,10 @@ Real PeriDock controls rendered with **synthetic data**. See the [device list](d
 Check the [device and transport matrix](docs/compatibility.md). Targets are Windows 10 22H2 and Windows 11 25H2 on native x64. Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, multi-device stability and physical reconnect cycles on both systems remain on the [acceptance checklist](docs/acceptance.md).
 
 ## FAQ
+
+**Can I use the Lite ZIP?**
+
+Run `dotnet --list-runtimes` in a 64-bit terminal. Look for `Microsoft.WindowsDesktop.App 10.0.x` in your x64 runtime directory. `Microsoft.NETCore.App` alone is insufficient. If the command is missing or you are unsure, the portable ZIP includes the runtime.
 
 **Why is a connected device missing its level?**
 

@@ -1,6 +1,12 @@
 # 验证台账
 
-## 1.0 开发与交付
+## [1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) · 2026-12-26
+
+程序提交 [f02b493](https://github.com/SoFanzZ/PeriDock/commit/f02b4937e2cd3e62d0ba0ff6fb2b5e18771cdabc)，[Windows 构建 62](https://github.com/SoFanzZ/PeriDock/actions/runs/51842775607)与[发布作业](https://github.com/SoFanzZ/PeriDock/actions/runs/51849655833)成功。两个便携包均在 Windows 10 通过普通权限启动与监听器检查。自包含包运行 45 分钟，期间未取得在线新读数。
+
+用 0.4.0-preview.13 的更新模块检查，识别到本次更新并下载轻量包。本版更新模块确认已是当前版本，以旧版本号为输入时分别下载轻量包、自包含包和安装版。五次检查均遇到 GitHub API 返回 403，自动改用 GitHub Releases 的 Atom 订阅源后成功。所有下载包的 SHA-256 与发布前记录一致，未在本机运行安装程序。
+
+同一份自包含 ZIP 还在 Windows 11 ARM64 上做过 x64 仿真启动。原生 Windows 11 x64 和多设备长期稳定性仍待实机验证。
 
 各阶段的本地计数、测试类型、GitHub 构建及实机边界逐次记录在[本轮开发记录](v1-progress.md)。界面中的合成耳机和历史样本不用于硬件验收。
 

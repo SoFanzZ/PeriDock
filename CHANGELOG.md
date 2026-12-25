@@ -2,9 +2,9 @@
 
 以下按公开版本整理。阶段记录和内部预览版的验证过程见[验证台账](docs/validation.md)。
 
-## 1.0.0-preview.1 · 候选版
+## [1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) · 2026-12-26
 
-相对上一次公开的 0.4.0-preview.2 包含以下变化。
+本次为未签名预发布版，[下载与校验](docs/distribution.md)和[实机验收进度](docs/acceptance.md)已单独列出。相对 0.4.0-preview.2 的主要变化如下。
 
 ### 日常使用
 

@@ -2,9 +2,19 @@
 
 目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。开发分支可以生成未签名预览文件。正式发布前需单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
 
-## 核对 1.0.0-preview.1
+## 已发布的 v1.0.0-preview.1
 
-当前候选版的校验值由每次构建生成。发布后使用 [GitHub 发布页](https://github.com/SoFanzZ/PeriDock/releases) 同一版本的 SHA256SUMS 文件和对应包。Windows 客户端验收使用 `PeriDock-1.0.0-preview.1-win-x64-self-contained.zip`。下方较早版本的散列只能用来核对旧包。
+2026-12-26 公开的 [1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) 为未签名预发布版。程序提交 [f02b493](https://github.com/SoFanzZ/PeriDock/commit/f02b4937e2cd3e62d0ba0ff6fb2b5e18771cdabc)，来自[Windows 构建 62](https://github.com/SoFanzZ/PeriDock/actions/runs/51842775607) 的归档 `PeriDock-preview-62`。该构建归档的 SHA-256 为 `B6E252947B7D734C7EE29CE036B76FF125E719E5863874A1FE1BCEDC23A43182`，单独下载时请用下表或[文件校验清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-SHA256SUMS.txt)。
+
+| Windows x64 文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `desktop-runtime.zip` | 7,632,791 | `868FFC7D15FCDE461C872649C7BAA84F8B84EE80C5A1254FDCA8882EAD554F34` |
+| `self-contained.zip` | 77,971,852 | `2D4CC9A4DDD28312BDE7FB50AED6CD72218A8F8F4ABCBE68853A29AE3DF27592` |
+| `setup.exe` | 74,974,063 | `222E199338192F1471069B7730EA9209739B2F136CC2EF93767B7656351A757E` |
+
+在 Windows 10 普通权限下核对两个 ZIP，轻量版解压后 28,040,349 字节，自包含版解压后 190,917,620 字节。轻量版需要本机的 .NET 10 桌面运行时 x64，其中 Windows SDK 投影程序集占 26,086,944 字节。自包含版和安装版随包提供运行时。安装时另有卸载程序和声明文件。以上为磁盘文件大小，运行内存见[测量记录](v1-progress.md)。
+
+[发布作业](https://github.com/SoFanzZ/PeriDock/actions/runs/51849655833)仅在 `publish/v1.0.0-preview.1` 分支上运行。发布使用已核对的原始构建，复查了主分支、标签、附件数量、长度和 GitHub 提供的逐文件摘要。公开后已取回全部 9 个文件并核对，内容与测试包相同。尚未完成的[双系统同包验收](acceptance.md)将使用公开的 `self-contained.zip`。从主分支再次打包可能得到同版本号的不同文件。
 
 ## 已发布的 v0.4.0-preview.2
 

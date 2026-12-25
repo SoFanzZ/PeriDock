@@ -4,17 +4,17 @@
 
 <h1 align="center">PeriDock</h1>
 
-<p align="center"><strong>鼠标、键盘、耳机还剩多少电，看一眼任务栏就知道。</strong></p>
+<p align="center"><strong>在任务栏查看鼠标、键盘和耳机电量</strong></p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?include_prereleases&amp;label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?include_prereleases&amp;label=release&amp;color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases"><strong>下载软件</strong></a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1"><strong>下载软件</strong></a> ·
   <a href="docs/portable.md">使用手册</a> ·
   <a href="docs/compatibility.md">设备兼容性</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">反馈问题</a> ·
@@ -30,43 +30,43 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 
 ## 下载与安装
 
-主分支为 1.0 候选版本，当前可下载版本见[发布页](https://github.com/SoFanzZ/PeriDock/releases)。旧版只包含部分功能。Windows 10 / 11 x64 用户**只需选一个**。不确定电脑上有没有 .NET，建议先用自包含便携版。
+[v1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) 是**未签名预发布版**。Windows 10 / 11 x64 用户**只需选一个**，功能相同。不确定是否装了 .NET 时，选自包含便携版。
 
-| 版本 | 适用情况 |
-| --- | --- |
-| [轻量便携版](https://github.com/SoFanzZ/PeriDock/releases) · <code>desktop-runtime.zip</code> | 已有 **.NET 10 桌面运行时 x64**。完整解压后运行 <code>PeriDock.exe</code> |
-| [自包含便携版](https://github.com/SoFanzZ/PeriDock/releases) · <code>self-contained.zip</code> | 自带运行时，无需安装。完整解压到新目录后启动 |
-| [中文安装版](https://github.com/SoFanzZ/PeriDock/releases) · <code>setup.exe</code> | 原生 x64，含运行时，为当前用户安装并创建开始菜单快捷方式 |
+- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-desktop-runtime.zip) · 7.28&nbsp;MiB**　需要 .NET 10 桌面运行时 x64，解压后约 27&nbsp;MiB。
+- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-self-contained.zip) · 74.36&nbsp;MiB**　自带运行时，解压后约 182&nbsp;MiB。
+- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-setup.exe) · 71.50&nbsp;MiB**　原生 x64，含运行时，为当前用户安装并创建开始菜单快捷方式。
 
-下载后对照 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases)核对文件。升级前从托盘退出旧版，复制 <code>%LOCALAPPDATA%\PeriDock</code> 做备份。三种版本共用这个目录。回退限制见[版本说明](docs/preview.md)。
+下载后核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
+
+升级前从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种版本共用这个目录。回退限制见[版本说明](docs/preview.md)。
 
 ## 界面预览
 
 以下是程序实际控件，**图中设备和读数均为合成示例**。硬件实测结果见[兼容性清单](docs/compatibility.md)。
 
 <p align="center">
-  <img src="assets/screenshots/simulated-showcase-home.png" alt="分组、分耳和离线设备" width="32%">
-  <img src="assets/screenshots/simulated-showcase-sample.png" alt="鼠标电量历史与采样点" width="32%">
-  <img src="assets/screenshots/simulated-showcase-taskbar.png" alt="任务栏设备、顺序和配色" width="32%">
+  <img src="assets/screenshots/simulated-showcase-home.png" alt="分组、分耳和离线设备" width="268">
+  <img src="assets/screenshots/simulated-showcase-sample.png" alt="鼠标电量历史与采样点" width="268">
+  <img src="assets/screenshots/simulated-showcase-taskbar.png" alt="任务栏设备、顺序和配色" width="268">
 </p>
 
 <details>
 <summary>展开看六套配色、任务栏悬停、托盘图标和自定义色板</summary>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-showcase-manage.png" alt="管理设备" width="32%">
-  <img src="assets/screenshots/simulated-showcase-reminders.png" alt="低电和充电目标" width="32%">
-  <img src="assets/screenshots/simulated-showcase-settings.png" alt="设置与六种主题" width="32%">
+  <img src="assets/screenshots/simulated-showcase-manage.png" alt="管理设备" width="268">
+  <img src="assets/screenshots/simulated-showcase-reminders.png" alt="低电和充电目标" width="268">
+  <img src="assets/screenshots/simulated-showcase-settings.png" alt="设置与六种主题" width="268">
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-hover-headset.png" alt="分耳与充电盒悬停详情" width="42%">
-  <img src="assets/screenshots/simulated-hover-overflow.png" alt="折叠区低电提醒" width="42%">
+  <img src="assets/screenshots/simulated-hover-headset.png" alt="分耳与充电盒悬停详情" width="320">
+  <img src="assets/screenshots/simulated-hover-overflow.png" alt="折叠区低电提醒" width="320">
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-earbuds-case.png" alt="按部件筛选历史" width="36%">
-  <img src="assets/screenshots/simulated-picker-chestnut.png" alt="预设色与自定义调色盘" width="31%">
+  <img src="assets/screenshots/simulated-earbuds-case.png" alt="按部件筛选历史" width="315">
+  <img src="assets/screenshots/simulated-picker-chestnut.png" alt="预设色与自定义调色盘" width="265">
 </p>
 
 <p align="center">
@@ -106,6 +106,10 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 完整列表按[型号和连接方式](docs/compatibility.md)记录。目标为 Windows 10 22H2 与 Windows 11 25H2 原生 x64。目前有 Windows 10 实机、Windows 11 ARM64 下运行 x64 包，以及 Windows Server 安装回归记录。Windows 11 原生 x64、双系统多设备长稳及实物恢复等项目仍需[同包验收](docs/acceptance.md)。
 
 ## 常见问题
+
+**怎样判断能不能用轻量版？**
+
+在 64 位 Windows 终端中输入 `dotnet --list-runtimes`。如果看到 `Microsoft.WindowsDesktop.App 10.0.x`，并且路径指向 x64 运行时，就可以选轻量版。只有 `Microsoft.NETCore.App` 还不够。找不到命令或拿不准时，自包含版可以直接解压运行。
 
 **设备连着，为什么没有数字？**
 
