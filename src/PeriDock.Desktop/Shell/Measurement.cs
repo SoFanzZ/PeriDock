@@ -7,7 +7,7 @@ using PeriDock.Windows.Shell;
 namespace PeriDock.Desktop.Shell;
 
 // Explicit local test mode. No device IDs, names, levels, credentials or paths in sample data.
-internal sealed class Measurement(string directory, TimeProvider clock)
+internal sealed class Measurement(string directory, TimeProvider clock, Func<long>? readHeap = null)
 {
     private readonly string path = Path.Combine(directory, "monitor.json");
     private readonly string temporary = Path.Combine(directory, $"monitor.json.tmp-{Guid.NewGuid():N}");
@@ -40,6 +40,8 @@ internal sealed class Measurement(string directory, TimeProvider clock)
         var receiverEvidence = Latest(fresh.Where(c => c.Device.Link == LinkKind.Receiver));
         var status = (fresh.Count, bluetooth, receiver, measured, paused, bluetoothEvidence, receiverEvidence, panelTransitions);
         if (previous == status && now >= last && now - last < TimeSpan.FromSeconds(4)) return;
+        // A transient nonpositive estimate is unavailable. Keep all other independent counters.
+        var bytes = readHeap?.Invoke() ?? GC.GetTotalMemory(forceFullCollection: false);
         var metrics = new
         {
             utc = now,
@@ -53,7 +55,7 @@ internal sealed class Measurement(string directory, TimeProvider clock)
             measured,
             bluetoothEvidence,
             receiverEvidence,
-            managedBytes = GC.GetTotalMemory(forceFullCollection: false),
+            managedBytes = bytes > 0 ? bytes : (long?)null,
             gen0 = GC.CollectionCount(0),
             gen2 = GC.CollectionCount(2),
             poolThreads = ThreadPool.ThreadCount,

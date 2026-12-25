@@ -26,7 +26,7 @@ public sealed class MeasurementTests : IDisposable
         var telemetry = new Telemetry();
         var device = new Endpoint(new("private-token", LinkKind.Receiver), "private-name",
             DeviceKind.Mouse, LinkState.Unknown);
-        var measurement = new Measurement(folder, clock);
+        var measurement = new Measurement(folder, clock, () => 12_345_678L);
         var expected = clock.Now;
         telemetry.Apply(Observation.Report(new Cell("private-part", 76, null, Origin.VendorHid, expected, expected)), expected);
         var view = telemetry.View(device, false, expected);
@@ -37,7 +37,7 @@ public sealed class MeasurementTests : IDisposable
         Assert.Equal(1, root.GetProperty("receiver").GetInt32());
         Assert.Equal(expected.ToUnixTimeSeconds(), root.GetProperty("receiverEvidence").GetInt64());
         Assert.True(root.GetProperty("elevated").ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null);
-        Assert.True(root.GetProperty("managedBytes").GetInt64() > 0);
+        Assert.Equal(12_345_678L, root.GetProperty("managedBytes").GetInt64());
         Assert.True(root.GetProperty("gen0").GetInt32() >= 0);
         Assert.True(root.GetProperty("gen2").GetInt32() >= 0);
         Assert.True(root.GetProperty("poolThreads").GetInt32() >= 0);
@@ -59,6 +59,29 @@ public sealed class MeasurementTests : IDisposable
         Assert.Single(Directory.GetFiles(folder));
     }
 
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1_048_576L)]
+    public void UnavailableHeapEstimatePreservesTheOtherCountersAndRecovers(long estimate)
+    {
+        var clock = new Clock();
+        var measurement = new Measurement(folder, clock, () => estimate);
+        measurement.Sample([], false);
+        using var unavailable = JsonDocument.Parse(File.ReadAllText(MonitorPath));
+        var root = unavailable.RootElement;
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("managedBytes").ValueKind);
+        Assert.True(root.GetProperty("gen0").GetInt32() >= 0);
+        Assert.True(root.GetProperty("gen2").GetInt32() >= 0);
+        Assert.True(root.GetProperty("poolThreads").GetInt32() >= 0);
+        Assert.Equal(clock.Now.ToUnixTimeSeconds(), root.GetProperty("utcSeconds").GetInt64());
+
+        estimate = 8_000_000L;
+        clock.Now = clock.Now.AddSeconds(5);
+        measurement.Sample([], false);
+        using var recovered = JsonDocument.Parse(File.ReadAllText(MonitorPath));
+        Assert.Equal(estimate, recovered.RootElement.GetProperty("managedBytes").GetInt64());
+    }
+
     [Fact]
     public void HiddenSamplesCanDetectAnInterveningOpenAndClose()
     {
@@ -67,6 +90,8 @@ public sealed class MeasurementTests : IDisposable
         measurement.Sample([], false);
         using var initial = JsonDocument.Parse(File.ReadAllText(MonitorPath));
         Assert.False(initial.RootElement.GetProperty("panelVisible").GetBoolean());
+        var liveHeap = initial.RootElement.GetProperty("managedBytes");
+        Assert.True(liveHeap.ValueKind == JsonValueKind.Null || liveHeap.GetInt64() > 0);
         Assert.Equal(0, initial.RootElement.GetProperty("panelTransitions").GetInt32());
         measurement.SetPanelVisible(true);
         measurement.SetPanelVisible(true);
