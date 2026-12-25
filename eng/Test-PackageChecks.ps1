@@ -6,6 +6,50 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $archives = @(Get-ChildItem -LiteralPath $Folder -File -Filter 'PeriDock-*-win-x64-*.zip')
 if (!$archives.Count) { throw 'No packages found.' }
+
+# Exercise cleanup in a throwaway checkout. Never change the actual package set.
+$temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
+$testRoot = [IO.Directory]::CreateTempSubdirectory('peridock-retention-').FullName
+try {
+    $eng = (New-Item -ItemType Directory -Path "$testRoot/eng").FullName
+    $dist = (New-Item -ItemType Directory -Path "$testRoot/artifacts/distribution" -Force).FullName
+    Copy-Item -LiteralPath "$PSScriptRoot/Limit-PreviewHistory.ps1" -Destination $eng
+    Set-Content -LiteralPath "$testRoot/Directory.Build.props" -Value '<Project><PropertyGroup><Version>0.4.0-preview.12</Version></PropertyGroup></Project>'
+    foreach ($n in 8..13) {
+        $name = "PeriDock-0.4.0-preview.$n-win-x64-self-contained.zip"
+        Set-Content -LiteralPath "$dist/$name" -Value "fixture $n"
+        $sha = (Get-FileHash -LiteralPath "$dist/$name").Hash
+        Set-Content -LiteralPath "$dist/$name.sha256" -Value "$sha  $name"
+    }
+    $alternate = 'PeriDock-0.4.0-preview.11-win-x64-desktop-runtime.zip'
+    $old = 'PeriDock-0.4.0-preview.8-win-x64-setup.exe'
+    $unrelated = 'PeriDock-0.4.0-preview.8-win-x64-notes.txt'
+    $stable = 'PeriDock-0.3.0-win-x64-self-contained.zip'
+    foreach ($name in $alternate, $old, $unrelated, $stable) {
+        Set-Content -LiteralPath "$dist/$name" -Value 'fixture'
+    }
+    try {
+        & "$eng/Limit-PreviewHistory.ps1"
+        throw 'Expected a missing checksum to block cleanup.'
+    } catch {
+        if ($_.Exception.Message -notlike 'Invalid retained package checksum*') { throw }
+    }
+    if (@(Get-ChildItem -LiteralPath $dist).Count -ne 16) { throw 'Partial cleanup before verification.' }
+    $sha = (Get-FileHash -LiteralPath "$dist/$alternate").Hash
+    Set-Content -LiteralPath "$dist/$alternate.sha256" -Value "$sha  $alternate"
+    & "$eng/Limit-PreviewHistory.ps1"
+    & "$eng/Limit-PreviewHistory.ps1"
+    $left = @(Get-ChildItem -LiteralPath $dist -File -Name)
+    if ($left.Count -ne 14 -or ($left -like '*-preview.8-*' | Where-Object { $_ -ne $unrelated }) -or $stable -notin $left -or
+        $unrelated -notin $left -or $alternate -notin $left) { throw 'Incorrect preview retention.' }
+} finally {
+    $testDir = Get-Item -LiteralPath $testRoot -Force
+    if ($testDir.Parent.FullName -eq $temp -and $testDir.Name.StartsWith('peridock-retention-') -and
+        !($testDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        !(Get-ChildItem -LiteralPath $testRoot -Attributes ReparsePoint -Recurse -Force)) {
+        Remove-Item -LiteralPath $testDir.FullName -Recurse -Force
+    }
+}
 # Only zero-length synthetic entries go into these negative cases.
 foreach ($forbidden in 'Microsoft.Extensions.TimeProvider.Testing.dll','settings.json.bak','history-v1.json.tmp',
                         'fixtures/replay.json','measurements/1/summary.json','monitor.json','samples.csv') {

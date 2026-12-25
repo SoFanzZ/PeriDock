@@ -29,7 +29,7 @@ PeriDock 是 Windows 10 / Windows 11 x64 的中文托盘应用。普通用户运
 
 **仍在开发和实机验证中。** Win10 同一托盘进程曾同时获得接收器外设的厂商读数和在线蓝牙耳机的 Windows 电量，两种包均有桌面启动记录。离线缓存不计入当前值。Win11 ARM64 的 x64 仿真已通过便携包启动及两种线程池的源码测试。关闭厂商页面后的同屏对照、Win11 原生 x64 和双系统长期验收仍待完成。
 
-开发者可从 [GitHub Actions](https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml) 查看测试与对应提交的归档。工作流附件保留 14 天。不同构建的文件散列可能不同，复测时请使用[发布流程](docs/distribution.md)中记录的原始文件。
+开发者可从 [GitHub Actions](https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml) 查看测试与对应提交的归档。新构建的中间附件保留 1 天，最终预览附件保留 3 天。GitHub Release 的公开下载独立保留。不同构建的文件散列可能不同，复测时请使用[发布流程](docs/distribution.md)中记录的原始文件。
 
 ### 从源码运行
 
@@ -55,5 +55,7 @@ dotnet run --project src/PeriDock.Desktop -c Release --no-build
 ```
 
 先执行上面的还原，再用 PowerShell 7 打包。输出在 `artifacts/distribution`。安装包编译器仅在构建时下载并校验，支持[使用已下载的编译器归档](docs/distribution.md)。以上命令不启动程序、不上传文件。跨系统核对见[同包验收](docs/acceptance.md)。
+
+本地打包成功后自动保留当前预览版和前三个历史版本。同一版本的多个格式只占一个名额。使用 `./eng/Limit-PreviewHistory.ps1 -WhatIf` 预览清理范围。需要长期留存的验收包请放在分发目录之外。
 
 [双系统验收](docs/acceptance.md) · [适配器开发](docs/adapters.md) · [技术决策](docs/architecture.md) · [计划与进度](docs/roadmap.md) · [验证记录](docs/validation.md) · [实机兼容性](docs/compatibility.md) · [已知问题](docs/known-issues.md) · [参考与许可](docs/references.md)

@@ -74,7 +74,7 @@ jobs:
         with:
           name: PeriDock-win-x64-${{ github.run_number }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
           compression-level: 0
           path: |
             artifacts/distribution/*.zip
@@ -167,6 +167,6 @@ jobs:
         with:
           name: PeriDock-preview-${{ github.run_number }}
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
           compression-level: 0
           path: artifacts/distribution/

@@ -29,7 +29,11 @@ dotnet build PeriDock.slnx -c Release --no-restore
 
 已有 [NSIS 3.13 原版便携 ZIP](https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/) 时，可将安装包构建命令改为 `./eng/Publish-Installer.ps1 -CompilerArchive 'D:\cache\nsis-3.13.zip'`。否则脚本使用 curl.exe 经 HTTPS 从 [SourceForge 下载服务与镜像](https://sourceforge.net/p/forge/documentation/Downloading%20files%20via%20the%20command%20line/)获取。任何来源均须通过固定的 SHA-256 校验才能解包和执行。更换编译器前应复核官方归档、许可和校验值。普通应用用户无需安装 NSIS。
 
-输出目录为 `artifacts/distribution`。只取目标版本前缀匹配的一组文件，保留其他历史包作为独立证据。
+输出目录为 `artifacts/distribution`。每次便携版打包完成后，`Limit-PreviewHistory.ps1` 会按版本号保留当前预览版和前三个历史版本。不同格式的 ZIP 计为同一版本。删除前校验这四版的压缩包和同名 SHA-256 文件，校验异常则停止清理。可以用 `./eng/Limit-PreviewHistory.ps1 -WhatIf` 预览。
+
+清理只匹配该目录第一层的 PeriDock 预览版分发文件及配套清单。重建旧版时保留更高版本。正式版、子目录、实测数据和无关文件不参与轮换。已发布的原始文件可从 GitHub Release 取回。需要长期保留的其他验收材料请先移出分发目录。
+
+本地只需解压当前使用的版本。换版时先退出旧程序，核对启动项、快捷方式和实测记录再移除旧解压目录。自动化测试的截图、临时浏览器配置和安装演练目录在核对后清理。开发期间删除项目的 `bin` 和 `obj` 后，按上面的还原步骤即可重新构建。
 
 | 文件名后缀 | 用途 |
 | --- | --- |
@@ -51,7 +55,7 @@ dotnet build PeriDock.slnx -c Release --no-restore
 
 ## 回归与实机验证
 
-Windows 工作流在推送主分支、P2 测试分支、创建拉取请求或手动运行时执行自动化测试。推送和手动触发时，还会在 Windows Server 及 Windows 11 ARM64 两项作业成功后复用同一份归档，生成独立的预览附件。附件保留 14 天。该工作流没有发布权限。
+Windows 工作流在推送主分支、P2 测试分支、创建拉取请求或手动运行时执行自动化测试。推送和手动触发时，还会在 Windows Server 及 Windows 11 ARM64 两项作业成功后复用同一份归档，生成独立的预览附件。新上传的跨作业 ZIP 和测试报告保留 1 天，最终预览附件保留 3 天。已有附件按上传时的到期时间清理。该工作流没有发布权限。
 
 `eng/Test-InstallerLifecycle.ps1` 只在 GitHub 提供的全新 x64 测试机上运行。它会安装软件、检查文件与注册项、执行故障测试、临时创建两个不同路径的登录启动项并卸载程序。脚本拒绝已有安装、数据、启动项或托盘进程的环境。不要在个人电脑模拟这些条件。
 

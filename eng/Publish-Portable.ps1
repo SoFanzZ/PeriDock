@@ -92,6 +92,7 @@ try {
     Copy-Item -LiteralPath $temporaryZip -Destination $zip -Force
     $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     Set-Content -LiteralPath "$zip.sha256" -Value "$sha  $name" -Encoding ascii
+    & "$PSScriptRoot/Limit-PreviewHistory.ps1"
     Write-Output "$zip ($([math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 2)) MiB)"
     Write-Output "SHA256 $sha"
 } finally {
