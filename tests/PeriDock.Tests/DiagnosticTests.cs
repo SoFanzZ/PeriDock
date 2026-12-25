@@ -30,9 +30,16 @@ public sealed class DiagnosticTests
             { Features = new(Firmware: "SECRETSERIAL") }, now);
         var card = Assert.Single(DeviceLayout.Cards([t.View(device, false, now)], new())) with
             { Title = "SECRETALIAS", Options = new(Alias: "SECRETALIAS") };
+        var scoped = DiagnosticReport.Create([card], new(10, 0, 19045), Failure.None, Failure.None,
+            now, DiagnosticProblem.Disconnects, true);
+        Assert.Contains("Disconnects", scoped);
+        Assert.Contains("1111:2222", scoped);
+        Assert.DoesNotContain("SECRET", scoped);
+        Assert.DoesNotContain("AA:BB", scoped);
         var output = DiagnosticReport.Create([card], new(10, 0, 19045), Failure.None, Failure.Timeout, now);
         Assert.DoesNotContain("SECRET", output);
         Assert.DoesNotContain("AA:BB", output);
+        Assert.DoesNotContain("1111", output);
         Assert.DoesNotContain("87", output);
         Assert.DoesNotContain("Users", output);
         Assert.DoesNotContain("2026", output);

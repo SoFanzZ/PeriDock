@@ -1,3 +1,5 @@
+using PeriDock.Application;
+using PeriDock.Desktop.ViewModels;
 using PeriDock.Desktop.Shell;
 using PeriDock.Windows.Shell;
 
@@ -76,6 +78,59 @@ public sealed class TaskbarLayoutTests
         var frame = Frame with { AtTop = top };
         Assert.Equal(new PixelRect(0, y, 284, 120), TaskbarLayout.Detail(frame, left, 0));
         Assert.Equal(new PixelRect(1636, y, 284, 120), TaskbarLayout.Detail(frame, right, 0));
+    }
+
+    [Theory]
+    [InlineData(96)]
+    [InlineData(120)]
+    [InlineData(144)]
+    [InlineData(192)]
+    public void RequestedPositionStaysInsideTheSafeGapAtAnyScale(uint dpi)
+    {
+        var gap = new PixelRect(-1700, 0, 740, 84);
+        foreach (int target in new[] { 0, 127, 500, 887, 1000 })
+        {
+            var compact = new TaskbarPreferences(Position: target, Density: TaskbarDensity.Compact);
+            var layout = TaskbarLayout.Fit(gap, dpi, 3, compact)!.Value;
+            Assert.True(layout.Compact);
+            Assert.InRange(layout.Bounds.X, gap.X, gap.X + gap.Width - layout.Bounds.Width);
+            Assert.InRange(TaskbarLayout.DragPosition(gap, layout.Bounds, layout.Bounds.X, 0), target - 2, target + 2);
+            Assert.Equal(0, TaskbarLayout.DragPosition(gap, layout.Bounds, int.MinValue, 0));
+            Assert.Equal(1000, TaskbarLayout.DragPosition(gap, layout.Bounds, int.MaxValue, 0));
+            Assert.False(TaskbarLayout.Fit(gap, dpi, 3, compact with { Density = TaskbarDensity.Regular })!.Value.Compact);
+        }
+    }
+
+    [Fact]
+    public void SecondaryBarRequiresEvidenceOfRoomAndDoesNotCoverItsClock()
+    {
+        var screen = Frame with { Secondary = true, Tray = null };
+        Assert.Null(TaskbarLayout.FindGap(screen, []));
+        var gap = TaskbarLayout.FindGap(screen, [TaskList, new(new(400, 1040, 52, 40), "Button", true)]);
+        Assert.Equal(1594, gap!.Value.X + gap.Value.Width);
+        gap = TaskbarLayout.FindGap(screen, [new(new(400, 1040, 52, 40), TaskButton, true),
+            new(new(1550, 1040, 50, 40), "ClockButton", true)]);
+        Assert.Equal(1544, gap!.Value.X + gap.Value.Width);
+    }
+
+    [Fact]
+    public void LeavingSettingsRelocksAndRestoresLastSavedPosition()
+    {
+        var model = new PanelViewModel();
+        var edits = model.TaskbarEditor;
+        int commits = 0;
+        edits.Committed += _ => commits++;
+        model.Navigate(settings: true);
+        edits.Begin.Execute(null);
+        edits.Position = 249;
+        edits.Save.Execute(null);
+        Assert.True(edits.Locked);
+        edits.Begin.Execute(null);
+        edits.Position = 970;
+        model.Navigate();
+        Assert.True(edits.Locked);
+        Assert.Equal(249, edits.Position);
+        Assert.Equal(1, commits);
     }
 
     [Fact]

@@ -1,19 +1,24 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
 
+public enum DiagnosticProblem { NotFound, NoReading, Accuracy, Disconnects }
+
 /// <summary>Explicit allow-list. No user or device strings, file contents, raw reports or stable identifiers.</summary>
 public static class DiagnosticReport
 {
-    private static readonly JsonSerializerOptions Format = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Format = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     public static string Create(IReadOnlyList<DeviceCard> cards, Version windows,
-        Failure bluetooth, Failure usb, DateTimeOffset now)
+        Failure bluetooth, Failure usb, DateTimeOffset now, DiagnosticProblem? problem = null,
+        bool includeHardware = false)
     {
         var report = new
         {
             schema = 1,
+            problem = problem?.ToString(),
             app = AppVersion.Current,
             windows = windows.ToString(),
             bluetooth = bluetooth.ToString(),
@@ -24,6 +29,11 @@ public static class DiagnosticReport
                 connections = card.Channels.Select(channel => new
                 {
                     vendor = channel.Device.Vendor.ToString(),
+                    released = channel.BusReleased,
+                    hardware = includeHardware ? channel.Device.Interfaces?.Select(i => new
+                    {
+                        usb = i.ProductId, revision = $"{i.Revision:X4}"
+                    }).Distinct().Take(8) : null,
                     category = channel.Device.Kind.ToString(),
                     transport = channel.Device.Link.ToString(),
                     state = channel.State.ToString(),

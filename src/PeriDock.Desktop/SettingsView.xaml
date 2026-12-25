@@ -45,12 +45,60 @@
               <CheckBox Style="{StaticResource SwitchRow}" x:Name="TransparentTaskbar" Content="透明背景，自动适配深浅" Margin="0,5,0,7"
                   IsChecked="{Binding TransparentTaskbar,Mode=TwoWay}" ToolTip="取消勾选后使用界面配色的底色。"/>
               <TextBlock Text="{Binding TaskbarHint}" Style="{StaticResource Body}" AutomationProperties.LiveSetting="Polite"/>
+              <StackPanel DataContext="{Binding TaskbarEditor}" Margin="0,7,0,2">
+                <Button HorizontalAlignment="Left" Content="调整屏幕与位置" Style="{StaticResource Quiet}"
+                        Command="{Binding Begin}" Visibility="{Binding Locked,Converter={StaticResource Show}}"/>
+                <Border Visibility="{Binding Editing,Converter={StaticResource Show}}" Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="9" Padding="10,9">
+                  <StackPanel>
+                    <DockPanel>
+                      <ComboBox DockPanel.Dock="Right" Width="88" Margin="6,0,0,0" SelectedIndex="{Binding Density,Mode=TwoWay}"
+                                AutomationProperties.Name="显示密度">
+                        <ComboBoxItem Content="自动"/><ComboBoxItem Content="标准"/><ComboBoxItem Content="紧凑"/>
+                      </ComboBox>
+                      <ComboBox ItemsSource="{Binding Displays}" SelectedIndex="{Binding DisplayIndex,Mode=TwoWay}"
+                                AutomationProperties.Name="任务栏所在屏幕">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Caption}" FontSize="12"/></DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </DockPanel>
+                    <DockPanel Margin="0,9,0,5">
+                      <TextBlock Text="{Binding PositionLabel}" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" FontSize="12"/>
+                      <TextBlock Text="空白区域内的位置" FontWeight="SemiBold" FontSize="12"/>
+                    </DockPanel>
+                    <Slider Style="{StaticResource PositionSlider}" Minimum="0" Maximum="1000" SmallChange="1" LargeChange="25" TickFrequency="1"
+                            IsMoveToPointEnabled="True" IsSnapToTickEnabled="True" AutomationProperties.Name="微调任务栏位置"
+                            Value="{Binding Position,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"/>
+                    <UniformGrid Columns="3" Margin="0,5,0,6">
+                      <Button Content="靠左" Padding="3" FontSize="12" Command="{Binding Align}" CommandParameter="left"/>
+                      <Button Content="居中" Padding="3" FontSize="12" Margin="4,0" Command="{Binding Align}" CommandParameter="center"/>
+                      <Button Content="靠右" Padding="3" FontSize="12" Command="{Binding Align}" CommandParameter="right"/>
+                    </UniformGrid>
+                    <TextBlock Text="现在可以拖动任务栏挂件。保存或取消后恢复点击穿透。" Style="{StaticResource Body}"/>
+                    <DockPanel Margin="0,8,0,0">
+                      <Button Content="保存位置" Command="{Binding Save}" DockPanel.Dock="Right" Style="{StaticResource Primary}" Padding="10,5"/>
+                      <Button Content="取消" Command="{Binding Cancel}" DockPanel.Dock="Right" Margin="0,0,4,0" Padding="9,5"/>
+                      <Button Content="重置" Command="{Binding Reset}" HorizontalAlignment="Left" Padding="4,5"/>
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
               <Border Height="1" Background="{DynamicResource Rule}" Margin="0,5,0,1"/>
               <ItemsControl ItemsSource="{Binding TaskbarChoices}" Margin="0,3,0,0">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <DockPanel Margin="0,2">
                       <local:TaskbarColorPicker DockPanel.Dock="Right" Margin="6,0,0,0"/>
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,0,0"
+                                  Visibility="{Binding ShowOnTaskbar,Converter={StaticResource Show}}">
+                        <Button Content="↑" Padding="3,2" Width="23" FontSize="13" ToolTip="任务栏向前移动" AutomationProperties.Name="任务栏向前移动"
+                                Command="{Binding DataContext.TaskbarEarlier,RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding Id}"/>
+                        <Button Content="↓" Padding="3,2" Width="23" FontSize="13" ToolTip="任务栏向后移动" AutomationProperties.Name="任务栏向后移动"
+                                Command="{Binding DataContext.TaskbarLater,RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding Id}"/>
+                      </StackPanel>
                       <CheckBox IsChecked="{Binding ShowOnTaskbar,Mode=TwoWay}" VerticalAlignment="Center"
                           AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Title}">
                         <DockPanel>
@@ -195,7 +243,7 @@
                   Style="{StaticResource Quiet}"/>
               <TextBlock Text="诊断与维护" Style="{StaticResource Section}" Margin="0"/>
             </DockPanel>
-            <TextBlock Text="诊断报告不含设备名称、地址或电量。保存前可预览。" Style="{StaticResource Body}" Margin="0,8,0,0"/>
+            <TextBlock Text="找不到设备时请先检查隐藏组和系统蓝牙。全局报告不含设备名称、地址或电量。单台排查可在设备详情中打开诊断。" Style="{StaticResource Body}" Margin="0,8,0,0"/>
             <StackPanel Visibility="{Binding PreviewVisible, Converter={StaticResource Show}}">
               <TextBox Text="{Binding DiagnosticPreview,Mode=OneWay}" FontFamily="Consolas" FontSize="11" Margin="0,8,0,8"
                   IsReadOnly="True" Height="155" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"

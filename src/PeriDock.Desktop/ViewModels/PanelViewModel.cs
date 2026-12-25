@@ -19,6 +19,9 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<string, string?>? Requested;
     public ICommand Do { get; }
+    public TaskbarEditor TaskbarEditor { get; } = new();
+    public ICommand TaskbarEarlier { get; }
+    public ICommand TaskbarLater { get; }
     public ICommand SelectDevice { get; }
     public ICommand BeginRename { get; }
     public ICommand OpenDriver { get; }
@@ -28,6 +31,8 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public PanelViewModel()
     {
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
+        TaskbarEarlier = new ActionCommand(o => Requested?.Invoke("taskbar-earlier", o as string));
+        TaskbarLater = new ActionCommand(o => Requested?.Invoke("taskbar-later", o as string));
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
         BeginRename = new ActionCommand(o =>
         {
@@ -210,6 +215,51 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     }
     public Trend? Chart { get; private set; }
     public bool ShowHistory => Chart != null;
+    public bool InspectDevice
+    {
+        get;
+        set
+        {
+            if (value == field) return;
+            field = value;
+            if (!value) SetDiagnostic("");
+            Raise();
+        }
+    }
+
+    public bool IncludeHardware
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            SetDiagnostic("");
+            Raise();
+        }
+    }
+
+    public int ProblemIndex
+    {
+        get;
+        set
+        {
+            if (field == value || value is < 0 or > 3) return;
+            field = value;
+            SetDiagnostic("");
+            Raise();
+            Raise(nameof(Troubleshooting));
+        }
+    } = 1;
+
+    public string Troubleshooting => (DiagnosticProblem)ProblemIndex switch
+    {
+        DiagnosticProblem.NotFound => "先查看隐藏组和已合并的连接。确认系统已识别设备，再唤醒外设并点重试。",
+        DiagnosticProblem.Accuracy => "核对连接、对应电池和时间。关闭厂商工具后刷新，再分时与官方读数对照。",
+        DiagnosticProblem.Disconnects => "分别记录睡眠、唤醒和重新插拔时的状态。接收器仍在不代表鼠标在线。",
+        _ => Selected is { } row && !row.HasReading ? row.Explanation :
+            "检查读数来源和最近成功时间。若使用网页驱动，请先关闭页面并恢复监控。"
+    };
     public string DiagnosticPreview { get; private set; } = "";
     public bool PreviewVisible => DiagnosticPreview.Length > 0;
 
@@ -312,6 +362,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         UpdateRows();
         DrawHistory();
         Raise(nameof(CanOpenDriver));
+        Raise(nameof(Troubleshooting));
         Raise(nameof(Selected)); Raise(nameof(CustomOrder)); Raise(nameof(SortLabel));
         Raise(nameof(Home)); Raise(nameof(Details));
     }
@@ -330,7 +381,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (SettingsOpen)
         {
             var choices = all.Where(r => r.ShowOnTaskbar || !r.Hidden && !r.Card.UnnamedUsb)
-                .OrderBy(r => r.Card.Options.Order)
+                .OrderBy(r => r.Card.Options.TaskbarRank ?? int.MaxValue).ThenBy(r => r.Card.Options.Order)
                 .ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Id, StringComparer.Ordinal).ToArray();
             if (!TaskbarChoices.SequenceEqual(choices))
             {
@@ -382,8 +433,11 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (all.FirstOrDefault(r => r.Id == id) is not { } selected) return;
         Updates.CancelManualCheck();
         CancelRename();
+        TaskbarEditor.Finish(false);
         Selected = selected;
         partIndex = 0;
+        InspectDevice = IncludeHardware = false;
+        ProblemIndex = 1;
         SetDiagnostic("");
         DrawHistory();
         SettingsOpen = false;
@@ -467,12 +521,14 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
 
     public void Navigate(bool settings = false, bool? manage = null, bool focusUpdates = false)
     {
+        TaskbarEditor.Finish(false);
         if (!settings) Updates.CancelManualCheck();
         CancelRename();
         Selected = null;
         FocusDriver = false;
         DriverUrl = "";
         Chart = null;
+        InspectDevice = IncludeHardware = false;
         SetDiagnostic("");
         SettingsOpen = settings;
         FocusUpdates = settings && focusUpdates;

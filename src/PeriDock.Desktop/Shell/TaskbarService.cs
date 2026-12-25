@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
+using System.Windows.Media;
+using Forms = System.Windows.Forms;
 using System.Windows.Threading;
 using PeriDock.Application;
 using PeriDock.Windows.Shell;
@@ -9,7 +12,8 @@ namespace PeriDock.Desktop.Shell;
 // The UI thread owns the overlay. Shell geometry changes independently of device sampling.
 internal sealed class TaskbarService : IDisposable
 {
-    private const string Unavailable = "任务栏暂不可用。请使用主屏横向任务栏并关闭自动隐藏。";
+    private const string Unavailable = "所选屏幕的任务栏暂不可用。需要可见的横向任务栏，恢复后自动显示。";
+    private static readonly SolidColorBrush AdjustmentSurface = new(Color.FromArgb(38, 128, 128, 128));
     private const string NoSpace = "暂未找到安全空位，任务栏有空间后会自动显示。";
     private readonly Action<string> status;
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
@@ -27,10 +31,79 @@ internal sealed class TaskbarService : IDisposable
     private int generation;
     private bool scanning, disposed;
 
-    internal TaskbarService(Action<string> status)
+    private readonly Action<int>? moved;
+    private TaskbarPreferences placement = new();
+    private bool adjustable;
+    private int? dragOffset;
+
+    internal TaskbarService(Action<string> status, Action<int>? moved = null)
     {
         this.status = status;
+        this.moved = moved;
         timer.Tick += Tick;
+    }
+
+    internal void SetPlacement(TaskbarPreferences value, bool unlocked)
+    {
+        if (disposed || !value.IsValid || placement == value && adjustable == unlocked) return;
+        bool changedScreen = placement.Display != value.Display;
+        bool style = adjustable != unlocked;
+        placement = value;
+        adjustable = unlocked;
+        if (!timer.IsEnabled) return;
+        if (changedScreen)
+        {
+            generation++;
+            current = null;
+            nextScan = 0;
+            Hide("正在调整显示器…");
+        }
+        if (style)
+        {
+            pointer.Detach();
+            EndDrag();
+        }
+        // A slider move only changes the offset inside the already checked gap.
+        if (current is { } frame && gap != null && !changedScreen) Present(frame);
+        else Tick(null, EventArgs.Empty);
+    }
+
+    private PixelRect? Target()
+    {
+        if (placement.Display == null) return null;
+        var screen = Forms.Screen.AllScreens.FirstOrDefault(s =>
+            string.Equals(s.DeviceName, placement.Display, StringComparison.OrdinalIgnoreCase));
+        if (screen == null) return null; // unplugged, temporarily use primary
+        var b = screen.Bounds;
+        return new PixelRect(b.X, b.Y, b.Width, b.Height);
+    }
+
+    private Window MakeWindow()
+    {
+        var host = TaskbarPointer.CreateWindow("PeriDock · 任务栏电量", new TaskbarStrip());
+        host.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!adjustable || last == null || !host.CaptureMouse()) return;
+            dragOffset = (int)Math.Round(e.GetPosition(host).X * VisualTreeHelper.GetDpi(host).DpiScaleX);
+            e.Handled = true;
+        };
+        host.PreviewMouseMove += (_, e) =>
+        {
+            if (!adjustable || !host.IsMouseCaptured || dragOffset is not int offset ||
+                last is not { } layout || gap is not { } free) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { EndDrag(); return; }
+            int x = (int)Math.Round(host.PointToScreen(e.GetPosition(host)).X) - offset;
+            moved?.Invoke(TaskbarLayout.DragPosition(free, layout.Bounds, x, placement.Position));
+        };
+        host.PreviewMouseLeftButtonUp += (_, _) => EndDrag();
+        host.LostMouseCapture += (_, _) => dragOffset = null;
+        return host;
+    }
+
+    private void EndDrag()
+    {
+        dragOffset = null;
+        if (window?.IsMouseCaptured == true) window.ReleaseMouseCapture();
     }
 
     internal void SetTransparent(bool enabled)
@@ -75,7 +148,7 @@ internal sealed class TaskbarService : IDisposable
         if (disposed || devices.Count == 0) return;
         try
         {
-            var frame = TaskbarNative.Read();
+            var frame = TaskbarNative.Read(Target());
             if (frame == null)
             {
                 current = null;
@@ -107,7 +180,7 @@ internal sealed class TaskbarService : IDisposable
             (PixelRect? Gap, int? Background) found;
             try { found = await Task.Run(() => Locate(frame.Value, sample)); }
             finally { scanning = false; }
-            if (disposed || generation != epoch || frame != current || frame != TaskbarNative.Read()) return;
+            if (disposed || generation != epoch || frame != current || frame != TaskbarNative.Read(Target())) return;
             nextScan = transparent && !sample ? 0 : now + 10000;
             gap = Environment.TickCount64 - now > 3000 ? null : found.Gap;
             if (found.Background.HasValue) background = found.Background;
@@ -124,32 +197,41 @@ internal sealed class TaskbarService : IDisposable
 
     private void Present(TaskbarFrame frame)
     {
-        if (gap is not { } space || TaskbarLayout.Fit(space, frame.Dpi, devices.Count) is not { } layout)
+        if (gap is not { } space || TaskbarLayout.Fit(space, frame.Dpi, devices.Count, placement) is not { } layout)
         {
             Hide(NoSpace);
             return;
         }
-        window ??= TaskbarPointer.CreateWindow("PeriDock · 任务栏电量", new TaskbarStrip());
+        window ??= MakeWindow();
+        window.Cursor = adjustable ? Cursors.SizeWE : Cursors.Arrow;
+        window.Background = adjustable ? AdjustmentSurface : Brushes.Transparent;
         var strip = (TaskbarStrip)window.Content;
         var ink = Ink;
-        if (layout != last) strip.Display(devices, layout, theme!, ink);
+        if (last is not { } before || before.VisibleCount != layout.VisibleCount || before.Compact != layout.Compact)
+            strip.Display(devices, layout, theme!, ink);
         else if (currentInk != ink) strip.ApplyStyle(theme!, ink);
         currentInk = ink;
         var handle = new WindowInteropHelper(window).EnsureHandle();
-        if (!TaskbarNative.Place(handle, layout.Bounds))
+        if (!TaskbarNative.Place(handle, layout.Bounds, adjustable))
         {
             Hide(Unavailable);
             return;
         }
         if (!window.IsVisible) window.Show();
-        pointer.Attach(handle, frame, layout, devices, theme!);
+        if (!adjustable) pointer.Attach(handle, frame, layout, devices, theme!);
         last = layout;
+        if (placement.Display != null && Target() == null)
+        {
+            status("所选屏幕已断开，暂时使用主屏。重新连接后自动恢复。");
+            return;
+        }
         status(layout.VisibleCount == devices.Count ? $"正在任务栏显示 {devices.Count} 台，仅显示有效电量。" :
             $"正在显示 {layout.VisibleCount} 台，另有 {devices.Count - layout.VisibleCount} 台因空间不足折叠。");
     }
 
     private void Hide(string message)
     {
+        EndDrag();
         background = null;
         currentInk = null;
         gap = null;
@@ -161,6 +243,7 @@ internal sealed class TaskbarService : IDisposable
 
     private void Stop()
     {
+        EndDrag();
         timer.Stop();
         generation++;
         current = null;

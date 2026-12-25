@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace PeriDock.Windows.Shell;
 
 public readonly record struct TaskbarFrame(nint Handle, PixelRect Bounds, PixelRect? Tray, uint Dpi, nint Foreground,
-    bool AtTop = false);
+    bool AtTop = false, PixelRect? Screen = null, bool Secondary = false);
 
 public static partial class TaskbarNative
 {
@@ -51,9 +51,29 @@ public static partial class TaskbarNative
     private static partial int GetPixel(nint dc, int x, int y);
 
     // Reacquire handles on every read. Explorer can restart or rebuild its notification area.
-    public static TaskbarFrame? Read()
+    public static TaskbarFrame? Read(PixelRect? target = null)
     {
-        var bar = FindWindowEx(0, 0, "Shell_TrayWnd", 0);
+        var primary = FindWindowEx(0, 0, "Shell_TrayWnd", 0);
+        if (target == null || OnScreen(primary, target.Value)) return ReadBar(primary, false);
+        nint bar = 0;
+        for (int i = 0; i < 32; i++)
+        {
+            bar = FindWindowEx(0, bar, "Shell_SecondaryTrayWnd", 0);
+            if (bar == 0) break;
+            if (OnScreen(bar, target.Value)) return ReadBar(bar, true);
+        }
+        return null;
+    }
+
+    private static bool OnScreen(nint window, PixelRect target)
+    {
+        var monitor = window == 0 ? 0 : MonitorFromWindow(window, 0);
+        MonitorInfo info = new() { Size = Marshal.SizeOf<MonitorInfo>() };
+        return monitor != 0 && GetMonitorInfo(monitor, ref info) != 0 && info.Screen.Pixels == target;
+    }
+
+    private static TaskbarFrame? ReadBar(nint bar, bool secondary)
+    {
         if (bar == 0 || IsWindowVisible(bar) == 0 || GetWindowRect(bar, out var bounds) == 0) return null;
         var monitor = MonitorFromWindow(bar, 0);
         MonitorInfo info = new() { Size = Marshal.SizeOf<MonitorInfo>() };
@@ -78,7 +98,7 @@ public static partial class TaskbarNative
             area.Left >= bounds.Left && area.Right <= bounds.Right && area.Right > area.Left &&
             area.Top >= bounds.Top && area.Bottom <= bounds.Bottom && area.Bottom > area.Top)
             tray = area.Pixels;
-        return new TaskbarFrame(bar, bounds.Pixels, tray, dpi, foreground, top);
+        return new TaskbarFrame(bar, bounds.Pixels, tray, dpi, foreground, top, screen.Pixels, secondary);
     }
 
     private static unsafe bool CoversScreen(nint window, Rect screen)
@@ -100,7 +120,7 @@ public static partial class TaskbarNative
             gap.X < bar.X || gap.Y != bar.Y || gap.Height != bar.Height) return null;
         long x = (long)gap.X + gap.Width + (int)Math.Round(3 * frame.Dpi / 96d, MidpointRounding.AwayFromZero);
         if (x > int.MaxValue || x >= (long)bar.X + bar.Width || (long)bar.Y + bar.Height > int.MaxValue ||
-            (frame.Tray is { } tray && x >= tray.X) || Read() != frame) return null;
+            (frame.Tray is { } tray && x >= tray.X) || Read(frame.Screen) != frame) return null;
 
         var dc = GetDC(0);
         if (dc == 0) return null;
@@ -124,7 +144,7 @@ public static partial class TaskbarNative
     }
 
     // Only change our own layered overlay. GWL_EXSTYLE is a 32-bit style mask on both architectures.
-    public static bool Place(nint window, PixelRect bounds)
+    public static bool Place(nint window, PixelRect bounds, bool adjustable = false)
     {
         if (window == 0 || bounds.Width <= 0 || bounds.Height <= 0 ||
             GetWindowThreadProcessId(window, out uint owner) == 0 || owner != Environment.ProcessId) return false;
@@ -134,7 +154,7 @@ public static partial class TaskbarNative
         const uint keepFocusAndOwner = 0x0010 | 0x0200, frameChanged = 0x0020;
         int previous = GetWindowLong(window, extendedStyle);
         if (previous == 0 && Marshal.GetLastPInvokeError() != 0) return false;
-        int style = previous | transparent | toolWindow | noActivate;
+        int style = (adjustable ? previous & ~transparent : previous | transparent) | toolWindow | noActivate;
         uint flags = keepFocusAndOwner;
         if (previous != style)
         {

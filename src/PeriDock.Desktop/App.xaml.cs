@@ -77,7 +77,10 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             tray = new TrayService(model.Theme.TrayColor);
             if (!smoke)
             {
-                taskbar = new TaskbarService(model.SetTaskbarStatus);
+                taskbar = new TaskbarService(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position);
+                model.TaskbarEditor.Preview += taskbar.SetPlacement;
+                model.TaskbarEditor.Committed += ApplyPlacement;
+                model.TaskbarEditor.Load(loaded.Value.Taskbar);
                 taskbar.SetTransparent(model.TransparentTaskbar);
                 model.TaskbarStyleChanged += ApplyTaskbarStyle;
                 model.TaskbarColorChanged += ApplyTaskbarColor;
@@ -151,6 +154,12 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (card.Options.TaskbarColor == color) return;
         monitor.Configure(id, card.Options with { TaskbarColor = color });
         if (writer == null) model.Message("设置文件只读，当前颜色仅在本次运行有效。");
+    }
+
+    private void ApplyPlacement(TaskbarPreferences value)
+    {
+        monitor.SetTaskbar(value);
+        if (writer == null) model.Message("设置只读，本次位置调整仅在退出前有效。");
     }
 
     private void ApplyTaskbarStyle(bool transparent)
@@ -318,6 +327,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         model.ThemeChanged -= ApplyTheme;
         if (taskbar != null)
         {
+            model.TaskbarEditor.Preview -= taskbar.SetPlacement;
+            model.TaskbarEditor.Committed -= ApplyPlacement;
             model.TaskbarStyleChanged -= ApplyTaskbarStyle;
             model.TaskbarColorChanged -= ApplyTaskbarColor;
             model.PanelOrderChanged -= ApplyPanelOrder;

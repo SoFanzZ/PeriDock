@@ -61,6 +61,7 @@ public partial class MainWindow : Window
 
     public void Dismiss()
     {
+        viewModel.TaskbarEditor.Finish(false);
         viewModel.Updates.CancelManualCheck();
         viewModel.CancelRename();
         hiddenAt = Stopwatch.GetTimestamp();

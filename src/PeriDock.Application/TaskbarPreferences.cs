@@ -1,0 +1,56 @@
+using System.Text.Json.Serialization;
+
+namespace PeriDock.Application;
+
+// Position is relative to verified empty space, not a saved screen coordinate.
+// This survives a DPI change, additional task buttons and Explorer recreation.
+public enum TaskbarDensity { Auto, Regular, Compact }
+
+public sealed record TaskbarPreferences(string? Display = null, int Position = 1000, TaskbarDensity Density = TaskbarDensity.Auto)
+{
+    [JsonIgnore]
+    public bool IsValid => Position is >= 0 and <= 1000 && Enum.IsDefined(Density) &&
+        (Display == null || Display is { Length: > 11 and <= 32 } &&
+            Display.StartsWith(@"\\.\DISPLAY", StringComparison.OrdinalIgnoreCase) &&
+            Display[11..].All(char.IsAsciiDigit));
+}
+
+public sealed partial class DeviceMonitor
+{
+    public void SetTaskbar(TaskbarPreferences value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (!value.IsValid) throw new ArgumentException("Invalid placement.", nameof(value));
+        lock (sync)
+        {
+            if (disposed || preferences.Taskbar == value) return;
+            preferences = preferences with { Taskbar = value };
+            Save();
+        }
+        Changed?.Invoke();
+    }
+
+    // Reorder the saved list including selected devices that just disconnected.
+    // A missing target is a stale action and must not affect a different row.
+    public bool MoveTaskbarDevice(string id, int direction)
+    {
+        if (direction is not (-1 or 1)) return false;
+        lock (sync)
+        {
+            if (disposed) return false;
+            var selected = Capture().Cards.Where(c => c.Options.ShowOnTaskbar)
+                .OrderBy(c => c.Options.TaskbarRank ?? int.MaxValue)
+                .ThenBy(c => c.Options.Order).ThenBy(c => c.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
+            int from = selected.FindIndex(c => c.Id == id);
+            int to = from + direction;
+            if (from < 0 || to < 0 || to >= selected.Count || selected.Count > 500) return false;
+            (selected[from], selected[to]) = (selected[to], selected[from]);
+            for (int i = 0; i < selected.Count; i++)
+                preferences.Devices[selected[i].Id] = selected[i].Options with { TaskbarRank = i };
+            Save();
+        }
+        Changed?.Invoke();
+        return true;
+    }
+}

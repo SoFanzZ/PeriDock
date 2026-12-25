@@ -91,6 +91,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool IsLow { get; private set; }
     public bool IsCritical { get; private set; }
     public bool Combined => card.CanSplit;
+    public bool HasUsbMetadata => card.Channels.Any(c => c.Device.Interfaces is { Count: > 0 });
     public bool HasReleasedChannel => card.Channels.Any(c => c.BusReleased);
     public IEnumerable<ReleasedInterface> ReleasedInterfaces => card.Channels.Where(c => c.BusReleased)
         .DistinctBy(c => c.Device.BusId).Select(c => new ReleasedInterface(c.Device.Id,

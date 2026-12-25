@@ -113,7 +113,7 @@ internal sealed class TaskbarPointer : IDisposable
         try
         {
             // Do not open a card over fullscreen content or during a monitor change.
-            if (TaskbarNative.Read() is not { } live || live with { Foreground = frame.Foreground } != frame) return;
+            if (TaskbarNative.Read(frame.Screen) is not { } live || live with { Foreground = frame.Foreground } != frame) return;
             tip ??= CreateWindow("PeriDock · 电量详情", new TaskbarDetail());
             var item = devices[slot];
             var detail = (TaskbarDetail)tip.Content;

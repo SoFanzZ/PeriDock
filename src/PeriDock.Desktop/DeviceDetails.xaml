@@ -225,6 +225,29 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
+            <Border Height="1" Background="{DynamicResource Rule}" Margin="0,12,0,6"/>
+            <CheckBox Content="诊断此设备" Style="{StaticResource SwitchRow}" IsChecked="{Binding InspectDevice,Mode=TwoWay}"/>
+            <StackPanel Visibility="{Binding InspectDevice,Converter={StaticResource Show}}">
+              <ComboBox Margin="0,6" SelectedIndex="{Binding ProblemIndex,Mode=TwoWay}" AutomationProperties.Name="选择遇到的问题">
+                <ComboBoxItem Content="找不到设备"/>
+                <ComboBoxItem Content="没有电量读数"/>
+                <ComboBoxItem Content="读数不准确"/>
+                <ComboBoxItem Content="经常断开"/>
+              </ComboBox>
+              <TextBlock Style="{StaticResource Body}" Text="{Binding Troubleshooting}"/>
+              <TextBlock Text="{Binding Selected.ChannelDetails}" Style="{StaticResource Body}" Margin="0,4,0,4"/>
+              <CheckBox Content="附带 USB 型号与硬件版本" IsChecked="{Binding IncludeHardware,Mode=TwoWay}" Margin="0,4"
+                        Visibility="{Binding Selected.HasUsbMetadata,Converter={StaticResource Show}}"/>
+              <TextBlock Text="仅生成本机报告，不含名称、地址、序列号和电量。" Style="{StaticResource Body}" Margin="0,0,0,6"/>
+              <WrapPanel>
+                <Button Command="{Binding Do}" CommandParameter="device-diagnostic" Content="预览报告" Style="{StaticResource Quiet}"/>
+                <Button Command="{Binding Do}" CommandParameter="export" Content="保存 JSON" Margin="4,0,0,0"
+                        Visibility="{Binding PreviewVisible,Converter={StaticResource Show}}"/>
+              </WrapPanel>
+              <TextBox Visibility="{Binding PreviewVisible,Converter={StaticResource Show}}" AutomationProperties.Name="此设备的诊断预览"
+                       Text="{Binding DiagnosticPreview,Mode=OneWay}" IsReadOnly="True" Height="128" FontFamily="Consolas"
+                       FontSize="11" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+            </StackPanel>
           </StackPanel>
         </Border>
         <Border Style="{StaticResource Box}" x:Name="DriverSection">

@@ -7,7 +7,7 @@ public enum ColorTheme { Jade, Graphite, Iris, Chestnut, Ocean, Rose }
 
 public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool Hidden = false, bool Paused = false,
     bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null,
-    bool ShowOnTaskbar = false, int? TaskbarColor = null, int ChargeTarget = 0)
+    bool ShowOnTaskbar = false, int? TaskbarColor = null, int ChargeTarget = 0, int? TaskbarRank = null)
 {
     // Store opaque RGB independently of the desktop UI. Null follows the current taskbar style.
     internal static bool ValidTaskbarColor(int? rgb) => rgb is null or (>= 0 and <= 0xFFFFFF);
@@ -16,6 +16,7 @@ public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool 
         this with { Alias = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
 
     public bool IsValid => Critical >= 0 && Low > Critical && Low <= 95 && Order is >= 0 and <= 9999
+        && TaskbarRank is null or (>= 0 and < 500)
         && ValidTaskbarColor(TaskbarColor) && ChargeTarget is 0 or 80 or 90 or 100
         && (Alias is null || (Alias.Length <= 60 && !Alias.Any(char.IsControl)))
         && (DriverUrl is null || DriverAddress.TryParse(DriverUrl, out _));
@@ -28,6 +29,7 @@ public sealed record Preferences
     public ListOrder Sort { get; init; }
     public ColorTheme Theme { get; init; }
     public bool TransparentTaskbar { get; init; } = true;
+    public TaskbarPreferences Taskbar { get; init; } = new();
     public bool CheckUpdatesOnStartup { get; init; } = true;
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];

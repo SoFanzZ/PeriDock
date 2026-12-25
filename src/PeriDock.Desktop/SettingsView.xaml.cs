@@ -30,6 +30,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     private void OnTaskbarPicker(object sender, RoutedEventArgs e)
     {
         bool expand = TaskbarOptions.Visibility != Visibility.Visible;
+        if (!expand && DataContext is PanelViewModel model) model.TaskbarEditor.Finish(false);
         TaskbarOptions.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
         TaskbarArrow.RenderTransform = new System.Windows.Media.RotateTransform(expand ? 180 : 0);
     }

@@ -275,6 +275,41 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="PositionSlider" TargetType="Slider">
+    <Setter Property="MinHeight" Value="25"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Slider">
+          <Grid Background="Transparent">
+            <Border Margin="7,0" Height="5" Background="{DynamicResource Edge}" Opacity="0.6" CornerRadius="3"/>
+            <Track x:Name="PART_Track" IsDirectionReversed="False" Orientation="Horizontal">
+              <Track.DecreaseRepeatButton>
+                <RepeatButton Focusable="False" Command="Slider.DecreaseLarge">
+                  <RepeatButton.Template>
+                    <ControlTemplate TargetType="RepeatButton">
+                      <Grid Background="Transparent"><Border Height="5" Margin="6,0,-7,0" CornerRadius="3" Background="{DynamicResource Accent}"/></Grid>
+                    </ControlTemplate>
+                  </RepeatButton.Template>
+                </RepeatButton>
+              </Track.DecreaseRepeatButton>
+              <Track.Thumb>
+                <Thumb Width="17" Cursor="SizeWE">
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Ellipse Width="17" Height="17" StrokeThickness="3" Fill="{DynamicResource Surface}" Stroke="{DynamicResource Accent}"/>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+              <Track.IncreaseRepeatButton>
+                <RepeatButton Focusable="False" Command="Slider.IncreaseLarge" Opacity="0"/>
+              </Track.IncreaseRepeatButton>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style TargetType="ComboBoxItem">
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="Template">

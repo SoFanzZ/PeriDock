@@ -139,6 +139,12 @@ public partial class App
             if (card == null) return;
             switch (action)
             {
+                case "device-diagnostic":
+                    if (model.Selected?.Id != card.Id || !model.InspectDevice) return;
+                    model.SetDiagnostic(DiagnosticReport.Create([card], Environment.OSVersion.Version,
+                        monitor.BluetoothError, monitor.UsbError, DateTimeOffset.UtcNow,
+                        (DiagnosticProblem)model.ProblemIndex, model.IncludeHardware));
+                    return;
                 case "save":
                     if (!model.TryEdit(out var changed)) return;
                     monitor.Configure(id, changed);
@@ -180,6 +186,11 @@ public partial class App
                 case "visibility":
                     monitor.Configure(id, card.Options with { Hidden = !card.Options.Hidden });
                     if (!card.Options.Hidden && card.Pinned) monitor.Pin(null);
+                    return;
+                case "taskbar-earlier":
+                case "taskbar-later":
+                    if (monitor.MoveTaskbarDevice(id, action == "taskbar-later" ? 1 : -1) && writer == null)
+                        model.Message("设置只读，任务栏排序仅在本次运行有效。");
                     return;
                 case "taskbar-on":
                 case "taskbar-off":
@@ -242,6 +253,7 @@ public partial class App
         if (!transition) return;
         if (gate.Paused)
         {
+            model.TaskbarEditor.Finish(false);
             rescan.Stop();
             monitor.Suspend();
             platform.Discovery.StopWatching();

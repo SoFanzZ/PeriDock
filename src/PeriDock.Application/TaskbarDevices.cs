@@ -22,7 +22,7 @@ public static class TaskbarDevices
     public static IReadOnlyList<TaskbarDevice> Select(IReadOnlyList<DeviceCard> cards, bool paused)
     {
         if (paused) return [];
-        List<(int Order, TaskbarDevice Device)>? selected = null;
+        List<(int Rank, int Order, TaskbarDevice Device)>? selected = null;
         foreach (var card in cards)
         {
             var options = card.Options;
@@ -30,14 +30,14 @@ public static class TaskbarDevices
                 card.ConfirmedBattery is not { Percent: int percent } minimum) continue;
 
             selected ??= [];
-            selected.Add((options.Order, new(card.Id, card.Title, card.Device.Kind, percent,
+            selected.Add((options.TaskbarRank ?? int.MaxValue, options.Order, new(card.Id, card.Title, card.Device.Kind, percent,
                 minimum.Charge, percent <= options.Low, percent <= options.Critical, card.Device.Link, options.TaskbarColor)));
         }
 
         // Keep devices in place even when the panel reorders them by battery level.
         if (selected is null) return [];
         if (selected.Count == 1) return [selected[0].Device];
-        return selected.OrderBy(x => x.Order)
+        return selected.OrderBy(x => x.Rank).ThenBy(x => x.Order)
             .ThenBy(x => x.Device.Title, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(x => x.Device.Id, StringComparer.Ordinal)
             .Select(x => x.Device).ToArray();

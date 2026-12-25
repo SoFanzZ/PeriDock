@@ -1,4 +1,5 @@
 using PeriDock.Windows.Shell;
+using PeriDock.Application;
 
 namespace PeriDock.Desktop.Shell;
 
@@ -40,6 +41,10 @@ internal static class TaskbarLayout
         return new(x, frame.AtTop ? bar.Y + bar.Height : bar.Y - h, w, h);
     }
 
+    internal static int DragPosition(PixelRect gap, PixelRect bounds, int left, int previous) =>
+        gap.Width <= bounds.Width ? previous :
+            (int)Math.Round(Math.Clamp(((double)left - gap.X) / (gap.Width - bounds.Width), 0d, 1d) * 1000);
+
     // All shell geometry is in physical pixels. Don't assume that the task list starts at the left edge.
     internal static PixelRect? FindGap(TaskbarFrame frame, IReadOnlyList<TaskbarElement> elements)
     {
@@ -55,7 +60,8 @@ internal static class TaskbarLayout
             var r = item.Bounds;
             if (r.Width <= 0 || r.Height <= 0 || r.Y >= bar.Y + bar.Height || r.Y + r.Height <= bar.Y ||
                 r.X >= end || r.X + r.Width <= bar.X) continue;
-            if (item.ClassName == "TrayNotifyWnd" || item.ClassName.StartsWith("SystemTray.", StringComparison.Ordinal))
+            if (item.ClassName is "TrayNotifyWnd" or "TrayClockWClass" or "ClockButton" ||
+                item.ClassName.StartsWith("SystemTray.", StringComparison.Ordinal))
                 tray = Math.Min(tray, r.X);
             if (item.ClassName == "MSTaskListWClass")
             {
@@ -68,6 +74,10 @@ internal static class TaskbarLayout
             if (item.ClassName.StartsWith("Taskbar.TaskListButton", StringComparison.Ordinal))
                 lastButtonEnd = Math.Max(lastButtonEnd ?? bar.X, r.X + r.Width);
         }
+        // Secondary bars may omit the notification area. Use a real task-list
+        // boundary or a known clock/tray element; never infer a gap from width alone.
+        if (frame.Secondary && tray == end && list is { } known && known.X + known.Width <= end)
+            tray = Math.Min(end - 1, known.X + known.Width);
         if (tray <= bar.X || tray >= end) return null;
         if (list is { } legacy)
         {
@@ -98,19 +108,23 @@ internal static class TaskbarLayout
         return best;
     }
 
-    internal static TaskbarPlacement? Fit(PixelRect gap, uint dpi, int count)
+    internal static TaskbarPlacement? Fit(PixelRect gap, uint dpi, int count, TaskbarPreferences? options = null)
     {
         if (dpi is < 48 or > 960 || count <= 0 || gap.Width <= 0 || gap.Height <= 0) return null;
         double scale = dpi / 96d;
         int available = (int)Math.Floor(gap.Width / scale);
         if (gap.Height < 26 * scale) return null;
-        bool compact = gap.Height < 34 * scale || count > available / TileWidth;
+        bool compact = gap.Height < 34 * scale || options?.Density == TaskbarDensity.Compact ||
+            (count > available / TileWidth && (options?.Density != TaskbarDensity.Regular ||
+                available < TileWidth + CounterWidth));
         int tile = compact ? CompactWidth : TileWidth;
         int extra = count > available / tile ? CounterWidth : 0;
         int visible = Math.Min(count, (available - extra) / tile);
         if (visible <= 0) return null;
         int width = (int)Math.Ceiling((visible * tile + extra) * scale);
         int height = (int)Math.Ceiling((compact ? 24 : 32) * scale);
-        return new(new(gap.X + gap.Width - width, gap.Y + (gap.Height - height) / 2, width, height), visible, compact);
+        int position = Math.Clamp(options?.Position ?? 1000, 0, 1000);
+        int x = gap.X + (int)Math.Round((gap.Width - width) * (position / 1000d));
+        return new(new(x, gap.Y + (gap.Height - height) / 2, width, height), visible, compact);
     }
 }
