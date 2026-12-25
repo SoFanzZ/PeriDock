@@ -1,5 +1,6 @@
 using PeriDock.Application;
 using PeriDock.Application.Storage;
+using PeriDock.Application.Updates;
 using PeriDock.Core;
 using PeriDock.Windows.Shell;
 
@@ -38,6 +39,25 @@ public partial class App
                     model.Startup = WindowsIntegration.AutoStartEnabled();
                     model.Navigate(settings: true);
                     Reveal();
+                    await model.Updates.CheckAsync(Releases, manual: false);
+                    return;
+                case "check-updates":
+                    await model.Updates.CheckAsync(Releases, manual: true);
+                    return;
+                case "auto-updates":
+                    monitor.SetUpdateChecks(model.Updates.Automatic);
+                    if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
+                    if (model.Updates.Automatic) await model.Updates.CheckAsync(Releases, manual: false);
+                    else model.Updates.Cancel(checksOnly: true);
+                    return;
+                case "download-update":
+                    await model.Updates.DownloadAsync(new UpdateDownloader(updateHttp, Releases),
+                        System.IO.Path.Combine(home, "Updates"));
+                    return;
+                case "cancel-update": model.Updates.Cancel(); return;
+                case "open-update": ShowUpdateFolder(); return;
+                case "exit-update":
+                    if (ShowUpdateFolder()) await StopAsync();
                     return;
                 case "history":
                     ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
@@ -69,7 +89,7 @@ public partial class App
                     if (!ProductLinks.OpenGuide())
                         model.Message("找不到随包手册，请重新解压完整程序包。源码用户可查看 docs/portable.md。");
                     return;
-                case "releases": ProductLinks.OpenReleases(); return;
+                case "releases": ShowRelease(); return;
                 case "data-folder":
                     if (!ProductLinks.OpenDataFolder())
                         model.Message("本机数据目录尚未创建或无法访问。");

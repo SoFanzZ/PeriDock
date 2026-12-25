@@ -71,6 +71,48 @@
         </Border>
         <Border Style="{StaticResource Box}">
           <StackPanel>
+            <DockPanel>
+              <Grid DockPanel.Dock="Right">
+                <Button Content="检查更新" Command="{Binding Do}" CommandParameter="check-updates"
+                    Style="{StaticResource Quiet}" Visibility="{Binding Updates.CanCheck,Converter={StaticResource Show}}"/>
+                <Button Content="取消" Command="{Binding Do}" CommandParameter="cancel-update" Style="{StaticResource Quiet}"
+                    Visibility="{Binding Updates.Busy,Converter={StaticResource Show}}" AutomationProperties.Name="取消检查或下载"/>
+              </Grid>
+              <TextBlock Text="版本更新" FontSize="15" FontWeight="SemiBold"/>
+            </DockPanel>
+            <UniformGrid Columns="2" Margin="0,9,0,0">
+              <StackPanel Margin="0,0,4,0">
+                <TextBlock Text="当前版本" Style="{StaticResource Body}"/>
+                <TextBlock Text="{Binding Version}" ToolTip="{Binding Version}" FontWeight="SemiBold"/>
+              </StackPanel>
+              <StackPanel Margin="4,0,0,0">
+                <TextBlock Text="{Binding Updates.SourceName,StringFormat={}{0} 发布版}" Style="{StaticResource Body}"/>
+                <TextBlock Text="{Binding Updates.RemoteVersion}" ToolTip="{Binding Updates.RemoteVersion}" FontWeight="SemiBold"/>
+              </StackPanel>
+            </UniformGrid>
+            <TextBlock Text="{Binding Updates.Status}" Margin="0,10,0,0" Style="{StaticResource Body}"
+                AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource Accent}"/>
+            <ProgressBar Margin="0,7,0,0" Value="{Binding Updates.Progress,Mode=OneWay}" Foreground="{DynamicResource Accent}"
+                Visibility="{Binding Updates.Downloading,Converter={StaticResource Show}}" AutomationProperties.Name="更新下载进度"/>
+            <WrapPanel Margin="0,7,0,0">
+              <Button Content="{Binding Updates.DownloadLabel}" Style="{StaticResource Primary}" Margin="0,0,5,0" Padding="10,5"
+                  Visibility="{Binding Updates.CanDownload,Converter={StaticResource Show}}"
+                  Command="{Binding Do}" CommandParameter="download-update" ToolTip="下载与当前安装方式匹配的更新包并校验 SHA-256"/>
+              <Button Content="打开目录并退出" Style="{StaticResource Primary}" Margin="0,0,5,0" Padding="9,5"
+                  Visibility="{Binding Updates.Ready,Converter={StaticResource Show}}" Command="{Binding Do}" CommandParameter="exit-update"/>
+              <Button Content="查看文件" Padding="7,5" Visibility="{Binding Updates.Ready,Converter={StaticResource Show}}"
+                  Command="{Binding Do}" CommandParameter="open-update"/>
+              <Button Content="发布页 ↗" Padding="6,4" Foreground="{DynamicResource Accent}"
+                  Command="{Binding Do}" CommandParameter="releases" ToolTip="在浏览器中查看版本说明和其他下载选项"/>
+              <TextBlock Text="{Binding Updates.LastCheck}" ToolTip="上次成功检查时间" FontSize="11.5" Margin="6,0,0,0"
+                  Foreground="{DynamicResource Secondary}"/>
+            </WrapPanel>
+            <CheckBox Content="打开设置时检查更新" Margin="0,8,0,0" IsChecked="{Binding Updates.Automatic,Mode=TwoWay}"
+                Command="{Binding Do}" CommandParameter="auto-updates" ToolTip="5 分钟内复用上次结果。手动检查会立即联网。"/>
+          </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
             <TextBlock Style="{StaticResource Section}" Text="启动与显示"/>
             <CheckBox Content="登录 Windows 后在托盘启动" IsChecked="{Binding Startup,Mode=TwoWay}"
                 Command="{Binding Do}" CommandParameter="startup"/>
@@ -118,16 +160,9 @@
         </Border>
         <Border Style="{StaticResource Box}">
           <StackPanel>
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Content="GitHub 发布页 ↗" Foreground="{DynamicResource Accent}"
-                      Command="{Binding Do}" CommandParameter="releases" ToolTip="打开浏览器查看已发布的版本"/>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="关于 PeriDock" FontSize="15" FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding Version}" Style="{StaticResource Body}"/>
-              </StackPanel>
-            </DockPanel>
+            <TextBlock Text="关于 PeriDock" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock Style="{StaticResource Body}" Margin="0,9,0,6"
-                       Text="不会自动检查更新。升级前请退出托盘程序，备份时只需保存本机数据目录。"/>
+                       Text="检查更新时只读取公开发布信息。备份时请保存本机数据目录中的设置和历史。"/>
             <WrapPanel>
               <Button Content="打开数据目录" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="data-folder"/>
               <Button Content="退出 PeriDock" Margin="6,0,0,0" Command="{Binding Do}" CommandParameter="exit" Foreground="{DynamicResource Critical}"/>

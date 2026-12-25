@@ -49,6 +49,7 @@ public partial class MainWindow : Window
 
     public void Dismiss()
     {
+        viewModel.Updates.Cancel(checksOnly: true);
         viewModel.CancelRename();
         hiddenAt = Stopwatch.GetTimestamp();
         Hide();

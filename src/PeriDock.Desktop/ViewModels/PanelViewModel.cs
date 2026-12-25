@@ -191,6 +191,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     }
 
     public static string Version => AppVersion.Current;
+    public UpdateViewModel Updates { get; } = new(AppVersion.Current, TimeProvider.System);
 
     public void Display(IReadOnlyList<DeviceCard> cards, DateTimeOffset now, bool custom)
     {
@@ -274,6 +275,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public void Open(string id, bool editDriver = false)
     {
         if (all.FirstOrDefault(r => r.Id == id) is not { } selected) return;
+        Updates.Cancel(checksOnly: true);
         CancelRename();
         Selected = selected;
         partIndex = 0;
@@ -358,6 +360,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
 
     public void Navigate(bool settings = false, bool? manage = null)
     {
+        if (!settings) Updates.Cancel(checksOnly: true);
         CancelRename();
         Selected = null;
         FocusDriver = false;

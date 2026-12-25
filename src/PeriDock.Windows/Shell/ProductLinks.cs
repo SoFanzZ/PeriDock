@@ -5,7 +5,7 @@ namespace PeriDock.Windows.Shell;
 // These targets are fixed by the product, never supplied by a device or loaded from settings.
 public static class ProductLinks
 {
-    internal const string Releases = "https://github.com/SoFanzZ/PeriDock/releases";
+    internal const string Releases = Application.Updates.GitHubReleaseSource.Releases;
     public static string DataFolder { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock");
 

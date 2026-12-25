@@ -9,6 +9,21 @@ public sealed class StorageTests : IDisposable
     public void Dispose() => Directory.Delete(path, recursive: true);
 
     [Fact]
+    public async Task UpdatePreferenceSurvivesRestartAndDoesNotChangeDeviceSettings()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """{"schema":2,"devices":{"A":{"alias":"键盘"}}}""");
+        var old = store.Load();
+        Assert.True(old.Value.CheckUpdatesOnSettings);
+        await using var monitor = new DeviceMonitor(new Inventory(), [], old.Value, new Clock());
+        monitor.SaveRequested += store.Save;
+        monitor.SetUpdateChecks(false);
+        var saved = store.Load().Value;
+        Assert.False(saved.CheckUpdatesOnSettings);
+        Assert.Equal("键盘", saved.For("A").Alias);
+    }
+
+    [Fact]
     public async Task DriverChoiceAndThemePersistAcrossChangesWithoutAnExtraScan()
     {
         var store = new JsonSettings(path);

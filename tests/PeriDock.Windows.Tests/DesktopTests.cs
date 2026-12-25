@@ -570,6 +570,29 @@ public sealed class DesktopTests
                 Request(details, "back", cards[0].Id);
                 vm.Navigate(settings: true);
                 Layout("settings");
+                Request(root, "check-updates");
+                var check = Descendants<Button>(root).Single(b => b.CommandParameter as string == "check-updates");
+                var download = Descendants<Button>(root).Single(b => b.CommandParameter as string == "download-update");
+                Assert.Equal(Visibility.Visible, check.Visibility);
+                Assert.Equal(Visibility.Collapsed, download.Visibility);
+                var automatic = Descendants<CheckBox>(root).Single(b => b.CommandParameter as string == "auto-updates");
+                Assert.True(automatic.IsChecked);
+                automatic.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                Assert.False(vm.Updates.Automatic);
+                automatic.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+                vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
+                vm.Updates.Kind = PeriDock.Application.Updates.PackageKind.Portable;
+                Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
+                    "v99.0.0-preview.10", true, false)), true).IsCompletedSuccessfully);
+                Layout("update-available");
+                Assert.Equal(Visibility.Visible, download.Visibility);
+                Assert.Equal("下载便携版", download.Content);
+                Request(root, "download-update");
+                Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
+                    "v" + AppVersion.Current, false, false)), true).IsCompletedSuccessfully);
+                Layout("update-current");
+                Assert.Equal(Visibility.Collapsed, download.Visibility);
+                Assert.Contains(Descendants<TextBlock>(root), text => text.Text == "已是最新版本");
                 Assert.Empty(Descendants<DeviceDetails>(root));
                 var picker = Assert.Single(Descendants<ListBox>(root));
                 Assert.Equal(6, picker.Items.Count);
@@ -587,6 +610,8 @@ public sealed class DesktopTests
                     Assert.Equal(Visibility.Visible, ((FrameworkElement)choiceItem.Template.FindName("Tick", choiceItem)).Visibility);
                 }
                 vm.Theme = ThemePalette.For(ColorTheme.Graphite);
+                Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
+                    "v0.4.0-preview.2", true, false)), true).IsCompletedSuccessfully);
                 Layout("settings-narrow", width: 345);
                 Assert.Same(vm.Theme, picker.SelectedItem);
                 Layout("settings-dark");

@@ -59,6 +59,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System);
             drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
+            model.Updates.Automatic = loaded.Value.CheckUpdatesOnSettings;
+            model.Updates.Kind = IdentifyPackage(AppContext.BaseDirectory);
             if (!smoke && loaded.Status != LoadStatus.ReadOnly)
             {
                 writer = new SettingsWriter(store);
@@ -252,6 +254,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     {
         if (stopping) return;
         stopping = true;
+        model.Updates.Cancel();
+        updateHttp.Dispose();
         poll.Stop();
         rescan.Stop();
         if (!smoke)
@@ -272,6 +276,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         {
             if (monitor is not null) await monitor.DisposeAsync().ConfigureAwait(false);
             else if (platform is not null) await platform.Discovery.DisposeAsync().ConfigureAwait(false);
+            if (!model.Updates.Pending.IsCompleted)
+                await model.Updates.Pending.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
         }
         finally
         {

@@ -162,6 +162,16 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
+    public void SetUpdateChecks(bool enabled)
+    {
+        lock (sync)
+        {
+            if (preferences.CheckUpdatesOnSettings == enabled) return;
+            preferences = preferences with { CheckUpdatesOnSettings = enabled };
+            Save();
+        }
+    }
+
     public void SetTheme(ColorTheme theme)
     {
         if (!Enum.IsDefined(theme)) throw new ArgumentOutOfRangeException(nameof(theme));
