@@ -1,0 +1,229 @@
+name: Publish PeriDock v1.0.0-preview.1
+on:
+  push:
+    branches: ['publish/v1.0.0-preview.1']
+permissions: {}
+concurrency:
+  group: peridock-v1.0.0-preview.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'SoFanzZ/PeriDock' && github.ref == 'refs/heads/publish/v1.0.0-preview.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify approved files and publish the checked prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          node <<'RELEASE'
+          'use strict';
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const assert = require('node:assert/strict');
+          const crypto = require('node:crypto');
+          const { execFileSync } = require('node:child_process');
+          const spec = {
+            "repo": "SoFanzZ/PeriDock",
+            "source": "f02b4937e2cd3e62d0ba0ff6fb2b5e18771cdabc",
+            "run": 51842775607,
+            "artifact": 17871580054,
+            "archive": "PeriDock-preview-62",
+            "archiveHash": "sha256:b6e252947b7d734c7ee29ce036b76ff125e719e5863874a1fe1bcedc23a43182",
+            "tag": "v1.0.0-preview.1",
+            "title": "PeriDock 1.0.0-preview.1 · Windows x64 预发布版",
+            "branch": "publish/v1.0.0-preview.1",
+            "files": [
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-desktop-runtime.zip",
+                "len": 7632791,
+                "sha": "868FFC7D15FCDE461C872649C7BAA84F8B84EE80C5A1254FDCA8882EAD554F34"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-desktop-runtime.zip.sha256",
+                "len": 120,
+                "sha": "2B21C79750B86CD1662819035DE77A7039F617F42C992CC84C696332BC4D62F0"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-guide.html",
+                "len": 39028,
+                "sha": "F4BA9483059B39CD3078F31735749E167A7F7C63737CE89C5CF90F14EE5C41F8"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-release.md",
+                "len": 3208,
+                "sha": "7908748D15153E37CE912A5A8D5426D9FFEC5A893461895470A7CC3AB43536E1"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-self-contained.zip",
+                "len": 77971852,
+                "sha": "2D4CC9A4DDD28312BDE7FB50AED6CD72218A8F8F4ABCBE68853A29AE3DF27592"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-self-contained.zip.sha256",
+                "len": 119,
+                "sha": "F648C5285DD1642FD8BB780DA60D275853D0177FCE88F62CF3F48C9214CD7669"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-setup.exe",
+                "len": 74974063,
+                "sha": "222E199338192F1471069B7730EA9209739B2F136CC2EF93767B7656351A757E"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-setup.exe.sha256",
+                "len": 110,
+                "sha": "E9C92EA54F9EF068F8A617DC8B2A7B9928A0D2601135BB785F85927F8DA05FAC"
+              },
+              {
+                "name": "PeriDock-1.0.0-preview.1-win-x64-SHA256SUMS.txt",
+                "len": 349,
+                "sha": "3690EEA15934BC86235AECCB164E2A22D834BF2AEF5DFA016B22CAFBFFE39EA9"
+              }
+            ]
+          };
+          const { repo, source, run, artifact, archive, archiveHash, title, tag, branch, files } = spec;
+          const details = "## 验证范围\n\n[程序提交 f02b493](https://github.com/SoFanzZ/PeriDock/commit/f02b4937e2cd3e62d0ba0ff6fb2b5e18771cdabc) · [Windows 构建 62](https://github.com/SoFanzZ/PeriDock/actions/runs/51842775607) · [验收清单](https://github.com/SoFanzZ/PeriDock/blob/main/docs/acceptance.md)\n\n- 本机 Windows 10 22H2 x64，两个便携包在普通权限下分别通过启动、退出和两轮设备监听检查。自包含包另测了单实例、任务栏设备选择和面板收起。\n- Windows 10 自包含包采样 45 分钟，收起到托盘后平均 CPU 为 0.0051%，稳态私有内存中位数为 86.4 MiB。采样期间没有可用的新电量，未覆盖多设备负载。\n- 本地 Debug 与 Release 分别测试两种线程池，每组 552 项通过。Windows Server 2025 x64 和 Windows 11 ARM64 的 x64 仿真环境也通过回归，后者验证了同一份自包含包。\n- 临时 Windows Server 环境验证了从公开安装版 0.4.0-preview.2 升级、重装及卸载。";
+
+          function checkFiles(dir) {
+            const names = fs.readdirSync(dir);
+            assert.equal(files.length, 9);
+            assert.deepEqual(names.sort(), files.map(f => f.name).sort(), 'Only the reviewed files may be uploaded');
+            for (const file of files) {
+              const full = path.join(dir, file.name);
+              const stat = fs.lstatSync(full);
+              assert(stat.isFile() && stat.size === file.len, 'Unexpected file or length');
+              assert.equal(crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex'), file.sha.toLowerCase(), file.name);
+            }
+            const read = suffix => fs.readFileSync(path.join(dir, 'PeriDock-1.0.0-preview.1-win-x64-' + suffix), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+            const notes = read('release.md');
+            const hashes = read('SHA256SUMS.txt');
+            assert.equal(hashes.split('\n').length, 3);
+            for (const file of files.filter(f => /\.(zip|exe)$/.test(f.name))) {
+              const line = file.sha + '  ' + file.name;
+              assert(hashes.split('\n').includes(line) && notes.includes(line), 'Embedded checksum mismatch');
+            }
+            assert(notes.startsWith('# PeriDock ' + tag.substring(1) + '\n\n'));
+            assert(notes.includes('未签名') && notes.includes('未验收') && notes.includes('Windows 11 原生 x64'));
+            const header = '## 适用范围与未验收项';
+            assert(notes.includes(header));
+            const prefix = 'PeriDock-1.0.0-preview.1-win-x64-';
+            const download = 'https://github.com/' + repo + '/releases/download/' + tag + '/';
+            const link = (label, suffix, includeSize) => {
+              const file = files.find(f => f.name === prefix + suffix);
+              assert(file);
+              const size = includeSize ? ' · ' + (file.len / 1048576).toFixed(2) + ' MiB' : '';
+              return '[' + label + size + '](' + download + file.name + ')';
+            };
+            const choices = [
+              '| Windows x64 下载 | 适用情况 |',
+              '| --- | --- |',
+              '| ' + link('轻量便携版', 'desktop-runtime.zip', true) + ' | 已有 .NET 10 桌面运行时 x64，解压后占约 27 MiB。 |',
+              '| ' + link('自包含便携版', 'self-contained.zip', true) + ' | **不确定该选哪个时用这个**。无需安装运行时，解压后占约 182 MiB。 |',
+              '| ' + link('中文安装版', 'setup.exe', true) + ' | 自带运行时，为当前用户安装并创建开始菜单快捷方式。 |',
+              '',
+              '便携版请完整解压到新目录，运行 `PeriDock.exe`。启动后可在系统时钟旁边找到图标。',
+              '',
+              link('下载离线手册', 'guide.html') + ' · ' + link('下载 SHA-256 清单', 'SHA256SUMS.txt') + ' · [使用说明](https://github.com/' + repo + '/blob/' + tag + '/docs/portable.md)'
+            ].join('\n');
+            const tableStart = notes.indexOf('| 文件名结尾 |');
+            const tableEnd = notes.indexOf('\n\n新版与旧版共用');
+            assert(tableStart > 20 && tableEnd > tableStart && tableEnd < notes.indexOf(header));
+            return (notes.slice(notes.indexOf('\n\n') + 2, tableStart) + choices + notes.slice(tableEnd)).replace(header, () => details + '\n\n' + header);
+          }
+
+          function gh(...args) {
+            return execFileSync('gh',args,{ encoding:'utf8', maxBuffer:16*1024*1024, stdio:['ignore','pipe','inherit'] }).trim();
+          }
+          function api(resource) { return JSON.parse(gh('api','repos/' + repo + '/' + resource)); }
+          function getTag() {
+            return api('git/matching-refs/tags/' + tag).find(t => t.ref === 'refs/tags/' + tag);
+          }
+          function getRelease() {
+            return api('releases?per_page=100').find(r => r.tag_name === tag);
+          }
+          const normalize = value => value.replace(/\r\n/g,'\n').trimEnd();
+          function checkDraftOrRelease(r, body) {
+            assert.equal(r.tag_name, tag);
+            assert.equal(r.target_commitish, source);
+            assert.equal(r.name, title);
+            assert.equal(r.prerelease, true);
+            assert.equal(normalize(r.body),normalize(body));
+            for (const asset of r.assets) {
+              const f = files.find(file => file.name === asset.name);
+              assert(f && asset.state === 'uploaded', 'Unexpected or partial asset');
+              assert.equal(asset.size, f.len, f.name);
+              assert.equal(asset.digest, 'sha256:' + f.sha.toLowerCase(), f.name);
+            }
+            return files.filter(f => !r.assets.some(a => a.name === f.name));
+          }
+
+          function publish() {
+            assert.equal(process.env.GITHUB_ACTIONS,'true');
+            assert.equal(process.env.GITHUB_REPOSITORY, repo);
+            assert.equal(process.env.GITHUB_EVENT_NAME, 'push');
+            assert.equal(process.env.GITHUB_REF, 'refs/heads/' + branch);
+            assert(process.env.GH_TOKEN, 'Missing workflow permission');
+            assert.equal(api('git/ref/heads/main').object.sha,source, 'Main is no longer the tested commit');
+            const job = api('actions/runs/' + run);
+            assert(job.event === 'push' && job.path === '.github/workflows/windows.yml');
+            assert.equal(job.head_sha, source);
+            assert.equal(job.conclusion,'success');
+            const a = api('actions/artifacts/' + artifact);
+            assert.equal(a.id,artifact);
+            assert.equal(a.name,archive);
+            assert.equal(a.expired,false);
+            assert.equal(a.digest,archiveHash);
+            assert.equal(a.workflow_run.id,run);
+            assert.equal(a.workflow_run.head_sha,source);
+            gh('run','download',String(run),'--repo',repo,'--name',archive,'--dir','payload');
+            const body=checkFiles('payload');
+            const toPath = f => path.join('payload', f.name);
+            console.log('Verified all nine reviewed files from run ' + run + ' at ' + source + '.');
+            const old = getTag();
+            if (old) assert.equal(old.object.sha,source, 'Conflicting tag');
+            let r = getRelease();
+            if (!r) {
+              assert(!old, 'A tag already exists without the reviewed release');
+              fs.writeFileSync('notes.md',body + '\n',{flag:'wx'});
+              gh('release','create',tag,'--repo',repo,'--draft','--target',source,
+                 '--prerelease','--latest=false','--title',title,'--notes-file','notes.md',...files.map(toPath));
+              r = getRelease();
+              assert(r && r.draft, 'Cannot verify draft');
+            }
+            let missing = checkDraftOrRelease(r,body);
+            if (r.draft && missing.length) {
+              assert.equal(r.author.login,'github-actions[bot]', 'Only resume our own incomplete draft');
+              gh('release','upload',tag,'--repo',repo,...missing.map(toPath));
+              r = api('releases/' + r.id);
+              missing = checkDraftOrRelease(r,body);
+            }
+            assert.equal(missing.length,0);
+            assert.equal(r.assets.length,files.length);
+            if (r.draft) {
+              const current = getTag();
+              if (current) assert.equal(current.object.sha,source);
+              assert.equal(api('git/ref/heads/main').object.sha,source);
+              console.log('All draft digests match. Publishing as a prerelease only.');
+              gh('api','--method','PATCH','repos/' + repo + '/releases/' + r.id,
+                  '-F','draft=false','-F','prerelease=true','-f','make_latest=false');
+            }
+            const published = api('releases/tags/' + tag);
+            assert.equal(published.id, r.id);
+            assert.equal(published.draft,false);
+            assert.equal(checkDraftOrRelease(published,body).length,0);
+            assert.equal(published.assets.length,files.length);
+            assert.equal(getTag().object.sha,source);
+            console.log(published.html_url);
+          }
+          if (process.argv[2] === '--local-check') {
+            console.log(checkFiles(process.argv[3]));
+          } else {
+            publish();
+          }
+          RELEASE
