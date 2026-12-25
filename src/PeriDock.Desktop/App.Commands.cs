@@ -93,13 +93,10 @@ public partial class App
             switch (action)
             {
                 case "save":
-                    if (!model.TryEdit(out var changed))
-                    {
-                        model.Message("请设定 0–9999 的顺序，紧急阈值需低于低电阈值，低电阈值最大 95%。");
-                        return;
-                    }
+                    if (!model.TryEdit(out var changed)) return;
                     monitor.Configure(id, changed);
                     model.Navigate();
+                    if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
                 case "preview":
                     if (!card.Active.PreviewEnabled && (gate.Paused || card.Paused))
@@ -147,7 +144,7 @@ public partial class App
                     return;
                 case "merge":
                     if (model.MergeId is null) { model.Message("请先选择确认属于同一台设备的连接。"); return; }
-                    if (!model.TryEdit(out var keep)) { model.Message("请检查提醒阈值和顺序。"); return; }
+                    if (!model.TryEdit(out var keep)) return;
                     monitor.Configure(id, keep);
                     monitor.Merge(id, model.MergeId);
                     model.Navigate();
@@ -157,6 +154,13 @@ public partial class App
                     monitor.Split(id);
                     model.Navigate(manage: true);
                     await RefreshAsync();
+                    return;
+                case "driver":
+                    var custom = model.Selected?.Id == id ? model.CustomDriver : card.Options.DriverUrl;
+                    var address = custom ?? WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
+                    if (address == null) { model.Open(id, editDriver: true); return; }
+                    var notice = await drivers.OpenAsync(card, address, () => !stopping);
+                    if (!stopping && (model.Home || model.Selected?.Id == id)) model.Message(notice);
                     return;
                 case "official":
                     if (!card.Device.IsBluetooth && card.Device.Vendor != Vendor.Other)

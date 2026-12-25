@@ -26,8 +26,23 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         AllowDuplicateProperties = false,
         WriteIndented = true,
         MaxDepth = 24,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new ThemeConverter(), new JsonStringEnumConverter() }
     };
+
+    // Optional appearance preferences must not invalidate other settings on downgrade.
+    private sealed class ThemeConverter : JsonConverter<ColorTheme>
+    {
+        public override ColorTheme Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String &&
+                Enum.TryParse<ColorTheme>(reader.GetString(), true, out var theme) && Enum.IsDefined(theme)) return theme;
+            reader.Skip();
+            return ColorTheme.Jade;
+        }
+
+        public override void Write(Utf8JsonWriter writer, ColorTheme value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString());
+    }
 
     public LoadedSettings Load()
     {
@@ -60,6 +75,11 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                     }
                     value = value with { Schema = Preferences.CurrentSchema };
                 }
+                // Discard only the invalid link, retaining aliases, history and other devices.
+                if (value.Devices is { Count: <= 500 })
+                    foreach (var (id, device) in value.Devices)
+                        if (device?.DriverUrl is { } url && !DriverAddress.TryParse(url, out _))
+                            value.Devices[id] = device with { DriverUrl = null };
                 if (!Validate(value)) throw new JsonException();
                 return new(value, path == BackupPath ? LoadStatus.Restored :
                     version == 1 ? LoadStatus.Migrated : LoadStatus.Loaded);
@@ -111,7 +131,8 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     }
 
     private static bool Validate(Preferences settings) =>
-        settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort) && settings.HistoryDays is 1 or 7
+        settings.Schema == Preferences.CurrentSchema && Enum.IsDefined(settings.Sort) && Enum.IsDefined(settings.Theme)
+        && settings.HistoryDays is 1 or 7
         && settings.Devices is { Count: <= 500 } && settings.Devices.Values.All(x => x is { IsValid: true })
         && settings.Groups is { Count: <= 500 } && settings.Groups.Values.All(x => !string.IsNullOrWhiteSpace(x))
         && settings.PreviouslySeparate is { Count: <= 500 }

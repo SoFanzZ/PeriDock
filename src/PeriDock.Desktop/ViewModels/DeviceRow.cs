@@ -13,7 +13,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     private DeviceCard card;
     private DateTimeOffset now;
     private RecordedCell? minimum;
-    private RecordedCell? Previous { get; set; }
+    private string? driverHost;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public DeviceRow(DeviceCard card, DateTimeOffset now)
@@ -24,10 +24,12 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     internal void Update(DeviceCard value, DateTimeOffset at)
     {
+        var priorDriver = DriverUrl;
         card = value;
+        if (priorDriver != DriverUrl || driverHost == null)
+            driverHost = DriverAddress.TryParse(DriverUrl, out var address) ? address.Host : null;
         now = at;
-        minimum = card.Active.Current.MinBy(x => x.Value.Percent ?? 101);
-        Previous = card.Active.Last.MaxBy(x => x.EvidenceAt);
+        minimum = Online ? card.Active.Current.MinBy(x => x.Value.Percent ?? 101) : null;
         IsLow = card.IsLow;
         IsCritical = card.IsCritical;
         PropertyChanged?.Invoke(this, AllProperties);
@@ -50,9 +52,10 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public string PreviewAction => card.Active.PreviewEnabled ? "停用试验协议" : "本次连接启用试验协议";
     public bool ShowCharge => Current != null && Current.Charge != ChargeState.Charging;
     public string CompactCharge => Current?.Charge == ChargeState.Unknown ? "充电未知" : Charge;
-    public bool Online => !Paused && card.Active.State == LinkState.Online;
+    public bool Online => card.Online;
+    public bool HasReading => Current != null;
     public bool IsLow { get; private set; }
-    private bool IsCritical { get; set; }
+    public bool IsCritical { get; private set; }
     public bool Combined => card.CanSplit;
     public bool HasReleasedChannel => card.Channels.Any(c => c.BusReleased);
     public IEnumerable<ReleasedInterface> ReleasedInterfaces => card.Channels.Where(c => c.BusReleased)
@@ -63,13 +66,19 @@ public sealed class DeviceRow : INotifyPropertyChanged
         get
         {
             var lines = card.Channels.Select(c =>
-                $"{LinkName(c.Device.Link)}  ·  {(c.BusReleased ? "已让出接口" : c.Paused ? "已暂停" : c.Percent is int n ? $"{n}%" :
-                    c.Stale ? "已过期" : FailureText(c.Error))}  ·  {Age(c.LastSuccess)}");
+            {
+                var state = c.BusReleased ? "已让出接口" : c.Paused ? "已暂停" :
+                    c.State == LinkState.Offline || c.Error == Failure.Disconnected ? "未连接" :
+                    c.State != LinkState.Online ? FailureText(c.Error) :
+                    c.Percent is int n ? $"{n}%  ·  {Age(c.LastSuccess)}" :
+                    c.Stale ? "已过期" : FailureText(c.Error);
+                return $"{LinkName(c.Device.Link)}  ·  {state}";
+            });
             if (card.UndiscoveredChannels > 0) lines = lines.Append($"另有 {card.UndiscoveredChannels} 条已关联的连接暂未发现。");
             return string.Join(Environment.NewLine, lines);
         }
     }
-    public string Value => Percent is int n ? $"{n}%" : FormatValue(Current);
+    public string Value => Online ? FormatValue(Current) : "";
     public string Link => LinkName(card.Device.Link);
     public string Kind => card.Device.Kind switch
     {
@@ -115,38 +124,32 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     private Cell? Current => minimum?.Value;
 
-    public string Status => !card.Options.Paused && card.Active.BusReleased ? "已让出接口" : Paused ? "已暂停" : card.Active.Stale ? "读数已过期" :
+    public string Status => !card.Options.Paused && card.Active.BusReleased ? "已让出接口" : Paused ? "已暂停" :
+        card.Active.State == LinkState.Offline ? "未连接" : card.Active.Stale ? "读数已过期" :
         card.Active.Error != Failure.None ? FailureText(card.Active.Error) :
         !Online ? "状态未知" : Current?.Charge == ChargeState.Charging ? "充电中" :
         IsCritical ? "电量紧急" : IsLow ? "电量偏低" : "已连接";
 
-    public string StatusColor => !Online || Current is null ? "#586B80" : IsCritical ? "#AF2636" :
-        IsLow ? "#984707" : "#006C59";
-    public string StatusFill => !Online || Current is null ? "#EBEEF3" : IsCritical ? "#FFEBEC" :
-        IsLow ? "#FEF1DB" : "#DAF5EC";
-
-    public string ValueColor => Current is null ? "#63768D" : IsCritical ? "#C53843" :
-        IsLow ? "#AF5100" : "#00775F";
-
-    public string AccessibleName => $"{Title}，{Kind}，{Link}，{(Current == null ? "暂无有效电量" : Value)}，{Status}" +
+    public string AccessibleName => $"{Title}，{Kind}，{Link}" + (HasReading ? $"，{Value}" : "") + $"，{Status}" +
         (ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定到托盘" : "") + (Hidden ? "，已隐藏" : "");
 
     public string Detail => Current is { } cell
         ? $"{Link}  ·  {SourceName(cell.Source)}  ·  {Age(minimum?.EvidenceAt)}"
-        : Previous is { } sample ? $"{Link}  ·  {(sample.EvidenceAt is null ? "系统缓存" : "上次")} {FormatValue(sample.Value)}{(sample.EvidenceAt is null ? "" : "  ·  " + Age(sample.EvidenceAt))}"
-        : $"{Link}  ·  暂无读数";
-    public string Charge => Current is { } value ? ChargeName(value.Charge) : "充电状态未知";
-    public string Power => Current?.Power switch
+        : Link;
+    public string Charge => Current is { } value ? ChargeName(value.Charge) : "";
+    public string Power => !HasReading ? "" : Current?.Power switch
     {
         PowerSource.External => "外接电源", PowerSource.Battery => "电池供电", _ => "供电来源未知"
     };
-    public string LastSuccess => card.Active.LastSuccess is not { } date ? "暂无记录" : date > now ? "时间异常" :
+    public string LastSuccess => !Online ? "" : card.Active.LastSuccess is not { } date ? "暂无记录" : date > now ? "时间异常" :
         date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-    public string Source => Current is { } c ? SourceName(c.Source) : Previous is { } p ? SourceName(p.Value.Source) + "（历史）" : "--";
+    public string Source => Current is { } c ? SourceName(c.Source) : "";
 
     public string Explanation => !card.Options.Paused && card.Active.BusReleased ?
         "这个接口已交给官方工具，监控暂时停止。" :
         Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
+        card.Active.State == LinkState.Offline || card.Active.Error == Failure.Disconnected ?
+            "设备未连接。唤醒或重新连接后会自动检查。" :
         card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
         {
             Failure.Cached => "设备已连接，Windows 返回的数值仍与离线缓存相同。等待系统更新，暂不参与最低电量和提醒。",
@@ -154,7 +157,6 @@ public sealed class DeviceRow : INotifyPropertyChanged
             Failure.AccessDenied => "请检查蓝牙授权和设备访问权限。其他设备仍会更新。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
             Failure.Unsupported => "尚无匹配的电量接口。未对未知 USB 设备发送查询。",
-            Failure.Disconnected => "连接断开，缓存仅供参考。重新连接后将自动检查。",
             Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
             Failure.Timeout => "设备可能正在休眠。可在唤醒后重试。",
             _ when Current?.Source == Origin.Windows => "Windows 未提供测量时刻。显示首次观察到这一读数的时间。",
@@ -196,10 +198,19 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool CanReadFirmware => Online && card.Active.Capabilities.HasFlag(Capability.Firmware);
     public bool HasFeatures => Features.Length > 0;
 
-    public string CellDetails => string.Join("   ", card.Active.Last.Select(x =>
-        $"{PartName(x.Value.Part, x.Value.Position, card.Device.Kind)}  {(card.Active.Current.Contains(x) ? "" : "上次 ")}{FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
-    public bool ManyParts => card.Active.Last.Count > 1;
+    public string CellDetails => !HasReading ? "" : string.Join("   ", card.Active.Current.Select(x =>
+        $"{PartName(x.Value.Part, x.Value.Position, card.Device.Kind)}  {FormatValue(x.Value)} · {Age(x.EvidenceAt)}"));
+    public bool ManyParts => HasReading && card.Active.Current.Count > 1;
     public string ToolLabel => Windows.Shell.WindowsIntegration.OfficialLabel(card.Device.Vendor);
+    public string? DefaultDriver => Windows.Shell.WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
+    public bool ShowOtherTool => DefaultDriver == null;
+    public string? DriverUrl => card.Options.DriverUrl ?? DefaultDriver;
+    public bool HasDriver => driverHost != null;
+    public string DriverGlyph => HasDriver ? "M1,8 L8,1 M2,1 H8 V7" : "M1,4.5 H8 M4.5,1 V8";
+    public string DriverHint => HasDriver ? $"用默认浏览器打开 {Title} 的网页驱动 · {driverHost}"
+        : $"设置 {Title} 的网页驱动地址";
+    public string DriverPlaceholder => DefaultDriver ?? "https://";
+    public string DriverNote => DefaultDriver == null ? "填入网址后点“保存设置”，清空可移除链接。" : "可自定义网址，清空并保存可恢复内置网址。";
 
     private string Age(DateTimeOffset? at)
     {

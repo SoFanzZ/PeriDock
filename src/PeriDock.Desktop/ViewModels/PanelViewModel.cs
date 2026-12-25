@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using PeriDock.Application;
 using PeriDock.Core;
+using PeriDock.Desktop.Shell;
 
 namespace PeriDock.Desktop.ViewModels;
 
@@ -19,6 +20,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public event Action<string, string?>? Requested;
     public ICommand Do { get; }
     public ICommand SelectDevice { get; }
+    public ICommand OpenDriver { get; }
     public ICommand OpenLowest { get; }
     public ICommand DismissNotice { get; }
     public ICommand RestoreInterface { get; }
@@ -26,6 +28,12 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     {
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
         SelectDevice = new ActionCommand(o => { if (o is DeviceRow row) Open(row.Id); });
+        OpenDriver = new ActionCommand(o =>
+        {
+            if (!Home || o is not string id || Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
+            if (row.HasDriver) Requested?.Invoke("driver", row.Id);
+            else Open(row.Id, editDriver: true);
+        });
         OpenLowest = new ActionCommand(_ => { if (Home && Lowest is { } row) Open(row.Id); });
         DismissNotice = new ActionCommand(_ => Message(""));
         RestoreInterface = new ActionCommand(o =>
@@ -55,6 +63,20 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public string EmptyAction => MonitoringPaused ? "恢复监控" : HasHiddenRows ? "查看隐藏设备" : "打开蓝牙设置";
     public string EmptyCommand => MonitoringPaused ? "pause-all" : HasHiddenRows ? "all" : "bluetooth";
     public bool Startup { get; set; }
+    private ThemePalette theme = ThemePalette.For(ColorTheme.Jade);
+    public event Action<ThemePalette>? ThemeChanged;
+    public static IReadOnlyList<ThemePalette> Themes => ThemePalette.All;
+    public ThemePalette Theme
+    {
+        get => theme;
+        set
+        {
+            if (value == null || theme == value) return;
+            theme = value;
+            Raise();
+            ThemeChanged?.Invoke(theme);
+        }
+    }
     public bool CustomOrder { get; set; }
     public string SortLabel => CustomOrder ? "自定义顺序" : "电量优先";
     public string Heading => Manage ? "管理设备" : "我的外设";
@@ -72,6 +94,21 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public string Notice { get; private set; } = "";
     public bool HasNotice => Notice.Length > 0;
     public string Alias { get; set; } = "";
+    public bool FocusDriver { get; private set; }
+    private string driverUrl = "";
+    public string DriverUrl
+    {
+        get => driverUrl;
+        set
+        {
+            if (driverUrl == value) return;
+            driverUrl = value;
+            Raise();
+            Raise(nameof(CanOpenDriver));
+        }
+    }
+    public bool CanOpenDriver => !string.IsNullOrWhiteSpace(DriverUrl) || Selected?.DefaultDriver != null;
+    internal string? CustomDriver => string.IsNullOrWhiteSpace(DriverUrl) ? null : DriverUrl.Trim();
     public string Low { get; set; } = "";
     public string Critical { get; set; } = "";
     public string Order { get; set; } = "";
@@ -137,7 +174,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
 
     private void DrawHistory()
     {
-        Chart = HistoryEnabled && Selected != null && history != null
+        Chart = HistoryEnabled && Selected is { Online: true } && history != null
             ? Trend.Create(history, Selected, renderedAt, partIndex, week) : null;
         Raise(nameof(Chart)); Raise(nameof(ShowHistory));
     }
@@ -170,6 +207,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         }
         UpdateRows();
         DrawHistory();
+        Raise(nameof(CanOpenDriver));
         Raise(nameof(Selected)); Raise(nameof(CustomOrder)); Raise(nameof(SortLabel));
         Raise(nameof(Home)); Raise(nameof(Details));
     }
@@ -219,7 +257,7 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         Raise(nameof(Notice)); Raise(nameof(HasNotice));
     }
 
-    public void Open(string id)
+    public void Open(string id, bool editDriver = false)
     {
         if (all.FirstOrDefault(r => r.Id == id) is not { } selected) return;
         Selected = selected;
@@ -229,6 +267,8 @@ public sealed class PanelViewModel : INotifyPropertyChanged
         SettingsOpen = false;
         var settings = selected.Card.Options;
         Alias = settings.Alias ?? "";
+        FocusDriver = editDriver;
+        DriverUrl = settings.DriverUrl ?? "";
         Low = settings.Low.ToString(System.Globalization.CultureInfo.CurrentCulture);
         Critical = settings.Critical.ToString(System.Globalization.CultureInfo.CurrentCulture);
         Order = settings.Order.ToString(System.Globalization.CultureInfo.CurrentCulture);
@@ -241,16 +281,29 @@ public sealed class PanelViewModel : INotifyPropertyChanged
     public bool TryEdit(out DeviceSettings result)
     {
         result = Selected?.Card.Options ?? new();
+        if (CustomDriver is { } address && !DriverAddress.TryParse(address, out _))
+        {
+            Message(DriverLauncher.InvalidAddress);
+            return false;
+        }
         if (!int.TryParse(Low, out int low) || !int.TryParse(Critical, out int critical) ||
-            !int.TryParse(Order, out int order)) return false;
+            !int.TryParse(Order, out int order)) return InvalidSettings();
         result = result with { Low = low, Critical = critical, Order = order, Muted = Muted,
-            Alias = string.IsNullOrWhiteSpace(Alias) ? null : Alias.Trim() };
-        return result.IsValid;
+            Alias = string.IsNullOrWhiteSpace(Alias) ? null : Alias.Trim(), DriverUrl = CustomDriver };
+        return result.IsValid || InvalidSettings();
+    }
+
+    private bool InvalidSettings()
+    {
+        Message("请检查别名和顺序（0–9999）。紧急阈值需低于低电阈值，低电阈值最大 95%。");
+        return false;
     }
 
     public void Navigate(bool settings = false, bool? manage = null)
     {
         Selected = null;
+        FocusDriver = false;
+        DriverUrl = "";
         Chart = null;
         SetDiagnostic("");
         SettingsOpen = settings;

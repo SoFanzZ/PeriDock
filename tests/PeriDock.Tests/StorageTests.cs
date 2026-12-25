@@ -9,6 +9,53 @@ public sealed class StorageTests : IDisposable
     public void Dispose() => Directory.Delete(path, recursive: true);
 
     [Fact]
+    public async Task DriverChoiceAndThemePersistAcrossChangesWithoutAnExtraScan()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """{"schema":2,"devices":{"A":{"alias":"键盘"}}}""");
+        var old = store.Load();
+        Assert.Equal(ColorTheme.Jade, old.Value.Theme);
+        Assert.Null(old.Value.For("A").DriverUrl);
+        await using var monitor = new DeviceMonitor(new Inventory(), [], old.Value, new Clock());
+        int saves = 0;
+        monitor.SaveRequested += settings => { store.Save(settings); saves++; };
+        const string address = "https://example.org/config?lang=zh-CN#/keyboard";
+        monitor.Configure("A", old.Value.For("A") with { DriverUrl = address });
+        monitor.SetTheme(ColorTheme.Chestnut);
+        monitor.SetTheme(ColorTheme.Chestnut);
+        Assert.Equal(2, saves);
+        var restored = store.Load().Value;
+        Assert.Equal(ColorTheme.Chestnut, restored.Theme);
+        Assert.Equal(address, restored.For("A").DriverUrl);
+        Assert.Equal("键盘", restored.For("A").Alias);
+        Assert.Null(restored.For("B").DriverUrl);
+        Assert.Throws<ArgumentOutOfRangeException>(() => monitor.SetTheme((ColorTheme)999));
+        Assert.Throws<ArgumentException>(() => monitor.Configure("A", new(DriverUrl: "file:///C:/bad")));
+        Assert.Equal(2, saves);
+        monitor.Configure("A", restored.For("A") with { DriverUrl = null });
+        Assert.Null(store.Load().Value.For("A").DriverUrl);
+        Assert.Equal(address, restored.For("A").DriverUrl);
+    }
+
+    [Fact]
+    public void CorruptOptionalPreferencesNeverLaunchOrDiscardUnrelatedSettings()
+    {
+        var store = new JsonSettings(path);
+        File.WriteAllText(store.FilePath, """
+            {"schema":2,"theme":"unknown","devices":{
+              "A":{"alias":"鼠标","driverUrl":"ms-settings:bluetooth"},
+              "B":{"muted":true,"driverUrl":"http://localhost:8123/test"}}}
+            """);
+        var loaded = store.Load();
+        Assert.Equal(LoadStatus.Loaded, loaded.Status);
+        Assert.Equal(ColorTheme.Jade, loaded.Value.Theme);
+        Assert.Null(loaded.Value.For("A").DriverUrl);
+        Assert.Equal("鼠标", loaded.Value.For("A").Alias);
+        Assert.True(loaded.Value.For("B").Muted);
+        Assert.Equal("http://localhost:8123/test", loaded.Value.For("B").DriverUrl);
+    }
+
+    [Fact]
     public void WindowsPropertySuppressionSurvivesJsonRoundTripWithoutChangingTheSchema()
     {
         var clock = new Clock();

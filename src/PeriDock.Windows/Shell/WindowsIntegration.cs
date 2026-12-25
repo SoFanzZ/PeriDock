@@ -4,6 +4,7 @@ using System.Security;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 using Microsoft.Win32;
+using PeriDock.Application;
 using PeriDock.Core;
 
 namespace PeriDock.Windows.Shell;
@@ -68,6 +69,22 @@ public static partial class WindowsIntegration
     public static void OpenOfficial(Vendor vendor)
     {
         using var shell = Process.Start(new ProcessStartInfo(OfficialUrl(vendor)) { UseShellExecute = true });
+    }
+
+    // A support article and the Windows Bluetooth page are not driver websites.
+    public static string? DefaultDriverUrl(Vendor vendor) =>
+        vendor is Vendor.Atk or Vendor.Lamzu or Vendor.NuPhy ? OfficialUrl(vendor) : null;
+
+    internal static ProcessStartInfo DriverStartInfo(string address)
+    {
+        if (!DriverAddress.TryParse(address, out var web))
+            throw new ArgumentException("A web address is required.", nameof(address));
+        return new ProcessStartInfo(web.AbsoluteUri) { UseShellExecute = true };
+    }
+
+    public static void OpenDriver(string address)
+    {
+        using var process = Process.Start(DriverStartInfo(address));
     }
 
     [LibraryImport("shell32.dll")]

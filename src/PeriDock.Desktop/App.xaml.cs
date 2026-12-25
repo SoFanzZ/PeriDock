@@ -21,6 +21,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private LocalLog? log;
     private WindowsPlatform platform = null!;
     private DeviceMonitor monitor = null!;
+    private DriverLauncher drivers = null!;
     private MainWindow? panel;
     private SettingsWriter? writer;
     private TrayService? tray;
@@ -56,6 +57,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             var store = new JsonSettings(home);
             var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System);
+            drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
+            model.Theme = ThemePalette.For(loaded.Value.Theme);
             if (!smoke && loaded.Status != LoadStatus.ReadOnly)
             {
                 writer = new SettingsWriter(store);
@@ -67,7 +70,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
             monitor.Changed += ScheduleRender;
             model.Requested += Handle;
-            tray = new TrayService();
+            tray = new TrayService(model.Theme.TrayColor);
+            model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
             if (loaded.Status is LoadStatus.Restored or LoadStatus.Reset or LoadStatus.ReadOnly)
                 model.Message(loaded.Status == LoadStatus.ReadOnly ? "配置版本更高或无法访问，本次不会写入。"
@@ -106,6 +110,13 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             if (!smoke) MessageBox.Show("启动失败。请检查系统组件和本地配置权限。", "PeriDock");
             Shutdown(1);
         }
+    }
+
+    private void ApplyTheme(ThemePalette palette)
+    {
+        monitor.SetTheme(palette.Id);
+        tray?.SetAccent(palette.TrayColor, monitor.Snapshot(), gate.Paused);
+        if (writer == null) model.Message("设置文件只读，当前配色仅在本次运行有效。");
     }
 
     private void MaintainDiscovery(bool start)
@@ -250,6 +261,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         }
         if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
         if (monitor is not null) monitor.Changed -= ScheduleRender;
+        model.ThemeChanged -= ApplyTheme;
         tray?.Dispose();
         if (panel is not null)
         {

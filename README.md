@@ -1,7 +1,7 @@
 # PeriDock
 Windows 10 / 11 上的无线外设电量管家。通过系统托盘查看蓝牙和 2.4 GHz 外设的电量、连接和充电状态。
 
-**0.4.0-preview.2 · P2 预发布版**　[GitHub Release](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2) · [使用手册](docs/portable.md) · [本版变化](docs/preview.md) · [兼容清单](docs/compatibility.md) · [测试记录](docs/validation.md)
+**0.4.0-preview.2 · 已发布的 P2 预发布版**　[GitHub Release](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2) · [该版手册](https://github.com/SoFanzZ/PeriDock/blob/v0.4.0-preview.2/docs/portable.md) · [兼容清单](docs/compatibility.md) · [测试记录](docs/validation.md)
 
 | 选择一个版本 | 使用方式 |
 | --- | --- |
@@ -12,6 +12,8 @@ Windows 10 / 11 上的无线外设电量管家。通过系统托盘查看蓝牙�
 只需下载其中一种，启动后单击时钟旁的托盘图标查看外设。安装版和便携版共用本机设置，升级前请退出托盘程序。预览包未签名，请核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v0.4.0-preview.2/PeriDock-0.4.0-preview.2-win-x64-SHA256SUMS.txt)，并阅读[已知问题](docs/known-issues.md)。
 
 ## 本地预览
+
+主分支已更新至 **0.4.0-preview.3**。每张设备卡片都有可自定义的网页驱动入口，离线时隐藏电量和历史曲线，设置页提供六套配色。见[使用手册](docs/portable.md)和[本版变化](docs/preview.md)。上方 preview.2 下载包不含这些改动。
 
 PeriDock 是 Windows 10 / Windows 11 x64 的中文托盘应用。普通用户运行，设备端只查询状态。点托盘图标查看电量，点设备可设置别名、阈值、暂停、隐藏、固定或关联连接。右键托盘可刷新、暂停全部或退出。
 

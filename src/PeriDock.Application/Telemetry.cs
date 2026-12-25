@@ -52,7 +52,7 @@ public sealed class Telemetry
 
     public void RememberCache(int percent, DateTimeOffset readAt)
     {
-        // An offline property has no measurement timestamp. Only display it as an unverified cache.
+        // Keep the unverified value for reconnect comparisons only. It has no measurement timestamp.
         if (percent is >= 0 and <= 100 && (accepted.Count == 0 || (accepted.Count == 1 &&
             accepted.GetValueOrDefault(Cell.Main) is { EvidenceAt: null, Value.Source: Origin.Windows } previous &&
             previous.Value.Percent != percent)))

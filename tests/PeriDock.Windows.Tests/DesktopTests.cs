@@ -148,7 +148,8 @@ public sealed class DesktopTests
         Assert.Equal("--", row.Value);
         Assert.False(row.ShowProgress);
         Assert.Equal("等系统更新", row.Status);
-        Assert.Contains("系统缓存 60%", row.Detail);
+        Assert.Equal(row.Link, row.Detail);
+        Assert.DoesNotContain("60%", row.AccessibleName);
         Assert.Equal("暂无记录", row.LastSuccess);
         Assert.Contains("暂不参与", row.Explanation);
     }
@@ -253,7 +254,7 @@ public sealed class DesktopTests
         Assert.Equal("16%", vm.Selected.Value);
         vm.Navigate();
         Assert.True(vm.Home);
-        Assert.Contains(vm.Rows, row => !row.Online && row.Value == "--" && row.Detail.Contains("缓存"));
+        Assert.Contains(vm.Rows, row => !row.Online && row.Value.Length == 0 && row.Detail == row.Link);
     }
 
     [Fact]
@@ -369,15 +370,18 @@ public sealed class DesktopTests
                 vm.Working(false);
                 var window = new MainWindow(vm);
                 var root = (FrameworkElement)window.Content;
-                void Layout(string scenario, double scale = 1)
+                void Layout(string scenario, double scale = 1, int width = 430)
                 {
-                    root.Measure(new Size(430, 570));
-                    root.Arrange(new Rect(0, 0, 430, 570));
+                    root.Measure(new Size(width, 570));
+                    root.Arrange(new Rect(0, 0, width, 570));
                     root.UpdateLayout();
                     Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    // An off-screen visual has no presentation source to run the next layout pass.
+                    root.Measure(new Size(width, 570));
+                    root.Arrange(new Rect(0, 0, width, 570));
                     root.UpdateLayout();
-                    Assert.True(root.ActualWidth >= 390);
-                    var bitmap = new RenderTargetBitmap((int)(430 * scale), (int)(570 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                    Assert.InRange(root.ActualWidth, width - 40, width);
+                    var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(570 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
                     bitmap.Render(root);
                     if (Environment.GetEnvironmentVariable("PERIDOCK_TEST_RENDER") is not { Length: > 0 } dir) return;
                     Directory.CreateDirectory(dir);
@@ -420,11 +424,34 @@ public sealed class DesktopTests
                 vm.SetPaused(false);
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.F5));
                 Assert.Equal("refresh", last.Action);
-                var cards = Fixture();
+                var cards = Fixture().ToArray();
+                cards[0] = cards[0] with { Options = new(DriverUrl: "https://example.org/config") };
                 vm.Display(cards, Now, false);
                 Layout("home");
                 Layout("home-150", 1.5);
                 Layout("home-200", 2);
+                var links = Descendants<Button>(root).Where(b => b.Command == vm.OpenDriver).ToList();
+                Assert.Equal(cards.Length, links.Count);
+                ExecuteBoundCommand(links[0]);
+                Assert.Equal(("driver", cards[0].Id), last);
+                Assert.True(vm.Home);
+                var offline = vm.Rows.Single(row => row.Card.Active.State == LinkState.Offline);
+                ExecuteBoundCommand(links.Single(b => Equals(b.CommandParameter, offline.Id)));
+                Layout("offline");
+                Assert.True(vm.FocusDriver && vm.Details);
+                Assert.Same(offline, vm.Selected);
+                var offlinePage = Assert.Single(Descendants<DeviceDetails>(root));
+                Assert.DoesNotContain(Descendants<TextBlock>(offlinePage), t => t.Text.Contains("82%", StringComparison.Ordinal));
+                var address = (TextBox)offlinePage.FindName("DriverEditor");
+                var driverButton = Descendants<Button>(offlinePage).Single(b => b.CommandParameter as string == "driver");
+                Assert.False(driverButton.IsEnabled);
+                address.SetCurrentValue(TextBox.TextProperty, "https://example.org/driver");
+                Assert.Equal("https://example.org/driver", vm.DriverUrl);
+                Assert.True(driverButton.IsEnabled);
+                Request(offlinePage, "driver", offline.Id);
+                vm.Navigate();
+                Layout("home-narrow", width: 345);
+                Layout("returned");
                 Request(root, "refresh");
                 Request(root, "settings");
                 var mouse = Descendants<Button>(root).Single(b => b.CommandParameter == vm.Rows[0]);
@@ -478,6 +505,25 @@ public sealed class DesktopTests
                 vm.Navigate(settings: true);
                 Layout("settings");
                 Assert.Empty(Descendants<DeviceDetails>(root));
+                var picker = Assert.Single(Descendants<ListBox>(root));
+                Assert.Equal(6, picker.Items.Count);
+                Assert.Same(vm.Theme, picker.SelectedItem);
+                Assert.Equal(Enum.GetValues<ColorTheme>(), PanelViewModel.Themes.Select(p => p.Id));
+                foreach (var choice in PanelViewModel.Themes)
+                {
+                    picker.SetCurrentValue(ListBox.SelectedItemProperty, choice);
+                    Layout("settings-" + choice.Id);
+                    Assert.Same(choice, vm.Theme);
+                    Assert.Same(window.FindResource("CanvasBrush"), ((Border)root).Background);
+                    Assert.Same(window.FindResource("Ink"), window.Foreground);
+                    var choiceItem = (ListBoxItem)picker.ItemContainerGenerator.ContainerFromItem(choice);
+                    Assert.True(choiceItem.IsSelected && choiceItem.ActualWidth > 70);
+                    Assert.Equal(Visibility.Visible, ((FrameworkElement)choiceItem.Template.FindName("Tick", choiceItem)).Visibility);
+                }
+                vm.Theme = ThemePalette.For(ColorTheme.Graphite);
+                Layout("settings-narrow", width: 345);
+                Assert.Same(vm.Theme, picker.SelectedItem);
+                Layout("settings-dark");
                 vm.SetDiagnostic(DiagnosticReport.Create(cards, new(10, 0, 19045),
                     Failure.None, Failure.None, Now));
                 var settings = Assert.Single(Descendants<SettingsView>(root));
@@ -506,6 +552,27 @@ public sealed class DesktopTests
                 Assert.Empty(Descendants<SettingsView>(root));
                 Assert.False(vm.PreviewVisible);
                 Request(root, "manage");
+                vm.Navigate(manage: false);
+                foreach (var choice in PanelViewModel.Themes)
+                {
+                    vm.Theme = choice;
+                    Layout("home-" + choice.Id);
+                    var label = Assert.Single(Descendants<TextBlock>(window.LowestButton));
+                    Assert.Equal("最低 16%", label.Text);
+                    Assert.True(window.LowestButton.ActualWidth >= label.ActualWidth + 12 && label.ActualWidth > 0,
+                        $"button {window.LowestButton.ActualWidth}, text {label.ActualWidth}, desired {label.DesiredSize}");
+                    var rowButton = Descendants<Button>(root).Single(b => b.CommandParameter == vm.Rows[0]);
+                    Assert.Same(window.FindResource("Surface"), rowButton.Background);
+                }
+                vm.Theme = ThemePalette.For(ColorTheme.Graphite);
+                vm.Open(cards[0].Id);
+                Layout("detail-dark");
+                var dropDown = Assert.Single(Descendants<ComboBox>(root));
+                dropDown.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                Assert.Equal(vm.Others[0].Id, vm.MergeId);
+                ((ScrollViewer)Assert.Single(Descendants<DeviceDetails>(root)).FindName("DetailsScroll")).ScrollToEnd();
+                Layout("detail-dark-end");
+                vm.Navigate(manage: true);
                 vm.Navigate(settings: true);
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.M));
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));

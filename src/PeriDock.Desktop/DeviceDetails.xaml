@@ -1,7 +1,7 @@
 <UserControl x:Class="PeriDock.Desktop.DeviceDetails"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="clr-namespace:PeriDock.Desktop">
+    xmlns:local="clr-namespace:PeriDock.Desktop" Foreground="{DynamicResource Ink}">
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
@@ -10,7 +10,8 @@
       <Button DockPanel.Dock="Left" Command="{Binding Do}" CommandParameter="back" ToolTip="返回" AutomationProperties.Name="返回">
         <TextBlock Style="{StaticResource Symbol}" Text="&#xE72B;"/>
       </Button>
-      <TextBlock DockPanel.Dock="Right" Text="{Binding Selected.Value}" FontSize="20" FontWeight="Bold" Foreground="{Binding Selected.ValueColor}"/>
+      <TextBlock DockPanel.Dock="Right" DataContext="{Binding Selected}" Text="{Binding Value}" FontSize="20" FontWeight="Bold"
+          Style="{StaticResource StatusText}" Visibility="{Binding Online,Converter={StaticResource Show}}"/>
       <TextBlock Text="{Binding Selected.Title}" FontSize="17" FontWeight="Bold" Margin="4,0,10,0"/>
     </DockPanel>
     <ScrollViewer x:Name="DetailsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
@@ -18,25 +19,26 @@
         <Border Style="{StaticResource Box}">
           <StackPanel>
             <DockPanel>
-              <TextBlock DockPanel.Dock="Right" Text="{Binding Selected.Status}" Foreground="{Binding Selected.StatusColor}" FontWeight="SemiBold"/>
+              <TextBlock DockPanel.Dock="Right" DataContext="{Binding Selected}" Text="{Binding Status}" Style="{StaticResource StatusText}" FontWeight="SemiBold"/>
               <TextBlock Text="{Binding Selected.SystemName}" ToolTip="{Binding Selected.SystemName}" FontWeight="SemiBold" Margin="0,0,8,0"/>
             </DockPanel>
             <WrapPanel Margin="0,8,0,0">
               <TextBlock Text="{Binding Selected.Kind}" Style="{StaticResource Body}"/>
               <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
               <TextBlock Text="{Binding Selected.Link}" Style="{StaticResource Body}"/>
-              <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
-              <TextBlock Text="{Binding Selected.Source}" Style="{StaticResource Body}"/>
+              <TextBlock Text="{Binding Selected.Source,StringFormat='   ·   {0}'}" Style="{StaticResource Body}"
+                  Visibility="{Binding Selected.HasReading,Converter={StaticResource Show}}"/>
             </WrapPanel>
-            <WrapPanel>
+            <WrapPanel Visibility="{Binding Selected.HasReading,Converter={StaticResource Show}}">
               <TextBlock Text="{Binding Selected.Charge}" Style="{StaticResource Body}"/>
               <TextBlock Text="   ·   " Style="{StaticResource Body}"/>
               <TextBlock Text="{Binding Selected.Power}" Style="{StaticResource Body}"/>
             </WrapPanel>
-            <TextBlock Text="{Binding Selected.LastSuccess,StringFormat=最近成功  {0}}" Style="{StaticResource Body}"/>
+            <TextBlock Text="{Binding Selected.LastSuccess,StringFormat=最近成功  {0}}" Style="{StaticResource Body}"
+                Visibility="{Binding Selected.Online,Converter={StaticResource Show}}"/>
             <TextBlock Text="{Binding Selected.CellDetails}" Style="{StaticResource Body}" Visibility="{Binding Selected.ManyParts,Converter={StaticResource Show}}"/>
             <TextBlock Text="{Binding Selected.Features}" Style="{StaticResource Body}" Visibility="{Binding Selected.HasFeatures,Converter={StaticResource Show}}"/>
-            <TextBlock Text="{Binding Selected.Explanation}" Style="{StaticResource Body}" Margin="0,8,0,0" Foreground="#526A74"/>
+            <TextBlock Text="{Binding Selected.Explanation}" Style="{StaticResource Body}" Margin="0,8,0,0" Foreground="{DynamicResource Secondary}"/>
             <Button Content="读取固件版本" Visibility="{Binding Selected.CanReadFirmware,Converter={StaticResource Show}}"
                 ToolTip="仅访问已连接设备的标准蓝牙设备信息服务" Command="{Binding Do}" CommandParameter="firmware"
                 HorizontalAlignment="Left" Margin="0,9,0,0"/>
@@ -45,7 +47,8 @@
             <WrapPanel Margin="0,12,0,0">
               <Button Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pause" Content="{Binding Selected.PauseText}"/>
               <Button Command="{Binding Do}" CommandParameter="retry" Content="重试" Margin="4,0"/>
-              <Button Command="{Binding Do}" CommandParameter="official" Content="{Binding Selected.ToolLabel}" Foreground="{StaticResource Teal}"/>
+              <Button Command="{Binding Do}" CommandParameter="official" Content="{Binding Selected.ToolLabel}" Foreground="{DynamicResource Accent}"
+                  Visibility="{Binding Selected.ShowOtherTool,Converter={StaticResource Show}}"/>
             </WrapPanel>
             <StackPanel Visibility="{Binding Selected.HasReleasedChannel,Converter={StaticResource Show}}" Margin="0,10,0,0">
               <TextBlock Text="关闭官方工具后，选择要恢复的接口。共享该接口的其他设备也会恢复，单独暂停的设备除外。" Style="{StaticResource Body}"/>
@@ -63,6 +66,34 @@
             </StackPanel>
           </StackPanel>
         </Border>
+        <Border Style="{StaticResource Box}" x:Name="DriverSection">
+          <StackPanel>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="driver"
+                  Content="打开 ↗" Padding="10,4" MinHeight="28" IsEnabled="{Binding CanOpenDriver}"
+                  ToolTip="使用默认浏览器打开当前网址" AutomationProperties.Name="打开网页驱动"/>
+              <TextBlock Text="网页驱动" FontWeight="SemiBold" FontSize="15"/>
+            </DockPanel>
+            <Grid Margin="0,9,0,5">
+              <TextBox x:Name="DriverEditor" Text="{Binding DriverUrl,UpdateSourceTrigger=PropertyChanged}"
+                  AutomationProperties.Name="网页驱动网址" SpellCheck.IsEnabled="False" IsUndoEnabled="False"/>
+              <TextBlock IsHitTestVisible="False" Text="{Binding Selected.DriverPlaceholder}" Margin="10,0"
+                  Foreground="{DynamicResource Secondary}">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text,ElementName=DriverEditor}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+            <TextBlock Style="{StaticResource Body}" Text="{Binding Selected.DriverNote}"/>
+          </StackPanel>
+        </Border>
         <Border Style="{StaticResource Box}" Visibility="{Binding ShowHistory, Converter={StaticResource Show}}">
           <StackPanel>
             <DockPanel>
@@ -75,12 +106,13 @@
             <Grid Visibility="{Binding Chart.HasSamples, Converter={StaticResource Show}}" Margin="0,12,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="90"/><RowDefinition Height="22"/></Grid.RowDefinitions>
-              <TextBlock Text="100%" VerticalAlignment="Top" Foreground="{StaticResource Secondary}" FontSize="11"/>
-              <TextBlock Text="50%" Foreground="{StaticResource Secondary}" FontSize="11"/>
-              <TextBlock Text="0%" VerticalAlignment="Bottom" Foreground="{StaticResource Secondary}" FontSize="11"/>
-              <local:HistoryChart Grid.Column="1" Data="{Binding Chart}" AutomationProperties.Name="当前连接电量历史"/>
-              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Chart.StartLabel}" FontSize="11" Foreground="{StaticResource Secondary}"/>
-              <TextBlock Grid.Row="1" Grid.Column="1" Text="现在" FontSize="11" Foreground="{StaticResource Secondary}" HorizontalAlignment="Right"/>
+              <TextBlock Text="100%" VerticalAlignment="Top" Foreground="{DynamicResource Secondary}" FontSize="11"/>
+              <TextBlock Text="50%" Foreground="{DynamicResource Secondary}" FontSize="11"/>
+              <TextBlock Text="0%" VerticalAlignment="Bottom" Foreground="{DynamicResource Secondary}" FontSize="11"/>
+              <local:HistoryChart Grid.Column="1" Data="{Binding Chart}" AutomationProperties.Name="当前连接电量历史"
+                  Stroke="{DynamicResource Accent}" Guide="{DynamicResource Rule}"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Chart.StartLabel}" FontSize="11" Foreground="{DynamicResource Secondary}"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="现在" FontSize="11" Foreground="{DynamicResource Secondary}" HorizontalAlignment="Right"/>
             </Grid>
             <TextBlock Text="{Binding Chart.Caption}" Style="{StaticResource Body}" Margin="0,8,0,0"/>
           </StackPanel>
@@ -110,7 +142,7 @@
               </StackPanel>
             </UniformGrid>
             <DockPanel Margin="0,10,0,0">
-              <Button DockPanel.Dock="Right" Content="稍后提醒 1 小时" Command="{Binding Do}" CommandParameter="snooze" Foreground="{StaticResource Teal}"/>
+              <Button DockPanel.Dock="Right" Content="稍后提醒 1 小时" Command="{Binding Do}" CommandParameter="snooze" Foreground="{DynamicResource Accent}"/>
               <CheckBox IsChecked="{Binding Muted}" Content="静音此设备"/>
             </DockPanel>
             <TextBlock Style="{StaticResource Body}" Text="充电、离线和过期时不提醒。电量回升到低电阈值以上 5 个百分点后重新计数。"/>

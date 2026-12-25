@@ -10,15 +10,20 @@ public sealed class HistoryChart : FrameworkElement
         typeof(Trend), typeof(HistoryChart), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
     public Trend? Data { get => (Trend?)GetValue(DataProperty); set => SetValue(DataProperty, value); }
 
-    private static Pen CreatePen(byte r, byte g, byte b, double thickness)
+    public static readonly DependencyProperty StrokeProperty = DependencyProperty.Register(nameof(Stroke),
+        typeof(Brush), typeof(HistoryChart), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty GuideProperty = DependencyProperty.Register(nameof(Guide),
+        typeof(Brush), typeof(HistoryChart), new FrameworkPropertyMetadata(Brushes.LightGray, FrameworkPropertyMetadataOptions.AffectsRender));
+    public Brush Stroke { get => (Brush)GetValue(StrokeProperty); set => SetValue(StrokeProperty, value); }
+    public Brush Guide { get => (Brush)GetValue(GuideProperty); set => SetValue(GuideProperty, value); }
+
+    private static Pen CreatePen(Brush brush, double thickness)
     {
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(r, g, b)), thickness)
+        var pen = new Pen(brush, thickness)
             { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
+        if (brush.IsFrozen) pen.Freeze();
         return pen;
     }
-    private static readonly Pen Rule = CreatePen(222, 231, 235, 1);
-    private static readonly Pen Line = CreatePen(0, 120, 100, 2);
 
     protected override void OnRender(DrawingContext drawingContext)
     {
@@ -26,10 +31,11 @@ public sealed class HistoryChart : FrameworkElement
         var data = Data;
         if (data == null || ActualHeight < 10 || ActualWidth < 10 || data.End <= data.Start) return;
         double width = ActualWidth - 8, height = ActualHeight - 8;
+        var rule = CreatePen(Guide, 1);
         for (int i = 0; i <= 2; i++)
         {
             double y = 4 + i * height / 2;
-            drawingContext.DrawLine(Rule, new(4, y), new(4 + width, y));
+            drawingContext.DrawLine(rule, new(4, y), new(4 + width, y));
         }
         if (data.Points.Count == 0) return;
         var graph = new StreamGeometry();
@@ -52,8 +58,8 @@ public sealed class HistoryChart : FrameworkElement
             }
         }
         graph.Freeze();
-        drawingContext.DrawGeometry(null, Line, graph);
+        drawingContext.DrawGeometry(null, CreatePen(Stroke, 2), graph);
         if (last != null) markers.Add(last.Value);
-        foreach (var p in markers) drawingContext.DrawEllipse(Line.Brush, null, p, 2.5, 2.5);
+        foreach (var p in markers) drawingContext.DrawEllipse(Stroke, null, p, 2.5, 2.5);
     }
 }

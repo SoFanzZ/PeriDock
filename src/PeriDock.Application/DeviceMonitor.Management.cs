@@ -162,6 +162,17 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
+    public void SetTheme(ColorTheme theme)
+    {
+        if (!Enum.IsDefined(theme)) throw new ArgumentOutOfRangeException(nameof(theme));
+        lock (sync)
+        {
+            if (preferences.Theme == theme) return;
+            preferences = preferences with { Theme = theme };
+            Save();
+        }
+    }
+
     public void SetOrder(ListOrder order)
     {
         lock (sync)

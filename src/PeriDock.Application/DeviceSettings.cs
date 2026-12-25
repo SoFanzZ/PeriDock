@@ -3,12 +3,14 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 public enum ListOrder { Battery, Custom }
+public enum ColorTheme { Jade, Graphite, Iris, Chestnut, Ocean, Rose }
 
 public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool Hidden = false, bool Paused = false,
-    bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null)
+    bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null)
 {
     public bool IsValid => Critical >= 0 && Low > Critical && Low <= 95 && Order is >= 0 and <= 9999
-        && (Alias is null || (Alias.Length <= 60 && !Alias.Any(char.IsControl)));
+        && (Alias is null || (Alias.Length <= 60 && !Alias.Any(char.IsControl)))
+        && (DriverUrl is null || DriverAddress.TryParse(DriverUrl, out _));
 }
 
 public sealed record Preferences
@@ -16,6 +18,7 @@ public sealed record Preferences
     public const int CurrentSchema = 2;
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
+    public ColorTheme Theme { get; init; }
     public string? Pinned { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];
@@ -42,7 +45,8 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
     // Persisted manual associations survive a restart even if only one channel is discoverable.
     public int UndiscoveredChannels { get; init; }
     public bool CanSplit => Channels.Count + UndiscoveredChannels > 1;
-    public int? Percent => Active.Percent;
+    public bool Online => !Paused && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
+    public int? Percent => Online ? Active.Percent : null;
     public bool Paused => Options.Paused || Active.Paused;
     public bool IsLow => Percent <= Options.Low;
     public bool IsCritical => Percent <= Options.Critical;
@@ -90,7 +94,7 @@ public static class DeviceLayout
         var visible = cards.Where(x => !x.Options.Hidden).ToList();
         return visible.FirstOrDefault(x => x.Pinned) ??
             visible.Where(x => x.Percent.HasValue).MinBy(x => x.Percent) ??
-            visible.FirstOrDefault(x => x.Active.Current.Count > 0);
+            visible.FirstOrDefault(x => x.Online && x.Active.Current.Count > 0);
     }
 
     public static void Merge(Preferences settings, DeviceCard primary, DeviceCard secondary)

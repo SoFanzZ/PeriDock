@@ -15,13 +15,15 @@ internal sealed class TrayService : IDisposable
     private readonly Forms.ContextMenuStrip menu;
     private readonly Forms.ToolStripMenuItem pause;
     private Icon? icon;
+    private Color accent;
     private (int? Percent, bool Warning, bool Critical, bool Paused)? last;
     public TrayAlerts Notifications { get; }
     private bool disposed;
     public event Action<string, string?>? Requested;
 
-    public TrayService()
+    public TrayService(Color accent)
     {
+        this.accent = accent;
         menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
         Item("打开 PeriDock", "open");
         Item("刷新设备", "refresh");
@@ -46,6 +48,13 @@ internal sealed class TrayService : IDisposable
         return item;
     }
 
+    public void SetAccent(Color color, IReadOnlyList<DeviceCard> cards, bool paused)
+    {
+        accent = color;
+        last = null;
+        Update(cards, paused);
+    }
+
     public void Update(IReadOnlyList<DeviceCard> cards, bool paused)
     {
         if (disposed) return;
@@ -55,12 +64,13 @@ internal sealed class TrayService : IDisposable
         if (last != key)
         {
             var old = icon;
-            icon = MakeIcon(value, key.Item2, key.Item3, paused);
+            icon = MakeIcon(value, key.Item2, key.Item3, paused, accent);
             notify.Icon = icon;
             old?.Dispose();
             last = key;
         }
-        var title = paused ? "PeriDock · 监控已暂停" : card is null ? "PeriDock · 暂无有效电量"
+        var title = paused ? "PeriDock · 监控已暂停" : card is null ? "PeriDock · 等待设备连接"
+            : !card.Online ? $"PeriDock · {card.Title}  {(card.Paused ? "已暂停" : "未连接")}"
             : $"PeriDock · {card.Title}  {(value.HasValue ? value + "%" : "--")}";
         notify.Text = title.Length > 62 ? title[..61] + "…" : title;
         pause.Text = paused ? "恢复全部监控" : "暂停全部监控";
@@ -73,7 +83,7 @@ internal sealed class TrayService : IDisposable
             $"{alert.Name}{part} 剩余 {alert.Percent}%，请及时充电。", Forms.ToolTipIcon.Warning);
     }
 
-    private static Icon MakeIcon(int? percent, bool warning, bool critical, bool paused)
+    private static Icon MakeIcon(int? percent, bool warning, bool critical, bool paused, Color accent)
     {
         using var bitmap = new Bitmap(64, 64);
         using (var graphics = Graphics.FromImage(bitmap))
@@ -82,7 +92,7 @@ internal sealed class TrayService : IDisposable
             graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             using var brush = new SolidBrush(paused ? Color.FromArgb(73, 93, 109) :
                 critical ? Color.FromArgb(177, 33, 56) : warning ? Color.FromArgb(168, 76, 0) :
-                Color.FromArgb(0, 113, 94));
+                accent);
             using var shape = new GraphicsPath();
             shape.AddArc(1, 2, 20, 20, 180, 90);
             shape.AddArc(43, 2, 20, 20, 270, 90);

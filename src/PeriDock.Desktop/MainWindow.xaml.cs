@@ -12,6 +12,7 @@ namespace PeriDock.Desktop;
 public partial class MainWindow : Window
 {
     private readonly PanelViewModel viewModel;
+    private readonly ResourceDictionary colors = new();
     public bool AllowClose { get; set; }
     private long? hiddenAt;
     internal bool CanReopen => hiddenAt is not long stamp || Stopwatch.GetElapsedTime(stamp) >= TimeSpan.FromMilliseconds(300);
@@ -19,8 +20,14 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         viewModel = model;
+        colors.MergedDictionaries.Add(model.Theme.CreateResources());
+        Resources.MergedDictionaries.Add(colors);
+        viewModel.ThemeChanged += ApplyTheme;
+        Closed += (_, _) => viewModel.ThemeChanged -= ApplyTheme;
         DataContext = model;
     }
+
+    private void ApplyTheme(ThemePalette theme) => colors.MergedDictionaries[0] = theme.CreateResources();
 
     public void Reveal()
     {

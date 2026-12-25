@@ -6,5 +6,11 @@ public partial class DeviceDetails : System.Windows.Controls.UserControl
     {
         InitializeComponent();
         IsVisibleChanged += (_, _) => { if (IsVisible) DetailsScroll.ScrollToHome(); };
+        Loaded += (_, _) =>
+        {
+            if (DataContext is not ViewModels.PanelViewModel { FocusDriver: true }) return;
+            DriverEditor.Focus();
+            DriverSection.BringIntoView();
+        };
     }
 }

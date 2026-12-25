@@ -1,6 +1,6 @@
 <UserControl x:Class="PeriDock.Desktop.SettingsView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Ink}">
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <DockPanel Margin="10,4,16,8">
@@ -13,6 +13,62 @@
     </DockPanel>
     <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0,16,0">
       <StackPanel>
+        <Border Style="{StaticResource Box}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock DockPanel.Dock="Right" Text="{Binding Theme.Name}" Foreground="{DynamicResource Accent}" FontSize="12"/>
+              <TextBlock Text="界面配色" FontSize="15" FontWeight="SemiBold"/>
+            </DockPanel>
+            <ListBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme,Mode=TwoWay}" x:Name="ThemePicker"
+                AutomationProperties.Name="界面配色" Background="Transparent" BorderThickness="0"
+                Padding="0" Margin="-3,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.VerticalScrollBarVisibility="Disabled" KeyboardNavigation.TabNavigation="Once">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                  <Setter Property="Cursor" Value="Hand"/>
+                  <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Face" Margin="3" BorderBrush="{DynamicResource Rule}" BorderThickness="1"
+                            Background="{DynamicResource Surface}" CornerRadius="8" MinHeight="37" Padding="3,5">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Grid Width="16" Height="16" Margin="0,0,5,0">
+                              <Ellipse Fill="{Binding Swatch}" Stroke="{DynamicResource Edge}" StrokeThickness="0.6"/>
+                              <Path x:Name="Tick" Visibility="Collapsed" Stroke="White" StrokeThickness="1.65"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M4,8 L7,11 L12,5.5"/>
+                            </Grid>
+                            <TextBlock Text="{Binding Name}" FontSize="12"/>
+                          </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource CanvasBrush}"/>
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Edge}"/>
+                          </Trigger>
+                          <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                          </Trigger>
+                          <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Ink}"/>
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+            </ListBox>
+          </StackPanel>
+        </Border>
         <Border Style="{StaticResource Box}">
           <StackPanel>
             <TextBlock Style="{StaticResource Section}" Text="启动与显示"/>
@@ -63,7 +119,7 @@
         <Border Style="{StaticResource Box}">
           <StackPanel>
             <DockPanel>
-              <Button DockPanel.Dock="Right" Content="GitHub 发布页 ↗" Foreground="{StaticResource Teal}"
+              <Button DockPanel.Dock="Right" Content="GitHub 发布页 ↗" Foreground="{DynamicResource Accent}"
                       Command="{Binding Do}" CommandParameter="releases" ToolTip="打开浏览器查看已发布的版本"/>
               <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="关于 PeriDock" FontSize="15" FontWeight="SemiBold"/>
@@ -74,7 +130,7 @@
                        Text="不会自动检查更新。升级前请退出托盘程序，备份时只需保存本机数据目录。"/>
             <WrapPanel>
               <Button Content="打开数据目录" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="data-folder"/>
-              <Button Content="退出 PeriDock" Margin="6,0,0,0" Command="{Binding Do}" CommandParameter="exit" Foreground="#AA3941"/>
+              <Button Content="退出 PeriDock" Margin="6,0,0,0" Command="{Binding Do}" CommandParameter="exit" Foreground="{DynamicResource Critical}"/>
             </WrapPanel>
           </StackPanel>
         </Border>
