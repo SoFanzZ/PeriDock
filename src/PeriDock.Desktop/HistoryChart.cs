@@ -9,7 +9,7 @@ public sealed partial class HistoryChart : FrameworkElement
 {
     public static readonly DependencyProperty DataProperty = DependencyProperty.Register(nameof(Data),
         typeof(Trend), typeof(HistoryChart), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender,
-            (owner, _) => ((HistoryChart)owner).Inspect(-1)));
+            (owner, change) => ((HistoryChart)owner).RestoreInspection(change.OldValue as Trend)));
     public Trend? Data { get => (Trend?)GetValue(DataProperty); set => SetValue(DataProperty, value); }
 
     public static readonly DependencyProperty StrokeProperty = DependencyProperty.Register(nameof(Stroke),

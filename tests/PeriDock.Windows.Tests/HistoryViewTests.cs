@@ -105,7 +105,7 @@ public sealed class HistoryViewTests
         vm.SetHistory(history, true, 30);
         Assert.Equal(30, vm.RetentionDays);
         Assert.Single(vm.Chart!.Points);
-        vm.ChangeTrend(false);
+        vm.HistoryRangeIndex = 1;
         Assert.Equal(7, vm.Chart.Days);
         Assert.Equal(2, vm.Chart.Points.Count);
         vm.HistoryRangeIndex = 2;
@@ -124,8 +124,51 @@ public sealed class HistoryViewTests
         Assert.Contains("设置", vm.HistoryRangeHint);
         vm.SetHistory(history, true, 1);
         Assert.Equal(1, vm.RetentionDays);
-        vm.ChangeTrend(false);
+        vm.HistoryRangeIndex = 1;
         Assert.Equal(1, vm.Chart.Days);
+    }
+
+    [Fact]
+    public void ExplicitSelectionSurvivesArrivalAndLossOfASiblingWithoutCopyingItsLevel()
+    {
+        var vm = new PanelViewModel();
+        var history = new BatteryHistory(null, Now);
+        var device = new Endpoint(new("pair", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset, LinkState.Online);
+        RecordedCell Read(string key, int percent, BatteryPosition pos) =>
+            new(new(key, percent, null, Origin.Gatt, Now, Now, Position: pos), Now);
+        var right = Read("bas-0010", 70, BatteryPosition.Right);
+        var box = Read("bas-0030", 23, BatteryPosition.Case);
+        var left = Read("bas-0090", 6, BatteryPosition.Left);
+        void Display(RecordedCell[] known, RecordedCell[] live)
+        {
+            var active = new ChannelView(device, LinkState.Online, Failure.None, known, live, false);
+            var cards = DeviceLayout.Cards([active], new());
+            history.Observe(cards, Now);
+            vm.Display(cards, Now, false);
+        }
+        vm.SetHistory(history, true, 7);
+        Display([right, box], [right, box]);
+        vm.Open(device.Id);
+        Assert.Equal(box.Value.Part, vm.HistoryPart);
+        vm.HistoryPart = right.Value.Part;
+        Display([right, left, box], [right, left, box]);
+        Assert.Equal("右耳", vm.Chart!.PartLabel);
+        Assert.Equal("70%", vm.Chart.CurrentLabel);
+        vm.HistoryPart = "not-an-option";
+        vm.HistoryRangeIndex = 1;
+        Display([right, left, box], [left, box]);
+        Assert.Equal(right.Value.Part, vm.Chart.Part);
+        Assert.Equal(BatteryPosition.Right, vm.Chart.Position);
+        Assert.Null(vm.Chart.CurrentPercent);
+        Assert.Equal("—", vm.Chart.CurrentLabel);
+        Assert.Equal(70, Assert.Single(vm.Chart.Points).Percent);
+        var csv = PeriDock.Application.Storage.LocalExport.HistoryCsv(vm.Chart.Points, vm.Chart.Connection, vm.Chart.Position);
+        Assert.Contains(",70,", csv);
+        Assert.Contains(",Right,", csv);
+        Assert.DoesNotContain(",Left,", csv);
+        Display([left, box], [left, box]);
+        Assert.Equal(left.Value.Part, vm.HistoryPart);
+        Assert.Equal("6%", vm.Chart.CurrentLabel);
     }
 
     [Fact]
@@ -137,7 +180,7 @@ public sealed class HistoryViewTests
             var at = Now.AddMinutes((i - 8) * 15);
             history.Observe([Card(at, 80 - i)], at);
         }
-        Trend Create(DeviceCard card) => Trend.Create(history, new DeviceRow(card, Now), Now, 0, false);
+        Trend Create(DeviceCard card) => Trend.Create(history, new DeviceRow(card, Now), Now);
         Assert.Contains("18 小时", Create(Card(Now, 72)).Caption);
         Assert.Contains("充电", Create(Card(Now, 72, ChargeState.Charging)).Caption);
         var cached = Create(Card(Now, 72, source: Origin.Windows));
@@ -147,7 +190,7 @@ public sealed class HistoryViewTests
         history.Observe([], Now);
         var reconnected = Card(Now.AddMinutes(15), 70);
         history.Observe([reconnected], Now.AddMinutes(15));
-        var next = Trend.Create(history, new(reconnected, Now.AddMinutes(15)), Now.AddMinutes(15), 0, false);
+        var next = Trend.Create(history, new(reconnected, Now.AddMinutes(15)), Now.AddMinutes(15));
         Assert.True(next.Points[^1].BreakBefore);
         Assert.DoesNotContain("预计", next.Caption);
     }

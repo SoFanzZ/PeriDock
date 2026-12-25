@@ -45,6 +45,9 @@ foreach ($link in $body.SelectNodes('//a[starts-with(@href,"#")]')) {
     if (!$ids.Contains($link.GetAttribute('href').Substring(1))) { throw 'Missing manual anchor.' }
 }
 $toc = $body.SelectNodes('/body/main/nav/ol/li/a')
+$compactToc = $body.SelectNodes('/body/main/nav/details/ol/li/a')
+if ($compactToc.Count -ne $toc.Count -or $body.SelectSingleNode('/body/main/nav/details/ol').InnerXml -cne
+    $body.SelectSingleNode('/body/main/nav/ol').InnerXml) { throw 'Compact contents must match the desktop list.' }
 $sections = $body.SelectNodes('/body/main/article/h2')
 if (!$sections.Count -or $toc.Count -ne $sections.Count) { throw 'Manual section count mismatch.' }
 for ($i = 0; $i -lt $toc.Count; $i++) {
@@ -68,6 +71,9 @@ foreach ($suffix in 'setup.exe','self-contained.zip','desktop-runtime.zip') {
     }
     $zip = [IO.Compression.ZipFile]::OpenRead($file)
     try {
+        foreach ($docName in 'compatibility','known-issues','validation','references','acceptance','distribution','v1-progress') {
+            if (!$zip.GetEntry("PeriDock/$docName.md")) { throw "Missing $docName.md in $name" }
+        }
         $reader = [IO.StreamReader]::new($zip.GetEntry('PeriDock/guide.html').Open())
         try {
             if ($reader.ReadToEnd() -cne $guide) { throw "Different manual in $name" }

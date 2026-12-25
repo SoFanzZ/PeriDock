@@ -70,6 +70,7 @@ a { color: #006c5c; text-underline-offset: .21em }
 a:hover { text-decoration-thickness: 2px }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
 nav { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding: 1rem; border: 1px solid #dce5e9; border-radius: .9rem; background: #f5faf9 }
+nav details { display: none }
 nav ol { padding-left: 1.6rem; margin: .45rem 0 0; list-style: decimal-leading-zero }
 nav li::marker { color: #586f82; font-size: .82rem }
 nav a { display: block; padding: .32rem .25rem; font-size: .95rem; text-decoration: none }
@@ -103,7 +104,13 @@ footer { margin: 2rem 0 0; border-top: 1px solid #dce5e9; padding-top: 1rem }
 }
 @media (max-width: 50rem) {
   main { display: block; padding-block: 1rem }
-  nav { position: static; max-height: none; margin-bottom: 1.7rem }
+  nav { position: static; max-height: none; margin-bottom: 1.3rem; padding: .7rem 1rem }
+  nav > strong, nav > ol { display: none }
+  nav details { display: block }
+  nav summary { cursor: pointer; font-weight: 600; color: inherit }
+  nav summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+  .bar { gap: .2rem 1rem; padding-block: .8rem }
+  .bar span { font-size: .81rem }
 }
 @media (forced-colors: active) {
   a { text-decoration: underline }
@@ -129,7 +136,12 @@ footer { margin: 2rem 0 0; border-top: 1px solid #dce5e9; padding-top: 1rem }
 <main>
 <nav aria-label="章节目录"><strong>目录</strong><ol>
 $($links -join [Environment]::NewLine)
-</ol></nav>
+</ol>
+<details><summary>章节目录 · $($links.Count) 节</summary>
+<ol>
+$($links -join [Environment]::NewLine)
+</ol></details>
+</nav>
 <article id="content" tabindex="-1">
 $($doc.DocumentElement.InnerXml)
 <footer><a href="#top">返回顶部 ↑</a></footer>

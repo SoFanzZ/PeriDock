@@ -83,8 +83,6 @@ public partial class App
                     return;
                 case "history-pause": ToggleHistoryPause(); return;
                 case "history-csv": await ExportHistoryAsync(); return;
-                case "range": model.ChangeTrend(false); return;
-                case "part": model.ChangeTrend(true); return;
                 case "backup-export" or "backup-read" or "backup-apply": await BackupAsync(action); return;
                 case "backup-cancel": model.RestorePreview = null; model.Message(""); return;
                 case "diagnostic":

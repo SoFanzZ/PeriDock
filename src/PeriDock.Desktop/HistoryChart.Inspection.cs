@@ -3,6 +3,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using PeriDock.Application;
+using PeriDock.Desktop.ViewModels;
 
 namespace PeriDock.Desktop;
 
@@ -84,13 +85,7 @@ public sealed partial class HistoryChart
         var samples = trend.Points;
         double pixelsPerSecond = (ActualWidth - Side * 2) / (trend.End - trend.Start);
         double second = trend.Start + (x - Side) / pixelsPerSecond;
-        int low = 0, high = samples.Count;
-        while (low < high)
-        {
-            int mid = low + (high - low) / 2;
-            if (samples[mid].Second < second) low = mid + 1;
-            else high = mid;
-        }
+        int low = LowerBound(samples, second);
         int index = low == samples.Count || (low > 0 &&
             second - samples[low - 1].Second < samples[low].Second - second) ? low - 1 : low;
         bool line = low > 0 && low < samples.Count && Connected(samples[low - 1], samples[low]);
@@ -99,9 +94,36 @@ public sealed partial class HistoryChart
         Inspect(distance <= (line ? 14 : 3) ? index : -1);
     }
 
-    private void Inspect(int index)
+    private static int LowerBound(IReadOnlyList<HistoryPoint> samples, double second)
     {
-        if (inspected == index) return;
+        int low = 0, high = samples.Count;
+        while (low < high)
+        {
+            int mid = low + (high - low) / 2;
+            if (samples[mid].Second < second) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
+    private void RestoreInspection(Trend? previous)
+    {
+        if (inspected < 0) return;
+        int next = -1;
+        if (previous != null && inspected < previous.Points.Count && Data is { } current &&
+            current.ChannelId == previous.ChannelId && current.Part == previous.Part && current.Days == previous.Days)
+        {
+            long second = previous.Points[inspected].Second;
+            int index = LowerBound(current.Points, second);
+            if (index < current.Points.Count && current.Points[index].Second == second) next = index;
+        }
+        // A sample can be replaced at the same timestamp. Re-read its text and coordinates.
+        Inspect(next, refresh: true);
+    }
+
+    private void Inspect(int index, bool refresh = false)
+    {
+        if (inspected == index && !refresh) return;
         inspected = index;
         string text = "";
         if (index >= 0 && Data is { } data && index < data.Points.Count)

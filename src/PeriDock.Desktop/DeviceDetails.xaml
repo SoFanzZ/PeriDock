@@ -30,12 +30,16 @@
       <Button DockPanel.Dock="Left" Style="{StaticResource BackAction}" Command="{Binding Do}" CommandParameter="back"/>
       <TextBlock DockPanel.Dock="Right" DataContext="{Binding Selected}" Text="{Binding Value}" FontSize="22" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
           Style="{StaticResource StatusText}" Visibility="{Binding Online,Converter={StaticResource Show}}"/>
+      <TextBlock DockPanel.Dock="Right" Text="{Binding Selected.MinimumPart}" Margin="5,0,7,0"
+          FontSize="12" Foreground="{DynamicResource Secondary}" ToolTip="当前读数最低的部件"
+          Visibility="{Binding Selected.HasParts,Converter={StaticResource Show}}"/>
       <TextBlock Text="{Binding Selected.Title}" ToolTip="{Binding Selected.Title}" FontSize="18" FontWeight="SemiBold" Margin="4,0,10,0"/>
     </DockPanel>
     <local:SectionStrip Grid.Row="1" x:Name="Shortcuts" AutomationProperties.Name="设备详情快捷导航"/>
     <ScrollViewer x:Name="DetailsScroll" Grid.Row="2" Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,0" Margin="0,0,0,5">
       <StackPanel x:Name="DetailSections">
-        <Border Style="{StaticResource Box}" Visibility="{Binding Selected.HasParts,Converter={StaticResource Show}}">
+        <Border Style="{StaticResource Box}" Padding="16,10" Margin="0,0,0,9"
+                Visibility="{Binding Selected.HasParts,Converter={StaticResource Show}}">
           <ItemsControl Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Selected.Parts}"/>
         </Border>
         <Border Style="{StaticResource Box}" Visibility="{Binding ShowHistoryOffer,Converter={StaticResource Show}}">
@@ -58,9 +62,16 @@
               <TextBlock DockPanel.Dock="Left" Text="电量历史" FontSize="15" FontWeight="SemiBold"/>
               <TextBlock Text="{Binding Chart.PartLabel}" Foreground="{DynamicResource Accent}" FontSize="12" Margin="8,0"
                   Visibility="{Binding Chart.ShowSingleLabel,Converter={StaticResource Show}}"/>
-              <Button Content="{Binding Chart.PartLabel}" Command="{Binding Do}" CommandParameter="part"
-                  Visibility="{Binding Chart.MultipleParts,Converter={StaticResource Show}}" Margin="6,0" Padding="6,2"
-                  HorizontalAlignment="Left" MinHeight="26" Foreground="{DynamicResource Accent}" ToolTip="切换电池部件"/>
+              <ComboBox x:Name="HistoryPartPicker" ItemsSource="{Binding HistoryParts}"
+                  SelectedValuePath="Key" SelectedValue="{Binding HistoryPart,Mode=TwoWay}"
+                  IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="历史电池部件"
+                  Visibility="{Binding Chart.MultipleParts,Converter={StaticResource Show}}" Margin="8,0"
+                  HorizontalAlignment="Left" MinHeight="28" MinWidth="92" MaxWidth="126"
+                  Foreground="{DynamicResource Accent}" ToolTip="切换电池部件">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate><TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" FontSize="12"/></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
             </DockPanel>
             <ListBox x:Name="HistoryRange" SelectedIndex="{Binding HistoryRangeIndex,Mode=TwoWay}"
                 AutomationProperties.Name="历史时间范围" Background="Transparent" BorderThickness="0" Padding="0"
@@ -121,7 +132,21 @@
               <UniformGrid Columns="4" Margin="0,6,0,0">
                 <StackPanel>
                   <TextBlock Text="当前" Style="{StaticResource MetricName}"/>
-                  <TextBlock Text="{Binding Chart.CurrentLabel}" Style="{StaticResource HistoryMetric}" Foreground="{DynamicResource Accent}"/>
+                  <TextBlock Text="{Binding Chart.CurrentLabel}" x:Name="CurrentLevel">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock" BasedOn="{StaticResource HistoryMetric}">
+                        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Chart.IsLow}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Chart.IsCritical}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
                 </StackPanel>
                 <StackPanel>
                   <TextBlock Text="最低" Style="{StaticResource MetricName}"/>
@@ -138,7 +163,15 @@
               </UniformGrid>
               <Grid Margin="0,6,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="31"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition Height="96"/><RowDefinition Height="17"/></Grid.RowDefinitions>
+                <Grid.Style>
+                  <Style TargetType="Grid">
+                    <Setter Property="Height" Value="113"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Selected.HasParts}" Value="True"><Setter Property="Height" Value="101"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Grid.Style>
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="17"/></Grid.RowDefinitions>
                 <TextBlock Text="100%" VerticalAlignment="Top" Style="{StaticResource HistoryAxis}"/>
                 <TextBlock Text="50%" Style="{StaticResource HistoryAxis}"/>
                 <TextBlock Text="0%" VerticalAlignment="Bottom" Style="{StaticResource HistoryAxis}"/>

@@ -207,7 +207,16 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     }
     private BatteryHistory? history;
     private DateTimeOffset renderedAt;
-    private int partIndex;
+    public IReadOnlyList<HistoryPartChoice> HistoryParts { get; private set; } = [];
+    public string? HistoryPart
+    {
+        get => Chart?.Part;
+        set
+        {
+            if (value == null || value == HistoryPart || !HistoryParts.Any(part => part.Key == value)) return;
+            DrawHistory(value);
+        }
+    }
     private int retentionDays = BatteryHistory.DefaultDays;
     private int rangeDays = 1;
     public bool HistoryEnabled { get; private set; }
@@ -337,20 +346,21 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         DrawHistory();
     }
 
-    public void ChangeTrend(bool changePart)
+    private void DrawHistory(string? preferredPart = null)
     {
-        if (changePart)
-        {
-            partIndex++;
-            DrawHistory();
-        }
-        else HistoryRangeIndex = rangeDays >= retentionDays ? 0 : HistoryRangeIndex + 1;
-    }
-
-    private void DrawHistory()
-    {
+        // Do not carry a GATT handle over to a different connection or use an index
+        // that may have moved when an earbud or charging case joined the list.
+        if (preferredPart == null && Chart != null && Chart.ChannelId == Selected?.Card.Device.Id)
+            preferredPart = Chart.Part;
         Chart = HistoryEnabled && !MonitoringPaused && Selected is { Online: true } && history != null
-            ? Trend.Create(history, Selected, renderedAt, partIndex, rangeDays) : null;
+            ? Trend.Create(history, Selected, renderedAt, rangeDays, preferredPart) : null;
+        var parts = Chart?.Choices ?? [];
+        if (!HistoryParts.SequenceEqual(parts))
+        {
+            HistoryParts = parts;
+            Raise(nameof(HistoryParts));
+        }
+        Raise(nameof(HistoryPart));
         Raise(nameof(Chart)); Raise(nameof(ShowHistory)); Raise(nameof(ShowOverview));
         Raise(nameof(ShowHistoryOffer)); Raise(nameof(HistoryUnavailable));
     }
@@ -470,7 +480,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         CancelRename();
         TaskbarEditor.Finish(false);
         Selected = selected;
-        partIndex = 0;
+        Chart = null;
         InspectDevice = IncludeHardware = false;
         ProblemIndex = 1;
         SetDiagnostic("");
@@ -544,6 +554,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         FocusDriver = false;
         DriverUrl = "";
         Chart = null;
+        HistoryParts = [];
         InspectDevice = IncludeHardware = false;
         SetDiagnostic("");
         SettingsOpen = settings;

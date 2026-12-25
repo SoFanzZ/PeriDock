@@ -3,6 +3,8 @@ using PeriDock.Core;
 
 namespace PeriDock.Desktop.ViewModels;
 
+public sealed record HistoryPartChoice(string Key, string Label);
+
 public sealed record Trend(string Part, bool MultipleParts, bool Week, long Start, long End,
     IReadOnlyList<HistoryPoint> Points, string Caption, BatteryPosition Position = BatteryPosition.Unspecified,
     DeviceKind Kind = DeviceKind.Other)
@@ -11,11 +13,15 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     private string Duration => Days == 1 ? "24 小时" : $"{Days} 天";
     public string RangeLabel => $"近 {Duration}";
     public string StartLabel => $"{Duration}前";
-    public string PartLabel => DeviceRow.PartName(Part, Position, Kind) + (MultipleParts ? "  ›" : "");
+    public string PartLabel => DeviceRow.PartName(Part, Position, Kind);
+    internal string? ChannelId { get; init; }
+    internal IReadOnlyList<HistoryPartChoice> Choices { get; init; } = [];
     public bool ShowSingleLabel => !MultipleParts && Kind == DeviceKind.Headset &&
         Position is BatteryPosition.Left or BatteryPosition.Right or BatteryPosition.Case;
     public bool HasSamples => Points.Count != 0;
     public int? CurrentPercent { get; init; }
+    public bool IsLow { get; init; }
+    public bool IsCritical { get; init; }
     public string CurrentLabel => CurrentPercent is int value ? $"{value}%" : "—";
     public string MinimumLabel => HasSamples ? $"{Points.Min(p => p.Percent)}%" : "—";
     public string MaximumLabel => HasSamples ? $"{Points.Max(p => p.Percent)}%" : "—";
@@ -42,17 +48,23 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         }
     }
 
-    public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int partIndex, bool week) =>
-        Create(history, row, now, partIndex, week ? 7 : 1);
-
-    public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int partIndex, int days)
+    public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int days = 1,
+        string? preferredPart = null)
     {
         if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         var active = row.Card.Active;
+        // Position comes from the device. Only presentation order is changed here.
         var parts = active.Last.Where(c => c.Value.Source != Origin.Windows)
-            .Select(c => c.Value.Part).OrderBy(p => p switch { "left" => 0, "right" => 1, "case" => 2, _ => 3 })
-            .ThenBy(p => p, StringComparer.Ordinal).ToArray();
-        var part = parts.Length == 0 ? Cell.Main : parts[partIndex % parts.Length];
+            .OrderBy(c => c.Value.Position switch
+            {
+                BatteryPosition.Left => 0, BatteryPosition.Right => 1, BatteryPosition.Case => 2, _ => 3
+            })
+            .ThenBy(c => c.Value.Part, StringComparer.Ordinal)
+            .Select(c => new HistoryPartChoice(c.Value.Part,
+                DeviceRow.PartName(c.Value.Part, c.Value.Position, active.Device.Kind))).ToArray();
+        var currentPart = row.Card.ConfirmedBattery?.Part;
+        var part = parts.FirstOrDefault(c => c.Key == preferredPart)?.Key ??
+            parts.FirstOrDefault(c => c.Key == currentPart)?.Key ?? parts.FirstOrDefault()?.Key ?? Cell.Main;
         var start = now.AddDays(-days);
         var points = history.For(active.Device.Id, part, start);
         // Current is a live measurement for this part. Never substitute the last historical point.
@@ -65,7 +77,9 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         var position = active.Last.FirstOrDefault(x => x.Value.Part == part)?.Value.Position ?? BatteryPosition.Unspecified;
         return new(part, parts.Length > 1, days == 7, start.ToUnixTimeSeconds(), now.ToUnixTimeSeconds(), points, caption,
             position, active.Device.Kind)
-        { Days = days, CurrentPercent = current?.Percent, Connection = active.Device.Link, Analysis = analysis };
+        { Days = days, CurrentPercent = current?.Percent, Connection = active.Device.Link, Analysis = analysis,
+            ChannelId = active.Device.Id, Choices = parts,
+            IsLow = current?.Percent <= row.Card.Options.Low, IsCritical = current?.Percent <= row.Card.Options.Critical };
     }
 
     private static string Describe(HistoryAnalysis analysis, Cell? current)
