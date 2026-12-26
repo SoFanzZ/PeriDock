@@ -29,6 +29,8 @@
 
 ## 同包核验
 
+**A5 后续修复**　1.0.0-preview.2 本地轻量版在同一台 Windows 10 电脑上完成关闭状态检查，提示可见，脱敏记录回放没有产生新提醒记录。它与上表的公开自包含包分开计数。系统通知保持关闭，暂未实测横幅和点击。见[验证台账](validation.md)。
+
 仓库中的 [Test-WindowsPackage.ps1](https://github.com/SoFanzZ/PeriDock/blob/main/eng/Test-WindowsPackage.ps1) 使用 PowerShell 7。默认只读核对 ZIP 的 SHA-256、x64 程序头、asInvoker 清单、运行时及声明文件。指定 Directory 会核对解压后逐文件哈希、项目程序集版本与额外文件。只有额外传入 LaunchSmoke 才会隐藏创建托盘、运行一轮发现和白名单读取，再请求正常退出。运行前应从可信渠道取得校验值，完全退出已有 PeriDock。若要保留原始记录，可将返回对象用 ConvertTo-Json 保存到解压目录外。
 
 以下命令从仓库根目录执行。把发布页下载的原始 ZIP 放入 `artifacts/releases/v1.0.0-preview.1`，在两台机器上分别解压到新的空目录，不要复制测量文件。同一份源码重新打包也可能产生不同的文件，请勿混用。下方散列只对应公开的 v1.0.0-preview.1 自包含附件。命令执行前请与发布页核对。
