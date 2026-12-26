@@ -9,13 +9,14 @@ public sealed record Alert(string DeviceId, string Name, string Part, int Percen
 public interface INotifications
 {
     bool MayInterrupt { get; }
+    // True accepts a request for deduplication. The shell may still suppress the banner.
     bool TryNotify(Alert alert);
 }
 
 public static class Alerts
 {
     // When a lower cell is charging, explain the alert for the lowest cell that can
-    // still trigger a notification. A quiet or already delivered alert keeps its own key.
+    // still trigger a notification. A quiet or previously requested alert keeps its own key.
     internal static Cell? ForExplanation(ChannelView active, DeviceSettings options)
     {
         if (active.Paused || active.BusReleased || active.State != LinkState.Online || active.Error != Failure.None)

@@ -34,6 +34,9 @@ $expected = $ExpectedSha256.ToUpperInvariant()
 $zipPath = (Resolve-Path -LiteralPath $Package).Path
 if ((Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $expected) { throw 'ZIP checksum mismatch.' }
 $root = if ($Directory) { (Resolve-Path -LiteralPath $Directory).Path }
+if ($root -and ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Unexpected link.'
+}
 $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $appSet = @('PeriDock.exe','PeriDock.dll','PeriDock.Probe.exe','PeriDock.Probe.dll',
     'PeriDock.Windows.dll','PeriDock.Adapters.dll','PeriDock.Application.dll','PeriDock.Core.dll')
@@ -92,11 +95,13 @@ try {
 
 $version = $null
 if ($root) {
+    # Older samplers used monitor.json.tmp. New samplers append a GUID in "N" format.
+    $recordingFile = '\Ameasurements/[0-9]{8}-[0-9]{6}/(?:summary\.json|samples\.csv|monitor\.json(?:\.tmp(?:-[0-9a-fA-F]{32})?)?)\z'
     foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -Force) {
         if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
         if ($file.PSIsContainer) { continue }
         $relative = [IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/')
-        if (!$paths.Contains($relative) -and $relative -notmatch '^measurements/\d{8}-\d{6}/(summary\.json|samples\.csv|monitor\.json(\.tmp)?)$') {
+        if (!$paths.Contains($relative) -and $relative -cnotmatch $recordingFile) {
             throw 'Use a clean expanded directory without extra files.'
         }
     }

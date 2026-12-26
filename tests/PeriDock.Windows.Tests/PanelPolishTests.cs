@@ -1,6 +1,7 @@
 using PeriDock.Application;
 using PeriDock.Core;
 using PeriDock.Desktop.ViewModels;
+using PeriDock.Windows.Shell;
 
 namespace PeriDock.Windows.Tests;
 
@@ -19,6 +20,33 @@ public sealed class PanelPolishTests
         var view = new ChannelView(endpoint, LinkState.Online, Failure.None, [sample],
             paused || stale ? [] : [sample], paused);
         return new(endpoint.Id, name, new(Hidden: hidden, Paused: paused), view, [view], pinned);
+    }
+
+    [Fact]
+    public void NotificationHintFollowsTheCurrentSettingWithoutChangingTheDeviceDraft()
+    {
+        int reads = 0;
+        var block = NotificationBlock.User;
+        var vm = new PanelViewModel { ReadNotificationBlock = () => { reads++; return block; } };
+        var card = Assert.Single(DeviceLayout.Cards([Card("模拟设备", 15).Active], new Preferences()));
+        vm.Display([card], Now, false);
+        Assert.Equal(0, reads);
+        vm.Open(card.Id);
+        var row = vm.Selected!;
+        Assert.True(row.NotificationsBlocked);
+        Assert.True(row.CanOpenNotificationSettings);
+        Assert.Contains("Windows 通知已关闭", row.ReminderNote);
+        Assert.DoesNotContain("待发送", row.ReminderNote);
+        vm.Low = "25";
+        block = NotificationBlock.Policy;
+        vm.RefreshNotificationBlock();
+        Assert.False(row.CanOpenNotificationSettings);
+        Assert.Contains("系统策略", row.NotificationWarning);
+        block = NotificationBlock.None;
+        vm.Display([card], Now, false);
+        Assert.False(row.NotificationsBlocked);
+        Assert.Contains("待发送", row.ReminderNote);
+        Assert.Equal("25", vm.Low);
     }
 
     [Fact]
@@ -111,7 +139,8 @@ public sealed class PanelPolishTests
         Assert.Contains("待发送", row.ReminderNote);
         options.Alerts[original.Id + "/battery"] = AlertSeverity.Low;
         Compare(Frame(19, 4), 4);
-        Assert.Contains("已发送", row.ReminderNote);
+        Assert.Contains("已请求 Windows", row.ReminderNote);
+        Assert.DoesNotContain("已发送", row.ReminderNote);
         Compare(Frame(10, 5), 5);
         Compare(Frame(0, 6), 6);
         Compare(Frame(100, 7), 7);

@@ -9,6 +9,9 @@ using PeriDock.Core;
 
 namespace PeriDock.Windows.Shell;
 
+// A missing value is not proof that Windows will display a banner.
+public enum NotificationBlock { None, User, Policy }
+
 public static partial class WindowsIntegration
 {
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -87,6 +90,35 @@ public static partial class WindowsIntegration
         using var process = Process.Start(DriverStartInfo(address));
     }
 
+    public static void OpenNotificationSettings()
+    {
+        using var process = Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
+    }
+
+    public static NotificationBlock GetNotificationBlock() => ReadNotificationBlock(static (path, name) =>
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(path);
+        return key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+    });
+
+    // SHQueryUserNotificationState can return QUNS_ACCEPTS_NOTIFICATIONS with the
+    // master switch off. Respect explicit DWORDs, reading each independently.
+    internal static NotificationBlock ReadNotificationBlock(Func<string, string, object?> read)
+    {
+        int? ReadValue(string path, string name)
+        {
+            try { return read(path, name) as int?; }
+            catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
+        if (ReadValue(@"Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications", "NoToastApplicationNotification") == 1)
+            return NotificationBlock.Policy;
+        return ReadValue(@"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled") == 0
+            ? NotificationBlock.User : NotificationBlock.None;
+    }
+
     [LibraryImport("shell32.dll")]
     private static partial int SHQueryUserNotificationState(out int state);
     [LibraryImport("user32.dll")]
@@ -110,6 +142,7 @@ public static partial class WindowsIntegration
     // Respect quiet time, presentation mode, exclusive games, lock and borderless fullscreen windows.
     public static unsafe bool MayInterrupt()
     {
+        if (GetNotificationBlock() != NotificationBlock.None) return false;
         if (SHQueryUserNotificationState(out int state) != 0 || state != 5) return false;
         var window = GetForegroundWindow();
         if (window == 0 || GetWindowRect(window, out var r) == 0) return false;

@@ -42,6 +42,55 @@ try {
     $left = @(Get-ChildItem -LiteralPath $dist -File -Name)
     if ($left.Count -ne 14 -or ($left -like '*-preview.8-*' | Where-Object { $_ -ne $unrelated }) -or $stable -notin $left -or
         $unrelated -notin $left -or $alternate -notin $left) { throw 'Incorrect preview retention.' }
+
+    # Use a real package in the scratch directory. Never start it or touch a live recording.
+    $sample = $archives | Sort-Object Length | Select-Object -First 1
+    $verify = Join-Path $PSScriptRoot 'Test-WindowsPackage.ps1'
+    $inputs = @{
+        Package = $sample.FullName
+        ExpectedSha256 = ((Get-Content -LiteralPath ($sample.FullName + '.sha256') -Raw).Trim() -split '\s+')[0]
+    }
+    $null = & $verify @inputs
+    $expanded = Join-Path $testRoot 'expanded'
+    [IO.Compression.ZipFile]::ExtractToDirectory($sample.FullName, $expanded)
+    $program = Join-Path $expanded 'PeriDock'
+    $records = Join-Path $program 'measurements'
+    $session = [IO.Directory]::CreateDirectory((Join-Path $records '20261226-060000')).FullName
+    $token = [guid]::NewGuid().ToString('N')
+    foreach ($file in 'summary.json','samples.csv','monitor.json','monitor.json.tmp',"monitor.json.tmp-$token") {
+        Set-Content -LiteralPath (Join-Path $session $file) -Value 'fixture'
+    }
+    $checked = & $verify @inputs -Directory $program
+    if (!$checked.DirectoryCompared -or $checked.SmokeRequested) { throw 'Expected a static directory check.' }
+    foreach ($invalid in 'monitor.json.tmp-', "monitor.json.tmp-$($token.Substring(1))", "monitor.json.tmp-${token}0",
+                         "monitor.json.tmp-$($token.Substring(1))z", "monitor.json.tmp-$token.exe",
+                         "monitor.json-$token", "summary.json.tmp-$token", 'monitor.json.tmp.bak') {
+        $extra = Join-Path $session $invalid
+        Set-Content -LiteralPath $extra -Value 'fixture'
+        try {
+            $null = & $verify @inputs -Directory $program
+            throw "Accepted unexpected measurement file $invalid"
+        } catch {
+            if ($_.Exception.Message -ne 'Use a clean expanded directory without extra files.') { throw }
+        }
+        Remove-Item -LiteralPath $extra
+    }
+    # A junction must be rejected both at the application root and inside measurements.
+    foreach ($mount in (Join-Path $expanded 'linked-root'), (Join-Path $records '20261226-060001')) {
+        $rootLink = (Split-Path -Leaf $mount) -eq 'linked-root'
+        $target = if ($rootLink) { $program } else { $session }
+        $directory = if ($rootLink) { $mount } else { $program }
+        $junction = New-Item -ItemType Junction -Path $mount -Target $target
+        try {
+            $null = & $verify @inputs -Directory $directory
+            throw 'Accepted a directory junction.'
+        } catch {
+            if ($_.Exception.Message -ne 'Unexpected link.') { throw }
+        } finally {
+            if ($junction.LinkType -ne 'Junction' -or $junction.FullName -ne $mount) { throw 'Unexpected test junction.' }
+            Remove-Item -LiteralPath $mount
+        }
+    }
 } finally {
     $testDir = Get-Item -LiteralPath $testRoot -Force
     if ($testDir.Parent.FullName -eq $temp -and $testDir.Name.StartsWith('peridock-retention-') -and

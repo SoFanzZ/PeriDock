@@ -112,6 +112,7 @@ public partial class App
                     monitor.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
+                case "notification-settings": WindowsIntegration.OpenNotificationSettings(); return;
                 case "guide":
                     if (!ProductLinks.OpenGuide())
                         model.Message("找不到随包手册，请重新解压完整程序包。源码用户可查看 docs/portable.md。");

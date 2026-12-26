@@ -25,7 +25,10 @@ internal sealed class TrayService : IDisposable
         notify = new Forms.NotifyIcon { ContextMenuStrip = menu, Text = "PeriDock" };
         notify.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Requested?.Invoke("toggle", null); };
         Notifications = new TrayAlerts(TimeProvider.System, () => !disposed && WindowsIntegration.MayInterrupt(), ShowAlert);
-        notify.BalloonTipClicked += (_, _) => Requested?.Invoke("device", Notifications.Finish());
+        notify.BalloonTipClicked += (_, _) =>
+        {
+            if (Notifications.Finish() is { } id) Requested?.Invoke("device", id);
+        };
         notify.BalloonTipClosed += (_, _) => Notifications.Finish();
         Update([], false);
         notify.Visible = true;

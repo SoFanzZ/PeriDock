@@ -696,6 +696,7 @@ public sealed partial class DesktopTests
                 vm.Display([cards[0], connected, cards[1]], Now.AddMinutes(3), false);
                 vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
                 Layout("compact-connections");
+                CheckPanelAutomation(window, vm, [cards[0], connected, cards[1]], Layout);
                 var captions = Descendants<TextBlock>(root).Select(t => t.Text).ToArray();
                 Assert.Contains("2.4G · 3 分钟前", captions);
                 Assert.Contains("蓝牙 · 3 分钟前", captions);
@@ -831,6 +832,21 @@ public sealed partial class DesktopTests
                 }
                 Layout("before-jump", width: 345);
                 CheckDetailLink("提醒", details.ReminderSection, "reminders");
+                Assert.Equal(Visibility.Collapsed, details.NotificationHint.Visibility);
+                vm.Selected!.Block = NotificationBlock.User;
+                Layout("notifications-off", width: 345);
+                Assert.Equal(Visibility.Visible, details.NotificationHint.Visibility);
+                Assert.Contains(Descendants<TextBlock>(details.NotificationHint), t =>
+                    t.Text == "Windows 通知已关闭" && t.ActualWidth > 0);
+                var settingsLink = Assert.Single(Descendants<Button>(details.NotificationHint));
+                Assert.Equal(Visibility.Visible, settingsLink.Visibility);
+                Request(details, "notification-settings", cards[0].Id);
+                vm.Selected.Block = NotificationBlock.Policy;
+                Layout("notifications-policy", width: 345);
+                Assert.Equal(Visibility.Collapsed, settingsLink.Visibility);
+                vm.Selected.Block = NotificationBlock.None;
+                Layout("notifications-restored", width: 345);
+                Assert.Equal(Visibility.Collapsed, details.NotificationHint.Visibility);
                 CheckDetailLink("显示", details.DisplaySection, "display");
                 CheckDetailLink("驱动", details.DriverSection, "driver");
                 CheckDetailLink("诊断", details.StatusSection, "device-status");

@@ -14,7 +14,7 @@ namespace PeriDock.Desktop;
 public sealed partial class App : System.Windows.Application, IAsyncDisposable
 {
     private readonly string home = ProductLinks.DataFolder;
-    private readonly PanelViewModel model = new();
+    private readonly PanelViewModel model = new() { ReadNotificationBlock = WindowsIntegration.GetNotificationBlock };
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer rescan = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private SingleInstance? instance;
@@ -268,6 +268,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (panel == null)
         {
             panel = new MainWindow(model);
+            panel.Activated += (_, _) => model.RefreshNotificationBlock();
             if (measurement is { } metrics)
                 panel.IsVisibleChanged += (_, e) =>
                 {

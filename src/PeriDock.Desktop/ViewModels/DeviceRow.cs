@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using PeriDock.Application;
 using PeriDock.Core;
+using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop.ViewModels;
 
@@ -289,6 +290,29 @@ public sealed class DeviceRow : INotifyPropertyChanged
         date.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     public string Source => Current is { } c ? SourceName(c.Source) : "";
 
+    internal NotificationBlock Block
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(NotificationWarning)));
+            PropertyChanged?.Invoke(this, new(nameof(NotificationsBlocked)));
+            PropertyChanged?.Invoke(this, new(nameof(CanOpenNotificationSettings)));
+            PropertyChanged?.Invoke(this, new(nameof(ReminderNote)));
+        }
+    }
+
+    public bool NotificationsBlocked => Block != NotificationBlock.None;
+    public bool CanOpenNotificationSettings => Block == NotificationBlock.User;
+    public string NotificationWarning => Block switch
+    {
+        NotificationBlock.User => "Windows 通知已关闭",
+        NotificationBlock.Policy => "系统策略已禁用通知",
+        _ => ""
+    };
+
     public string ReminderNote
     {
         get
@@ -301,7 +325,9 @@ public sealed class DeviceRow : INotifyPropertyChanged
                 LowNotice.Snoozed => $"已暂缓提醒，将在 {card.Options.SnoozeUntil?.ToLocalTime():HH:mm} 后复查。",
                 LowNotice.ChargeUnknown => "未报告充电状态，仅显示低电标记。",
                 LowNotice.Powered => "充电中或已充满，暂停低电提醒。",
-                LowNotice.AlreadySent => "本轮已发送该级别的低电提醒。",
+                LowNotice.Pending or LowNotice.AlreadySent when NotificationsBlocked =>
+                    $"{NotificationWarning}，仅显示低电标记。",
+                LowNotice.AlreadySent => "本轮已请求 Windows 显示低电提醒。",
                 LowNotice.Pending => "低电提醒待发送。全屏、勿扰或已有通知时会稍后复查。",
                 _ => ""
             };

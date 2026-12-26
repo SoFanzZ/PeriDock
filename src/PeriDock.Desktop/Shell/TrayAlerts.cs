@@ -29,7 +29,7 @@ internal sealed class TrayAlerts(TimeProvider time, Func<bool> allowed, Action<A
 
     public string? Finish()
     {
-        var id = target;
+        var id = expires.Due ? null : target;
         target = null;
         return id;
     }

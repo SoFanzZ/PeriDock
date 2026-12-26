@@ -94,6 +94,12 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     }
     public IReadOnlyList<DeviceRow> Others => all.Where(r => r.Id != Selected?.Id).ToList();
     public DeviceRow? Selected { get; private set; }
+    internal Func<Windows.Shell.NotificationBlock>? ReadNotificationBlock { get; init; }
+    internal void RefreshNotificationBlock()
+    {
+        if (Selected is { } row && ReadNotificationBlock != null)
+            row.Block = ReadNotificationBlock();
+    }
     public bool Home => Selected is null && !SettingsOpen;
     public bool Details => Selected is not null;
     public bool SettingsOpen { get; private set; }
@@ -399,6 +405,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             if (MergeId != null && (Selected == null || all.All(r => r.Id != MergeId))) MergeId = null;
             Raise(nameof(Others)); Raise(nameof(CanMerge)); Raise(nameof(MergeId));
         }
+        RefreshNotificationBlock();
         UpdateRows();
         UpdateSuggestion();
         DrawHistory();
@@ -481,6 +488,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         CancelRename();
         TaskbarEditor.Finish(false);
         Selected = selected;
+        RefreshNotificationBlock();
         Chart = null;
         InspectDevice = IncludeHardware = false;
         ProblemIndex = 1;

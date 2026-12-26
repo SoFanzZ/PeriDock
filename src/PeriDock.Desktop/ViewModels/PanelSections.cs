@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using PeriDock.Application;
 
@@ -11,7 +12,8 @@ public sealed class DeviceSection(PanelGroup? group, string name, bool expanded)
     public PanelGroup? Group { get; } = group;
     public string Name { get; } = name;
     public bool HasHeader => Group != null;
-    internal IReadOnlyList<DeviceRow> Members { get; private set; } = [];
+    private readonly ObservableCollection<DeviceRow> members = [];
+    internal IReadOnlyList<DeviceRow> Members => members;
     public int Count => Members.Count;
     public string Header => $"{Name}，{Count} 台设备";
     public bool Expanded
@@ -36,8 +38,21 @@ public sealed class DeviceSection(PanelGroup? group, string name, bool expanded)
         if (renaming != null && Members.Contains(renaming) && Members.Count == rows.Count &&
             Members.ToHashSet().SetEquals(rows)) return;
         bool resized = Count != rows.Count;
-        Members = rows;
-        if (Expanded) Raise(nameof(Rows));
+        // Replacing ItemsSource recreates the cards while WPF keeps the old automation
+        // peers for unchanged rows. Keep each surviving row attached to its original controls.
+        if (members.Count > 0)
+        {
+            var present = rows.ToHashSet();
+            for (int i = members.Count - 1; i >= 0; i--)
+                if (!present.Contains(members[i])) members.RemoveAt(i);
+        }
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (i < members.Count && rows[i] == members[i]) continue;
+            int from = i < members.Count ? members.IndexOf(rows[i]) : -1;
+            if (from < 0) members.Insert(i, rows[i]);
+            else members.Move(from, i);
+        }
         if (!resized) return;
         Raise(nameof(Count));
         Raise(nameof(Header));
