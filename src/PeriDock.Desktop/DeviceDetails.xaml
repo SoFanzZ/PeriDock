@@ -406,7 +406,8 @@
                   IsChecked="{Binding Selected.ShowOnTaskbar,Mode=TwoWay}"/>
             </DockPanel>
             <WrapPanel>
-              <Button Content="{Binding Selected.PinText}" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pin"/>
+              <Button Content="{Binding Selected.PinText}" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="pin"
+                      ToolTip="鼠标悬停在托盘图标时显示这台设备。取消固定后显示电量最低的设备。"/>
               <Button Content="{Binding Selected.HideText}" Command="{Binding Do}" CommandParameter="visibility" Margin="5,0,0,0"/>
             </WrapPanel>
             <TextBlock Text="隐藏仅改变展示。暂停还会停止查询和提醒。" Style="{StaticResource Body}" Margin="0,6,0,0"/>

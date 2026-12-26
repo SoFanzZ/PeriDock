@@ -70,8 +70,10 @@ Real PeriDock controls rendered with **synthetic data**. See the [device list](d
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-tray-icons.png" alt="Tray numbers and status symbols" width="400">
+  <img src="assets/screenshots/simulated-tray-icons.png" alt="Six themed PeriDock tray icons on dark and light backgrounds" width="432">
 </p>
+
+The development build uses the app's theme color for the tray icon. Hover for battery level and status. The public 1.0.0-preview.1 build still shows digits.
 
 </details>
 
@@ -87,7 +89,7 @@ Real PeriDock controls rendered with **synthetic data**. See the [device list](d
 | Goal | What to try |
 | --- | --- |
 | Watch several devices | Choose a screen, position, density and order. Hover to see details or inspect the `+N` overflow. Low batteries in the overflow get a warning. |
-| Follow one device | Pin it to the tray. Drag cards within a group or return to battery sorting. |
+| Follow one device | Pin it in device details, then hover over the tray icon to see its battery level and status. |
 | Check an earbud | Separate left, right and case readings appear only when the device reports and identifies them. Select a component to view its history. |
 | Reduce interruptions | Mute a device, snooze for an hour or choose an 80%, 90% or confirmed full charge alert. |
 | Investigate battery drain | Inspect samples over 24 hours, 7 days or 30 days with the pointer or arrow keys. Export CSV or check the estimate when enough discharge data is available. |

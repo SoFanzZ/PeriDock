@@ -183,7 +183,7 @@
                       <DockPanel>
                         <Path DockPanel.Dock="Left" Data="M4,1 H10 M5,1 V6 L3,8 V9 H11 V8 L9,6 V1 M7,9 V13"
                             Margin="0,0,6,0" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round"
-                            StrokeEndLineCap="Round" Width="14" Height="14" VerticalAlignment="Center" ToolTip="已固定到托盘"
+                            StrokeEndLineCap="Round" Width="14" Height="14" VerticalAlignment="Center" ToolTip="已固定托盘提示"
                             Visibility="{Binding Pinned,Converter={StaticResource Show}}" Stroke="{DynamicResource Accent}"
                             RenderTransformOrigin=".5,.5"><Path.RenderTransform><RotateTransform Angle="35"/></Path.RenderTransform></Path>
                         <Grid HorizontalAlignment="Left">

@@ -71,7 +71,7 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
         ? PanelGroup.Hidden : Online ? PanelGroup.Connected : PanelGroup.Disconnected;
     internal PanelPositions? Positions { get; init; }
     public int? PanelRank => Positions?.For(PanelGroup);
-    // The notification icon and the taskbar must use the same fresh cell for both charge and level.
+    // The tray tooltip and the taskbar must use the same fresh cell for both charge and level.
     public Cell? ConfirmedBattery => !Online || Active.BusReleased || Active.Error != Failure.None ? null :
         Active.Current.Where(c => c.EvidenceAt.HasValue && c.Value is { Percent: not null, IsValid: true })
             .MinBy(c => c.Value.Percent)?.Value;

@@ -1,94 +1,71 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
-using PeriDock.Application;
+using PeriDock.Desktop;
 using PeriDock.Desktop.Shell;
 
 namespace PeriDock.Windows.Tests;
 
 public sealed class TrayIconRenderingTests
 {
-    private static readonly Color Chestnut = Color.FromArgb(133, 79, 57);
-    private static readonly TrayIndicator[] Examples =
-    [
-        new(100, AlertSeverity.None, TrayMark.None), new(68, AlertSeverity.None, TrayMark.None),
-        new(41, AlertSeverity.None, TrayMark.None), new(18, AlertSeverity.Low, TrayMark.None),
-        new(7, AlertSeverity.Critical, TrayMark.None), new(80, AlertSeverity.None, TrayMark.Charging),
-        new(100, AlertSeverity.None, TrayMark.Full), new(null, AlertSeverity.None, TrayMark.Paused), default
-    ];
-
-    private static bool IsInk(Color color) => color is { A: > 200, R: > 180, G: > 165, B: > 165 };
-
     [Theory]
     [InlineData(16)]
     [InlineData(20)]
     [InlineData(24)]
+    [InlineData(28)]
     [InlineData(32)]
+    [InlineData(40)]
     [InlineData(48)]
-    public void TrayBitmapsKeepVisibleDigitsAndMarksAtShellSize(int pixels)
+    [InlineData(64)]
+    [InlineData(128)]
+    public void NativeIconUsesThemeSwatchAndPreservesTheBatteryAndDock(int pixels)
     {
-        foreach (var sample in Examples)
+        foreach (var theme in ThemePalette.All)
         {
-            using var icon = TrayService.MakeIcon(sample, Chestnut, pixels);
+            var swatch = theme.Swatch.Color;
+            var color = Color.FromArgb(swatch.R, swatch.G, swatch.B);
+            using var icon = new TrayIconRenderer(theme.TrayColor, pixels).CreateIcon();
             Assert.Equal(new Size(pixels, pixels), icon.Size);
-            using var bitmap = icon.ToBitmap();
-            Assert.True(bitmap.GetPixel(0, 0).A < 50);
-            int ink = 0, symbol = 0;
-            for (int y = 0; y < pixels; y++)
-            for (int x = 0; x < pixels; x++)
-            {
-                if (!IsInk(bitmap.GetPixel(x, y))) continue;
-                Assert.InRange(x, 1, pixels - 2);
-                Assert.InRange(y, 1, pixels - 2);
-                if (sample.HasSymbol && y < pixels * 0.4) symbol++;
-                else ink++;
-            }
-            Assert.True(ink >= pixels / 2, $"Missing or faint numeral for {sample} at {pixels}px.");
-            if (sample.HasSymbol) Assert.True(symbol >= 3, $"Missing mark for {sample} at {pixels}px.");
+            using var image = icon.ToBitmap();
+            Assert.InRange(image.GetPixel(0, 0).A, 0, 40);
+            Assert.Equal(color.ToArgb(), image.GetPixel(pixels / 2, pixels / 8).ToArgb());
+            bool White(int x, int y) => image.GetPixel(x, y) is { A: > 220, R: > 125, G: > 125, B: > 125 };
+            int x = pixels / 2;
+            int mid = (int)(pixels * 0.405);
+            // The top, bottom and dock are three separate strokes on the right of the fill.
+            int scan = (int)(pixels * 0.61);
+            int lines = Enumerable.Range(1, pixels - 1).Count(y => White(scan, y) && !White(scan, y - 1));
+            Assert.True(lines == 3, $"Expected three strokes at {pixels}px for {theme.Name}, got {lines}.");
+            Assert.True(White((int)(pixels * 0.4), mid));
+            Assert.False(White(scan, mid));
+            Assert.Contains(Enumerable.Range(x, pixels - x), col => col >= pixels * 0.76 && White(col, mid));
         }
     }
 
     [Fact]
-    public void HundredHasTwoOpenCountersAndSeparateStems()
+    public void ArtworkKeyUsesOnlyTheThemeAndShellSize()
     {
-        foreach (var mark in new[] { TrayMark.None, TrayMark.Full, TrayMark.Charging })
-        {
-            using var bitmap = TrayIconRenderer.Render(new(100, AlertSeverity.None, mark), Chestnut, 16);
-            int y = mark == TrayMark.None ? 8 : 10;
-            foreach (int x in new[] { 3, 5, 8, 10, 13 }) Assert.True(IsInk(bitmap.GetPixel(x, y)));
-            foreach (int x in new[] { 4, 6, 7, 9, 11, 12 }) Assert.False(IsInk(bitmap.GetPixel(x, y)));
-        }
-    }
-
-    [Fact]
-    public void EveryWholePercentageHasDistinctSmallArtwork()
-    {
-        var seen = new HashSet<string>();
-        for (int value = 0; value <= 100; ++value)
-        {
-            using var image = TrayIconRenderer.Render(new(value, AlertSeverity.None, TrayMark.None), Chestnut, 16);
-            var mask = new char[16 * 16];
-            for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 16; x++)
-                mask[y * 16 + x] = IsInk(image.GetPixel(x, y)) ? '+' : '.';
-            Assert.True(seen.Add(new string(mask)), $"Duplicate glyph for {value}.");
-        }
+        var themes = ThemePalette.All;
+        var keys = themes.Select(p => new TrayIconRenderer(p.TrayColor, 16)).ToArray();
+        Assert.Equal(themes.Count, keys.Distinct().Count());
+        Assert.Equal(keys[0], new TrayIconRenderer(themes[0].TrayColor, 16));
+        Assert.NotEqual(keys[0], keys[0] with { Pixels = 24 });
         if (Environment.GetEnvironmentVariable("PERIDOCK_TEST_RENDER") is not { Length: > 0 } folder) return;
         Directory.CreateDirectory(folder);
-        using var sheet = new Bitmap(48 * Examples.Length, 168);
+        const int column = 72, half = 124;
+        using var sheet = new Bitmap(column * keys.Length, half * 2);
         using (var g = Graphics.FromImage(sheet))
         {
-            g.Clear(Color.FromArgb(41, 42, 46));
-            g.FillRectangle(Brushes.WhiteSmoke, 0, 84, sheet.Width, 84);
-            int row = 0;
-            foreach (int size in new[] { 16, 24, 20, 32 })
+            g.Clear(Color.FromArgb(37, 39, 46));
+            g.FillRectangle(Brushes.WhiteSmoke, 0, half, sheet.Width, half);
+            foreach (var (size, center) in new[] { (48, 34), (24, 80), (16, 106) })
+            for (int i = 0; i < keys.Length; i++)
             {
-                for (int i = 0; i < Examples.Length; i++)
-                {
-                    using var image = TrayIconRenderer.Render(Examples[i], Chestnut, size);
-                    g.DrawImageUnscaled(image, 48 * i + (48 - size) / 2, 42 * row + (42 - size) / 2);
-                }
-                row++;
+                using var icon = (keys[i] with { Pixels = size }).CreateIcon();
+                using var image = icon.ToBitmap();
+                int left = column * i + (column - size) / 2;
+                g.DrawImageUnscaled(image, left, center - size / 2);
+                g.DrawImageUnscaled(image, left, half + center - size / 2);
             }
         }
         sheet.Save(Path.Combine(folder, "simulated-tray-icons.png"), ImageFormat.Png);

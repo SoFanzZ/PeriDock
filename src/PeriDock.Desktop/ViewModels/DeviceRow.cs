@@ -189,7 +189,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
     public bool Pinned => card.Pinned;
     public string PauseText => card.Options.Paused ? "恢复监控" : "暂停监控";
     public string HideText => Hidden ? "取消隐藏" : "隐藏设备";
-    public string PinText => Pinned ? "取消固定" : "固定到托盘";
+    public string PinText => Pinned ? "取消固定" : "固定托盘提示";
     public bool Preview => card.Device.PreviewProtocol;
     public string PreviewAction => card.Active.PreviewEnabled ? "停用试验协议" : "本次连接启用试验协议";
     public bool ShowCharge => !HasParts && Current != null && Current.Charge != ChargeState.Charging;
@@ -278,7 +278,7 @@ public sealed class DeviceRow : INotifyPropertyChanged
 
     public string AccessibleName => $"{Title}，{Kind}，{Link}" + (HasReading ? $"，{Value}" : "") + $"，{Status}" +
         (HasParts ? "，" + string.Join("，", Parts.Select(p => $"{p.Name} {p.Value} {p.Charge}")) :
-            ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定到托盘" : "") + (Hidden ? "，已隐藏" : "");
+            ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定托盘提示" : "") + (Hidden ? "，已隐藏" : "");
 
     public string Detail => minimum is { } sample ? $"{Link} · {Age(sample.EvidenceAt)}" : Link;
     public string Charge => Current is { } value ? ChargeName(value.Charge) : "";

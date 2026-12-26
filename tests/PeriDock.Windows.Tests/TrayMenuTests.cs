@@ -3,6 +3,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using PeriDock.Application;
+using PeriDock.Core;
 using PeriDock.Desktop;
 using PeriDock.Desktop.Shell;
 using Forms = System.Windows.Forms;
@@ -12,12 +13,55 @@ namespace PeriDock.Windows.Tests;
 public sealed class TrayMenuTests
 {
     [Fact]
-    public void MenuUsesCurrentThemeHonorsPauseAndRetainsNativeCommands()
+    public void MenuUsesCurrentThemeHonorsPauseAndRetainsNativeCommands() => RunOnSta(CheckMenu);
+
+    [Fact]
+    public void OnlyChangingTheThemeReplacesTheIconAtFixedDpi() => RunOnSta(() =>
+    {
+        // Exercise NotifyIcon without adding anything to the user's notification area.
+        var shell = new Forms.NotifyIcon();
+        using var service = new TrayService(ThemePalette.All[0], () => true, shell);
+        var now = DateTimeOffset.UnixEpoch;
+        var device = new Endpoint(new("test", LinkKind.Receiver), "模拟鼠标", DeviceKind.Mouse, LinkState.Online);
+        var prefs = new Preferences { Pinned = device.Id };
+        prefs.Devices[device.Id] = new(ShowOnTaskbar: true, TaskbarColor: 0xFF8000);
+        var first = shell.Icon;
+        Assert.NotNull(first);
+        foreach (var theme in ThemePalette.All)
+        {
+            var previous = shell.Icon;
+            service.SetTheme(theme, [], false);
+            var current = shell.Icon;
+            Assert.NotNull(current);
+            if (theme == ThemePalette.All[0]) Assert.Same(first, current);
+            else Assert.NotSame(previous, current);
+            using var image = current.ToBitmap();
+            Assert.Equal(theme.TrayColor.ToArgb(), image.GetPixel(image.Width / 2, image.Height / 8).ToArgb());
+            foreach (var (level, charge) in new[] { (100, ChargeState.Full), (55, ChargeState.Discharging),
+                         (18, ChargeState.NotCharging), (3, ChargeState.Charging), (0, ChargeState.Discharging) })
+            {
+                var cell = new RecordedCell(new(Cell.Main, level, null, Origin.VendorHid, now, now, charge), now);
+                var online = new ChannelView(device, LinkState.Online, Failure.None, [cell], [cell], false);
+                service.Update(DeviceLayout.Cards([online], prefs), false);
+                Assert.Contains($"  {level}%", shell.Text);
+                Assert.Same(current, shell.Icon);
+                service.Update(DeviceLayout.Cards([online with { State = LinkState.Offline, Current = [] }], prefs), false);
+                Assert.Contains("未连接", shell.Text);
+                Assert.Same(current, shell.Icon);
+            }
+            service.SetTheme(theme, [], true);
+            Assert.Contains("暂停", shell.Text);
+            Assert.Same(current, shell.Icon);
+            Assert.False(shell.Visible);
+        }
+    });
+
+    private static void RunOnSta(Action check)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
         {
-            try { CheckMenu(); }
+            try { check(); }
             catch (Exception ex) { failure = ex; }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
