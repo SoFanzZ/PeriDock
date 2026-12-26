@@ -2,6 +2,18 @@
 
 以下按公开版本整理。阶段记录和内部预览版的验证过程见[验证台账](docs/validation.md)。
 
+## [1.0.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0) · 2026-12-26
+
+首个正式版提供自包含便携版、轻量便携版和中文安装版。自 1.0.0-preview.1 起的主要变化如下。
+
+- **任务栏电量**可在横条式和圆环式之间切换。两种样式均可隐藏数字，悬停仍能查看百分比和状态。样式与数字开关自动保存，也可随设置备份恢复。
+- **托盘图标**始终显示 PeriDock 标志，颜色跟随界面主题。悬停查看固定设备的电量和状态，未固定时优先显示电量最低的设备。
+- Windows 通知关闭时，设备详情中的**提醒**页会说明无法弹出通知的原因。低电标记仍会显示，系统拦截的提醒不消耗本轮提醒次数。诊断区区分已请求显示与暂缓提醒，旧通知的点击目标在一分钟后失效。
+- 设备重连或排序时，读屏工具可继续识别留在原组的卡片。
+- 正式版的更新提示仅面向后续正式版本。
+
+本版未做代码签名。升级前请退出旧版，备份 `%LOCALAPPDATA%\PeriDock`，并核对下载包的 SHA-256。原生 Windows 11 x64、双系统多设备长时间运行和实物恢复等项目仍待验证。详见[版本说明](docs/release.md)、[兼容性清单](docs/compatibility.md)和[验收项目](docs/acceptance.md)。
+
 ## [1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) · 2026-12-26
 
 本次为未签名预发布版，[下载与校验](docs/distribution.md)和[实机验收进度](docs/acceptance.md)已单独列出。相对 0.4.0-preview.2 的主要变化如下。
@@ -23,7 +35,7 @@
 
 ### 升级须知
 
-先退出旧版并备份 `%LOCALAPPDATA%\PeriDock`。配置新版格式可能使较早的程序以只读方式运行。便携版请解压到新目录，登录启动需要核对路径。参阅[版本说明](docs/preview.md)、[实测设备](docs/compatibility.md)和[验收项目](docs/acceptance.md)。
+先退出旧版并备份 `%LOCALAPPDATA%\PeriDock`。配置新版格式可能使较早的程序以只读方式运行。便携版请解压到新目录，登录启动需要核对路径。参阅[当时的版本说明](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1)、[实测设备](docs/compatibility.md)和[验收项目](docs/acceptance.md)。
 
 ## [0.4.0-preview.2](https://github.com/SoFanzZ/PeriDock/releases/tag/v0.4.0-preview.2) · 2026-12-22
 

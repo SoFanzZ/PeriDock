@@ -959,7 +959,7 @@ public sealed partial class DesktopTests
                 var badge = Descendants<Button>(root).Single(b => b.CommandParameter as string == "update-settings");
                 Assert.Equal(Visibility.Collapsed, badge.Visibility);
                 Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
-                    "v99.0.0-preview.10", true, false)), false).IsCompletedSuccessfully);
+                    "v99.100.101", false, false)), false).IsCompletedSuccessfully);
                 Layout("update-badge");
                 Layout("update-badge-narrow", width: 345);
                 Assert.Equal(Visibility.Visible, badge.Visibility);
@@ -981,7 +981,7 @@ public sealed partial class DesktopTests
                 Layout("settings-jump-narrow", width: 345);
                 Assert.Equal(updatePage.SettingsScroll.ScrollableHeight, updatePage.SettingsScroll.VerticalOffset, 1);
                 Assert.Equal(Visibility.Collapsed, updatePage.UpdateShortcut.Visibility);
-                var tag = Descendants<TextBlock>(updatePage.UpdateSection).Single(text => text.Text == "99.0.0-preview.10");
+                var tag = Descendants<TextBlock>(updatePage.UpdateSection).Single(text => text.Text == "99.100.101");
                 Assert.InRange(tag.ActualHeight, 10, 21);
                 var download = Descendants<Button>(root).Single(b => b.CommandParameter as string == "download-update");
                 Assert.Equal(Visibility.Visible, download.Visibility);
@@ -1097,7 +1097,7 @@ public sealed partial class DesktopTests
                 }
                 vm.Theme = ThemePalette.For(ColorTheme.Graphite);
                 Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
-                    "v0.4.0-preview.2", true, false)), true).IsCompletedSuccessfully);
+                    "v0.4.0", false, false)), true).IsCompletedSuccessfully);
                 Layout("settings-narrow", width: 345);
                 Assert.Single(Descendants<SettingsView>(root)).SettingsScroll.ScrollToEnd();
                 Layout("settings-updates-narrow", width: 345);

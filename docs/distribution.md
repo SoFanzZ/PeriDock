@@ -1,6 +1,10 @@
-# 预览版制作与发布
+# 制作与发布
 
-目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。开发分支可以生成未签名预览文件。正式发布前需单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
+目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。发布时单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
+
+## v1.0.0 首个正式版
+
+项目维护者已确认以 1.0.0-preview.4 的功能发布 1.0.0。此次保留未签名状态，在[版本说明](release.md)逐项列出实物和原生系统验收缺口。此前的预发布包和自动化记录各自保留，不据此上调设备适配等级。请从[正式版发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0)下载对应文件，并核对[正式版 SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-SHA256SUMS.txt)。
 
 ## 已发布的 v1.0.0-preview.1
 
@@ -28,9 +32,9 @@
 
 [本次发布作业](https://github.com/SoFanzZ/PeriDock/actions/runs/51029984966)仅在独立的 `publish/v0.4.0-preview.2` 分支上运行。它检查主分支提交、成功的构建编号和归档标识，重新下载原产物，核对文件数量、大小、散列及说明，创建草稿并复查 GitHub 返回的 9 个散列，再公开为 pre-release。发布后复核了标签指向、非草稿状态、预发布标记和附件内容。常规工作流继续保持仓库只读权限，推送主分支不会自动发布。复测时请从 Release 获取同一文件，后续构建的版本号可能相同。
 
-## 制作预览文件
+## 制作发布文件
 
-在 Windows x64 的 PowerShell 7 中执行，安装 .NET 10 SDK。先提交代码并使用干净工作树，核对 `Directory.Build.props` 的版本与 `docs/preview.md` 首行。以下过程不运行桌面程序或安装包。
+在 Windows x64 的 PowerShell 7 中执行，安装 .NET 10 SDK。先提交代码并使用干净工作树，核对 `Directory.Build.props` 的版本与 `docs/release.md` 首行。以下过程不运行桌面程序或安装包。
 
 ```powershell
 dotnet restore PeriDock.slnx -r win-x64
@@ -69,19 +73,19 @@ dotnet build PeriDock.slnx -c Release --no-restore
 
 ## 回归与实机验证
 
-Windows 工作流在推送主分支、P2 测试分支、创建拉取请求或手动运行时执行自动化测试。推送和手动触发时，还会在 Windows Server 及 Windows 11 ARM64 两项作业成功后复用同一份归档，生成独立的预览附件。新上传的跨作业 ZIP 和测试报告保留 1 天，最终预览附件保留 3 天。已有附件按上传时的到期时间清理。该工作流没有发布权限。
+Windows 工作流在推送主分支、P2 测试分支、创建拉取请求或手动运行时执行自动化测试。推送和手动触发时，还会在 Windows Server 及 Windows 11 ARM64 两项作业成功后复用同一份归档，生成独立的发布附件。跨作业 ZIP 和测试报告保留 1 天，待发布附件保留 3 天。该工作流没有发布权限。
 
-`eng/Test-InstallerLifecycle.ps1` 只在 GitHub 提供的全新 x64 测试机上运行。它会核对旧版安装包散列、安装 0.4.0-preview.2、升级到当前候选版、检查偏好、文件与注册项，再执行重装和故障测试，临时创建两个不同路径的登录启动项并卸载程序。脚本拒绝已有安装、数据、启动项或托盘进程的环境。不要在个人电脑模拟这些条件。
+`eng/Test-InstallerLifecycle.ps1` 只在 GitHub 提供的全新 x64 测试机上运行。它会核对旧版安装包散列、安装 1.0.0-preview.1、升级到当前候选版、检查偏好、文件与注册项，再执行重装和故障测试，临时创建两个不同路径的登录启动项并卸载程序。脚本拒绝已有安装、数据、启动项或托盘进程的环境。不要在个人电脑模拟这些条件。
 
 ```powershell
 dotnet test PeriDock.slnx -c Release --no-build
 ./eng/Test-PackageChecks.ps1
-./eng/Test-PreviewAssets.ps1
+./eng/Test-ReleaseAssets.ps1
 ```
 
-本机输出目录允许保留其他版本。对准备发布的独立目录，再执行 `./eng/Test-PreviewAssets.ps1 -Folder <目录> -RequireExactSet`，核对 9 个文件、说明原文、三个下载包的散列与手册。这个目录只放原始成品，其他解压产物、诊断、日志或子目录均会使校验失败。
+本机输出目录允许保留其他版本。对准备发布的独立目录，再执行 `./eng/Test-ReleaseAssets.ps1 -Folder <目录> -RequireExactSet`，核对 9 个文件、说明原文、三个下载包的散列与手册。这个目录只放原始成品，其他解压产物、诊断、日志或子目录均会使校验失败。
 
 1. 保留源提交、两套 ZIP、安装包、说明及对应散列。对同一安装包分别执行 P2-1 至 P2-5，异常路径使用可还原的独立环境。为升级准备两个版本，确认快捷方式、版本、数据、卸载入口和登录启动指向。
-2. 正式发布前，两套原生系统需各完成 A1 至 A11 和 V1-1 至 V1-4。安装版还需单独核对桌面交互与权限。若换包、换签名或改动运行时，重新核对受影响的验收项。预发布允许先交付已完成可执行检查的一组包，发布页逐项列出实机缺口。
-3. 对照实测结果修订预览说明与兼容清单。确定分发许可及签名策略。签名会改变文件散列，签名后再打包、生成散列和验收。
+2. 完整实机验收要求两套原生系统各完成 A1 至 A11 和 V1-1 至 V1-4。安装版还需单独核对桌面交互与权限。若换包、换签名或改动运行时，重新核对受影响的验收项。提前发布时应记录维护者的决定和剩余范围，发布页逐项列出实机缺口。
+3. 对照实测结果修订版本说明与兼容清单。确定分发许可及签名策略。签名会改变文件散列，签名后再打包、生成散列和验收。
 4. 发布时仅选已审核的版本文件。GitHub 上先准备带目标提交的 Release 草稿，核对标签与资产，预览版标记为 pre-release，不标为最新版。不得把原始日志、诊断、个人配置、测试报告或整个 CI 附件上传为下载包。

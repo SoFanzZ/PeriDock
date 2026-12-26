@@ -18,13 +18,13 @@ if ($RequireExactSet) {
     $assets = @(Get-ChildItem -LiteralPath $folder -Force)
     if ($assets.Count -ne $expected.Count -or @($assets | Where-Object {
         $_.PSIsContainer -or $_.Name -cnotin $expected -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
-    }).Count) { throw 'Expected exactly the nine preview files and no other content.' }
+    }).Count) { throw 'Expected exactly the nine release files and no other content.' }
 }
 $lines = @(Get-Content -LiteralPath "$folder/$base-SHA256SUMS.txt")
 $notes = Get-Content -LiteralPath "$folder/$base-release.md" -Raw
-$source = (Get-Content -LiteralPath "$root/docs/preview.md" -Raw -Encoding utf8).TrimEnd().Replace("`r`n", "`n")
+$source = (Get-Content -LiteralPath "$root/docs/release.md" -Raw -Encoding utf8).TrimEnd().Replace("`r`n", "`n")
 if ($lines.Count -ne 3 -or !$notes.Replace("`r`n", "`n").StartsWith($source, [StringComparison]::Ordinal) -or
-    !$source.StartsWith("# PeriDock $version`n", [StringComparison]::Ordinal)) { throw 'Unexpected preview metadata.' }
+    !$source.StartsWith("# PeriDock $version`n", [StringComparison]::Ordinal)) { throw 'Unexpected release metadata.' }
 $guide = Get-Content -LiteralPath "$folder/$base-guide.html" -Raw
 if (!$guide.Contains("离线使用手册 · $version") -or $guide -match '<(script|iframe|embed)\b|<[^>]+\s(src|srcset)=' -or
     !$guide.Contains("default-src 'none'") -or !$guide.Contains('href="#section-1"')) {
@@ -92,4 +92,4 @@ if ($RequireExactSet) {
         Write-Output "PeriDockAsset $sha $($asset.Length) $($asset.Name)"
     }
 }
-Write-Output "Preview assets match $version. No installation performed."
+Write-Output "Release assets match $version. No installation performed."

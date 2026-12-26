@@ -7,14 +7,14 @@
 <p align="center"><strong>在任务栏查看鼠标、键盘和耳机电量</strong></p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?include_prereleases&amp;label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1"><strong>下载软件</strong></a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0"><strong>下载软件</strong></a> ·
   <a href="docs/portable.md">使用手册</a> ·
   <a href="docs/compatibility.md">设备兼容性</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">反馈问题</a> ·
@@ -22,23 +22,23 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/simulated-shell-standard-200.png" width="440" alt="深色和浅色背景下的任务栏显示"><br>
-  <sub>透明任务栏挂件 · 合成数据示例</sub>
+  <img src="assets/screenshots/simulated-meters-regular-200.png" width="620" alt="深浅任务栏上的圆环和横条，左侧显示数字，右侧隐藏数字"><br>
+  <sub>上方为圆环式，下方为横条式。两种样式都可以隐藏数字。图中为示例数据。</sub>
 </p>
 
-PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外设的电量。在线时能看读数与充电状态，离线后只保留设备信息。
+PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外设的电量。任务栏可用**横条或圆环**显示剩余电量，百分比数字可单独开关。离线设备自动收起电量。
 
 ## 下载与安装
 
-[v1.0.0-preview.1](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0-preview.1) 是**未签名预发布版**。Windows 10 / 11 x64 用户**只需选一个**，功能相同。不确定是否装了 .NET 时，选自包含便携版。
+[PeriDock 1.0.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0) 面向 Windows 10 / 11 x64。三种包功能相同，**只需选一个**。不确定是否装了 .NET 时，选自包含便携版。
 
-- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-desktop-runtime.zip) · 7.28&nbsp;MiB**　需要 .NET 10 桌面运行时 x64，解压后约 27&nbsp;MiB。
-- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-self-contained.zip) · 74.36&nbsp;MiB**　自带运行时，解压后约 182&nbsp;MiB。
-- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-setup.exe) · 71.50&nbsp;MiB**　原生 x64，含运行时，为当前用户安装并创建开始菜单快捷方式。
+- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-self-contained.zip)**　自带运行时，解压即可使用。
+- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-desktop-runtime.zip)**　适合已安装 .NET 10 桌面运行时 x64 的电脑。
+- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-setup.exe)**　自带运行时，在原生 x64 系统上为当前用户安装，创建开始菜单快捷方式。
 
-下载后核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0-preview.1/PeriDock-1.0.0-preview.1-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
+**本版未做代码签名。** 请从本仓库下载，并在运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
 
-升级前从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种版本共用这个目录。回退限制见[版本说明](docs/preview.md)。
+**从旧版升级**时，如果便携版启用了登录启动，请先在旧版关闭。再从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种包共用此目录。安装版直接运行新版安装包。便携版换目录后按需重新开启登录启动。详见[版本说明](docs/release.md)。
 
 ## 界面预览
 
@@ -52,6 +52,10 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 
 <details>
 <summary>展开看六套配色、任务栏悬停、托盘图标和自定义色板</summary>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-shell-standard-200.png" width="440" alt="低电量与充电标记">
+</p>
 
 <p align="center">
   <img src="assets/screenshots/simulated-showcase-manage.png" alt="管理设备" width="268">
@@ -73,18 +77,17 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
   <img src="assets/screenshots/simulated-tray-icons.png" alt="六种主题的 PeriDock 托盘图标在深浅背景下的效果" width="432">
 </p>
 
-开发版的托盘图标跟随“界面配色”，悬停查看电量和状态。公开的 1.0.0-preview.1 仍显示数字。
+时钟旁的 PeriDock 图标跟随“界面配色”，悬停即可查看电量和状态。
 
 </details>
 
 ## 第一次使用
 
 1. 在 Windows 里连好蓝牙设备，或插入接收器并唤醒外设。运行 PeriDock，单击时钟旁的托盘图标。找不到图标时展开托盘的隐藏区域。
-2. 打开 **设置 → 常用 → 任务栏电量**，勾选常用设备。用箭头排序，点色点为每台设备选择颜色。图标和电量条使用设备色，数字随背景调整，低电时保留警示色。
-3. 单击设备卡片，进入 **提醒** 设置低电、紧急阈值或充电目标。按 `Ctrl+S` 保存。回到首页后，点铅笔或聚焦卡片按 `F2` 改名。
-4. 想看趋势时，在 **设置 → 设备与历史** 打开记录。回到设备详情查看曲线。关闭面板后程序继续监控，右键托盘可暂停或退出。
-
-**开发版 1.0.0-preview.4** 在“任务栏电量”里新增 **圆环式**。外圈表示剩余电量，中心保留设备图标。圆环式和横条式都能关闭“显示电量数字”，悬停仍可看百分比。升级后默认沿用横条和数字。公开下载的 1.0.0-preview.1 暂无这两个选项。
+2. 打开 **设置 → 常用 → 任务栏电量**，勾选常用设备。用箭头排序，点色点为每台设备选择颜色。
+3. 默认显示横条和数字。选择 **圆环式**，可在设备图标外圈看剩余电量。两种样式都能关闭 **显示电量数字**，悬停仍可看百分比。
+4. 单击设备卡片，进入 **提醒** 设置低电、紧急阈值或充电目标。按 `Ctrl+S` 保存。回到首页后，点铅笔或聚焦卡片按 `F2` 改名。
+5. 想看趋势时，在 **设置 → 设备与历史** 打开记录。回到设备详情查看曲线。关闭面板后程序继续监控，右键托盘可暂停或退出。
 
 ## 日常能做什么
 
@@ -125,7 +128,7 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 
 **为什么 100% 没有绿勾，低电时也可能没通知？**
 
-绿勾需要设备明确报告充满。充电状态未知、数据过期、离线或静音时不会发送低电通知。有些设备仅提供百分比。设备详情会说明当前限制。
+绿勾需要设备明确报告充满。充电状态未知、数据过期、离线或静音时不会发送低电通知。Windows 通知关闭时，低电标记仍会显示。请到设备详情的“提醒”查看原因。
 
 **怎样保留历史又暂时停止记录？**
 
@@ -134,7 +137,7 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 ## 隐私与更新
 
 - 设备监控、提醒和历史在本机运行。开机自启、任务栏显示和历史默认关闭。诊断由用户主动导出，请检查内容后再分享。
-- 默认每次启动检查一次 GitHub Releases。可在 **设置 → 版本更新** 关闭。请求不携带设备信息，下载完成后核对 SHA-256，再由用户安装或解压。Gitee 镜像尚未启用。
+- 默认每次启动查询一次 GitHub Releases，正式版仅提示后续正式版本。可在 **设置 → 版本更新** 关闭自动检查。请求不携带设备信息，下载完成后核对 SHA-256，再由用户安装或解压。Gitee 镜像尚未启用。
 - 设置备份默认省略别名，排除网页驱动网址、历史、关联、启动项和自动更新偏好。升级回退前应另存完整数据目录。详见[隐私和安全说明](SECURITY.md)。
 
 ## 开发与贡献

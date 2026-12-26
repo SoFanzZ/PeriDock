@@ -6,9 +6,8 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
 # Catch stale release notes before running both Windows build jobs.
 $version = ([xml](Get-Content -LiteralPath "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
-if ($version -match '-preview\.' -and
-    (Get-Content -LiteralPath "$root/docs/preview.md" -TotalCount 1 -Encoding utf8) -cne "# PeriDock $version") {
-    throw "Expected docs/preview.md to start with # PeriDock $version"
+if ((Get-Content -LiteralPath "$root/docs/release.md" -TotalCount 1 -Encoding utf8) -cne "# PeriDock $version") {
+    throw "Expected docs/release.md to start with # PeriDock $version"
 }
 $pages = Get-ChildItem -File -Path "$root/*.md","$root/docs/*.md","$root/assets/README.md","$root/.github/*.md"
 $references = @{}
@@ -70,6 +69,9 @@ if ($downloads.Count) {
             throw "Unexpected package link $url"
         }
         $Matches.version
+    }
+    if ($version -notmatch '-preview\.' -and @($versions | Where-Object { $_ -cne $version }).Count) {
+        throw 'Stable downloads must match the release version.'
     }
     if ($downloads.Count -ne 4 -or @($versions | Sort-Object -Unique).Count -ne 1) {
         throw 'Expected the three matching Windows packages and checksums.'

@@ -5,10 +5,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 $version = ([xml](Get-Content "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
-if ($version -notmatch '^\d+\.\d+\.\d+-preview\.[1-9]\d*$') { throw 'Only preview drafts are supported.' }
-$notes = Get-Content -LiteralPath "$root/docs/preview.md" -Raw -Encoding utf8
+if ($version -cnotmatch '^\d+\.\d+\.\d+(?:-preview\.[1-9]\d{0,4})?$') { throw 'Unexpected release version.' }
+$notes = Get-Content -LiteralPath "$root/docs/release.md" -Raw -Encoding utf8
 if (!$notes.StartsWith("# PeriDock $version`n") -and !$notes.StartsWith("# PeriDock $version`r`n")) {
-    throw 'Please update docs/preview.md for this build.'
+    throw 'Please update docs/release.md for this build.'
 }
 $base = "PeriDock-$version-win-x64"
 $folder = Join-Path $root 'artifacts/distribution'

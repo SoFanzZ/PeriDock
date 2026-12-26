@@ -110,9 +110,9 @@ $system = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,Pr
 "Setup SHA256 $expected"
 # Exercise a real update from the previous public build before the clean install below.
 # The signed-in desktop is never used for this test. The old binary must match the
-# independently recorded digest from the reviewed 0.4.0-preview.2 publication.
-$priorVersion = '0.4.0-preview.2'
-$priorSha = '527E63ABBA64BC9266C9C60E0826AFA95E5B477DCB83AEF4E040FB828F9C3A18'
+# independently recorded digest from the reviewed 1.0.0-preview.1 publication.
+$priorVersion = '1.0.0-preview.1'
+$priorSha = '222E199338192F1471069B7730EA9209739B2F136CC2EF93767B7656351A757E'
 $priorName = "PeriDock-$priorVersion-win-x64-setup.exe"
 $priorSetup = Join-Path $work $priorName
 & curl.exe --fail --silent --show-error --location --retry 2 --max-time 90 --proto '=https' --proto-redir '=https' `
@@ -123,7 +123,7 @@ if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $priorSetup).Hash -cne $p
 }
 Invoke-PeriDockProcess $priorSetup '/S'
 if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $priorVersion -or
-    (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$priorVersion+59eb9562ef41c90e6de85e4a3b82784c7c7a6694") {
+    (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$priorVersion+f02b4937e2cd3e62d0ba0ff6fb2b5e18771cdabc") {
     throw 'Previous installer did not install the reviewed build.'
 }
 $settings = Join-Path $data 'settings.json'
