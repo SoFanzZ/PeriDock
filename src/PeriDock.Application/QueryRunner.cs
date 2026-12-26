@@ -23,7 +23,6 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
         using var link = session.UnsafeRegister(static state => ((CancellationTokenSource)state!).Cancel(), deadline);
         var token = deadline.Token;
         var delivery = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var cutoff = token.Register(() => delivery.TrySetCanceled(token));
         var actual = DeliverAsync(bus, work, delivery, session, token);
         try
         {
@@ -44,6 +43,10 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
         {
             await SerializeAsync(bus, async () =>
             {
+                // Only a running operation can outlive its caller. Queued cancellations
+                // propagate through SerializeAsync's finally before delivery is completed,
+                // so a cancelled waiter cannot still be counted after the next handoff.
+                using var cutoff = token.Register(() => delivery.TrySetCanceled(token));
                 // CancelAsync marks the parent immediately. Its linked deadline callback can run later.
                 session.ThrowIfCancellationRequested();
                 token.ThrowIfCancellationRequested();

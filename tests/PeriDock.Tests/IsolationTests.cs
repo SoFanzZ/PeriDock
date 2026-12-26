@@ -301,6 +301,7 @@ public sealed class IsolationTests
         Assert.Equal(7, await owner);
         Assert.Equal(1, await after);
         Assert.Equal(1, attempts);
+        Assert.Equal(0, runner.ActiveBuses);
     }
 
     [Fact]

@@ -42,6 +42,37 @@ public sealed class DeadlineTests
     }
 
     [Fact]
+    public async Task ExpiredWaitersRetireBeforeTheNextSuccessfulHandoff()
+    {
+        var clock = new FakeTimeProvider();
+        var runner = new QueryRunner(TimeSpan.FromSeconds(6), clock);
+        int unexpectedCalls = 0;
+        for (int round = 0; round < 32; round++)
+        {
+            var entered = Signal();
+            var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var owner = runner.RunAsync("radio", _ => { entered.SetResult(); return pending.Task; }, default);
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var waiters = Enumerable.Range(0, 16).Select(_ => runner.RunAsync("radio",
+                    token => Task.FromResult(Interlocked.Increment(ref unexpectedCalls)), default)).ToArray();
+                clock.Advance(TimeSpan.FromSeconds(6));
+                foreach (var expired in waiters.Prepend(owner))
+                {
+                    var error = await Assert.ThrowsAsync<DeviceException>(() => expired.WaitAsync(TimeSpan.FromSeconds(5)));
+                    Assert.Equal(Failure.Timeout, error.Reason);
+                }
+                Assert.Equal(1, runner.ActiveBuses);
+            }
+            finally { pending.TrySetResult(1); }
+            Assert.Equal(12, await runner.RunAsync("radio", _ => Task.FromResult(12), default).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(0, runner.ActiveBuses);
+            Assert.Equal(0, unexpectedCalls);
+        }
+    }
+
+    [Fact]
     public async Task RealSixSecondDeadlineLeavesIndependentBusAvailableAndStillProtectsLateWork()
     {
         var runner = new QueryRunner(TimeSpan.FromSeconds(6));
