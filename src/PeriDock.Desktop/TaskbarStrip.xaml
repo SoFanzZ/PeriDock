@@ -15,58 +15,72 @@
             <Grid Width="{Binding Width}" Height="{Binding Height}" AutomationProperties.Name="{Binding AccessibleName}">
               <Border HorizontalAlignment="Left" Width="1" Height="15" Background="{DynamicResource Rule}"
                   Visibility="{Binding Divider,Converter={StaticResource Show}}"/>
-              <StackPanel x:Name="TileContent" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <StackPanel x:Name="TileIcon" Width="{Binding IconWidth}" VerticalAlignment="Center">
-                  <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center">
-                    <Canvas Width="24" Height="24">
-                      <Path Data="{Binding Glyph}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round" Stroke="{Binding Accent}"/>
-                    </Canvas>
-                  </Viewbox>
-                  <Viewbox Height="11" Width="{Binding IconWidth}" StretchDirection="DownOnly"
-                      Visibility="{Binding Labelled,Converter={StaticResource Show}}">
-                    <TextBlock Text="{Binding ShortName}" FontWeight="SemiBold" FontSize="9"
-                        TextAlignment="Center" Foreground="{DynamicResource Secondary}"/>
-                  </Viewbox>
-                </StackPanel>
-                <Grid x:Name="TileReading" Margin="{Binding ReadingGap}" VerticalAlignment="Center" Width="{Binding MeterWidth}">
-                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding Value}" TextAlignment="Center" FontWeight="SemiBold"
-                        FontSize="{Binding FontSize}" Typography.NumeralAlignment="Tabular">
-                      <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                          <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-                          <Style.Triggers>
-                            <DataTrigger Binding="{Binding Device.Low}" Value="True">
-                              <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Device.Critical}" Value="True">
-                              <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
-                            </DataTrigger>
-                          </Style.Triggers>
-                        </Style>
-                      </TextBlock.Style>
-                    </TextBlock>
-                  </Viewbox>
-                  <Grid Grid.Row="1" Height="2" Margin="0,2,0,0">
-                    <Border CornerRadius="1" Background="{DynamicResource Ink}" Opacity="0.22"/>
-                    <Border x:Name="MeterFill" Background="{Binding Accent}" CornerRadius="1"
-                        RenderTransformOrigin="0,0.5">
-                      <Border.RenderTransform><ScaleTransform ScaleX="{Binding Fraction}"/></Border.RenderTransform>
-                    </Border>
+              <StackPanel x:Name="TileContent" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Margin="{Binding StatusBalance}">
+                <StackPanel Orientation="{Binding ReadingDirection}">
+                  <StackPanel x:Name="TileIcon" Width="{Binding IconWidth}" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Grid Width="{Binding FrameSize}" Height="{Binding FrameSize}">
+                      <Viewbox Visibility="{Binding Ring,Converter={StaticResource Show}}" SnapsToDevicePixels="False">
+                        <Grid Width="28" Height="28">
+                          <Ellipse Stroke="{DynamicResource Ink}" StrokeThickness="2.5" Opacity="0.18"/>
+                          <Path x:Name="RingFill" Data="{Binding Arc}" Stroke="{Binding Accent}" StrokeThickness="2.5"
+                              StrokeStartLineCap="{Binding ArcCap}" StrokeEndLineCap="{Binding ArcCap}"/>
+                        </Grid>
+                      </Viewbox>
+                      <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24">
+                          <Path Data="{Binding Glyph}" StrokeThickness="{Binding GlyphStroke}" StrokeLineJoin="Round"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{Binding Accent}"/>
+                        </Canvas>
+                      </Viewbox>
+                    </Grid>
+                    <Viewbox Height="{Binding LabelHeight}" Width="{Binding IconWidth}" StretchDirection="DownOnly"
+                        Visibility="{Binding Labelled,Converter={StaticResource Show}}">
+                      <TextBlock Text="{Binding ShortName}" FontWeight="SemiBold" FontSize="9"
+                          TextAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+                    </Viewbox>
+                  </StackPanel>
+                  <Grid x:Name="TileReading" Margin="{Binding ReadingGap}" VerticalAlignment="Center" Width="{Binding MeterWidth}"
+                      Visibility="{Binding HasReading,Converter={StaticResource Show}}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center"
+                        Visibility="{Binding ShowPercentage,Converter={StaticResource Show}}">
+                      <TextBlock Text="{Binding Value}" TextAlignment="Center" FontWeight="SemiBold"
+                          FontSize="{Binding FontSize}" Typography.NumeralAlignment="Tabular">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding Device.Low}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+                              </DataTrigger>
+                              <DataTrigger Binding="{Binding Device.Critical}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                    </Viewbox>
+                    <Grid Grid.Row="1" Height="2" Margin="0,2,0,0" Visibility="{Binding Bar,Converter={StaticResource Show}}">
+                      <Border CornerRadius="1" Background="{DynamicResource Ink}" Opacity="0.22"/>
+                      <Border x:Name="MeterFill" Background="{Binding Accent}" CornerRadius="1" RenderTransformOrigin="0,0.5">
+                        <Border.RenderTransform><ScaleTransform ScaleX="{Binding Fraction}"/></Border.RenderTransform>
+                      </Border>
+                    </Grid>
                   </Grid>
+                </StackPanel>
+                <Grid VerticalAlignment="Center" Margin="{Binding MarkGap}" Width="{Binding MarkWidth}">
+                  <Path x:Name="BoltMark" Width="{Binding BoltWidth}" Height="13" Stretch="Fill"
+                      Fill="{DynamicResource Bolt}" Data="M5,0 H10 L6,6 H10 L1,17 L4,9 H0 Z"
+                      Visibility="{Binding Device.Charging,Converter={StaticResource Show}}"/>
+                  <Path x:Name="FullMark" Stroke="{DynamicResource Charging}" Width="{Binding TickWidth}" Height="8" Stretch="Fill"
+                      StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M1,5 L4,8 L10,1" Visibility="{Binding Device.Full,Converter={StaticResource Show}}"/>
+                  <Path x:Name="WarningMark" Stroke="{DynamicResource Critical}" StrokeThickness="2" StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" Data="M1,1 V6 M1,9.5 V10" HorizontalAlignment="Center"
+                      Visibility="{Binding Warning,Converter={StaticResource Show}}"/>
                 </Grid>
-                <Path Width="8" Height="13" Stretch="Fill" VerticalAlignment="Center" Margin="3,0,0,0"
-                    Fill="{DynamicResource Bolt}" Data="M5,0 H10 L6,6 H10 L1,17 L4,9 H0 Z"
-                    Visibility="{Binding Device.Charging,Converter={StaticResource Show}}"/>
-                <Path Stroke="{DynamicResource Charging}" Width="9" Height="8" Stretch="Fill" StrokeThickness="1.65" StrokeLineJoin="Round"
-                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,5 L4,8 L10,1"
-                    VerticalAlignment="Center" Margin="2,0,0,0"
-                    Visibility="{Binding Device.Full,Converter={StaticResource Show}}"/>
-                <Path Stroke="{DynamicResource Critical}" StrokeThickness="2" StrokeStartLineCap="Round"
-                    StrokeEndLineCap="Round" Data="M1,1 V6 M1,9.5 V10" VerticalAlignment="Center" Margin="3,0,0,0"
-                    Visibility="{Binding Warning,Converter={StaticResource Show}}"/>
               </StackPanel>
             </Grid>
           </DataTemplate>

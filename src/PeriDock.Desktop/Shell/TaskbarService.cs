@@ -47,7 +47,9 @@ internal sealed class TaskbarService : IDisposable
     {
         if (disposed || !value.IsValid || placement == value && adjustable == unlocked) return;
         bool changedScreen = placement.Display != value.Display;
-        bool style = adjustable != unlocked;
+        bool lockChanged = adjustable != unlocked;
+        bool layoutChanged = placement.Style != value.Style || placement.ShowPercentage != value.ShowPercentage ||
+            placement.Density != value.Density;
         placement = value;
         adjustable = unlocked;
         if (!timer.IsEnabled) return;
@@ -58,7 +60,9 @@ internal sealed class TaskbarService : IDisposable
             nextScan = 0;
             Hide("正在调整显示器…");
         }
-        if (style)
+        // A narrower style may now fit after Hide cleared the previously checked gap.
+        if (layoutChanged && gap == null) nextScan = 0;
+        if (lockChanged)
         {
             pointer.Detach();
             EndDrag();
@@ -136,6 +140,7 @@ internal sealed class TaskbarService : IDisposable
             return;
         }
         if (selection.SequenceEqual(devices) && theme == palette) return;
+        if (gap == null && selection.Count < devices.Count) nextScan = 0;
         devices = selection;
         theme = palette;
         last = null;
@@ -207,7 +212,7 @@ internal sealed class TaskbarService : IDisposable
         window.Background = adjustable ? AdjustmentSurface : Brushes.Transparent;
         var strip = (TaskbarStrip)window.Content;
         var ink = Ink;
-        if (last is not { } before || before.VisibleCount != layout.VisibleCount || before.Compact != layout.Compact)
+        if (last is not { } before || !before.SameTileLayout(layout))
             strip.Display(devices, layout, theme!, ink);
         else if (currentInk != ink) strip.ApplyStyle(theme!, ink);
         currentInk = ink;

@@ -10,8 +10,8 @@ public sealed record ScreenChoice(string? Name, string Caption)
     public override string ToString() => Caption;
 }
 
-// Only the editable snapshot is previewed. Cancel, navigation and window hiding
-// always return the taskbar to a locked, click-through state.
+// Position edits are temporary until saved. Appearance changes apply immediately
+// and survive cancel, navigation and window hiding.
 public sealed class TaskbarEditor : INotifyPropertyChanged
 {
     private TaskbarPreferences saved = new();
@@ -28,6 +28,21 @@ public sealed class TaskbarEditor : INotifyPropertyChanged
     public ICommand Save { get; }
     public ICommand Align { get; }
     public ICommand Reset { get; }
+    public bool BarStyle
+    {
+        get => saved.Style == TaskbarStyle.Bar;
+        set { if (value) SetAppearance(TaskbarStyle.Bar, ShowPercentage); }
+    }
+    public bool RingStyle
+    {
+        get => saved.Style == TaskbarStyle.Ring;
+        set { if (value) SetAppearance(TaskbarStyle.Ring, ShowPercentage); }
+    }
+    public bool ShowPercentage
+    {
+        get => saved.ShowPercentage;
+        set => SetAppearance(saved.Style, value);
+    }
     public int DisplayIndex
     {
         get => Math.Max(0, Displays.ToList().FindIndex(c => c.Name == draft.Display));
@@ -70,7 +85,7 @@ public sealed class TaskbarEditor : INotifyPropertyChanged
         Cancel = new ActionCommand(_ => Finish(false));
         Save = new ActionCommand(_ => Finish(true));
         Align = new ActionCommand(o => Position = o switch { "left" => 0, "center" => 500, "right" => 1000, _ => Position });
-        Reset = new ActionCommand(_ => Change(new()));
+        Reset = new ActionCommand(_ => Change(new(Style: saved.Style, ShowPercentage: saved.ShowPercentage)));
     }
 
     internal void Load(TaskbarPreferences settings)
@@ -88,6 +103,16 @@ public sealed class TaskbarEditor : INotifyPropertyChanged
         else draft = saved;
         Publish();
         if (save) Committed?.Invoke(saved);
+    }
+
+    private void SetAppearance(TaskbarStyle style, bool showPercentage)
+    {
+        if (saved.Style == style && saved.ShowPercentage == showPercentage) return;
+        saved = saved with { Style = style, ShowPercentage = showPercentage };
+        // A pending drag must still be previewed, but never written to disk here.
+        draft = draft with { Style = style, ShowPercentage = showPercentage };
+        Publish();
+        Committed?.Invoke(saved);
     }
 
     private void Change(TaskbarPreferences value)

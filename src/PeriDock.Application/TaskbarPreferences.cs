@@ -5,11 +5,13 @@ namespace PeriDock.Application;
 // Position is relative to verified empty space, not a saved screen coordinate.
 // This survives a DPI change, additional task buttons and Explorer recreation.
 public enum TaskbarDensity { Auto, Regular, Compact }
+public enum TaskbarStyle { Bar, Ring }
 
-public sealed record TaskbarPreferences(string? Display = null, int Position = 1000, TaskbarDensity Density = TaskbarDensity.Auto)
+public sealed record TaskbarPreferences(string? Display = null, int Position = 1000,
+    TaskbarDensity Density = TaskbarDensity.Auto, TaskbarStyle Style = TaskbarStyle.Bar, bool ShowPercentage = true)
 {
     [JsonIgnore]
-    public bool IsValid => Position is >= 0 and <= 1000 && Enum.IsDefined(Density) &&
+    public bool IsValid => Position is >= 0 and <= 1000 && Enum.IsDefined(Density) && Enum.IsDefined(Style) &&
         (Display == null || Display is { Length: > 11 and <= 32 } &&
             Display.StartsWith(@"\\.\DISPLAY", StringComparison.OrdinalIgnoreCase) &&
             Display[11..].All(char.IsAsciiDigit));
@@ -20,7 +22,7 @@ public sealed partial class DeviceMonitor
     public void SetTaskbar(TaskbarPreferences value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (!value.IsValid) throw new ArgumentException("Invalid placement.", nameof(value));
+        if (!value.IsValid) throw new ArgumentException("Invalid taskbar preferences.", nameof(value));
         lock (sync)
         {
             if (disposed || preferences.Taskbar == value) return;

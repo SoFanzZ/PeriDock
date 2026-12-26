@@ -4,29 +4,40 @@ using PeriDock.Application;
 namespace PeriDock.Desktop.Shell;
 
 internal readonly record struct TaskbarElement(PixelRect Bounds, string ClassName, bool Actionable);
-internal readonly record struct TaskbarPlacement(PixelRect Bounds, int VisibleCount, bool Compact);
+internal readonly record struct TaskbarPlacement(PixelRect Bounds, int VisibleCount, bool Compact,
+    TaskbarStyle Style = TaskbarStyle.Bar, bool ShowPercentage = true)
+{
+    public int ItemWidth => TaskbarLayout.ItemWidth(Style, ShowPercentage, Compact);
+
+    // Moving the overlay does not require rebuilding its tiles. The two icon-only
+    // styles have the same footprint but still render different content.
+    internal bool SameTileLayout(TaskbarPlacement other) => this with { Bounds = other.Bounds } == other;
+}
 
 internal static class TaskbarLayout
 {
     internal const int TileWidth = 66, CompactWidth = 58, CounterWidth = 38;
     internal const int DetailWidth = 284, DetailHeight = 120;
 
-    internal static int? HitTest(TaskbarPlacement strip, uint dpi, int? offset)
-    {
-        if (offset is not int x || x < 0 || x >= strip.Bounds.Width || dpi is < 48 or > 960) return null;
-        double width = (strip.Compact ? CompactWidth : TileWidth) * dpi / 96d;
-        int index = (int)(x / width);
-        return index < strip.VisibleCount ? index : null;
-    }
+    internal static int ItemWidth(TaskbarStyle style, bool showPercentage, bool compact) =>
+        (style, showPercentage) switch
+        {
+            (_, false) => compact ? 40 : 46,
+            (TaskbarStyle.Ring, _) => compact ? 68 : 76,
+            _ => compact ? CompactWidth : TileWidth
+        };
+
+    internal static int? HitTest(TaskbarPlacement strip, uint dpi, int? offset) =>
+        HoverTarget(strip, dpi, offset, strip.VisibleCount);
 
     // The first index after the tiles represents the counter only when it exists.
     internal static int? HoverTarget(TaskbarPlacement strip, uint dpi, int? offset, int count)
     {
-        if (HitTest(strip, dpi, offset) is { } index) return index < count ? index : null;
-        if (offset is not int x || x < 0 || x >= strip.Bounds.Width ||
-            dpi is < 48 or > 960 || count <= strip.VisibleCount) return null;
-        double start = strip.VisibleCount * (strip.Compact ? CompactWidth : TileWidth) * dpi / 96d;
-        return x >= start ? strip.VisibleCount : null;
+        if (offset is not int x || x < 0 || x >= strip.Bounds.Width || dpi is < 48 or > 960) return null;
+        // Divide only once so fractional tile boundaries do not drift at 125% DPI.
+        int index = (int)((long)x * 96 / (strip.ItemWidth * dpi));
+        int target = Math.Min(index, strip.VisibleCount);
+        return target < count ? target : null;
     }
 
     internal static PixelRect Detail(TaskbarFrame frame, TaskbarPlacement strip, int index, int height = DetailHeight)
@@ -35,7 +46,7 @@ internal static class TaskbarLayout
         var bar = frame.Bounds;
         int w = Math.Min(bar.Width, (int)Math.Ceiling(DetailWidth * scale));
         int h = (int)Math.Ceiling(height * scale);
-        int tile = strip.Compact ? CompactWidth : TileWidth;
+        int tile = strip.ItemWidth;
         double center = strip.Bounds.X + (index * tile + (index == strip.VisibleCount ? CounterWidth : tile) / 2d) * scale;
         int x = Math.Clamp((int)Math.Round(center - w / 2d), bar.X, bar.X + bar.Width - w);
         return new(x, frame.AtTop ? bar.Y + bar.Height : bar.Y - h, w, h);
@@ -114,10 +125,13 @@ internal static class TaskbarLayout
         double scale = dpi / 96d;
         int available = (int)Math.Floor(gap.Width / scale);
         if (gap.Height < 26 * scale) return null;
+        var style = options?.Style ?? TaskbarStyle.Bar;
+        bool showPercentage = options?.ShowPercentage ?? true;
+        int regular = ItemWidth(style, showPercentage, false);
         bool compact = gap.Height < 34 * scale || options?.Density == TaskbarDensity.Compact ||
-            (count > available / TileWidth && (options?.Density != TaskbarDensity.Regular ||
-                available < TileWidth + CounterWidth));
-        int tile = compact ? CompactWidth : TileWidth;
+            (count > available / regular && (options?.Density != TaskbarDensity.Regular ||
+                available < regular + CounterWidth));
+        int tile = compact ? ItemWidth(style, showPercentage, true) : regular;
         int extra = count > available / tile ? CounterWidth : 0;
         int visible = Math.Min(count, (available - extra) / tile);
         if (visible <= 0) return null;
@@ -125,6 +139,6 @@ internal static class TaskbarLayout
         int height = (int)Math.Ceiling((compact ? 24 : 32) * scale);
         int position = Math.Clamp(options?.Position ?? 1000, 0, 1000);
         int x = gap.X + (int)Math.Round((gap.Width - width) * (position / 1000d));
-        return new(new(x, gap.Y + (gap.Height - height) / 2, width, height), visible, compact);
+        return new(new(x, gap.Y + (gap.Height - height) / 2, width, height), visible, compact, style, showPercentage);
     }
 }

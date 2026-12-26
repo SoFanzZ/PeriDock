@@ -69,6 +69,105 @@ public sealed class TaskbarLayoutTests
     }
 
     [Theory]
+    [InlineData(TaskbarStyle.Bar, true, 66, 58)]
+    [InlineData(TaskbarStyle.Ring, true, 76, 68)]
+    [InlineData(TaskbarStyle.Bar, false, 46, 40)]
+    [InlineData(TaskbarStyle.Ring, false, 46, 40)]
+    public void TilesUseTheSameWidthForFittingAndDragging(TaskbarStyle style, bool numbers, int regular, int compact)
+    {
+        var gap = new PixelRect(-1400, 0, 740, 80);
+        var settings = new TaskbarPreferences(Position: 500) { Style = style, ShowPercentage = numbers };
+        foreach (var density in new[] { TaskbarDensity.Regular, TaskbarDensity.Compact })
+        {
+            var layout = TaskbarLayout.Fit(gap, 192, 3, settings with { Density = density })!.Value;
+            int item = density == TaskbarDensity.Compact ? compact : regular;
+            Assert.Equal(style, layout.Style);
+            Assert.Equal(numbers, layout.ShowPercentage);
+            Assert.Equal(item, layout.ItemWidth);
+            Assert.Equal(3 * item * 2, layout.Bounds.Width);
+            Assert.Equal(500, TaskbarLayout.DragPosition(gap, layout.Bounds, layout.Bounds.X, 0));
+        }
+    }
+
+    [Fact]
+    public void SwitchingBetweenEqualWidthStylesRebuildsTilesButMovingTheStripDoesNot()
+    {
+        var gap = new PixelRect(400, 1040, 500, 40);
+        var settings = new TaskbarPreferences { ShowPercentage = false };
+        var bar = TaskbarLayout.Fit(gap, 96, 3, settings)!.Value;
+        var ring = TaskbarLayout.Fit(gap, 96, 3, settings with { Style = TaskbarStyle.Ring })!.Value;
+        var moved = TaskbarLayout.Fit(gap, 96, 3, settings with { Position = 0 })!.Value;
+        Assert.Equal(bar.Bounds, ring.Bounds);
+        Assert.False(bar.SameTileLayout(ring));
+        Assert.NotEqual(bar.Bounds, moved.Bounds);
+        Assert.True(bar.SameTileLayout(moved));
+        Assert.False(bar.SameTileLayout(TaskbarLayout.Fit(gap, 96, 3)!.Value));
+    }
+
+    [Fact]
+    public void IconOnlyRingKeepsFractionalTileEdgesAndCentersOverflowAt125Percent()
+    {
+        var settings = new TaskbarPreferences(Density: TaskbarDensity.Regular)
+            { Style = TaskbarStyle.Ring, ShowPercentage = false };
+        var frame = Frame with { Dpi = 120, Bounds = new(0, 1040, 1920, 50) };
+        var strip = TaskbarLayout.Fit(new(500, 1040, 163, 50), frame.Dpi, 4, settings)!.Value;
+        Assert.Equal(2, strip.VisibleCount);
+        Assert.Equal(163, strip.Bounds.Width);
+        // Two 57.5 px tiles followed by a 47.5 px counter.
+        Assert.Equal(0, TaskbarLayout.HitTest(strip, 120, 57));
+        Assert.Equal(1, TaskbarLayout.HitTest(strip, 120, 58));
+        Assert.Equal(1, TaskbarLayout.HoverTarget(strip, 120, 114, 4));
+        Assert.Null(TaskbarLayout.HitTest(strip, 120, 115));
+        Assert.Equal(2, TaskbarLayout.HoverTarget(strip, 120, 115, 4));
+        Assert.Equal(2, TaskbarLayout.HoverTarget(strip, 120, 162, 4));
+        Assert.Null(TaskbarLayout.HoverTarget(strip, 120, 163, 4));
+        Assert.Equal(new PixelRect(409, 890, 355, 150), TaskbarLayout.Detail(frame, strip, 1));
+        Assert.Equal(new PixelRect(461, 890, 355, 150), TaskbarLayout.Detail(frame, strip, 2));
+    }
+
+    [Fact]
+    public void CompactRingsWithNumbersHaveTheirOwnOverflowBoundaryAt150Percent()
+    {
+        var settings = new TaskbarPreferences { Style = TaskbarStyle.Ring };
+        var strip = TaskbarLayout.Fit(new(600, 1040, 261, 60), 144, 4, settings)!.Value;
+        Assert.True(strip.Compact);
+        Assert.Equal(2, strip.VisibleCount);
+        Assert.Equal(0, TaskbarLayout.HoverTarget(strip, 144, 101, 4));
+        Assert.Equal(1, TaskbarLayout.HoverTarget(strip, 144, 102, 4));
+        Assert.Equal(1, TaskbarLayout.HoverTarget(strip, 144, 203, 4));
+        Assert.Equal(2, TaskbarLayout.HoverTarget(strip, 144, 204, 4));
+        Assert.Null(TaskbarLayout.HoverTarget(strip, 144, 261, 4));
+        Assert.Equal(new PixelRect(540, 860, 426, 180), TaskbarLayout.Detail(Frame with { Dpi = 144 }, strip, 1));
+    }
+
+    [Theory]
+    [InlineData(true, 152, 2, false)]
+    [InlineData(true, 151, 2, true)]
+    [InlineData(true, 106, 1, true)]
+    [InlineData(false, 92, 2, false)]
+    [InlineData(false, 91, 2, true)]
+    [InlineData(false, 78, 1, true)]
+    public void AutomaticDensityFitsRingsAndReservesAnyCounter(bool numbers, int width, int visible, bool compact)
+    {
+        var settings = new TaskbarPreferences { Style = TaskbarStyle.Ring, ShowPercentage = numbers };
+        var strip = TaskbarLayout.Fit(new(0, 0, width, 40), 96, 2, settings)!.Value;
+        Assert.Equal(visible, strip.VisibleCount);
+        Assert.Equal(compact, strip.Compact);
+        Assert.Equal(visible * strip.ItemWidth + (visible < 2 ? 38 : 0), strip.Bounds.Width);
+    }
+
+    [Fact]
+    public void HidingPercentagesMakesAnOtherwiseHiddenStripFit()
+    {
+        var settings = new TaskbarPreferences { Style = TaskbarStyle.Ring };
+        var gap = new PixelRect(0, 0, 92, 40);
+        Assert.Null(TaskbarLayout.Fit(gap, 96, 2, settings));
+        settings = settings with { ShowPercentage = false };
+        Assert.Equal(2, TaskbarLayout.Fit(gap, 96, 2, settings)!.Value.VisibleCount);
+        Assert.Null(TaskbarLayout.Fit(new(0, 0, 77, 40), 96, 2, settings));
+    }
+
+    [Theory]
     [InlineData(false, 920)]
     [InlineData(true, 1080)]
     public void HoverCardStaysWithinMonitorAndOutsideTheBar(bool top, int y)

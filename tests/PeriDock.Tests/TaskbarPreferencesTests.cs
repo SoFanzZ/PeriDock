@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json.Nodes;
 using PeriDock.Application;
 using PeriDock.Application.Storage;
 using PeriDock.Core;
@@ -42,7 +44,7 @@ public sealed class TaskbarPreferencesTests
             var loaded = store.Load().Value;
             Assert.Equal(new TaskbarPreferences(), loaded.Taskbar);
             loaded.Devices["a"] = loaded.For("a") with { TaskbarRank = 0, ChargeTarget = 80 };
-            var settings = new TaskbarPreferences(@"\\.\DISPLAY2", 382, TaskbarDensity.Compact);
+            var settings = new TaskbarPreferences(@"\\.\DISPLAY2", 382, TaskbarDensity.Compact, TaskbarStyle.Ring, false);
             Assert.True(settings.IsValid);
             store.Save(loaded with { Taskbar = settings });
             var second = store.Load().Value;
@@ -51,8 +53,61 @@ public sealed class TaskbarPreferencesTests
             Assert.False((settings with { Display = @"C:\path" }).IsValid);
             Assert.False((settings with { Position = -1 }).IsValid);
             Assert.False((settings with { Position = 1001 }).IsValid);
+            Assert.False((settings with { Style = (TaskbarStyle)99 }).IsValid);
             Assert.False(new DeviceSettings(ChargeTarget: -1).IsValid);
             Assert.False(new DeviceSettings(TaskbarRank: 500).IsValid);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData("", TaskbarStyle.Bar, true)]
+    [InlineData(""","style":"Future","showPercentage":false""", TaskbarStyle.Bar, false)]
+    [InlineData(""","style":"Ring","showPercentage":{}""", TaskbarStyle.Ring, true)]
+    public void MissingOrInvalidAppearanceDoesNotResetPositionOrDeviceSettings(string fields, TaskbarStyle style, bool digits)
+    {
+        var directory = Directory.CreateTempSubdirectory("peridock-");
+        try
+        {
+            var store = new JsonSettings(directory.FullName);
+            File.WriteAllText(store.FilePath,
+                """{"schema":2,"taskbar":{"position":370,"density":"Compact" """ + fields +
+                """},"devices":{"a":{"alias":"keep","showOnTaskbar":true}}}""");
+            var loaded = store.Load();
+            Assert.Equal(LoadStatus.Loaded, loaded.Status);
+            Assert.Equal(new TaskbarPreferences(null, 370, TaskbarDensity.Compact, style, digits), loaded.Value.Taskbar);
+            Assert.Equal(new DeviceSettings("keep", ShowOnTaskbar: true), loaded.Value.For("a"));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsBackupRestoresBothAppearanceFieldsAndSupportsLegacyBackups(bool legacy)
+    {
+        var directory = Directory.CreateTempSubdirectory("peridock-");
+        try
+        {
+            var placement = new TaskbarPreferences(Position: 345, Style: TaskbarStyle.Ring, ShowPercentage: false);
+            var node = JsonNode.Parse(SettingsBackup.Export(new() { Taskbar = placement }))!;
+            var taskbar = node["taskbar"]!.AsObject();
+            if (legacy)
+            {
+                taskbar.Remove("style");
+                taskbar.Remove("showPercentage");
+            }
+            var backup = SettingsBackup.Parse(Encoding.UTF8.GetBytes(node.ToJsonString()));
+            var store = new JsonSettings(directory.FullName);
+            await using var monitor = new DeviceMonitor(new Inventory(), [], new(), new Clock());
+            await using var writer = new SettingsWriter(store);
+            Assert.True(monitor.Restore(monitor.Preview(backup), writer));
+            var expected = legacy ? new TaskbarPreferences(Position: 345) : placement;
+            Assert.Equal(expected, monitor.Settings.Taskbar);
+            Assert.Equal(expected, store.Load().Value.Taskbar);
+
+            taskbar["style"] = "Unknown";
+            Assert.Throws<InvalidDataException>(() => SettingsBackup.Parse(Encoding.UTF8.GetBytes(node.ToJsonString())));
         }
         finally { directory.Delete(true); }
     }

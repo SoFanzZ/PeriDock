@@ -27,14 +27,21 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         AllowDuplicateProperties = false,
         WriteIndented = true,
         MaxDepth = 24,
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ConfigureTaskbarColor } },
-        Converters = { new ThemeConverter(), new JsonStringEnumConverter() }
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { ConfigureTaskbarSettings } },
+        Converters = { new AppearanceConverter<ColorTheme>(), new AppearanceConverter<TaskbarStyle>(),
+            new JsonStringEnumConverter() }
     };
 
     // Keep recovery local to this optional preference. Other nullable integers, such as
     // battery percentages, must still be validated without a permissive converter.
-    private static void ConfigureTaskbarColor(JsonTypeInfo type)
+    private static void ConfigureTaskbarSettings(JsonTypeInfo type)
     {
+        if (type.Type == typeof(TaskbarPreferences))
+        {
+            string key = JsonNamingPolicy.CamelCase.ConvertName(nameof(TaskbarPreferences.ShowPercentage));
+            type.Properties.Single(p => p.Name == key).CustomConverter = new ShowPercentageConverter();
+            return;
+        }
         if (type.Type != typeof(DeviceSettings)) return;
         string name = JsonNamingPolicy.CamelCase.ConvertName(nameof(DeviceSettings.TaskbarColor));
         var color = type.Properties.Single(p => p.Name == name);
@@ -59,18 +66,32 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         }
     }
 
-    // Optional appearance preferences must not invalidate other settings on downgrade.
-    private sealed class ThemeConverter : JsonConverter<ColorTheme>
+    private sealed class ShowPercentageConverter : JsonConverter<bool>
     {
-        public override ColorTheme Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override bool Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            if (reader.TokenType == JsonTokenType.String &&
-                Enum.TryParse<ColorTheme>(reader.GetString(), true, out var theme) && Enum.IsDefined(theme)) return theme;
+            if (reader.TokenType == JsonTokenType.False) return false;
             reader.Skip();
-            return ColorTheme.Jade;
+            return true;
         }
 
-        public override void Write(Utf8JsonWriter writer, ColorTheme value, JsonSerializerOptions options) =>
+        public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) =>
+            writer.WriteBooleanValue(value);
+    }
+
+    // The zero values (Jade and Bar) are the defaults for unknown appearance options.
+    // SettingsBackup uses its own strict format and never applies these fallbacks.
+    private sealed class AppearanceConverter<T> : JsonConverter<T> where T : struct, Enum
+    {
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String &&
+                Enum.TryParse<T>(reader.GetString(), true, out var option) && Enum.IsDefined(option)) return option;
+            reader.Skip();
+            return default;
+        }
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
             writer.WriteStringValue(value.ToString());
     }
 

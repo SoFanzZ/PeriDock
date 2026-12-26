@@ -43,6 +43,19 @@
               <TextBlock Text="任务栏电量" FontSize="13"/>
             </DockPanel>
             <StackPanel x:Name="TaskbarOptions" Visibility="Collapsed" Margin="0,3,0,4">
+              <DockPanel DataContext="{Binding TaskbarEditor}" Margin="0,3,0,4">
+                <Border DockPanel.Dock="Right" Padding="2" CornerRadius="10" Background="{DynamicResource CanvasBrush}">
+                  <UniformGrid Rows="1" Columns="2" Width="150" KeyboardNavigation.DirectionalNavigation="Cycle">
+                    <RadioButton x:Name="TaskbarBarStyle" Style="{StaticResource SectionTab}" Content="横条式"
+                        IsChecked="{Binding BarStyle,Mode=TwoWay}"/>
+                    <RadioButton x:Name="TaskbarRingStyle" Style="{StaticResource SectionTab}" Content="圆环式"
+                        IsChecked="{Binding RingStyle,Mode=TwoWay}"/>
+                  </UniformGrid>
+                </Border>
+                <TextBlock Text="显示样式" FontSize="13"/>
+              </DockPanel>
+              <CheckBox Style="{StaticResource SwitchRow}" x:Name="TaskbarPercentage" Content="显示电量数字" Margin="0,5,0,4"
+                  IsChecked="{Binding TaskbarEditor.ShowPercentage,Mode=TwoWay}" ToolTip="关闭后仍可悬停查看具体电量。"/>
               <CheckBox Style="{StaticResource SwitchRow}" x:Name="TransparentTaskbar" Content="透明背景，自动适配深浅" Margin="0,5,0,7"
                   IsChecked="{Binding TransparentTaskbar,Mode=TwoWay}" ToolTip="取消勾选后使用界面配色的底色。"/>
               <TextBlock Text="{Binding TaskbarHint}" Style="{StaticResource Body}" AutomationProperties.LiveSetting="Polite"/>

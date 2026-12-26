@@ -166,7 +166,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void ApplyPlacement(TaskbarPreferences value)
     {
         monitor.SetTaskbar(value);
-        if (writer == null) model.Message("设置只读，本次位置调整仅在退出前有效。");
+        if (writer == null) model.Message("设置只读，本次任务栏调整仅在退出前有效。");
     }
 
     private void ApplyTaskbarStyle(bool transparent)

@@ -84,6 +84,8 @@ The development build uses the app's theme color for the tray icon. Hover for ba
 3. Open a device card and select **提醒** (Alerts). Set low and critical thresholds or a charging target, then press `Ctrl+S`. On the home screen, use the pencil or focus the card and press `F2` to rename it.
 4. For a graph, enable local history in **设置 → 设备与历史**. Closing the panel keeps monitoring active. Right-click the tray icon to pause or exit.
 
+**Development build 1.0.0-preview.4** adds **圆环式** (Ring) under Taskbar. A ring around each device icon shows its remaining charge. In either style, turn off **显示电量数字** (Show percentage) to save space and hover for the exact reading. Upgrades keep **横条式** (Bar) with percentages by default. The public 1.0.0-preview.1 download still uses the original bar layout.
+
 ## Everyday use
 
 | Goal | What to try |

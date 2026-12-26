@@ -570,6 +570,7 @@ public sealed partial class DesktopTests
                 CheckTaskbarStrip();
                 CheckTransparentTaskbar();
                 CheckColoredMeters();
+                CheckTaskbarStyles();
                 CheckShellSpacing();
                 var vm = new PanelViewModel();
                 vm.Working(false);
@@ -1016,6 +1017,7 @@ public sealed partial class DesktopTests
                     { ShowOnTaskbar = i < 2, TaskbarColor = i == 0 ? 0x0EA5E9 : i == 1 ? 0xF36D47 : null } }).ToArray();
                 vm.Display(picked, Now, false);
                 Layout("settings-taskbar", width: 345);
+                CheckTaskbarAppearance(preferences, vm);
                 Assert.InRange(preferences.TaskbarRow.TranslatePoint(default, preferences.SettingsScroll).Y, 4, 8);
                 var enabledRows = vm.TaskbarChoices.Where(r => r.ShowOnTaskbar).ToList();
                 Assert.False(enabledRows[0].CanMoveEarlier);
