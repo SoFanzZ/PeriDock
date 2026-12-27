@@ -116,6 +116,7 @@ public sealed class AdapterSelectionTests
     {
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Reads { get; private set; }
+        public int Releases { get; private set; }
         public string Protocol => "fixture";
         public bool Matches(Endpoint endpoint)
         {
@@ -128,7 +129,39 @@ public sealed class AdapterSelectionTests
             Reads++;
             return Task.FromResult(Observation.Fault(Failure.Unsupported));
         }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            Releases++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task ShutdownWaitsForDescriptorMatchingAndDiscardsQueuedRefreshes()
+    {
+        using var proceed = new ManualResetEventSlim();
+        var adapter = new PausingMatcher(proceed);
+        var device = new Endpoint(new("cable", LinkKind.Cable), "fixture", DeviceKind.Mouse, LinkState.Online);
+        await using var monitor = new DeviceMonitor(new Inventory(device), [adapter], new(), new Clock());
+        var current = Task.Run(() => monitor.RefreshAsync(true));
+        await adapter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var queued = monitor.RefreshAsync();
+        var explicitRequest = monitor.RefreshAsync(true);
+        var shutdown = monitor.DisposeAsync().AsTask();
+        try
+        {
+            Assert.False((await queued.WaitAsync(TimeSpan.FromSeconds(2))).Completed);
+            Assert.False((await explicitRequest.WaitAsync(TimeSpan.FromSeconds(2))).Completed);
+            Assert.Equal(0, adapter.Releases);
+            Assert.False(shutdown.IsCompleted);
+        }
+        finally { proceed.Set(); }
+        await shutdown.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False((await current).Completed);
+        Assert.False((await monitor.RefreshAsync(true)).Completed);
+        await monitor.DisposeAsync();
+        Assert.Equal(1, adapter.Releases);
+        Assert.Equal(0, adapter.Reads);
     }
 
     [Theory]

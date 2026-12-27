@@ -16,7 +16,17 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
     private readonly Dictionary<string, Lane> gates = [];
     internal const int MaxConcurrentReads = 8;
     private SemaphoreSlim? capacity;
+    private TaskCompletionSource? idle;
     public int ActiveBuses { get { lock (sync) return gates.Count; } }
+
+    // Called after the monitor has stopped admitting work. A timed-out caller
+    // can be gone while its native query still owns the adapter and bus.
+    internal Task WhenIdleAsync()
+    {
+        lock (sync)
+            return gates.Count == 0 ? Task.CompletedTask :
+                (idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+    }
 
     public async Task<T> RunAsync<T>(string bus, Func<CancellationToken, Task<T>> work, CancellationToken session)
     {
@@ -122,6 +132,8 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
                     {
                         capacity?.Dispose();
                         capacity = null;
+                        idle?.TrySetResult();
+                        idle = null;
                     }
                 }
             }

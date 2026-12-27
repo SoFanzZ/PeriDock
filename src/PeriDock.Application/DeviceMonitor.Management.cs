@@ -475,24 +475,49 @@ public sealed partial class DeviceMonitor
         await RefreshAsync(force: true).ConfigureAwait(false);
     }
 
-    public async ValueTask DisposeAsync()
+    private Task? shutdown;
+
+    public ValueTask DisposeAsync()
     {
-        Task[] work;
         lock (sync)
         {
-            if (disposed) return;
+            if (disposed) return new(shutdown ?? Task.CompletedTask);
             disposed = true;
             originalUsb = null;
             discovery.Removed -= OnRemoved;
             if (discovery is IBluetoothConnectionEvents radio) radio.BluetoothConnected -= OnBluetoothConnected;
             generation++;
             foreach (var route in routes.Values) Track(EndSessionAsync(route.Session, route.Device.BusId));
-            work = pending.ToArray();
+            return new(shutdown = ShutdownAsync(pending.ToArray()));
         }
-        await CancelDiscoveryAsync(discoveryEpoch).ConfigureAwait(false);
-        try { await Task.WhenAll(work).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
-        catch (Exception) { Fault?.Invoke(Failure.Timeout); }
+    }
+
+    private async Task ShutdownAsync(Task[] work)
+    {
+        // Bound the caller's wait, never shorten a still-running operation's
+        // ownership of its adapter. Native disposal also stays off the UI thread.
+        var cleanup = Task.Run(() => DrainAndReleaseAsync(work));
+        try
+        {
+            var result = await cleanup.WaitAsync(TimeSpan.FromSeconds(3), time).ConfigureAwait(false);
+            if (result != Failure.None) Fault?.Invoke(result);
+        }
+        catch (TimeoutException) { Fault?.Invoke(Failure.Timeout); }
+    }
+
+    private async Task<Failure> DrainAndReleaseAsync(Task[] work)
+    {
+        var result = Failure.None;
+        try { await Task.WhenAll(work.Append(CancelDiscoveryAsync(discoveryEpoch))).ConfigureAwait(false); }
+        catch (Exception) { result = Failure.SystemError; }
+
+        // Discovery and descriptor selection run outside sync. After this
+        // barrier all later refreshes see disposed before touching the sources.
+        await scanning.WaitAsync().ConfigureAwait(false);
+        scanning.Release();
+        await runner.WhenIdleAsync().ConfigureAwait(false);
         foreach (var adapter in adapters) await ReleaseAsync(adapter).ConfigureAwait(false);
         await ReleaseAsync(discovery).ConfigureAwait(false);
+        return result;
     }
 }
