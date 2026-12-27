@@ -15,6 +15,75 @@ public sealed class ConnectionBindingTests
     private Observation Reading(Endpoint device) => Observation.Report(device.Link == LinkKind.Cable
         ? clock.Cell(64, charge: ChargeState.Charging) : clock.Cell(59));
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task BindingRejectsAReplacedSessionOrEditedSettingsOnEitherSide(bool primary, bool replug)
+    {
+        var inventory = new Inventory(Cable, Radio);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        DeviceCard Card(Endpoint device) => monitor.Snapshot().Single(c => c.Id == device.Id);
+        var request = new ConnectionBinding(Card(Cable), Card(Radio), new("old choice"));
+        var target = primary ? Cable : Radio;
+        if (replug)
+        {
+            inventory.Remove(new(target.BusId));
+            await monitor.RefreshAsync();
+        }
+        else monitor.Configure(target.Id, new("new preference"));
+        int saves = 0;
+        monitor.SaveRequested += _ => saves++;
+        Assert.False(monitor.TryMerge(request));
+        Assert.Equal(0, saves);
+        Assert.Equal(2, monitor.Snapshot().Count);
+        Assert.Equal(replug ? null : "new preference", Card(target).Options.Alias);
+        Assert.True(monitor.TryMerge(new ConnectionBinding(Card(Cable), Card(Radio), Card(target).Options)));
+        Assert.Single(monitor.Snapshot());
+        Assert.Equal(1, saves);
+    }
+
+    [Fact]
+    public async Task ANewReadingDoesNotInvalidateAReviewedBinding()
+    {
+        int level = 81;
+        var adapter = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(level))));
+        await using var monitor = new DeviceMonitor(new Inventory(Cable, Radio), [adapter], new(), clock);
+        await monitor.RefreshAsync();
+        var first = monitor.Snapshot();
+        var request = new ConnectionBinding(first[0], first[1], new("shared"));
+        level = 76;
+        clock.Advance(5);
+        await monitor.RefreshAsync(force: true);
+        Assert.All(monitor.Snapshot(), c => Assert.Equal(76, c.Percent));
+        Assert.True(monitor.TryMerge(request));
+        Assert.Equal("shared", Assert.Single(monitor.Snapshot()).Options.Alias);
+    }
+
+    [Fact]
+    public async Task AStaleGroupCannotDetachOrSplitTheUsersNewSelection()
+    {
+        var ble = new Endpoint(new("ble", LinkKind.BluetoothLE), "mouse", DeviceKind.Mouse, LinkState.Online);
+        var inventory = new Inventory(Cable, Radio, ble);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        Assert.True(monitor.TryMerge(Cable.Id, Radio.Id));
+        var pair = monitor.Snapshot().Single(c => c.Id == Cable.Id);
+        Assert.True(monitor.TryMerge(Cable.Id, ble.Id));
+        Assert.False(monitor.TrySplit(pair));
+        var three = Assert.Single(monitor.Snapshot());
+        inventory.Remove(new(Radio.BusId));
+        await monitor.RefreshAsync();
+        Assert.False(monitor.TryDetach(three, Radio.Id));
+        Assert.False(monitor.TrySplit(three));
+        var current = Assert.Single(monitor.Snapshot());
+        Assert.True(monitor.TryDetach(current, Radio.Id));
+        Assert.True(monitor.TrySplit(monitor.Snapshot().Single(c => c.CanSplit)));
+        Assert.Equal(3, monitor.Snapshot().Count);
+    }
+
     [Fact]
     public async Task DismissalIsBoundedPairScopedAndSurvivesRestartWithoutSavingTheIdentityHint()
     {
@@ -130,8 +199,9 @@ public sealed class ConnectionBindingTests
                 Assert.Empty(old.Active.Current);
                 Assert.Equal(LinkKind.Receiver, old.Device.Link);
                 Assert.Equal(custom, old.Options);
-                Assert.Equal(Cable.Id, Assert.Single(wired.Snapshot()).Id);
-                Assert.True(wired.TryMerge(primary, keepRadio ? Cable.Id : Radio.Id, choice));
+                var live = Assert.Single(wired.Snapshot());
+                Assert.Equal(Cable.Id, live.Id);
+                Assert.True(wired.TryMerge(new ConnectionBinding(keepRadio ? old : live, keepRadio ? live : old, choice)));
                 Assert.Null(Assert.Single(wired.Snapshot()).ConfirmedBattery);
                 await wired.RefreshAsync();
                 var joined = Assert.Single(wired.Snapshot());

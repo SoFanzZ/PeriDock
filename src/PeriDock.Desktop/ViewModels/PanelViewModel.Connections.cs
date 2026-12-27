@@ -71,9 +71,6 @@ public sealed class ConnectionChoice : INotifyPropertyChanged
     public override string ToString() => Caption;
 }
 
-internal sealed record ConnectionBinding(string Primary, string Secondary, DeviceSettings Keep,
-    BindingConflict? Confirmation = null, bool RequireSuggestion = false);
-
 // A mode remains detachable when its dongle is unplugged. It never inherits another mode's reading.
 public sealed record BoundModeRow(string Id, string Name, string Model, string Status, bool Current, bool CanDetach, LinkKind Link)
 {
@@ -497,8 +494,9 @@ public sealed partial class PanelViewModel
         }
         // When adding a third mode from its own card, preserve an existing group's
         // identity even if both sets of options are identical and the switch is hidden.
+        var shown = Selected.Card;
         if (KeepTarget(current, other))
-            return new(other.Id, current.Id, other.Options, check, fromSuggestion);
-        return TryEdit(current.Options, out var keep) ? new(current.Id, other.Id, keep, check, fromSuggestion) : null;
+            return new(other.Card, shown, other.Options, check, fromSuggestion);
+        return TryEdit(current.Options, out var keep) ? new(shown, other.Card, keep, check, fromSuggestion) : null;
     }
 }

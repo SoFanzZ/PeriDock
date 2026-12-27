@@ -57,3 +57,8 @@
 
 - 将刷新入口中的计划、锁外描述符解析和锁内提交复核拆到 [DeviceMonitor.Scheduling](../src/PeriDock.Application/DeviceEngine/DeviceMonitor.Scheduling.cs)。空扫描不创建查询任务列表。提交仍核对会话、对象、更新序号、暂停、授权和冷却。保留同接收器按槽位串行及不同总线并发。
 - 定向 431 项通过。用 89943be 和本轮版本各跑同一份快速合成脚本，480 步逻辑时钟均完成 10 次重连、10 次恢复、21 次订阅关闭、10 次通知，冲突均为 0。设置脚本均为 36 次提交合并到 6 次保存，最后批次正确。总线交接各通过 4,096 次。记录在 `artifacts/refactor-200/comparison/after-*.csv`。未运行整夜长测。
+
+## 二次复查 · 绑定命令
+
+- [ConnectionBinding](../src/PeriDock.Application/DeviceEngine/ConnectionBinding.cs)传递用户确认时看到的两张卡片。保存前在同一把锁内核实硬件、连接会话、设置、分组和离线成员。绑定、解除单条连接和全部解绑都拒绝已变化的成员。仅电量变化仍可继续。保留历史记录绑定、沿用设置与原存储格式。
+- 业务测试 19 项通过，含两边分别同路径拔插和修改设置、正常新读数、旧组解绑、离线绑定和重启恢复。桌面定向 53 项通过，含使用实际面板模型和监控器，从有线和蓝牙两边分别选中另一条连接，模拟中途拔插后阻止旧请求，显示新快照后成功共用别名与阈值。均为合成端点。见 `artifacts/refactor-200/binding-capture/`、`bindings-wpf-live/`。

@@ -365,12 +365,17 @@ public sealed partial class DeviceMonitor
 
     public void Merge(string primary, string secondary) => TryMerge(primary, secondary);
 
-    public void Split(string id)
+    public void Split(string id) => TrySplit(id, null);
+
+    public bool TrySplit(DeviceCard shown) => TrySplit(shown.Id, shown);
+
+    private bool TrySplit(string id, DeviceCard? shown)
     {
         lock (sync)
         {
             var card = Snapshot().FirstOrDefault(x => x.Id == id);
-            if (card is null || !card.CanSplit) return;
+            if (disposed || card is null || !card.CanSplit ||
+                shown != null && !ConnectionBinding.StillCurrent(shown, card)) return false;
             // A confirmed group may need new independent settings for the split.
             // Stage it so a full table cannot leave a half-split association.
             var candidate = preferences.Copy();
@@ -388,6 +393,7 @@ public sealed partial class DeviceMonitor
             Save();
         }
         PublishChange();
+        return true;
     }
 
     // The tray and the alert rule use one snapshot, including the same freshness boundary.

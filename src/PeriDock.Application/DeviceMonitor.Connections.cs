@@ -252,13 +252,18 @@ public sealed partial class DeviceMonitor
 
     // Removing one mode from a multi-mode card must not ungroup the other modes, even
     // when all but one were unplugged before launch. A two-mode card uses Split instead.
-    public bool TryDetach(string groupId, string channelId)
+    public bool TryDetach(string groupId, string channelId) => TryDetach(groupId, channelId, null);
+
+    public bool TryDetach(DeviceCard shown, string channelId) => TryDetach(shown.Id, channelId, shown);
+
+    private bool TryDetach(string groupId, string channelId, DeviceCard? shown)
     {
         lock (sync)
         {
             if (disposed || preferences.Groups.GetValueOrDefault(channelId) != groupId) return false;
             var card = Snapshot().FirstOrDefault(c => c.Id == groupId);
-            if (card == null || !card.BoundConnections.Any(c => c.Id == channelId && c.CanDetach)) return false;
+            if (card == null || shown != null && !ConnectionBinding.StillCurrent(shown, card) ||
+                !card.BoundConnections.Any(c => c.Id == channelId && c.CanDetach)) return false;
             var members = preferences.Groups.Where(p => p.Value == groupId && p.Key != channelId)
                 .Select(p => p.Key).ToArray();
             if (members.Length < 2) return false;
@@ -286,7 +291,13 @@ public sealed partial class DeviceMonitor
     }
 
     public bool TryMerge(string primary, string secondary, DeviceSettings? keep = null, BindingConflict? confirmation = null,
-        bool requireSuggestion = false)
+        bool requireSuggestion = false) => TryMerge(primary, secondary, keep, confirmation, requireSuggestion, null);
+
+    public bool TryMerge(ConnectionBinding request) => TryMerge(request.Primary, request.Secondary,
+        request.Keep, request.Confirmation, request.RequireSuggestion, request);
+
+    private bool TryMerge(string primary, string secondary, DeviceSettings? keep, BindingConflict? confirmation,
+        bool requireSuggestion, ConnectionBinding? request)
     {
         lock (sync)
         {
@@ -301,6 +312,8 @@ public sealed partial class DeviceMonitor
             second ??= RememberedConnections().FirstOrDefault(c => c.Id == secondary);
             if (first == null || second == null || !first.AllowsBinding || !second.AllowsBinding)
                 return false;
+            if (request != null && (!ConnectionBinding.StillCurrent(request.PrimaryCard, first) ||
+                !ConnectionBinding.StillCurrent(request.SecondaryCard, second))) return false;
             // Recheck the live snapshot under the lock. Discovery may have identified a generic USB
             // device after it appeared in the picker, or restored a previously missing group member.
             if (DeviceAssociations.GetConflict(first, second) is { } conflict && !conflict.Matches(confirmation)) return false;

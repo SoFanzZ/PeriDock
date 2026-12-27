@@ -58,12 +58,12 @@ public sealed class IdentityTests
         Assert.Contains("任务栏显示", panel.BindingNote);
         Assert.Contains("#001122", panel.BindingNote);
         Assert.DoesNotContain("紧急", panel.BindingNote);
-        Assert.Equal(new ConnectionBinding(receiver.Id, cable.Id, saved), panel.PrepareBinding(cable));
+        Assert.Equal(new ConnectionBinding(receiver, cable, saved), panel.PrepareBinding(cable));
         panel.UseOtherSettings = false;
         Assert.Contains("共用「测试鼠标」（有线）", panel.BindingNote);
         Assert.Contains("低电 20%", panel.BindingNote);
         Assert.Contains("任务栏不显示", panel.BindingNote);
-        Assert.Equal(new ConnectionBinding(cable.Id, receiver.Id, cable.Options), panel.PrepareBinding(cable));
+        Assert.Equal(new ConnectionBinding(cable, receiver, cable.Options), panel.PrepareBinding(cable));
         panel.UseOtherSettings = true;
         panel.Alias = "本页刚刚编辑";
         Assert.Contains("一并保存", panel.BindingNote);

@@ -164,7 +164,7 @@ public partial class App
                     return;
                 case "detach":
                     if (id == null || model.Selected == null || !model.CanLeaveDetails()) return;
-                    if (!monitor.TryDetach(model.Selected.Id, id))
+                    if (!monitor.TryDetach(model.Selected.Card, id))
                     {
                         DisplayPanel(monitor.Capture());
                         model.Message("连接已变化，请确认后重试。");
@@ -465,7 +465,7 @@ public partial class App
                     return;
                 case "merge":
                     if (model.PrepareBinding(card) is not { } binding) return;
-                    if (!monitor.TryMerge(binding.Primary, binding.Secondary, binding.Keep, binding.Confirmation, binding.RequireSuggestion))
+                    if (!monitor.TryMerge(binding))
                     {
                         DisplayPanel(monitor.Capture());
                         model.Message("连接已变化，请重新选择要绑定的设备。");
@@ -481,7 +481,12 @@ public partial class App
                     return;
                 case "split":
                     if (!model.CanLeaveDetails()) return;
-                    monitor.Split(id);
+                    if (model.Selected?.Card is not { } shown || shown.Id != id || !monitor.TrySplit(shown))
+                    {
+                        DisplayPanel(monitor.Capture());
+                        model.Message("绑定的连接已变化，请核对后再解除。");
+                        return;
+                    }
                     ExpireBinding();
                     model.Navigate(manage: true);
                     await RefreshAsync();
