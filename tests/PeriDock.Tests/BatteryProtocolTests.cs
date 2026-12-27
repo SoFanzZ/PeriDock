@@ -9,32 +9,83 @@ public sealed class BatteryProtocolTests
     [Fact]
     public void RegisteredSourcesDriveRequestsAndOptionalExplanations()
     {
-        foreach (var profile in BatteryProtocols.Profiles())
+        foreach (var profile in HidCatalog.Profiles)
         {
             var plan = Assert.IsType<StatusProtocol>(BatteryProtocols.Find(profile.Protocol));
             var basis = CatalogTests.Fixture(profile);
-            var raw = basis with { Interfaces = [basis.Interfaces![0] with { HandleKey = "private-pipe" }] };
+            var raw = basis with { Interfaces = [basis.Interfaces![0] with { HandleKey = "private-pipe" },
+                .. basis.Interfaces.Skip(1)] };
             var endpoint = HidCatalog.Classify(raw);
             var target = Assert.IsType<HidTarget>(HidCatalog.Match(endpoint));
-            Assert.Equal(plan.Method, endpoint.Method);
-            Assert.Equal(UsbMatch.Preview, HidCatalog.ReviewProfile(raw, profile));
-            var request = HidCatalog.Request(target, StatusQuery.Battery);
+            Assert.Equal(plan.MethodFor(target.Link), endpoint.Method);
+            Assert.NotEqual(BatteryMethod.Unspecified, endpoint.Method);
+            Assert.Equal(profile.Preview ? UsbMatch.Preview : UsbMatch.VerifiedPath, HidCatalog.ReviewProfile(raw, profile));
             Assert.Equal(plan.Method == BatteryMethod.PassiveReport, endpoint.ListenOnly);
-            Assert.Equal(endpoint.ListenOnly, request.Exchange == HidExchange.Listen);
-            Assert.Equal(endpoint.ListenOnly, request.Payload.Length == 0);
-            if (endpoint.ListenOnly)
+            Assert.False(BatteryProtocols.RestrictedIdentity(profile.Vid, profile.Pid));
+            if (profile.Protocol is HidProtocol.HidPlus or HidProtocol.HidPlusAudio or HidProtocol.RazerFeature)
             {
-                Assert.Null(request.FollowUp);
-                Assert.Throws<DeviceException>(() => HidCatalog.Request(target, StatusQuery.Charging));
+                Assert.NotNull(plan.Sequence);
+                foreach (var query in Enum.GetValues<StatusQuery>())
+                    Assert.Throws<DeviceException>(() => HidCatalog.Request(target, query));
+            }
+            else
+            {
+                var request = HidCatalog.Request(target, StatusQuery.Battery);
+                bool listener = request.Exchange == HidExchange.Listen && request.FollowUp == null;
+                Assert.Equal(endpoint.ListenOnly, listener);
+                Assert.Equal(request.Exchange == HidExchange.Listen, request.Payload.Length == 0);
+                if (request.FollowUp != null) Assert.Equal(BatteryMethod.StatusSequence, endpoint.Method);
+                if (endpoint.Method is BatteryMethod.StatusReport or BatteryMethod.PassiveReport)
+                {
+                    Assert.Null(request.FollowUp);
+                    Assert.Throws<DeviceException>(() => HidCatalog.Request(target, StatusQuery.Charging));
+                    Assert.Throws<DeviceException>(() => HidCatalog.Request(target, StatusQuery.ReceiverLink));
+                }
             }
             var channel = new ChannelView(endpoint, LinkState.Unknown, Failure.PreviewDisabled, [], [], false);
             var card = Assert.Single(DeviceLayout.Cards([channel], new()));
             string Report(bool include) => DiagnosticReport.Create([card], new(10, 0), Failure.None,
                 Failure.None, DateTimeOffset.UnixEpoch, includeHardware: include);
             Assert.DoesNotContain("batteryMethod", Report(false), StringComparison.Ordinal);
-            Assert.Contains(plan.Method.ToString(), Report(true), StringComparison.Ordinal);
+            Assert.Contains(endpoint.Method.ToString(), Report(true), StringComparison.Ordinal);
             Assert.DoesNotContain("private-pipe", Report(true), StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void EveryRegisteredMethodHasExactlyOneExecutorAndUnknownValuesFailClosed()
+    {
+        var protocols = Enum.GetValues<HidProtocol>();
+        Assert.Equal(protocols, HidCatalog.Profiles.Select(p => p.Protocol).Distinct().Order());
+        foreach (var id in protocols)
+        {
+            var plan = Assert.IsType<StatusProtocol>(BatteryProtocols.Find(id));
+            Assert.Equal(id, plan.Id);
+            Assert.NotEqual(plan.Sequence == null, plan.Decode == null);
+        }
+        var known = HidCatalog.Match(CatalogTests.Fixture(HidCatalog.Profiles[0]))!;
+        foreach (var unknown in new[] { -1, protocols.Length, int.MinValue, int.MaxValue })
+        {
+            var id = (HidProtocol)unknown;
+            Assert.Null(BatteryProtocols.Find(id));
+            Assert.False(HidCatalog.IsListenOnly(id));
+            Assert.Equal(BatteryMethod.Unspecified, BatteryProtocols.MethodOf(id, LinkKind.Cable));
+            Assert.Throws<DeviceException>(() => HidCatalog.Request(known with { Protocol = id }, StatusQuery.Battery));
+        }
+    }
+
+    [Fact]
+    public void NoRegisteredFamilyCanSendRawQueriesToARefusedRevision()
+    {
+        foreach (var id in Enum.GetValues<HidProtocol>())
+            foreach (var (pid, rev) in new[] { (0x1030, 0x0028), (0x2620, 0x0043) })
+            {
+                var port = new HidInterface("blocked", 0x19f5, (ushort)pid, (ushort)rev, 1, 1, 2, 17, 17, 8);
+                var target = new HidTarget(id, port, "offline", Vendor.Other, DeviceKind.Mouse, LinkKind.Receiver);
+                foreach (var query in Enum.GetValues<StatusQuery>())
+                    Assert.Equal(Failure.Unsupported,
+                        Assert.Throws<DeviceException>(() => HidCatalog.Request(target, query)).Reason);
+            }
     }
 
     [Fact]

@@ -53,7 +53,7 @@ internal static class ReportInspector
                 {
                     case nameof(BatteryMethod.StandardFeature): output.AppendLine("电池字段独立读取，档位保留原有精度。"); break;
                     case nameof(BatteryMethod.StatusReport): output.AppendLine("支持单次状态查询，仍需核对授权。"); break;
-                    case nameof(BatteryMethod.StatusSequence): output.AppendLine("支持按顺序查询连接、电量和充电状态。"); break;
+                    case nameof(BatteryMethod.StatusSequence): output.AppendLine("使用专用会话或分步查询，具体步骤由协议决定。"); break;
                     case nameof(BatteryMethod.PassiveReport): output.AppendLine("仅监听专用状态报告，不发送查询。"); break;
                 }
             if (standard) output.AppendLine("报告含标准电池字段。仍需检查集合限制、字段范围及实际读数。");

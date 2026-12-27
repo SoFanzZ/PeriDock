@@ -225,7 +225,7 @@ internal static class HidInventory
             PreviewProtocol = cableCandidate && !properties.Percent.HasValue,
             BatteryProtocol = cableCandidate && !properties.Percent.HasValue ? profile!.Protocol.ToString() : null,
             Method = cableCandidate && !properties.Percent.HasValue
-                ? BatteryProtocols.MethodOf(profile!.Protocol) : BatteryMethod.Unspecified,
+                ? BatteryProtocols.MethodOf(profile!.Protocol, profile.Link) : BatteryMethod.Unspecified,
             AutoReadCandidate = cableCandidate && profile!.AutoReadCandidate && !properties.Percent.HasValue &&
                 !properties.Invalid && !properties.Conflicting,
             PollSensitive = device.PollSensitive && !properties.Percent.HasValue,

@@ -108,14 +108,8 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 
     // Only single-request cable layouts. A positive match on an unnumbered
     // collection (ID 00) is distinct from incomplete report metadata (null).
-    private bool IsReviewedCable => Link == LinkKind.Cable && Products.Length == 1 && Protocol switch
-    {
-        HidProtocol.CompX => Kind == DeviceKind.Mouse && (Channel == new HidShape(0xff02, 2, 17, 17, 0, 1) ||
-                Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
-            Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 },
-        HidProtocol.RogDirect => RogDirect.IsReviewedLayout(this),
-        _ => BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true
-    };
+    private bool IsReviewedCable => Link == LinkKind.Cable && Products.Length == 1 &&
+        BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true;
 
     internal bool HasName(string value)
     {
@@ -140,7 +134,8 @@ public static partial class HidCatalog
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy),
         X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
         .. MouseProfiles(),
-        .. BatteryProtocols.Profiles(),
+        .. NinjaForce.Profiles(),
+        .. Rapoo.Profiles(),
         .. KeyboardProfiles(),
         .. LogitechProfiles(),
         .. BoardStatus.Profiles(),

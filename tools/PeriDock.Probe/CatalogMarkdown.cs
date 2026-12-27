@@ -33,11 +33,11 @@ internal static class CatalogMarkdown
         Line();
         Line("**如何理解诊断中的读取方式**");
         Line();
-        Line("仅在勾选硬件详情时提供 batteryMethod。以下列出已迁移的路径，其他内置协议沿用原处理器。字段表示接口能力，实际读取还需要授权和会话检查。");
+        Line("仅在勾选硬件详情时提供 batteryMethod。以下按连接方式分类，同一协议的有线与接收器路径可能不同。字段表示接口能力，实际读取还需要授权和会话检查。");
         Line();
         var standard = BatteryProtocols.Standard;
         Line($"- `{standard.Method}`（{standard.Name}）只读独立电池字段。档位保留原精度。");
-        foreach (var method in rules.GroupBy(p => BatteryProtocols.MethodOf(p.Protocol))
+        foreach (var method in rules.GroupBy(p => BatteryProtocols.MethodOf(p.Protocol, p.Link))
             .Where(group => group.Key != BatteryMethod.Unspecified).OrderBy(group => group.Key))
         {
             string paths = string.Join("、", method.Select(p => p.Protocol.ToString()).Distinct().Order(StringComparer.Ordinal));
@@ -45,7 +45,7 @@ internal static class CatalogMarkdown
             {
                 BatteryMethod.PassiveReport => "监听专用状态报告，不发送查询",
                 BatteryMethod.StatusReport => "按已审查的状态报告查询一次",
-                BatteryMethod.StatusSequence => "先核对接收器连接，再按顺序读取电量和充电状态。有线跳过接收器检查",
+                BatteryMethod.StatusSequence => "按协议完成必要的身份确认、分步查询或专用会话",
                 _ => throw new InvalidOperationException()
             };
             Line($"- `{method.Key}`（{paths}）{action}。");

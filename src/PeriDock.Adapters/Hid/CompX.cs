@@ -4,7 +4,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
 
-public static class CompX
+public static partial class CompX
 {
     private static byte Op(StatusQuery query) => query switch
     {

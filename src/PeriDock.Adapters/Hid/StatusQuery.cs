@@ -66,7 +66,7 @@ public interface IStatusTransport
 public static partial class HidCatalog
 {
     internal static bool IsListenOnly(HidProtocol protocol) =>
-        BatteryProtocols.MethodOf(protocol) == BatteryMethod.PassiveReport;
+        BatteryProtocols.Find(protocol)?.Method == BatteryMethod.PassiveReport;
 
     public static bool NamedReceiver(string name) =>
         name.Contains("dongle", StringComparison.OrdinalIgnoreCase) ||
@@ -151,7 +151,7 @@ public static partial class HidCatalog
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
             PollSensitive = target.PollSensitive,
             BatteryProtocol = target.Protocol.ToString(),
-            Method = BatteryProtocols.MethodOf(target.Protocol),
+            Method = BatteryProtocols.MethodOf(target.Protocol, target.Link),
             AutoReadCandidate = target.AutoReadCandidate && device is
                 { SystemPercent: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing,
                     Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None },
@@ -193,51 +193,6 @@ public static partial class HidCatalog
         _ when BatteryProtocols.RefusedRevision(target.Collection.Vid, target.Collection.Pid,
             target.Collection.Revision) => throw new DeviceException(Failure.Unsupported),
         _ when BatteryProtocols.Find(target.Protocol) is { } plan => plan.Build(target, query),
-        // Revalidate the single-report requirement on the handle that will actually
-        // send the query, even when an interface was replaced after enumeration.
-        HidProtocol.CompX when target.AutoReadCandidate && target.Link == LinkKind.Cable &&
-            query == StatusQuery.Battery => CompX.Request(query) with { ExpectedReport = 8 },
-        HidProtocol.CompX when target.Link == LinkKind.Receiver || query == StatusQuery.Battery => CompX.Request(query),
-        HidProtocol.CompXSingle when query == StatusQuery.Battery => CompX.Request(query),
-        HidProtocol.CompXControl when target.Link == LinkKind.Receiver =>
-            CompX.Request(query) with { Exchange = HidExchange.SetOutput },
-        HidProtocol.SonixLevel or HidProtocol.SonixInfo or HidProtocol.SonixPage or HidProtocol.SonixWide
-            when query == StatusQuery.Battery => Sonix.Request(target.Protocol),
-        HidProtocol.MchoseGlw or HidProtocol.SemicoKeyboard
-            when query == StatusQuery.Battery => KeyboardStatus.Request(target.Protocol),
-        HidProtocol.MchoseInfo when query == StatusQuery.Battery => MchoseInfo.Request(),
-        HidProtocol.ByShared or HidProtocol.ByKeyboard or HidProtocol.ByControl
-            when query == StatusQuery.Battery => ByKeyboard.Request(target.Protocol),
-        HidProtocol.ByV4 when query == StatusQuery.Battery => ByV4.Request(),
-        HidProtocol.Keychron8K when query == StatusQuery.Battery => Keychron.Request(target),
-        HidProtocol.Aerox or HidProtocol.Aerox2 or HidProtocol.Nova5 or HidProtocol.Nova7 or
-            HidProtocol.NovaHub or HidProtocol.GameBuds or HidProtocol.Arctis7Plus
-            when query == StatusQuery.Battery => SteelSeries.Request(target),
-        _ when IsListenOnly(target.Protocol) && query == StatusQuery.Battery => PassiveStatus.Listen(target.Protocol),
-        HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.CherryBoard or HidProtocol.CherryBoard2 or
-            HidProtocol.Aula8K when query == StatusQuery.Battery => BoardStatus.Request(target.Protocol),
-        HidProtocol.AtkN9 or HidProtocol.NovaStation or HidProtocol.MHub or HidProtocol.MchoseV9 or
-            HidProtocol.MchoseMc or HidProtocol.BragiAudio or HidProtocol.Hecate
-            when query == StatusQuery.Battery =>
-            HeadsetStatus.Request(target.Protocol),
-        HidProtocol.RazerAudio => RazerAudio.Request(target, query),
-        HidProtocol.RogAudio => RogAudio.Request(target, query),
-        HidProtocol.RogReceiver => RogReceiver.Request(target, query),
-        HidProtocol.RogDirect when query == StatusQuery.Battery => RogDirect.Request(target),
-        HidProtocol.VgnKc2 when query == StatusQuery.Battery => Keychron.Power(),
-        HidProtocol.HecateG5M when query == StatusQuery.Battery => HecateMouse.Request(),
-        HidProtocol.CenturionF2 when query == StatusQuery.Battery => CenturionF2.Request(),
-        HidProtocol.Slipstream when query == StatusQuery.Battery => Slipstream.Request(target.Collection.Pid),
-        HidProtocol.Centurion when query == StatusQuery.Battery => Centurion.Request(target.Collection.Pid),
-        HidProtocol.Flydigi when query == StatusQuery.Battery => Flydigi.Request(target.Collection.Pid),
-        HidProtocol.Retro87 when query == StatusQuery.Battery => Retro87.Request(target.Link == LinkKind.Receiver),
-        HidProtocol.GameSirInfo or HidProtocol.GameSirNova when query == StatusQuery.Battery => GameSir.Request(target.Protocol),
-        HidProtocol.CloudClassic => HyperX.Classic(query),
-        HidProtocol.Haste2 or HidProtocol.Pulsefire or HidProtocol.CloudIII or HidProtocol.CloudAlpha or
-        HidProtocol.CloudFlight2 when query == StatusQuery.Battery => HyperX.Request(target),
-        HidProtocol.Aurora when query == StatusQuery.Battery => Aurora.Request(),
-        HidProtocol.NuPhy when query == StatusQuery.Battery => NuPhyWh80.Request(),
-        HidProtocol.Evision when query == StatusQuery.Battery => Evision.Request(target.Link),
         _ => throw new DeviceException(Failure.Unsupported)
     };
 }

@@ -15,11 +15,11 @@
 
 **如何理解诊断中的读取方式**
 
-仅在勾选硬件详情时提供 batteryMethod。以下列出已迁移的路径，其他内置协议沿用原处理器。字段表示接口能力，实际读取还需要授权和会话检查。
+仅在勾选硬件详情时提供 batteryMethod。以下按连接方式分类，同一协议的有线与接收器路径可能不同。字段表示接口能力，实际读取还需要授权和会话检查。
 
 - `StandardFeature`（StandardHid）只读独立电池字段。档位保留原精度。
-- `StatusReport`（NinjaStatus）按已审查的状态报告查询一次。
-- `StatusSequence`（NinjaPower）先核对接收器连接，再按顺序读取电量和充电状态。有线跳过接收器检查。
+- `StatusReport`（Aerox、Aerox2、Arctis7Plus、AtkN9、Aurora、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXSingle、CounterBoard、Evision、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateG5M、Keychron8K、MHub、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、Pulsefire、Retro87、RogDirect、SemicoKeyboard、SonixInfo、SonixLevel、SonixPage、SonixWide、VgnBoard、VgnKc2）按已审查的状态报告查询一次。
+- `StatusSequence`（Aula8K、ByShared、Centurion、CenturionF2、CloudAlpha、CloudClassic、CloudFlight2、CloudIII、CompX、CompXControl、Haste2、HidPlus、HidPlusAudio、Keychron8K、NinjaPower、Pulsefire、RazerAudio、RazerFeature、Retro87、RogAudio、RogReceiver、Slipstream）按协议完成必要的身份确认、分步查询或专用会话。
 - `PassiveReport`（AulaG9、Incott、InphicKp、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
 
 若硬件详情显示 adapterConflict，多个同级候选无法区分，程序已停止冲突查询。

@@ -1,55 +1,133 @@
-using System.Collections.Frozen;
 using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
 
-// The registry holds compiled functions only. Profiles cannot supply code, commands,
-// authorization flags or a transport. Standard HID uses its own restricted reader.
-internal delegate Observation FrameDecoder(HidTarget target, ReadOnlySpan<byte> frame, DateTimeOffset now);
+// A profile selects compiled behavior. It never supplies code, a transport,
+// authorization or outbound bytes. Native mailboxes do not accept raw queries.
+internal delegate Observation FrameDecoder(HidTarget target, ReadOnlyMemory<byte> frame, DateTimeOffset now);
 internal delegate Task<Observation> StatusSequence(IStatusTransport transport, Endpoint device, HidTarget target,
     TimeProvider clock, CancellationToken token);
 
 internal sealed record StatusProtocol(HidProtocol Id, BatteryMethod Method,
     Func<HidTarget, StatusQuery, StatusRequest> Build,
     FrameDecoder? Decode = null, StatusSequence? Sequence = null,
-    Func<HidProfile, bool>? ReviewedCable = null);
+    Func<HidProfile, bool>? ReviewedCable = null, bool SingleOnCable = false)
+{
+    public BatteryMethod MethodFor(LinkKind link) =>
+        SingleOnCable && link == LinkKind.Cable ? BatteryMethod.StatusReport : Method;
+}
 
 internal sealed record FeatureProtocol(string Name, BatteryMethod Method,
     Func<Endpoint, HidInterface?> Select, Func<BatteryFeature, BatteryFeatureSample, DateTimeOffset, Observation> Decode);
 
-internal static class BatteryProtocols
+internal static partial class BatteryProtocols
 {
     internal static FeatureProtocol Standard { get; } = new("StandardHid", BatteryMethod.StandardFeature,
         StandardBatteryAdapter.SelectField, StandardBatteryAdapter.Decode);
 
-    private static readonly FrozenDictionary<HidProtocol, StatusProtocol> Registry = new StatusProtocol[]
-    {
-        new(HidProtocol.NinjaStatus, BatteryMethod.StatusReport, NinjaForce.Request,
-            Decode: NinjaForce.DecodeStatus, ReviewedCable: NinjaForce.ReviewedCable),
-        new(HidProtocol.NinjaPower, BatteryMethod.StatusSequence, NinjaForce.Request, Sequence: NinjaForce.ReadPowerAsync),
-        new(HidProtocol.RapooVt, BatteryMethod.PassiveReport,
-            static (_, query) => query == StatusQuery.Battery ? Rapoo.Listen() : throw new DeviceException(Failure.Unsupported),
-            Decode: Rapoo.Decode)
-    }.ToFrozenDictionary(item => item.Id);
+    // The enum is dense. Build this table once without touching HidCatalog's
+    // product index (that index can itself request a protocol during startup).
+    private static readonly StatusProtocol?[] Registry = BuildRegistry();
 
-    public static StatusProtocol? Find(HidProtocol id) => Registry.GetValueOrDefault(id);
-    public static BatteryMethod MethodOf(HidProtocol id) => Find(id)?.Method ?? (id is
-        HidProtocol.RapooLegacy or HidProtocol.Incott or HidProtocol.AulaG9 or HidProtocol.InphicKp
-        ? BatteryMethod.PassiveReport : BatteryMethod.Unspecified);
+    public static StatusProtocol? Find(HidProtocol id) =>
+        (uint)id < (uint)Registry.Length ? Registry[(int)id] : null;
 
-    // All reviewed methods get their identities from the same catalog as discovery.
-    // A new revision of an existing protocol changes a profile and its fixtures only.
-    internal static IEnumerable<HidProfile> Profiles()
+    public static BatteryMethod MethodOf(HidProtocol id, LinkKind link) =>
+        Find(id)?.MethodFor(link) ?? BatteryMethod.Unspecified;
+
+    private static StatusProtocol?[] BuildRegistry()
     {
-        foreach (var entry in NinjaForce.Profiles().Concat(Rapoo.Profiles()))
+        var slots = new StatusProtocol?[Enum.GetValues<HidProtocol>().Length];
+        void Add(StatusProtocol plan)
         {
-            if (Find(entry.Protocol) is not { } plan ||
-                (plan.Sequence != null) != (plan.Method == BatteryMethod.StatusSequence) ||
-                (plan.Decode == null) != (plan.Sequence != null) ||
-                RestrictedIdentity(entry.Vid, entry.Pid))
-                throw new InvalidOperationException("Invalid battery protocol registration.");
-            yield return entry;
+            int i = (int)plan.Id;
+            if ((uint)i >= (uint)slots.Length || slots[i] != null ||
+                (plan.Sequence == null) == (plan.Decode == null) ||
+                plan.Sequence != null && plan.Method != BatteryMethod.StatusSequence ||
+                plan.SingleOnCable && plan.Method != BatteryMethod.StatusSequence ||
+                plan.Method is not (BatteryMethod.StatusReport or BatteryMethod.StatusSequence or BatteryMethod.PassiveReport))
+                throw new InvalidOperationException($"Invalid protocol registration {plan.Id}.");
+            slots[i] = plan;
         }
+        RegisterFrames(Add);
+        RegisterSessions(Add);
+        if (Array.IndexOf(slots, null) >= 0)
+            throw new InvalidOperationException("A HID protocol has no implementation.");
+        return slots;
+    }
+
+    // One decoded reply. Some protocols validate follow-up exchanges inside
+    // the transport. They still expose only the battery operation here.
+    private static void RegisterFrames(Action<StatusProtocol> add)
+    {
+        void Frames(HidProtocol[] ids, Func<HidTarget, StatusRequest> request, FrameDecoder decode,
+            BatteryMethod method = BatteryMethod.StatusReport, bool singleOnCable = false,
+            Func<HidProfile, bool>? reviewedCable = null)
+        {
+            StatusRequest Build(HidTarget target, StatusQuery query) => query == StatusQuery.Battery
+                ? request(target) : throw new DeviceException(Failure.Unsupported);
+            foreach (var id in ids)
+                add(new(id, method, Build, Decode: decode, ReviewedCable: reviewedCable, SingleOnCable: singleOnCable));
+        }
+
+        Frames([HidProtocol.RapooVt], _ => Rapoo.Listen(),
+            (t, r, now) => Rapoo.Decode(t, r.Span, now), BatteryMethod.PassiveReport);
+        Frames([HidProtocol.RapooLegacy, HidProtocol.Incott, HidProtocol.AulaG9, HidProtocol.InphicKp],
+            t => PassiveStatus.Listen(t.Protocol), (t, r, now) => PassiveStatus.DecodeFrame(t, r.Span, now),
+            BatteryMethod.PassiveReport);
+
+        Frames([HidProtocol.NinjaStatus], t => NinjaForce.Request(t, StatusQuery.Battery),
+            (t, r, now) => NinjaForce.DecodeStatus(t, r.Span, now), reviewedCable: NinjaForce.ReviewedCable);
+        Frames([HidProtocol.RogDirect], RogDirect.Request,
+            (t, r, now) => RogDirect.Decode(t, r.Span, now), reviewedCable: RogDirect.IsReviewedLayout);
+        Frames([HidProtocol.CompXSingle], _ => CompX.Request(StatusQuery.Battery),
+            (_, r, now) => CompX.Decode(r.Span, now));
+        Frames([HidProtocol.SonixLevel, HidProtocol.SonixInfo, HidProtocol.SonixPage, HidProtocol.SonixWide],
+            t => Sonix.Request(t.Protocol), (t, r, now) => Sonix.Decode(t.Protocol, r.Span, now, t.StatusProduct));
+        Frames([HidProtocol.HecateG5M], _ => HecateMouse.Request(), (_, r, now) => HecateMouse.Decode(r.Span, now));
+        Frames([HidProtocol.MchoseInfo], _ => MchoseInfo.Request(), (t, r, now) => MchoseInfo.Decode(t, r.Span, now));
+        Frames([HidProtocol.MchoseGlw, HidProtocol.SemicoKeyboard], t => KeyboardStatus.Request(t.Protocol),
+            (t, r, now) => KeyboardStatus.Decode(t.Protocol, r.Span, now));
+        Frames([HidProtocol.ByKeyboard, HidProtocol.ByControl], t => ByKeyboard.Request(t.Protocol),
+            (t, r, now) => ByKeyboard.Decode(t.Protocol, r.Span, now));
+        Frames([HidProtocol.ByShared], t => ByKeyboard.Request(t.Protocol),
+            (t, r, now) => ByKeyboard.Decode(t.Protocol, r.Span, now), BatteryMethod.StatusSequence);
+        Frames([HidProtocol.ByV4], _ => ByV4.Request(), (_, r, now) => ByV4.Decode(r.Span, now));
+        Frames([HidProtocol.Keychron8K], Keychron.Request, DecodeKeychron,
+            BatteryMethod.StatusSequence, singleOnCable: true);
+        Frames([HidProtocol.VgnKc2], _ => Keychron.Power(), DecodeKeychron);
+        Frames([HidProtocol.CounterBoard, HidProtocol.VgnBoard, HidProtocol.CherryBoard, HidProtocol.CherryBoard2],
+            t => BoardStatus.Request(t.Protocol), (t, r, now) => BoardStatus.Decode(t, r.Span, now));
+        Frames([HidProtocol.Aula8K], t => BoardStatus.Request(t.Protocol),
+            (t, r, now) => BoardStatus.Decode(t, r.Span, now), BatteryMethod.StatusSequence);
+        Frames([HidProtocol.Retro87], t => Retro87.Request(t.Link == LinkKind.Receiver),
+            (_, r, now) => Retro87.Decode(r.Span, now), BatteryMethod.StatusSequence, singleOnCable: true);
+        Frames([HidProtocol.Aurora], _ => Aurora.Request(), (t, r, now) => Aurora.Decode(r.Span, now, t.Link));
+        Frames([HidProtocol.NuPhy], _ => NuPhyWh80.Request(), (_, r, now) => NuPhyWh80.Decode(r.Span, now));
+        Frames([HidProtocol.Evision], t => Evision.Request(t.Link), (t, r, now) => Evision.Decode(r.Span, t.Link, now));
+
+        Frames([HidProtocol.Aerox, HidProtocol.Aerox2, HidProtocol.Nova5, HidProtocol.Nova7, HidProtocol.NovaHub,
+                HidProtocol.GameBuds, HidProtocol.Arctis7Plus], SteelSeries.Request,
+            (t, r, now) => SteelSeries.Decode(t, r.Span, now));
+        Frames([HidProtocol.AtkN9, HidProtocol.NovaStation, HidProtocol.MHub, HidProtocol.MchoseV9, HidProtocol.MchoseMc,
+                HidProtocol.BragiAudio, HidProtocol.Hecate], t => HeadsetStatus.Request(t.Protocol),
+            (t, r, now) => HeadsetStatus.Decode(t.Protocol, r.Span, now));
+        Frames([HidProtocol.Haste2, HidProtocol.Pulsefire, HidProtocol.CloudIII, HidProtocol.CloudAlpha,
+                HidProtocol.CloudFlight2], HyperX.Request, (t, r, now) => HyperX.Decode(t.Protocol, r, now),
+            BatteryMethod.StatusSequence, singleOnCable: true);
+        Frames([HidProtocol.CenturionF2], _ => CenturionF2.Request(),
+            (_, r, now) => CenturionF2.Decode(r.Span, now), BatteryMethod.StatusSequence);
+        Frames([HidProtocol.Slipstream], t => Slipstream.Request(t.Collection.Pid),
+            (t, r, now) => Slipstream.Decode(t.Collection.Pid, r.Span, now), BatteryMethod.StatusSequence);
+        Frames([HidProtocol.Centurion], t => Centurion.Request(t.Collection.Pid),
+            (t, r, now) => Centurion.Decode(t.Collection.Pid, r.Span, now), BatteryMethod.StatusSequence);
+        Frames([HidProtocol.Flydigi], t => Flydigi.Request(t.Collection.Pid),
+            (t, r, now) => Flydigi.Decode(t.Collection.Pid, r.Span, now));
+        Frames([HidProtocol.GameSirInfo, HidProtocol.GameSirNova], t => GameSir.Request(t.Protocol),
+            (t, r, now) => GameSir.Decode(t.Protocol, r.Span, now));
+
+        static Observation DecodeKeychron(HidTarget target, ReadOnlyMemory<byte> frame, DateTimeOffset now) =>
+            Keychron.Decode(frame.Span, now, (target.Capabilities & Capability.Charging) != 0);
     }
 
     // The tested cable 0028 and receiver 0043 did not return usable battery data.
