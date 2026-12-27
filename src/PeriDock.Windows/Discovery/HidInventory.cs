@@ -38,8 +38,17 @@ internal static class HidInventory
 
     internal static Endpoint Assemble(IReadOnlyList<Collection> group)
     {
-        var interfaces = group.Select(c => c.Info).ToArray();
         var first = group[0];
+        var interfaces = new HidInterface[group.Count];
+        // SetupAPI enumerates a moving device tree. Validate the snapshot
+        // before picking a model, combining Windows properties or granting a
+        // descriptor access to an automatic or previously approved channel.
+        if (!CollectInterfaces(group, interfaces))
+            return new Endpoint(new(first.Bus, LinkKind.Usb), $"USB 设备 {first.Info.ProductId}",
+                DeviceKind.Other, LinkState.Unknown)
+            {
+                UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting
+            };
         var name = group.All(c => c.Product == first.Product)
             ? DeviceNames.Display(first.Product, $"USB 设备 {first.Info.ProductId}")
             : SelectProduct(interfaces, group.Select(c => (c.Info, c.Product)));
@@ -93,6 +102,33 @@ internal static class HidInventory
             };
         }
         return StandardBatteryAdapter.Identify(device);
+    }
+
+    private static bool CollectInterfaces(IReadOnlyList<Collection> group, HidInterface[] result)
+    {
+        var first = group[0];
+        // Short groups are common. Fall back to a set for unusually large
+        // composites without imposing a hard limit on the interface count.
+        var keys = group.Count > 8 ? new HashSet<string>(group.Count, StringComparer.Ordinal) : null;
+        for (int i = 0; i < group.Count; i++)
+        {
+            var node = group[i];
+            var port = node.Info;
+            if (node.Bus != first.Bus || node.ContainerHint != first.ContainerHint ||
+                port.Vid != first.Info.Vid || port.Pid != first.Info.Pid || port.Revision != first.Info.Revision ||
+                string.IsNullOrWhiteSpace(port.HandleKey)) return false;
+            if (keys != null)
+            {
+                if (!keys.Add(port.HandleKey)) return false;
+            }
+            else
+            {
+                for (int j = 0; j < i; j++)
+                    if (result[j].HandleKey == port.HandleKey) return false;
+            }
+            result[i] = port;
+        }
+        return true;
     }
 
     private static DeviceKind? PropertyFunction(IReadOnlyList<Collection> group)
@@ -210,7 +246,7 @@ internal static class HidInventory
     // parent device, paired Bluetooth entries, or the system's aggregate battery.
     internal static Endpoint WithBatteryProperty(Endpoint device, BatteryProperties properties)
     {
-        if (device is not { Link: LinkKind.Usb or LinkKind.Cable, Key.Slot: null,
+        if (device is not { Link: LinkKind.Usb or LinkKind.Cable, Key.Slot: null, ConflictingUsbIdentity: false,
                 Kind: DeviceKind.Keyboard or DeviceKind.Mouse or DeviceKind.Headset or DeviceKind.Gamepad,
                 Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None } ||
             HidCatalog.NamedReceiver(device.Name)) return device;

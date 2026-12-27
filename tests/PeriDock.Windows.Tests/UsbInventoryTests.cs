@@ -16,6 +16,20 @@ public sealed class UsbInventoryTests
         return HidInventory.WithBatteryProperty(device, properties);
     }
 
+    [Theory]
+    [InlineData(UsbBatteryProperty.Missing)]
+    [InlineData(UsbBatteryProperty.Invalid)]
+    [InlineData(UsbBatteryProperty.Conflicting)]
+    public async Task ConflictingEvidenceCannotBeOverwrittenByAStalePercent(UsbBatteryProperty reason)
+    {
+        var mixed = Usb with { Connection = LinkState.Online, SystemPercent = 72, SystemCharging = true,
+            UsbMatch = UsbMatch.Ambiguous, UsbProperty = reason };
+        await using var adapter = new UsbPropertyAdapter(TimeProvider.System);
+        Assert.False(adapter.Matches(mixed));
+        Assert.Equal(Capability.None, adapter.Capabilities(mixed));
+        if (mixed.ConflictingUsbIdentity) Assert.Same(mixed, WithLevels(mixed, [28]));
+    }
+
     [Fact]
     public void AutomaticCableProfilesDoNotOverrideWindowsOrAmbiguousProperties()
     {

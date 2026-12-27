@@ -9,6 +9,7 @@ public sealed class UsbPropertyAdapter(TimeProvider time) : IDeviceAdapter
     public AdapterSource Source => AdapterSource.WindowsUsbProperty;
     public bool Matches(Endpoint endpoint) => endpoint is
         { Link: LinkKind.Usb or LinkKind.Cable, Connection: LinkState.Online, PreviewProtocol: false,
+          Key.Slot: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Available,
           SystemPercent: >= 0 and <= 100, DiscoveryError: Failure.None,
           Kind: DeviceKind.Keyboard or DeviceKind.Mouse or DeviceKind.Headset or DeviceKind.Gamepad };
     Capability IDeviceAdapter.Describe(Endpoint endpoint) => Capabilities(endpoint);

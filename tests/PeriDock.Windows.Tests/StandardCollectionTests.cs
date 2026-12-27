@@ -229,6 +229,64 @@ public sealed class StandardCollectionTests
         Assert.Equal(28, Assemble([Body, same with { BatteryPercent = 28 }]).SystemPercent);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(36)]
+    public void CompositeOwnerIsUniqueWithoutALimitOnSiblingCount(int count)
+    {
+        var group = new List<Collection> { Body with { BatteryPercent = 0, Charging = 0 } };
+        for (int i = 1; i < count; i++)
+            group.Add(Body with { Info = Body.Info with { HandleKey = "part-" + i, Page = 0x0c, Usage = 1 } });
+        var valid = Assemble(group);
+        Assert.Equal(0, valid.SystemPercent);
+        Assert.False(valid.SystemCharging);
+        group[^1] = group[^1] with { Info = group[^1].Info with { HandleKey = Body.Info.HandleKey } };
+        var collision = Assemble(group);
+        Assert.True(collision.ConflictingUsbIdentity);
+        Assert.Null(collision.Interfaces);
+        Assert.Null(collision.SystemPercent);
+        Assert.Null(collision.SystemCharging);
+    }
+
+    [Theory]
+    [InlineData("bus")]
+    [InlineData("container")]
+    [InlineData("absent")]
+    [InlineData("vid")]
+    [InlineData("pid")]
+    [InlineData("revision")]
+    [InlineData("handle")]
+    [InlineData("empty")]
+    public void MixedPortSnapshotsCannotLendPropertiesOrFeatures(string change)
+    {
+        var port = change switch
+        {
+            "bus" => Power with { Bus = new string('C', 32) },
+            "container" => Power with { ContainerHint = new string('C', 32) },
+            "absent" => Power with { ContainerHint = null },
+            "vid" => Power with { Info = Power.Info with { Vid = 7 } },
+            "pid" => Power with { Info = Power.Info with { Pid = 19 } },
+            "revision" => Power with { Info = Power.Info with { Revision = 9 } },
+            "handle" => Power with { Info = Power.Info with { HandleKey = Body.Info.HandleKey } },
+            _ => Power with { Info = Power.Info with { HandleKey = "" } }
+        };
+        foreach (var source in new[] { port, port with { BatteryPercent = 0, Charging = 1 } })
+        foreach (var group in new Collection[][] { [Body, source], [source, Body] })
+        {
+            var endpoint = Assemble(group);
+            Assert.Null(endpoint.SystemPercent);
+            Assert.Null(endpoint.SystemCharging);
+            Assert.True(endpoint.ConflictingUsbIdentity);
+            Assert.False(endpoint.AutoReadCandidate || endpoint.PreviewProtocol);
+            Assert.Null(StandardBatteryAdapter.Select(endpoint));
+            Assert.Null(HidCatalog.Match(endpoint));
+        }
+        Assert.Equal(0, Assemble([Body, Power with { BatteryPercent = 0 }]).SystemPercent);
+        Assert.True(Assemble([Body, Power]).AutoReadCandidate);
+    }
+
     [Fact]
     public void ConflictsAndIncompleteIdentitiesCannotEnableUnattendedReads()
     {
