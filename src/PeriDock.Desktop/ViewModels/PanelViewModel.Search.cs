@@ -146,23 +146,23 @@ public sealed partial class PanelViewModel
         Raise(nameof(Grouped)); Raise(nameof(Sections)); Raise(nameof(SearchText)); Raise(nameof(HasSearchText));
     }
 
-    private static string Compact(string value)
+    private static void AppendCompact(StringBuilder result, string value)
     {
-        var result = new StringBuilder(value.Length);
         foreach (var c in value)
         {
             var normalized = c is >= '！' and <= '～' ? (char)(c - 0xFEE0) : c;
             if (normalized is '-' or '_' or '·' or '|' || char.IsWhiteSpace(c)) continue;
             result.Append(normalized);
         }
-        return result.ToString();
     }
 
     // Accept a hardware ID from Device Manager, including the optional revision.
     // Never expand a device instance path or use a serial number as a search key.
     private static string SearchTerm(string value)
     {
-        string compact = Compact(value);
+        var result = new StringBuilder(value.Length);
+        AppendCompact(result, value);
+        string compact = result.ToString();
         var id = compact.AsSpan();
         if (id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) ||
             id.StartsWith(@"HID\", StringComparison.OrdinalIgnoreCase)) id = id[4..];
@@ -192,7 +192,7 @@ public sealed partial class PanelViewModel
         var text = new StringBuilder(120);
         void Field(string? s)
         {
-            if (!string.IsNullOrWhiteSpace(s)) text.Append('|').Append(Compact(s));
+            if (!string.IsNullOrWhiteSpace(s)) AppendCompact(text.Append('|'), s);
         }
         void Link(LinkKind link)
         {
@@ -214,8 +214,17 @@ public sealed partial class PanelViewModel
         Field(row.Paused ? "已暂停" : row.Online ? "在线 已连接" :
             row.Unconfirmed ? "待确认 状态未知" : "离线 未连接");
         if (card.PanelGroup == PanelGroup.Hidden) Field("隐藏");
+        // The caption describes the lowest cell. A different ear may need
+        // attention even while that cell is charging.
         if (row.IsLow) Field("低电量");
+        if (row.IsCritical) Field("电量紧急");
         if (row.AnyCharging) Field("充电中");
+        for (int i = 0; i < row.Parts.Count; i++)
+        {
+            var part = row.Parts[i];
+            Field(part.Name);
+            Field(part.Charge);
+        }
         if (row.ShowOnTaskbar) Field("任务栏");
         foreach (var channel in card.Channels)
         {

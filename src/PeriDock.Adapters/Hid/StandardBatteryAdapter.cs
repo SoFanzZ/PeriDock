@@ -33,6 +33,7 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
                 Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None,
                 Kind: DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Gamepad or DeviceKind.Headset,
                 Interfaces: { Count: > 0 } all } || device.Key.Slot != null ||
+            device.ConflictingUsbIdentity ||
             HidCatalog.NamedReceiver(device.Name) || HidCatalog.Match(device) != null) return null;
         var first = all[0];
         HidInterface? match = null;

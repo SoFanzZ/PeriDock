@@ -44,6 +44,7 @@ public sealed class BluetoothTests
         if (expected.HasValue)
         {
             var single = Assert.Single(observation.Cells);
+            Assert.Equal(failure, observation.DirectReadError);
             Assert.Equal(Origin.Windows, single.Source);
             Assert.Equal(BatteryPosition.Unspecified, single.Position);
             Assert.Equal(expected, single.Percent);
@@ -52,12 +53,71 @@ public sealed class BluetoothTests
     }
 
     [Theory]
-    [InlineData(Failure.Unsupported)]
-    [InlineData(Failure.AccessDenied)]
-    public async Task FreshDisconnectCannotFallBackToAnOlderWindowsLevel(Failure failure)
+    [InlineData(Failure.AccessDenied, LinkState.Online, 62, Failure.None, 62)]
+    [InlineData(Failure.Unsupported, LinkState.Unknown, 62, Failure.None, 62)]
+    [InlineData(Failure.AccessDenied, LinkState.NoResponse, 62, Failure.None, null)]
+    [InlineData(Failure.InvalidReport, LinkState.Online, 62, Failure.None, null)]
+    [InlineData(Failure.Disconnected, LinkState.Unknown, 62, Failure.None, null)]
+    [InlineData(Failure.AccessDenied, LinkState.Online, 62, Failure.InvalidReport, null)]
+    [InlineData(Failure.AccessDenied, LinkState.Online, 255, Failure.None, null)]
+    [InlineData(Failure.AccessDenied, LinkState.Online, null, Failure.None, null)]
+    public async Task OnlyAValidWindowsFallbackReportsTheReason(Failure failure, LinkState state, int? percent,
+        Failure discovery, int? expected)
+    {
+        var service = new BatteryService(time) { Failure = failure, FailedState = state };
+        var endpoint = new Endpoint(new("mouse", LinkKind.BluetoothLE), "fixture", DeviceKind.Mouse,
+            LinkState.Online, SystemPercent: percent, DiscoveryError: discovery);
+        await using var adapter = new BluetoothAdapter(time, service);
+        var result = await adapter.ReadFreshAsync(endpoint, CancellationToken.None);
+        Assert.Equal(1, service.Reads);
+        Assert.Equal(expected, result.Cells.SingleOrDefault()?.Percent);
+        Assert.Equal(expected.HasValue ? Failure.None : failure, result.Error);
+        Assert.Equal(expected.HasValue ? failure : Failure.None, result.DirectReadError);
+    }
+
+    [Theory]
+    [InlineData(DeviceKind.Keyboard, LinkState.Online)]
+    [InlineData(DeviceKind.Mouse, LinkState.Online)]
+    [InlineData(DeviceKind.Keyboard, LinkState.Unknown)]
+    [InlineData(DeviceKind.Gamepad, LinkState.Online)]
+    public async Task DeniedServiceDoesNotLoseANewWindowsLevelOnManualRefresh(DeviceKind kind, LinkState serviceState)
+    {
+        var battery = new BatteryService(time) { Failure = Failure.AccessDenied, FailedState = serviceState };
+        var device = new Endpoint(new("peripheral", LinkKind.BluetoothLE), "fixture", kind, LinkState.Online, SystemPercent: 63);
+        var inventory = new Inventory(device);
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, battery)], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(63, Assert.Single(monitor.Snapshot()).Percent);
+        inventory.Items = [device with { SystemPercent = 62, SystemCharging = true }];
+        time.Advance();
+        await monitor.RefreshAsync(true);
+        var card = Assert.Single(monitor.Snapshot());
+        Assert.Equal(1, battery.Reads);
+        Assert.Equal(62, card.Percent);
+        Assert.Equal(Failure.AccessDenied, card.Active.DirectReadError);
+        var level = Assert.Single(card.Active.Current);
+        Assert.Equal(Origin.Windows, level.Value.Source);
+        Assert.Equal(ChargeState.Charging, level.Value.Charge);
+        Assert.Null(level.Value.SampledAt);
+        Assert.Equal(time.GetUtcNow(), level.EvidenceAt);
+        time.Advance();
+        battery.Failure = Failure.None;
+        await monitor.RefreshAsync(true);
+        var recovered = Assert.Single(monitor.Snapshot());
+        Assert.Equal(61, recovered.Percent);
+        Assert.Equal(Origin.Gatt, Assert.Single(recovered.Active.Current).Value.Source);
+        Assert.Equal(Failure.None, recovered.Active.DirectReadError);
+    }
+
+    [Theory]
+    [InlineData(Failure.Unsupported, DeviceKind.Headset)]
+    [InlineData(Failure.AccessDenied, DeviceKind.Headset)]
+    [InlineData(Failure.AccessDenied, DeviceKind.Keyboard)]
+    [InlineData(Failure.AccessDenied, DeviceKind.Mouse)]
+    public async Task FreshDisconnectCannotFallBackToAnOlderWindowsLevel(Failure failure, DeviceKind kind)
     {
         var service = new BatteryService(time) { Failure = failure, FailedState = LinkState.Offline };
-        var endpoint = new Endpoint(new("gone", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset,
+        var endpoint = new Endpoint(new("gone", LinkKind.BluetoothLE), "fixture", kind,
             LinkState.Online, SystemPercent: 63) { SystemCharging = true };
         await using var adapter = new BluetoothAdapter(time, service);
         var result = await adapter.ReadFreshAsync(endpoint, CancellationToken.None);
@@ -381,10 +441,12 @@ public sealed class BluetoothTests
         Assert.Empty(monitor.Settings.OfflineLevels);
     }
 
-    [Fact]
-    public async Task UnsupportedBatteryServiceDoesNotRenewOldCache()
+    [Theory]
+    [InlineData(Failure.Unsupported)]
+    [InlineData(Failure.AccessDenied)]
+    public async Task UnavailableBatteryServiceDoesNotRenewOldCache(Failure failure)
     {
-        var battery = new BatteryService(time) { Failure = Failure.Unsupported };
+        var battery = new BatteryService(time) { Failure = failure };
         var device = new Endpoint(new("test", LinkKind.BluetoothLE), "键盘", DeviceKind.Keyboard,
             LinkState.Online, SystemPercent: 65);
         await using var monitor = new DeviceMonitor(new Inventory(device), [new BluetoothAdapter(time, battery)], new(), time);
@@ -393,6 +455,24 @@ public sealed class BluetoothTests
         await monitor.RefreshAsync();
         Assert.Equal(1, battery.Reads);
         Assert.True(Assert.Single(monitor.Snapshot()).Active.Stale);
+    }
+
+    [Fact]
+    public async Task DeniedServiceCannotReviveAnOfflineLevelOrNotifyOnReconnection()
+    {
+        var service = new BatteryService(time) { Failure = Failure.AccessDenied };
+        var device = new Endpoint(new("ble", LinkKind.BluetoothLE), "fixture", DeviceKind.Keyboard, LinkState.Offline, SystemPercent: 7);
+        var inventory = new Inventory(device);
+        var sink = new Notifications();
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, service)], new(), time);
+        await monitor.RefreshAsync();
+        time.Advance();
+        inventory.Items = [device with { Connection = LinkState.Online }];
+        await monitor.RefreshAsync(true);
+        var card = Assert.Single(monitor.ReviewReminders(sink).Cards);
+        Assert.Equal(Failure.Cached, card.Active.Error);
+        Assert.Null(card.Percent);
+        Assert.Empty(sink.Sent);
     }
 
     [Fact]

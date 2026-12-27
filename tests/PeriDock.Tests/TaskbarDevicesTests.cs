@@ -327,12 +327,13 @@ public sealed class TaskbarDevicesTests
         b = b with { Device = b.Device with { ConfirmedIdentity = "unit" } };
         var settings = new Preferences();
         var group = DeviceLayout.GroupOf(a.Device, settings);
-        settings.Devices[group] = new(ShowOnTaskbar: true, TaskbarColor: 0x123456);
+        settings.Devices[group] = new(ShowOnTaskbar: true, TaskbarColor: 0x123456, TaskbarRank: 1);
         DeviceLayout.Split(settings, Assert.Single(DeviceLayout.Cards([a, b], settings)));
         var split = DeviceLayout.Cards([a, b], settings);
         Assert.Equal(2, split.Count);
         Assert.Equal(group, Assert.Single(TaskbarDevices.Select(split, false)).Id);
         Assert.Equal(0x123456, Assert.Single(split, c => c.Id == group).Options.TaskbarColor);
         Assert.Null(Assert.Single(split, c => c.Id != group).Options.TaskbarColor);
+        Assert.Null(Assert.Single(split, c => c.Id != group).Options.TaskbarRank);
     }
 }

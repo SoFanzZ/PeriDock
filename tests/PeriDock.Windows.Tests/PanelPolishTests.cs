@@ -10,6 +10,26 @@ public sealed class PanelPolishTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
+    [Theory]
+    [InlineData(LinkKind.Cable)]
+    [InlineData(LinkKind.Bluetooth)]
+    public void PendingWindowsGaugeExplainsWhyRefreshingDoesNotConfirmTheOldLevel(LinkKind kind)
+    {
+        var device = new Endpoint(new("keyboard", kind), "键盘", DeviceKind.Keyboard, LinkState.Online);
+        var data = new Telemetry();
+        var stopped = Now.AddMinutes(20);
+        var level = new Cell(Cell.Main, 7, null, Origin.Windows, Now, null, ChargeState.Charging);
+        data.Apply(Observation.Report(level), Now);
+        data.Apply(Observation.Report(level with { ReadAt = stopped, Charge = ChargeState.NotCharging }), stopped);
+        var card = Assert.Single(DeviceLayout.Cards([data.View(device, false, stopped)], new Preferences()));
+        var row = new DeviceRow(card, stopped);
+        Assert.Equal("等待新电量", row.Status);
+        Assert.Equal("Windows 缓存", row.Check.Access);
+        Assert.Contains("百分比", row.Check.Next);
+        Assert.False(row.IsCritical);
+        Assert.Empty(row.ReminderNote);
+    }
+
     [Fact]
     public void EndOfChargingHidesThePreviousLevelUntilTheNewGaugeArrives()
     {

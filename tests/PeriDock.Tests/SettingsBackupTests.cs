@@ -65,6 +65,31 @@ public sealed class SettingsBackupTests
     }
 
     [Fact]
+    public async Task BackupImportRepairsDuplicateSlotsImmediately()
+    {
+        var first = Device.Id;
+        var second = new ChannelKey("second", LinkKind.Cable).Id;
+        var source = new Preferences();
+        foreach (var id in new[] { first, second })
+        {
+            source.Devices[id] = new(ShowOnTaskbar: true, TaskbarRank: 2);
+            source.PanelPositions[id] = new(Connected: 3);
+        }
+        var backup = SettingsBackup.Parse(Encoding.UTF8.GetBytes(SettingsBackup.Export(source)));
+        var live = new Preferences();
+        var result = Assert.IsType<Preferences>(await ApplyAsync(backup.Preview(live, [first, second]), live));
+        Assert.Equal([2, 3], result.Devices.Values.Select(x => x.TaskbarRank).Order());
+        Assert.Equal([3, 4], result.PanelPositions.Values.Select(x => x.Connected).Order());
+        live.Devices["missing"] = new(Hidden: true, TaskbarRank: 2);
+        live.PanelPositions["missing"] = new(Connected: 3);
+        result = Assert.IsType<Preferences>(await ApplyAsync(backup.Preview(live, [first, second]), live));
+        Assert.Equal(live.Devices["missing"], result.Devices["missing"]);
+        Assert.Equal(live.PanelPositions["missing"], result.PanelPositions["missing"]);
+        Assert.Equal([2, 3, 4], result.Devices.Values.Select(x => x.TaskbarRank).Order());
+        Assert.Equal([3, 4, 5], result.PanelPositions.Values.Select(x => x.Connected).Order());
+    }
+
+    [Fact]
     public async Task MultipleFormerDevicesCannotRaceToWriteAGroupOrOverrideItsIndependentModes()
     {
         var radio = new ChannelKey("radio", LinkKind.Receiver).Id;

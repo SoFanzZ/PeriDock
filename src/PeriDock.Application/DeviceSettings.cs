@@ -99,6 +99,9 @@ public sealed record Preferences
     public Dictionary<string, ReadingChoice> ReadingChoices { get; init; } = [];
     public Dictionary<string, int> OfflineLevels { get; init; } = [];
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
+    // Per-channel origins only while manually grouped. Alerts remains the live
+    // card-level latch, including for settings written by earlier versions.
+    public Dictionary<string, AlertSeverity> BoundAlerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
     public bool GamepadsEnabled { get; init; }
@@ -119,7 +122,7 @@ public sealed record Preferences
         Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
         Bindings = new(Bindings), KnownConnections = new(KnownConnections), ReadingChoices = new(ReadingChoices),
         OfflineLevels = new(OfflineLevels),
-        Alerts = new(Alerts), Last = new(Last)
+        Alerts = new(Alerts), BoundAlerts = new(BoundAlerts), Last = new(Last)
     };
 }
 
@@ -306,7 +309,8 @@ public static class DeviceLayout
             if (original == device.Id || retained.Add(original)) continue;
             settings.Groups[device.Id] = device.Id;
             if (settings.Devices.TryGetValue(original, out var inherited))
-                settings.Devices.TryAdd(device.Id, inherited with { Alias = null, ShowOnTaskbar = false, TaskbarColor = null });
+                settings.Devices.TryAdd(device.Id, inherited with
+                    { Alias = null, ShowOnTaskbar = false, TaskbarColor = null, TaskbarRank = null });
         }
     }
 }

@@ -58,7 +58,20 @@ public static partial class HidCatalog
     public static bool NamedReceiver(string name) =>
         name.Contains("dongle", StringComparison.OrdinalIgnoreCase) ||
         name.Contains("receiver", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("接收器", StringComparison.Ordinal);
+        name.Contains("transceiver", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("接收器", StringComparison.Ordinal) ||
+        name.Contains("收发器", StringComparison.Ordinal) ||
+        // "Wireless Mouse" alone also appears on wired devices. Require an
+        // adapter label and a radio indicator before rejecting the cable path.
+        (name.Contains("adapter", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("adaptor", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("适配器", StringComparison.Ordinal)) &&
+        (name.Contains("2.4G", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("2.4 G", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("wireless", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("bluetooth", StringComparison.OrdinalIgnoreCase) ||
+         name.Contains("无线", StringComparison.Ordinal) ||
+         name.Contains("蓝牙", StringComparison.Ordinal));
 
     // Identity-only matches can use incomplete enumeration for binding. A
     // reference to the tested U1 layout requires the entire descriptor set.

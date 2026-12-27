@@ -90,8 +90,16 @@ public static class Alerts
             if (next == previous) continue;
             if (severity != AlertSeverity.None && !sink.TryNotify(
                 new Alert(card.Id, card.Title, cell.Part, cell.Percent!.Value, severity, cell.Position, card.Device.Kind))) continue;
-            if (next == AlertSeverity.None) preferences.Alerts.Remove(key);
-            else preferences.Alerts[key] = next;
+            if (next == AlertSeverity.None)
+            {
+                preferences.Alerts.Remove(key);
+                BindingAlerts.Recover(preferences, card.Device.Id, cell);
+            }
+            else
+            {
+                preferences.Alerts[key] = next;
+                BindingAlerts.Accepted(preferences, card, cell, next);
+            }
             accepted?.Invoke(card, cell, next);
             changed = true;
         }

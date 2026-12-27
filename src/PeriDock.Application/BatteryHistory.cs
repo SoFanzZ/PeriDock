@@ -25,7 +25,7 @@ public sealed class BatteryHistory
     internal const int MaxPointsPerSeries = MaxDays * Day / Bucket + 1;
     private const int MaxGap = 35 * 60;
     private readonly Dictionary<string, List<HistoryPoint>> history = [];
-    private HashSet<string> continuous = [];
+    private Dictionary<string, long> continuous = [];
     private readonly Dictionary<string, string> owners = [];
     // Transient lookup only. Neither names, channel IDs nor part keys are added to the archive.
     private readonly Dictionary<string, (string Channel, RecordedPart Part)> components = [];
@@ -279,7 +279,7 @@ public sealed class BatteryHistory
             }
         }
         if (Paused || holdSamples) return changed;
-        var current = new HashSet<string>();
+        var current = new Dictionary<string, long>();
         foreach (var channel in cards.SelectMany(c => c.Channels))
         {
             if (!channel.CanUseReadings || channel.Device.FixedReceiverRoles) continue;
@@ -308,7 +308,7 @@ public sealed class BatteryHistory
                     {
                         if (protect) continue;
                         var oldest = history.Keys.Where(x => history[x][^1].Second <= end &&
-                            !current.Contains(x) && !continuous.Contains(x))
+                            !current.ContainsKey(x) && !continuous.ContainsKey(x))
                             .MinBy(x => history[x][^1].Second);
                         if (oldest is null) continue;
                         RemoveSeries(oldest);
@@ -330,7 +330,7 @@ public sealed class BatteryHistory
                     owners.Add(key, OwnerKey(channelId));
                     changed = true;
                 }
-                current.Add(key);
+                current[key] = sample.HistoryRun;
                 if (index == 0 || second >= list[index - 1].Second)
                     components[key] = (channelId, new(cell.Part, cell.Position));
                 var phase = StateOf(cell);
@@ -338,11 +338,13 @@ public sealed class BatteryHistory
                 if (index > 0)
                 {
                     var previous = list[index - 1];
-                    if (second <= previous.Second) continue;
-                    bool gap = !continuous.Contains(key) || second - previous.Second > MaxGap ||
+                    bool continuing = continuous.TryGetValue(key, out var run);
+                    bool interrupted = continuing && run != sample.HistoryRun;
+                    if (second < previous.Second || second == previous.Second && !interrupted) continue;
+                    bool gap = !continuing || interrupted || second - previous.Second > MaxGap ||
                         previous.Source != cell.Source || phase != previous.Phase ||
-                        phase == Phase.Discharging && sample.LastPoweredAt is { } powered &&
-                        powered <= at && powered.ToUnixTimeSeconds() >= previous.Second;
+                        phase == Phase.Discharging && sample.LastDischargeBreak is { } stopped &&
+                        stopped <= at && stopped.ToUnixTimeSeconds() >= previous.Second;
                     if (second / Bucket == previous.Second / Bucket)
                     {
                         if (!gap && previous.Percent == level) continue;
@@ -364,13 +366,16 @@ public sealed class BatteryHistory
         return changed;
     }
 
-    public static Phase StateOf(Cell cell) => cell switch
+    public static Phase StateOf(Cell cell) => StateOf(cell.Charge, cell.Power);
+
+    // A status without a percentage must break a discharge estimate under
+    // exactly the same conditions as a measurement with those power flags.
+    internal static Phase StateOf(ChargeState charge, PowerSource power) => (charge, power) switch
     {
-        { Charge: ChargeState.Charging } => Phase.Charging,
-        { Charge: ChargeState.Full } => Phase.Full,
-        { Power: PowerSource.External } => Phase.External,
-        { Charge: ChargeState.Discharging } => Phase.Discharging,
-        { Charge: ChargeState.NotCharging, Power: PowerSource.Battery } => Phase.Discharging,
+        (ChargeState.Charging, _) => Phase.Charging,
+        (ChargeState.Full, _) => Phase.Full,
+        (_, PowerSource.External) => Phase.External,
+        (ChargeState.Discharging, _) or (ChargeState.NotCharging, PowerSource.Battery) => Phase.Discharging,
         _ => Phase.Unknown
     };
 

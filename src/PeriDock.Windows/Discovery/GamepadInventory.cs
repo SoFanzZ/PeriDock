@@ -67,7 +67,17 @@ internal sealed class GamepadInventory
         {
             try
             {
-                if (typed() is { } result) return result;
+                if (typed() is { } result)
+                {
+                    // Only a missing capacity warrants another projection. A missing
+                    // battery or a malformed value must not be masked by another read.
+                    if (result.Status == BatteryStatus.NotPresent || !Enum.IsDefined(result.Status) ||
+                        result.Remaining is < 0 || result.Full is <= 0 ||
+                        result.Remaining.HasValue && result.Full.HasValue)
+                        return result;
+                    // Raw is bound to the same controller. Never mix its denominator,
+                    // level or charge state with the partial typed report.
+                }
             }
             catch (NotSupportedException) { /* A raw controller may have no Gamepad view. */ }
         }

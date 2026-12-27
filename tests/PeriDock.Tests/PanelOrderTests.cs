@@ -16,6 +16,88 @@ public sealed class PanelOrderTests
     private static IEnumerable<string> InGroup(DeviceMonitor monitor, PanelGroup group) =>
         monitor.Snapshot().Where(x => x.PanelGroup == group).OrderBy(x => x.PanelRank ?? int.MaxValue).Select(x => x.Id);
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AnAbsentOrUncheckedTaskbarSlotSurvivesReorderRecheckRenameAndRestart(bool present, bool hidden)
+    {
+        var a = Device("A");
+        var b = Device("B");
+        var c = Device("C");
+        var settings = new Preferences();
+        settings.Devices[a.Id] = new(ShowOnTaskbar: true, TaskbarRank: 0);
+        settings.Devices[c.Id] = new(ShowOnTaskbar: !present, TaskbarRank: 1, Hidden: hidden);
+        settings.Devices[b.Id] = new(ShowOnTaskbar: true, TaskbarRank: 2);
+        await using var monitor = Monitor(settings, present ? [a, b, c] : [a, b]);
+        await monitor.RefreshAsync(true);
+        Assert.True(monitor.MoveTaskbarDevice(b.Id, -1));
+        Assert.Equal(1, monitor.Settings.For(c.Id).TaskbarRank);
+        Assert.Equal(2, monitor.Settings.For(a.Id).TaskbarRank);
+        await using var restored = Monitor(monitor.Settings, a, b, c);
+        await restored.RefreshAsync(true);
+        restored.Configure(c.Id, restored.Settings.For(c.Id) with { ShowOnTaskbar = true, Hidden = false });
+        Assert.Equal([b.Id, c.Id, a.Id], TaskbarDevices.Select(restored.Snapshot(), false).Select(t => t.Id));
+        restored.Configure(a.Id, restored.Settings.For(a.Id) with { Alias = "Z" });
+        Assert.Equal([b.Id, c.Id, a.Id], TaskbarDevices.Select(restored.Snapshot(), false).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task UndoAfterMovingTheMergedCardRestoresBothOrdersWithoutDuplicatingRanks()
+    {
+        var a = Device("A");
+        var b = Device("B");
+        var c = Device("C");
+        var settings = new Preferences();
+        settings.Devices[c.Id] = new(ShowOnTaskbar: true, TaskbarRank: 0);
+        settings.Devices[a.Id] = new(ShowOnTaskbar: true, TaskbarRank: 1);
+        settings.Devices[b.Id] = new(ShowOnTaskbar: true, TaskbarRank: 2);
+        await using var monitor = Monitor(settings, a, b, c);
+        await monitor.RefreshAsync(true);
+        Assert.True(monitor.TrySetPanelOrder(PanelGroup.Connected, [c.Id, a.Id, b.Id]));
+        Assert.True(monitor.TryMerge(a.Id, b.Id));
+        await monitor.RefreshAsync(true);
+        Assert.True(monitor.TrySetPanelOrder(PanelGroup.Connected, [a.Id, c.Id]));
+        Assert.True(monitor.MoveTaskbarDevice(a.Id, -1));
+        monitor.Configure(c.Id, monitor.Settings.For(c.Id) with { Alias = "Z" });
+        Assert.False(monitor.TryUndoBinding(out var review));
+        Assert.NotNull(review);
+        Assert.True(monitor.TryUndoBinding(out _, review));
+        await using var restored = Monitor(monitor.Settings, a, b, c);
+        await restored.RefreshAsync(true);
+        Assert.Equal("Z", restored.Settings.For(c.Id).Alias);
+        Assert.Equal([c.Id, a.Id, b.Id], InGroup(restored, PanelGroup.Connected));
+        Assert.Equal([c.Id, a.Id, b.Id], TaskbarDevices.Select(restored.Snapshot(), false).Select(t => t.Id));
+        Assert.Equal(3, restored.Settings.PanelPositions.Values.Select(x => x.Connected).Distinct().Count());
+        Assert.Equal(3, restored.Settings.Devices.Values.Select(x => x.TaskbarRank).Distinct().Count());
+    }
+
+    [Fact]
+    public void LegacyDuplicateSlotsAreRepairedOnceWithoutDiscardingUnrelatedGaps()
+    {
+        var settings = new Preferences();
+        foreach (var (id, rank) in new[] { ("a", 2), ("b", 4), ("c", 4), ("d", 8) })
+        {
+            settings.Devices[id] = new(ShowOnTaskbar: true, TaskbarRank: rank);
+            settings.PanelPositions[id] = new(Connected: rank, Hidden: rank == 4 ? 499 : null);
+        }
+        var folder = Directory.CreateTempSubdirectory("PeriDock-ranks-");
+        try
+        {
+            var store = new JsonSettings(folder.FullName);
+            store.Save(settings);
+            var repaired = store.Load().Value;
+            Assert.Equal([2, 4, 5, 8], repaired.Devices.Values.Select(d => d.TaskbarRank));
+            Assert.Equal([2, 4, 5, 8], repaired.PanelPositions.Values.Select(d => d.Connected));
+            Assert.Equal([498, 499], repaired.PanelPositions.Values.Select(d => d.Hidden).OfType<int>());
+            store.Save(repaired);
+            var again = store.Load().Value;
+            Assert.Equal(repaired.Devices, again.Devices);
+            Assert.Equal(repaired.PanelPositions, again.PanelPositions);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task ReorderPersistsWithIndependentRanksAndLeavesTaskbarSettingsIntact()
     {

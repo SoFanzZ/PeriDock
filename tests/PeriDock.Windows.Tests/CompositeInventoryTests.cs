@@ -40,6 +40,95 @@ public sealed partial class CatalogContractTests
     }
 
     [Fact]
+    public void ASecondProductWithTheSameInputUsageCannotSupplyPowerOrAuthorizeCableAccess()
+    {
+        foreach (var p in HidCatalog.Profiles.Where(p => p.Link == LinkKind.Cable))
+        {
+            var status = Node(p, "status", p.Channel);
+            if (p.AutoReadCandidate && p.Reports is { } reports)
+                status = status with { Info = status.Info with { DedicatedReport = reports.Input } };
+            var group = new List<Collection> { status };
+            if (p.Companion is { } other) group.Add(Node(p, "companion", other));
+            if (p.SecondRole is { } role) group.Add(Node(p, "role", role));
+            var body = Node(p, "body", InputFunction(p.Kind));
+            if (Assemble([.. group, body]).Link != LinkKind.Cable) continue;
+            var sibling = body with { Product = "Unrelated Peripheral", Info = body.Info with { HandleKey = "foreign", Interface = 4 } };
+            var powered = sibling with { BatteryPercent = 7, Charging = 1 };
+            foreach (var mixed in new[]
+            {
+                Assemble([.. group, body, powered]),
+                Assemble([powered, body with { BatteryPercent = 7 }, .. group]),
+                Assemble([.. group, body, sibling])
+            })
+            {
+                Assert.Null(mixed.SystemPercent);
+                Assert.Null(mixed.SystemCharging);
+                Assert.False(mixed.AutoReadCandidate, p.Model);
+                Assert.False(mixed.StandardBatteryPreview);
+                Assert.Null(HidCatalog.Match(mixed));
+            }
+        }
+    }
+
+    private static HidShape InputFunction(DeviceKind kind) => kind switch
+    {
+        DeviceKind.Mouse => new(1, 2, 5, 0, 0),
+        DeviceKind.Keyboard => new(1, 6, 9, 2, 0),
+        DeviceKind.Gamepad => new(1, 5, 9, 0, 0),
+        _ => new(0x0b, 5, 9, 0, 0)
+    };
+
+    [Theory]
+    [InlineData(0x373b, 0x12f7, false)] // verified
+    [InlineData(0x3554, 0xf5f6, false)] // automatic
+    [InlineData(0x3554, 0xf5f6, true)]  // remembered
+    public async Task ChangingOnlyAnInputIdentityStopsActiveAndVerifiedCableQueries(int vid, int pid, bool remember)
+    {
+        var p = HidCatalog.Profiles.Single(p => p.Vid == vid && p.Pid == pid);
+        var status = Node(p, "status", p.Channel);
+        status = status with { Info = status.Info with { DedicatedReport = 8 } };
+        var aux = Node(p, "aux", p.Companion!.Value);
+        var body = Node(p, "body", InputFunction(p.Kind));
+        var sibling = body with { Info = body.Info with { HandleKey = "sibling", Interface = 4 },
+            Product = p.Products[^1].ToLowerInvariant() };
+        var direct = Assemble([status, aux, body, sibling]);
+        var replay = new Replay();
+        var inventory = new ChangingInventory { Devices = [direct] };
+        await using var monitor = new DeviceMonitor(inventory,
+            [new HidBatteryAdapter(replay, TimeProvider.System)], new() { AutomaticReading = !remember },
+            TimeProvider.System, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        if (remember)
+        {
+            Assert.Empty(replay.Queries);
+            var intent = PreviewIntent.From(Assert.Single(monitor.Snapshot())) with { Remember = true };
+            Assert.NotNull(monitor.ApplyPreview(intent));
+            await monitor.RefreshAsync();
+        }
+        Assert.Equal([StatusQuery.Battery], replay.Queries);
+        var before = Assert.Single(monitor.Snapshot());
+        Assert.Equal(73, before.Percent);
+        var mixed = Assemble([status, aux, body, sibling with { Product = "Another Mouse" }]);
+        Assert.Equal(direct.Id, mixed.Id);
+        inventory.Devices = [mixed];
+        await monitor.RefreshAsync();
+        var blocked = Assert.Single(monitor.Snapshot());
+        Assert.Null(blocked.Percent);
+        Assert.False(blocked.Active.PreviewEnabled);
+        Assert.False(blocked.Active.CanRememberReading);
+        Assert.Equal(ReadingMode.Manual, blocked.Active.ReadingMode);
+        await monitor.RefreshAsync(true);
+        Assert.Equal([StatusQuery.Battery], replay.Queries);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        inventory.Devices = [direct];
+        await monitor.RefreshAsync();
+        var recovered = Assert.Single(monitor.Snapshot());
+        Assert.Equal(before.Active.ReadingMode, recovered.Active.ReadingMode);
+        Assert.Equal([StatusQuery.Battery, StatusQuery.Battery], replay.Queries);
+        Assert.Equal(73, recovered.Percent);
+    }
+
+    [Fact]
     public void CableChargeBitsNeedTheSameOwnerEvenAtEqualLevels()
     {
         var p = HidCatalog.Profiles.Single(p => p.Vid == 0x3554 && p.Pid == 0xf5f6);
@@ -77,7 +166,8 @@ public sealed partial class CatalogContractTests
         var direct = Assemble([status, companion, body with { BatteryPercent = 61, Charging = 1 }]);
         Assert.Equal(61, direct.SystemPercent);
         Assert.True(direct.SystemCharging);
-        foreach (string name in new[] { "Mouse Receiver", "2.4G DONGLE", "鼠标接收器" })
+        foreach (string name in new[] { "Mouse Receiver", "2.4G DONGLE", "鼠标接收器", "2.4G USB Adapter",
+                     "Gaming Mouse Transceiver", "2.4 GHz adaptor", "无线适配器", "无线收发器" })
         {
             var radio = body with { Product = name, BatteryPercent = 61, Charging = 1 };
             foreach (var order in new[] { new[] { status, companion, radio }, [radio, companion, status] })
@@ -98,14 +188,7 @@ public sealed partial class CatalogContractTests
     {
         foreach (var p in HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver))
         {
-            HidShape function = p.Kind switch
-            {
-                DeviceKind.Mouse => new(1, 2, 5, 0, 0),
-                DeviceKind.Keyboard => new(1, 6, 9, 2, 0),
-                DeviceKind.Gamepad => new(1, 5, 9, 0, 0),
-                _ => new(0x0b, 5, 9, 0, 0)
-            };
-            var only = Node(p, "generic", function);
+            var only = Node(p, "generic", InputFunction(p.Kind));
             var partial = Assemble([only with { BatteryPercent = 24, Charging = 1 }]);
             Assert.Null(partial.SystemPercent);
             Assert.Null(partial.SystemCharging);

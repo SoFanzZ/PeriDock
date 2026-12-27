@@ -50,6 +50,8 @@ public sealed class JsonSettings(string directory) : ISettingsStore
             seconds.ShouldSerialize = static (_, value) => value is not GlanceDuration.Default;
             type.Properties.Single(p => p.Name == "reminders").ShouldSerialize =
                 static (_, value) => value is ReminderTemplate t && t != ReminderTemplate.Standard;
+            type.Properties.Single(p => p.Name == "boundAlerts").ShouldSerialize =
+                static (owner, _) => ((Preferences)owner).BoundAlerts.Count > 0;
             // Keep earlier schemas byte-compatible. In v9 both fields are
             // mandatory, so an omitted opt-out cannot turn into an opt-in.
             foreach (var field in type.Properties.Where(p => p.Name is "automaticReading" or "readingChoices"))
@@ -244,6 +246,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                         if (device?.DriverUrl is { } url && !DriverAddress.TryParse(url, out _))
                             value.Devices[id] = device with { DriverUrl = null };
                 if (!Validate(value)) throw new JsonException();
+                DeviceOrder.RepairDuplicates(value);
                 // A backup can predate an opt-out. Do not re-register global keys,
                 // contact the update server, discover controllers or record new history
                 // on the strength of the previous settings file alone.
@@ -365,6 +368,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         && settings.ReadingChoices.All(p => ReadingChoice.ValidChannel(p.Key) && p.Value is { IsValid: true })
         && settings.OfflineLevels is { Count: <= Preferences.DeviceLimit } && settings.OfflineLevels.Values.All(p => p is >= 0 and <= 100)
         && settings.Alerts is { Count: <= Preferences.AlertLimit } && settings.Alerts.Values.All(a => a is AlertSeverity.None or AlertSeverity.Low or AlertSeverity.Critical)
+        && BindingAlerts.Valid(settings)
         && settings.Last is { Count: <= Preferences.DeviceLimit } && settings.Last.Values.All(cells => cells is { Count: <= Observation.MaxParts }
             && cells.All(x => x?.Value is { IsValid: true } v && !(x.EvidenceAt > v.ReadAt)
                 && x.SupersededWindowsPercent is null or (>= 0 and <= 100)));

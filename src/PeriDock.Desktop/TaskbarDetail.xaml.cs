@@ -51,6 +51,15 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         return $"{primary} · {DeviceRow.HeadsetName(warning.Position)} {warning.Percent}% {(warning.Critical ? "紧急" : "偏低")}";
     }
 
+    internal static string RemainderValue(TaskbarDevice item)
+    {
+        string part = DeviceRow.HeadsetName(item.Position);
+        string severity = item.CriticalWarning ? "紧急" : item.Warning ? "低电" : "";
+        string value = DeviceRow.FormatValue(item);
+        if (part.Length == 0) return severity.Length > 0 ? $"{severity} {value}" : value;
+        return severity.Length > 0 ? $"{part} {value} {severity}" : $"{part} {value}";
+    }
+
     internal static string CompactStatus(TaskbarDevice item)
     {
         if (item.ChargeOnly) return "未报电量";
@@ -71,9 +80,7 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         DeviceTitle.Text = item.Title;
         Remainder.Visibility = remainder == null ? Visibility.Collapsed : Visibility.Visible;
         OtherTitle.Text = remainder == null ? "" : $"另有 {remainder.Count} 台  ·  {remainder.Lowest.Title}";
-        OtherValue.Text = remainder == null ? "" :
-            (remainder.Lowest.CriticalWarning ? "紧急 " : remainder.Lowest.Warning ? "低电 " : "") +
-            DeviceRow.FormatValue(remainder.Lowest);
+        OtherValue.Text = remainder == null ? "" : RemainderValue(remainder.Lowest);
         OtherValue.SetResourceReference(ForegroundProperty, remainder?.Lowest.Warning == true ? "Critical" : "Secondary");
         DeviceIcon.Data = Glyph(DeviceRow.GlyphFor(item.DisplayIcon));
         Connection.Text = item.OtherWarning == null ? $"{DeviceRow.LinkName(item.Link)}  ·  {Status(item)}" : Status(item);

@@ -258,6 +258,8 @@ public sealed partial class DesktopTests
             p => p.Name == "PartWarning").Visibility);
         Assert.Equal(Visibility.Visible, Assert.Single(Descendants<System.Windows.Shapes.Path>(only),
             p => p.Name == "OverflowWarning").Visibility);
+        Assert.Contains(Descendants<Grid>(only), grid =>
+            System.Windows.Automation.AutomationProperties.GetName(grid)?.Contains("右耳 9% 紧急", StringComparison.Ordinal) == true);
         Render(only, "narrow-strip-warning", narrow.Bounds.Width, narrow.Bounds.Height, 4);
         detail.Display(mouse, palette, false, remainder: narrow.Remainder([mouse, tile]));
         int extraHeight = TaskbarDetail.HeightFor(mouse, inlineOverflow: true);
@@ -265,7 +267,8 @@ public sealed partial class DesktopTests
         detail.Arrange(new Rect(0, 0, 284, extraHeight));
         detail.UpdateLayout();
         Assert.Contains(tile.Title, detail.OtherTitle.Text);
-        Assert.Equal("紧急 9%", detail.OtherValue.Text);
+        Assert.Equal("右耳 9% 紧急", detail.OtherValue.Text);
+        Assert.True(detail.OtherValue.ActualWidth >= detail.OtherValue.DesiredSize.Width - detail.OtherValue.Margin.Left);
         Assert.Equal("74%", detail.Percentage.Text);
         Render(detail, "narrow-detail-warning", 284, extraHeight, 2);
         detail.Display(mouse, palette, false);

@@ -48,8 +48,9 @@ public sealed partial class DeviceMonitor
             int to = from + direction;
             if (from < 0 || to < 0 || to >= selected.Count || selected.Count > Preferences.DeviceLimit) return false;
             (selected[from], selected[to]) = (selected[to], selected[from]);
-            for (int i = 0; i < selected.Count; i++)
-                preferences.Devices[selected[i].Id] = selected[i].Options with { TaskbarRank = i };
+            var requested = selected.Select(card => card.Id).ToArray();
+            lastBinding?.RememberOrder(null, requested);
+            DeviceOrder.Assign(preferences, null, requested);
             Save();
         }
         Changed?.Invoke();

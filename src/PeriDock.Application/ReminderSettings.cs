@@ -146,7 +146,7 @@ public sealed partial class DeviceMonitor
         var options = preferences.For(id);
         var change = lastBinding is { Expires.Due: false } undo && undo.Primary == id ? undo : null;
         if (options.ChargeTarget == 0 && options.QuietDischarge == null &&
-            preferences.Alerts.Count == 0 && change == null) return false;
+            preferences.Alerts.Count == 0 && preferences.BoundAlerts.Count == 0 && change == null) return false;
 
         // An independent device can use its own immutable view. In a group,
         // only the route that wins the real display selection may rearm it.
@@ -164,7 +164,7 @@ public sealed partial class DeviceMonitor
         if (!view.CanUseReadings) return false;
         bool changed = false;
         chargeReminders.Observe(id, view, options);
-        if (preferences.Alerts.Count != 0 || change != null)
+        if (preferences.Alerts.Count != 0 || preferences.BoundAlerts.Count != 0 || change != null)
         {
             foreach (var sample in view.Current)
             {
@@ -172,6 +172,7 @@ public sealed partial class DeviceMonitor
                 if (sample.EvidenceAt is not { } evidence || evidence > now || !cell.IsValid || !cell.Percent.HasValue)
                     continue;
                 change?.RecordAlert(id, view.Device.Id, cell, AlertSeverity.None);
+                changed |= BindingAlerts.Recover(preferences, view.Device.Id, cell);
                 if (cell.Percent >= options.Low + 5 && preferences.Alerts.Count != 0)
                     changed |= preferences.Alerts.Remove(id + "/" + cell.Part);
             }

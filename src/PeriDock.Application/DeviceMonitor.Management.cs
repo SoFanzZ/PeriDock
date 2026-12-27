@@ -362,6 +362,7 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             preferences.SetDevice(id, preferences.For(id) with { SnoozeUntil = time.GetUtcNow() + duration });
+            BindingAlerts.ClearGroup(preferences, id);
             foreach (var key in preferences.Alerts.Keys.Where(k => k.StartsWith(id + "/", StringComparison.Ordinal)).ToList())
                 preferences.Alerts.Remove(key);
             Save();
@@ -415,6 +416,8 @@ public sealed partial class DeviceMonitor
             lastBinding = null;
             preferences = candidate;
             RetireGroup(id, DeviceLayout.GroupOf(card.Device, preferences));
+            BindingAlerts.Separate(preferences, card, id);
+            PruneInactiveAlerts(keep: card.BoundConnections.Select(mode => mode.Id));
             var ids = card.Channels.Select(channel => channel.Device.Id).ToHashSet();
             foreach (var route in routes.Values.Where(r => ids.Contains(r.Device.Id)))
                 ResetAfterBinding(route);
@@ -455,11 +458,15 @@ public sealed partial class DeviceMonitor
         }
     }
 
-    private void PruneInactiveAlerts(IReadOnlyList<DeviceCard> cards)
+    private void PruneInactiveAlerts(IReadOnlyList<DeviceCard>? cards = null, IEnumerable<string>? keep = null,
+        Preferences? candidate = null)
     {
-        var alerts = preferences.Alerts;
+        var alerts = (candidate ?? preferences).Alerts;
         if (alerts.Count <= Preferences.AlertLimit) return;
-        var active = cards.Where(c => c.Online).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var active = (cards ?? Capture().Cards).Where(c => c.Online).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        // A split can turn one latch back into two. The restored member may
+        // be temporarily unplugged, so protect it until the next real sample.
+        if (keep != null) active.UnionWith(keep);
         foreach (var (key, severity) in alerts)
         {
             int separator = key.IndexOf('/', StringComparison.Ordinal);

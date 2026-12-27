@@ -56,6 +56,19 @@ public sealed class GlanceTests
     }
 
     [Fact]
+    public void OneRowGlanceExplainsHiddenUrgencyWithoutRelabelingTheChargingMinimum()
+    {
+        var charging = new TaskbarDevice("1", "键盘", DeviceKind.Keyboard, 2, ChargeState.Charging, true, true, LinkKind.Cable);
+        var urgent = charging with { Id = "2", Title = "鼠标", Percent = 7, Charge = ChargeState.Discharging };
+        var single = new GlanceBoard([charging, urgent], 1);
+        Assert.True(Assert.Single(single.Rows).Charging);
+        Assert.Equal("另有 1 台电量紧急", single.Summary);
+        Assert.True(single.HasHiddenCritical);
+        Assert.Equal("最低 2%", new GlanceBoard([charging, urgent], 2).Summary);
+        Assert.DoesNotContain("紧急", new GlanceBoard([charging, urgent with { Charge = ChargeState.Full }], 1).Summary);
+    }
+
+    [Fact]
     public void CompactBoardReservesSpaceForACriticalEarEvenWhenTheLowerCaseIsCharging()
     {
         var first = new TaskbarDevice("1", "键盘", DeviceKind.Keyboard, 3, ChargeState.Discharging, true, true, LinkKind.Receiver);
@@ -71,6 +84,8 @@ public sealed class GlanceTests
         Assert.Equal("8%", board.Rows[1].Value);
         Assert.True(board.Rows[1].Charging);
         Assert.Contains("右耳 9% 放电中", board.Rows[1].Description);
+        Assert.DoesNotContain("紧急", board.Summary);
+        Assert.Equal("另有 2 台 · 1 台紧急", new GlanceBoard([first, other, headset], 1).Summary);
     }
 
     [Fact]
@@ -175,6 +190,15 @@ public sealed partial class DesktopTests
             Assert.Same(resources, view.Resources);
             view.Display(changed, 1, currentTheme);
             Assert.Single(Assert.IsType<GlanceBoard>(view.DataContext).Rows);
+            var limited = new GlanceBoard([items[2] with { Percent = 2 }, items[0]], 1);
+            view.Display(limited, currentTheme);
+            view.Measure(new Size(width, limited.Height));
+            view.Arrange(new Rect(0, 0, width, limited.Height));
+            view.UpdateLayout();
+            var badge = Assert.Single(Descendants<TextBlock>(view), t => t.Text == "另有 1 台电量紧急");
+            Assert.Same(view.FindResource("Critical"), badge.Foreground);
+            Assert.True(badge.ActualWidth > 0);
+            Render(view, "glance-urgent-" + style, width, limited.Height, 2);
             view.Display([], 6, currentTheme);
             Assert.Empty(Assert.IsType<GlanceBoard>(view.DataContext).Rows);
             view.Display(items, 6, ThemePalette.For(style == ColorTheme.Jade ? ColorTheme.Iris : ColorTheme.Jade));

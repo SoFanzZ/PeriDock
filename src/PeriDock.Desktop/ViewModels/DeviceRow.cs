@@ -276,6 +276,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public PreviewIntent PreviewChange => PreviewIntent.From(card);
     public bool CanStartOrStopPreview => Preview && (CanStopReading || !Paused && !card.Active.BusReleased);
     public bool CanRetry => !Paused && !card.Active.BusReleased && card.Active.Error != Failure.PreviewDisabled &&
+        !card.Device.ConflictingUsbIdentity &&
         (!card.Device.PreviewProtocol || card.Active.PreviewEnabled) &&
         !(card.Device.ListenOnly && card.Active.PreviewEnabled && card.Active.Error is Failure.None or Failure.Pending or Failure.Timeout) &&
         !(card.Active.Error == Failure.Unsupported && card.Device.UsbMatch == UsbMatch.IdentificationOnly);
@@ -326,6 +327,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             "同修订接收器实测未返回电量",
         UsbMatch.IdentificationOnly => "仅识别连接，暂无电量协议",
         UsbMatch.LayoutMismatch => "名称、版本或接口规格不符",
+        UsbMatch.Ambiguous when card.Device.ConflictingUsbIdentity => "接口身份不一致，已停止查询",
         UsbMatch.Ambiguous => "多个接口符合，已停止查询",
         UsbMatch.Preview when card.Device.UsbProperty == UsbBatteryProperty.Available => "使用系统电量，无需试读",
         UsbMatch.Preview => ReadingLabel(card.Active),
@@ -427,6 +429,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         channel is { Device.ConfirmsPresence: true, State: LinkState.Online, Error: Failure.Unsupported };
 
     internal static string UnsupportedStatus(ChannelView channel, bool inModeList = false) =>
+        channel.Device.ConflictingUsbIdentity ? "电量归属待确认" :
         ConnectedWithoutBattery(channel) ? "已连接 · 电量不可用" :
         channel.Device is { Link: LinkKind.Receiver, UsbMatch: UsbMatch.IdentificationOnly } ? "仅识别接收器" :
         channel.Device is { Link: LinkKind.Usb, Kind: DeviceKind.Other } ? "无电量数据" :
@@ -493,7 +496,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     private Cell? Current => minimum?.Value;
 
     public string Status => card.Options.Paused ? "已暂停" :
-        Online && ConnectedWithoutBattery(card.Active) ? "电量不可用" :
+        Online && ConnectedWithoutBattery(card.Active) && !card.Device.ConflictingUsbIdentity ? "电量不可用" :
         ChannelStatus(card.Active) ?? ReadingStatus;
 
     private string ReadingStatus => Current == null ? "等待读数" :
@@ -611,6 +614,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             Failure.AccessDenied => card.Device.IsBluetooth ? "请检查蓝牙授权和设备访问权限。其他设备仍会更新。" :
                 "请检查设备访问权限或关闭占用接口的工具。其他设备仍会更新。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
+            Failure.Unsupported when card.Device.ConflictingUsbIdentity =>
+                "USB 接口的设备信息不一致，已暂停读取。请在“管理设备”中用“查找 USB”核对连接。",
             Failure.Unsupported when card.Device.UsbMatch == UsbMatch.Ambiguous =>
                 "检测到多个可能的状态接口，已停止厂商查询。可预览适配报告，帮助核对接口。",
             Failure.Unsupported when card.Device.UsbMatch == UsbMatch.LayoutMismatch =>

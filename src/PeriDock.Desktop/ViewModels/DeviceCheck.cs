@@ -26,13 +26,22 @@ public sealed record DeviceCheck(string Link, string Access, string Result, stri
         if (c.Error == Failure.AccessDenied)
             return Check("访问受限", "未读取", device.IsBluetooth ? "请先在 Windows 中检查蓝牙访问权限。" : "关闭其他驱动工具，确认系统允许访问该设备。");
         if (c.WaitingAfterCharge)
-            return Check("蓝牙", "等待新电量", "充电已结束，设备还未报告新的百分比。无需反复刷新。");
+            return c.WaitingForWindowsLevel
+                ? Check("Windows 缓存", "等待新电量", "充电已结束，系统仍显示原来的百分比。等待读数更新，无需反复刷新。")
+                : Check("蓝牙", "等待新电量", "充电已结束，设备还未报告新的百分比。无需反复刷新。");
         if (c.Error == Failure.Cached)
             return Check("Windows 缓存", "等待新读数", "系统数值和离线前相同。等待设备主动更新，不必连续刷新。");
         if (row.HasReading && c is { Error: Failure.None, Stale: false, State: LinkState.Online })
+        {
+            if (device.Link == LinkKind.BluetoothLE && c.DirectReadError == Failure.AccessDenied &&
+                c.Current is [{ Value.Source: Origin.Windows }])
+                return Check(row.Source, "已收到百分比", "蓝牙电池服务访问受限，当前显示 Windows 提供的电量。");
             return Check(row.Source, row.Card.Percent.HasValue ? "已收到百分比" : "已收到状态",
                 row.Card.Active.Current.Count > 1 ? "逐一核对同一部件，充电盒和耳机的电量可分别变化。" :
                 "如需对照，先让出接口，再用官方工具核对同一连接。");
+        }
+        if (device.ConflictingUsbIdentity)
+            return Check("接口身份不一致", "电量归属待确认", "用“查找 USB”逐个核对连接。确认来源前不会试读。");
         if (device.UsbMatch == UsbMatch.Ambiguous)
             return Check("多个候选接口", "未尝试查询", "用“查找 USB”逐个核对接收器。仍有冲突时可预览适配报告。");
         if (device.UsbMatch == UsbMatch.LayoutMismatch && !device.StandardBatteryPreview)

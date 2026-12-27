@@ -143,6 +143,7 @@ public sealed partial class DeviceMonitor
         lastBinding?.ResolveOwner(old, current);
         preferences.Groups.Remove(old);
         preferences.Groups[current] = owner;
+        BindingAlerts.Rename(preferences, old, current);
         if (preferences.PreviouslySeparate.Remove(old)) preferences.PreviouslySeparate.Add(current);
         preferences.KnownConnections.Remove(old);
         // The catalogue now selects a different protocol. Carry the need to confirm
@@ -247,6 +248,7 @@ public sealed partial class DeviceMonitor
             var affected = routes.Values.Where(r => Group(r) == groupId).ToArray();
             if (preferences.PreviouslySeparate.Remove(channelId)) preferences.Groups[channelId] = channelId;
             else preferences.Groups.Remove(channelId);
+            string remaining = groupId;
             if (groupId == channelId)
             {
                 // Do not overwrite independent settings held for a future split.
@@ -254,7 +256,10 @@ public sealed partial class DeviceMonitor
                     !preferences.PanelPositions.ContainsKey(id)) ?? "manual-" + Guid.NewGuid().ToString("N");
                 foreach (var id in members) preferences.Groups[id] = successor;
                 MoveGroupSettings(groupId, successor);
+                remaining = successor;
             }
+            BindingAlerts.Separate(preferences, card, remaining);
+            PruneInactiveAlerts(keep: [remaining, channelId]);
             foreach (var route in affected) ResetAfterBinding(route);
             Save();
         }
@@ -304,7 +309,14 @@ public sealed partial class DeviceMonitor
             foreach (var route in routes.Values.Where(r => Group(r) == primary || Group(r) == secondary))
                 RememberConnection(route.Device);
             DeviceLayout.Merge(preferences, first, second);
-            foreach (var address in superseded) preferences.Groups.Remove(address);
+            BindingAlerts.Join(preferences, first, secondary: false);
+            BindingAlerts.Join(preferences, second, secondary: true);
+            foreach (var address in superseded)
+            {
+                BindingAlerts.Rename(preferences, address, channels.First(c =>
+                    (c.Device.Key with { Child = null }).Id == address).Device.Id);
+                preferences.Groups.Remove(address);
+            }
             RetireGroup(secondary, primary);
             lastBinding.CombineAlerts(preferences);
             if (preferences.Pinned == secondary) preferences = preferences with { Pinned = primary };

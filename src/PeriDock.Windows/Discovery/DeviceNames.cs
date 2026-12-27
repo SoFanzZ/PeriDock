@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using PeriDock.Adapters.Hid;
 using PeriDock.Core;
 
 namespace PeriDock.Windows.Discovery;
@@ -65,7 +66,7 @@ internal static class DeviceNames
         if (HeadsetWords.Any(n.Contains)) return DeviceKind.Headset;
         if (KeyboardWords.Any(n.Contains)) return DeviceKind.Keyboard;
         if (n.Contains("MOUSE") || n.Contains("鼠标")) return DeviceKind.Mouse;
-        if (n.Contains("DONGLE") || n.Contains("RECEIVER") || n.Contains("接收器")) return DeviceKind.Receiver;
+        if (HidCatalog.NamedReceiver(name)) return DeviceKind.Receiver;
         if (n.Contains("GAMEPAD") || n.Contains("XBOX WIRELESS CONTROLLER") ||
             n.Contains("DUALSENSE") || n.Contains("游戏手柄")) return DeviceKind.Gamepad;
         return DeviceKind.Other;

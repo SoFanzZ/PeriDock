@@ -36,6 +36,33 @@ public sealed partial class DeviceMonitor
         public PanelPositions? FirstPositions { get; } = p.PanelPositions.GetValueOrDefault(first.Id);
         public PanelPositions? SecondPositions { get; } = p.PanelPositions.GetValueOrDefault(second.Id);
         public BindingReview? Review { get; set; }
+        // Only retain peer IDs touched by an actual reorder, never their settings.
+        private readonly Dictionary<PanelGroup, HashSet<string>> movedSections = [];
+        private readonly HashSet<string> movedTaskbar = new(StringComparer.Ordinal);
+
+        public void RememberOrder(PanelGroup? panel, IReadOnlyCollection<string> rows)
+        {
+            if (Expires.Due || !rows.Contains(Primary)) return;
+            if (panel is not { } group) movedTaskbar.UnionWith(rows);
+            else
+            {
+                if (!movedSections.TryGetValue(group, out var moved))
+                    movedSections[group] = moved = new(StringComparer.Ordinal);
+                moved.UnionWith(rows);
+            }
+        }
+
+        private void RestoreOrder(Preferences candidate, PanelGroup? panel, HashSet<string> moved)
+        {
+            if (moved.Count == 0) return;
+            // The two restored owners take their old slots. Preserve the current
+            // relative order, aliases and other edits of all remaining peers.
+            var others = DeviceOrder.Ranks(candidate, panel)
+                .Where(x => x.Id != Primary && x.Id != Secondary && moved.Contains(x.Id))
+                .OrderBy(x => x.Rank).Select(x => x.Id).ToArray();
+            DeviceOrder.Assign(candidate, panel, others);
+        }
+
         // Keep a ledger per original group for the undo interval. The live group
         // still deduplicates across modes, including an already notified secondary.
         private readonly Dictionary<string, AlertSeverity> primaryAlerts = AlertsFor(p, first.Id);
@@ -123,12 +150,15 @@ public sealed partial class DeviceMonitor
                 Put(candidate.Devices, Secondary, Second);
                 Put(candidate.PanelPositions, Secondary, SecondPositions);
             }
+            RestoreOrder(candidate, null, movedTaskbar);
+            foreach (var (group, moved) in movedSections) RestoreOrder(candidate, group, moved);
             RestoreAlerts(candidate, Primary, primaryAlerts);
             RestoreAlerts(candidate, Secondary, secondaryAlerts);
+            BindingAlerts.Prune(candidate);
             if ((Pin == Primary || Pin == Secondary) && candidate.Pinned == (Shared.Hidden ? null : Primary))
                 candidate = candidate with { Pinned = Pin };
-            if (candidate.Devices.Count > Preferences.DeviceLimit || candidate.PanelPositions.Count > Preferences.DeviceLimit ||
-                candidate.Alerts.Count > Preferences.AlertLimit) return null;
+            if (candidate.Devices.Count > Preferences.DeviceLimit || candidate.PanelPositions.Count > Preferences.DeviceLimit)
+                return null;
             return candidate;
         }
 
@@ -175,6 +205,7 @@ public sealed partial class DeviceMonitor
             lastBinding = null;
             if (change.Restore(preferences) is not { } restored) return false;
             preferences = restored;
+            PruneInactiveAlerts(keep: [change.Primary, change.Secondary]);
             foreach (var route in routes.Values.Where(r => change.Owners.ContainsKey(r.Device.Id)))
                 ResetAfterBinding(route);
             Save();

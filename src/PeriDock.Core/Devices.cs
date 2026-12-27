@@ -138,6 +138,9 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public UsbBatteryProperty UsbProperty { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public UsbMatch UsbMatch { get; init; }
+    // A known report layout cannot establish battery ownership when another
+    // input in the same USB container identifies a different device.
+    public bool ConflictingUsbIdentity => UsbMatch == UsbMatch.Ambiguous && UsbProperty == UsbBatteryProperty.Conflicting;
     // Zero for devices without per-slot discovery. A slot is an address, not proof of a paired device.
     [System.Text.Json.Serialization.JsonIgnore]
     public int ReceiverSlots { get; init; }
@@ -194,6 +197,8 @@ public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Fai
     string? BindingToken = null, DeviceFeatures? Features = null, bool IsSnapshot = false)
 {
     public const int MaxParts = 32;
+    // Diagnostics only. A valid fallback reading remains a successful observation.
+    public Failure DirectReadError { get; init; }
     public DeviceKind? ReportedKind { get; init; }
     public string? ReportedModel { get; init; }
     // A few single-cell peripherals report a placeholder for several seconds after waking.

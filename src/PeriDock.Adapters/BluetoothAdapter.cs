@@ -19,7 +19,7 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
         if (endpoint.Connection != LinkState.Online)
             return Observation.Fault(endpoint.Connection == LinkState.Offline ? Failure.Disconnected : Failure.Unavailable,
                 endpoint.Connection);
-        if (endpoint.SystemPercent is >= 0 and <= 100)
+        if (endpoint is { SystemPercent: >= 0 and <= 100, DiscoveryError: Failure.None })
             return Observation.Report(new Cell(Cell.Main, endpoint.SystemPercent, null, Origin.Windows, time.GetUtcNow(), null,
                 endpoint.SystemCharge));
         if (endpoint.Link == LinkKind.BluetoothLE && service is not null)
@@ -30,13 +30,16 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
 
     public async Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
-        if (endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online, SystemPercent: not null } && service != null)
+        if (endpoint is { Link: LinkKind.BluetoothLE, Connection: LinkState.Online, SystemPercent: >= 0 and <= 100,
+                DiscoveryError: Failure.None } && service != null)
         {
             var direct = await service.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
-            // Windows may expose the aggregate without permission to access individual
-            // headset services. Never mask disconnects or malformed direct readings.
-            if (direct.State == LinkState.Offline || direct.Error != Failure.Unsupported &&
-                !(endpoint.Kind == DeviceKind.Headset && direct.Error == Failure.AccessDenied)) return direct;
+            // Windows can report a level without granting access to the Battery Service.
+            // Preserve its origin and the monitor's normal stale/offline evidence checks.
+            if (direct.State is LinkState.Offline or LinkState.NoResponse ||
+                direct.Error is not (Failure.Unsupported or Failure.AccessDenied)) return direct;
+            var system = await ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
+            return system with { DirectReadError = direct.Error };
         }
         return await ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
     }

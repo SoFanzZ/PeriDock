@@ -66,9 +66,51 @@ public sealed class GamepadTests
     }
 
     [Fact]
+    public void IncompleteProjectionUsesOneEntireRawReportFromThatController()
+    {
+        var raw = new GamepadPower(BatteryStatus.Discharging, 70, 100);
+        foreach (var partial in new[]
+        {
+            new GamepadPower(BatteryStatus.Discharging, 70, null),
+            new GamepadPower(BatteryStatus.Idle, null, 1600),
+            new GamepadPower(BatteryStatus.Charging, null, null)
+        })
+        {
+            int reads = 0;
+            var power = GamepadInventory.ReadPower(() => partial, () => { reads++; return raw; }, default);
+            Assert.Equal(1, reads);
+            Assert.Equal(raw, power);
+            var cell = Assert.Single(GamepadInventory.Interpret(power, Now).Cells);
+            Assert.Equal(70, cell.Percent);
+            Assert.Equal(ChargeState.Discharging, cell.Charge);
+            var incomplete = GamepadInventory.ReadPower(() => partial, () => raw with { Remaining = null }, default);
+            Assert.Empty(GamepadInventory.Interpret(incomplete, Now).Cells);
+        }
+    }
+
+    [Fact]
+    public void AbsentOrMalformedControllerReportsDoNotAuthorizeAnotherRead()
+    {
+        foreach (var invalid in new[]
+        {
+            new GamepadPower(BatteryStatus.NotPresent, null, null),
+            new GamepadPower((BatteryStatus)77, null, 100),
+            new GamepadPower(BatteryStatus.Discharging, -1, null),
+            new GamepadPower(BatteryStatus.Charging, null, 0),
+            new GamepadPower(BatteryStatus.Discharging, 101, 100)
+        })
+        {
+            var power = GamepadInventory.ReadPower(() => invalid, () => throw new InvalidOperationException(), default);
+            Assert.Equal(invalid, power);
+            Assert.Empty(GamepadInventory.Interpret(power, Now).Cells);
+        }
+    }
+
+    [Fact]
     public void LostOrCancelledProjectionCannotCauseAnAdditionalRead()
     {
         using var stop = new CancellationTokenSource();
+        using var partial = new CancellationTokenSource();
         int rawReads = 0;
         GamepadPower? Raw() { rawReads++; return Good; }
         Assert.Throws<DeviceException>(() => GamepadInventory.ReadPower(
@@ -76,6 +118,8 @@ public sealed class GamepadTests
         Assert.Throws<OperationCanceledException>(() => GamepadInventory.ReadPower(
             () => { stop.Cancel(); return null; }, Raw, stop.Token));
         Assert.Throws<OperationCanceledException>(() => GamepadInventory.ReadPower(null, Raw, stop.Token));
+        Assert.Throws<OperationCanceledException>(() => GamepadInventory.ReadPower(
+            () => { partial.Cancel(); return Good with { Full = null }; }, Raw, partial.Token));
         Assert.Equal(0, rawReads);
     }
 

@@ -29,6 +29,72 @@ public sealed record PanelPositions(int? Connected = null, int? Disconnected = n
     };
 }
 
+// A move owns only the displayed rows. Other connections may be absent, hidden,
+// unchecked or temporarily represented by a group, but still own their slots.
+internal static class DeviceOrder
+{
+    public static void Assign(Preferences p, PanelGroup? panel, IReadOnlyList<string> rows)
+    {
+        var moving = rows.ToHashSet(StringComparer.Ordinal);
+        var reserved = Ranks(p, panel).Where(pair => !moving.Contains(pair.Id)).Select(pair => pair.Rank).ToHashSet();
+        int rank = 0;
+        foreach (string id in rows)
+        {
+            while (reserved.Contains(rank)) rank++;
+            Set(p, panel, id, rank++);
+        }
+    }
+
+    private static void Set(Preferences p, PanelGroup? panel, string id, int rank)
+    {
+        if (panel is { } group)
+            p.PanelPositions[id] = (p.PanelPositions.GetValueOrDefault(id) ?? new()).Set(group, rank);
+        else
+            p.Devices[id] = p.For(id) with { TaskbarRank = rank };
+    }
+
+    public static IEnumerable<(string Id, int Rank)> Ranks(Preferences p, PanelGroup? panel)
+    {
+        if (panel is { } group)
+        {
+            foreach (var (id, positions) in p.PanelPositions)
+                if (positions.For(group) is int rank) yield return (id, rank);
+        }
+        else
+        {
+            foreach (var (id, device) in p.Devices)
+                if (device.TaskbarRank is int rank) yield return (id, rank);
+        }
+    }
+
+    // Previous builds could persist duplicate slots. Resolve the tie once, so
+    // renaming a device or switching its active connection can no longer move it.
+    public static void RepairDuplicates(Preferences p, IReadOnlySet<string>? imported = null)
+    {
+        Repair(null);
+        foreach (var group in Enum.GetValues<PanelGroup>()) Repair(group);
+        void Repair(PanelGroup? panel)
+        {
+            var ranks = Ranks(p, panel).ToArray();
+            if (ranks.Select(x => x.Rank).Distinct().Count() == ranks.Length) return;
+            // A partial backup cannot move a device outside its reviewed set.
+            var reserved = ranks.Where(x => imported != null && !imported.Contains(x.Id)).Select(x => x.Rank).ToArray();
+            var slots = Enumerable.Range(0, Preferences.DeviceLimit).Except(reserved).ToArray();
+            int next = 0, remaining = ranks.Length - reserved.Length;
+            foreach (var (id, rank) in ranks.Where(x => imported == null || imported.Contains(x.Id))
+                .OrderBy(x => x.Rank).ThenBy(x => p.For(x.Id).Order)
+                .ThenBy(x => x.Id, StringComparer.Ordinal))
+            {
+                // Preserve gaps unless the last devices would run out of slots.
+                while (next < slots.Length - remaining && slots[next] < rank) next++;
+                int available = slots[next++];
+                remaining--;
+                if (rank != available) Set(p, panel, id, available);
+            }
+        }
+    }
+}
+
 public sealed partial class DeviceMonitor
 {
     public void SetPanelExpansion(PanelExpansion expansion)
@@ -54,17 +120,8 @@ public sealed partial class DeviceMonitor
             var positions = preferences.PanelPositions;
             if (positions.Count + current.Count(id => !positions.ContainsKey(id)) > PanelPositions.Limit) return false;
 
-            // Refill only slots belonging to the current group. Temporarily absent devices
-            // retain their original slots, and newly seen devices extend the list.
-            var occupied = positions.Where(pair => !current.Contains(pair.Key))
-                .Select(pair => pair.Value.For(group)).OfType<int>().ToHashSet();
-            int rank = 0;
-            foreach (var id in requested)
-            {
-                while (occupied.Contains(rank)) rank++;
-                var previous = positions.GetValueOrDefault(id) ?? new PanelPositions();
-                positions[id] = previous.Set(group, rank++);
-            }
+            lastBinding?.RememberOrder(group, current);
+            DeviceOrder.Assign(preferences, group, requested);
             preferences = preferences with { Sort = ListOrder.Custom };
             Save();
         }

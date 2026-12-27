@@ -55,14 +55,16 @@ internal static class HidInventory
                 Key = new(device.BusId, LinkKind.Receiver, 1), Kind = DeviceKind.Receiver,
                 UsbMatch = device.UsbMatch == UsbMatch.Ambiguous ? UsbMatch.Ambiguous : UsbMatch.LayoutMismatch
             };
-        // A composite receiver can call only one of its siblings "Dongle". Never
-        // attribute its Windows level or a generic Feature to a particular child.
-        // The status port can match a cable rule while a sibling has the very
-        // same input usage (e.g. two mice). Usage alone cannot resolve this.
-        if (device.Link is LinkKind.Usb or LinkKind.Cable && group.Any(c => HidCatalog.NamedReceiver(c.Product)))
-            return device.Link == LinkKind.Cable
-                ? device with { UsbProperty = UsbBatteryProperty.Conflicting, AutoReadCandidate = false }
-                : device;
+        // A lone radio is not evidence of multiple competing interfaces.
+        if (device.Link == LinkKind.Usb && HidCatalog.NamedReceiver(name)) return device;
+        // Identity must be checked before merging equal percentages, considering
+        // a generic Feature or allowing even a previously verified cable query.
+        if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device))
+            return device with
+            {
+                UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
+                AutoReadCandidate = false, PreviewProtocol = false, BatteryProtocol = null, ListenOnly = false
+            };
         var battery = new BatteryProperties();
         foreach (var node in group) battery.Add(node.BatteryPercent, node.Charging);
         if (device.Link is LinkKind.Usb or LinkKind.Cable &&
@@ -84,6 +86,29 @@ internal static class HidInventory
             };
         }
         return StandardBatteryAdapter.Identify(device);
+    }
+
+    private static bool ConflictingIdentity(IReadOnlyList<Collection> group, Endpoint device)
+    {
+        foreach (var node in group)
+        {
+            // Some composite receivers label only one of the secondary ports.
+            if (HidCatalog.NamedReceiver(node.Product)) return true;
+            if (device.Kind == DeviceKind.Other || HidCatalog.FunctionOf(node.Info) != device.Kind ||
+                string.IsNullOrWhiteSpace(node.Product) ||
+                node.Product.AsSpan().Trim().Equals(device.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            // A feature-only control port can have its own generic product string.
+            // An independent input or an explicitly named peer is a second owner.
+            if (node.Info.InputLength == 0 && DeviceNames.Kind(node.Product) != device.Kind) continue;
+            // A synonym is safe only if the catalogue resolves the same complete
+            // cable layout and model. Do not use fuzzy name or VID/PID matching.
+            if (device.Link == LinkKind.Cable && device.Label != null &&
+                HidCatalog.Match(device with { Name = node.Product }) is { Link: LinkKind.Cable } alias &&
+                alias.Model == device.Label && alias.Kind == device.Kind &&
+                alias.Protocol.ToString() == device.BatteryProtocol) continue;
+            return true;
+        }
+        return false;
     }
 
     // A keyboard and mouse may share a Windows container. Equal percentages

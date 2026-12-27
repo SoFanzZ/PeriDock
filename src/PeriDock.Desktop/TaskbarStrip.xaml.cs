@@ -114,7 +114,7 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         public string Value => ShowPercentage ? DeviceRow.FormatValue(Device).Replace(" V", "V", StringComparison.Ordinal) :
         Measured || Device.ChargeOnly ? "" : Device.Tier is { } tier ? DeviceRow.CompactTier(tier) : "V";
         public string AccessibleName => $"{Device.Title} {DeviceRow.FormatValue(Device)}，{TaskbarDetail.Status(Device)}" +
-            (Remainder is { } other ? $"，另有 {other.Count} 台，{other.Lowest.Title} {DeviceRow.FormatValue(other.Lowest)}" : "");
+            (Remainder is { } other ? $"，另有 {other.Count} 台，{other.Lowest.Title} {TaskbarDetail.RemainderValue(other.Lowest)}" : "");
         public bool Warning => Device.Warning;
         public bool CriticalWarning => Device.CriticalWarning;
         public bool OtherWarning => Device.OtherWarning != null;

@@ -124,6 +124,44 @@ public sealed class StandardCollectionTests
     }
 
     [Fact]
+    public void RadioAdapterNamesAloneCannotAuthorizeAStandardBatteryFeature()
+    {
+        foreach (var name in new[] { "2.4G USB Adapter", "2.4 GHz Adaptor", "无线适配器", "Transceiver" })
+        {
+            var adapter = Assemble([Power with { Product = name, BatteryPercent = 12, Charging = 1 }]);
+            Assert.Equal(DeviceKind.Receiver, adapter.Kind);
+            Assert.Null(adapter.SystemPercent);
+            Assert.Null(adapter.SystemCharging);
+            Assert.Equal(UsbMatch.Unknown, adapter.UsbMatch);
+            Assert.False(Assemble([Power with { Product = name }]).StandardBatteryPreview);
+        }
+        Assert.True(Assemble([Power with { Product = "Wireless Keyboard" }]).AutoReadCandidate);
+    }
+
+    [Fact]
+    public void ASecondKeyboardCannotLendItsWindowsPropertiesOrStandardFeature()
+    {
+        var other = Power with { Product = "Another Keyboard", Info = Power.Info with { InputLength = 9 } };
+        var battery = other with { BatteryPercent = 28, Charging = 1 };
+        foreach (var ports in new Collection[][]
+        {
+            [Body, other], [battery, Body], [Body with { BatteryPercent = 28 }, battery],
+            [Body, Power with { Product = "Another Keyboard" }], [Body, Power with { Product = "2.4G USB Adapter" }]
+        })
+        {
+            var mixed = Assemble(ports);
+            Assert.Null(mixed.SystemPercent);
+            Assert.Null(mixed.SystemCharging);
+            Assert.False(mixed.AutoReadCandidate);
+            Assert.False(mixed.StandardBatteryPreview);
+            Assert.Null(StandardBatteryAdapter.Select(mixed));
+        }
+        var same = other with { Product = Body.Product.ToLowerInvariant() };
+        Assert.True(Assemble([Body, same]).AutoReadCandidate);
+        Assert.Equal(28, Assemble([Body, same with { BatteryPercent = 28 }]).SystemPercent);
+    }
+
+    [Fact]
     public void ConflictsAndIncompleteIdentitiesCannotEnableUnattendedReads()
     {
         foreach (var other in new[]

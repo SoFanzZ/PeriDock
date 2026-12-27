@@ -37,6 +37,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public bool Running;
         public bool ReadingDetails;
         public bool CheckedHeadsetService;
+        public Failure DirectReadError;
         public bool ResolvedPlaceholder;
         public IDeviceAdapter? Adapter;
         public DeviceKind? ReportedKind;
@@ -139,6 +140,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 {
                     Device = DisplayEndpoint(r), EnabledSlots = slots, PreviewSession = session,
                     Discovered = r.Present,
+                    DirectReadError = r.Present && view.CanUseReadings && view.Current is [{ Value.Source: Origin.Windows }]
+                        ? r.Session.DirectReadError : Failure.None,
                     ResolvedPlaceholder = r.Session.ResolvedPlaceholder,
                     BusReleased = released,
                     ReadingMode = r.Mode, CanRememberReading = CanRemember(r),
@@ -456,12 +459,16 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     previous.Interfaces is [var oldPort, ..] && device.Interfaces is [var newPort, ..] &&
                     oldPort.Vid == newPort.Vid && oldPort.Pid == newPort.Pid && oldPort.Revision == newPort.Revision)
                     remembered |= UpgradeUsbBinding(device, scan);
+                // The same interface layout can lose a verified cable match
+                // when a sibling reveals another owner. Retire the old session
+                // immediately, even on paths that never required a trial.
                 replaced = !route.Present || previous.Name != device.Name ||
                     previous.PreviewProtocol != device.PreviewProtocol ||
-                    (device.PreviewProtocol && (previous.BatteryProtocol != device.BatteryProtocol ||
-                        previous.AutoReadCandidate != device.AutoReadCandidate || previous.ContainerHint != device.ContainerHint ||
+                    previous.BatteryProtocol != device.BatteryProtocol || previous.UsbMatch != device.UsbMatch ||
+                    (device.PreviewProtocol && (previous.AutoReadCandidate != device.AutoReadCandidate ||
+                        previous.ContainerHint != device.ContainerHint ||
                         previous.Vendor != device.Vendor || previous.Kind != device.Kind || previous.Label != device.Label ||
-                        previous.UsbMatch != device.UsbMatch || previous.PollSensitive != device.PollSensitive ||
+                        previous.PollSensitive != device.PollSensitive ||
                         previous.Key != device.Key || previous.SystemPercent != device.SystemPercent)) ||
                     previous.ReceiverSlots != device.ReceiverSlots || previous.FixedReceiverRoles != device.FixedReceiverRoles ||
                     previous.ListenOnly != device.ListenOnly ||
@@ -709,6 +716,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         if (route.Device.ReceiverSlots > 0 && report.State == LinkState.Online && report.Error == Failure.None &&
             report.HasValidCells(now)) route.Session.ReportedKind = report.ReportedKind;
         bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent, OfflineLevel(route));
+        // This describes only the latest read, never a persisted device failure.
+        route.Session.DirectReadError = report.DirectReadError;
         chargeReminders.EndInterruptedParts(route.Device.Id, route.Samples);
         if (stored)
         {

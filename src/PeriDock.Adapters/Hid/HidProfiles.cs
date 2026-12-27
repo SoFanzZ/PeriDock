@@ -180,6 +180,13 @@ public static partial class HidCatalog
         result = UsbMatch.Unknown;
         if (device.IsBluetooth || device.IsSystemGamepad || device.Interfaces is not { Count: > 0 } all)
             return null;
+        // A layout alone cannot resolve conflicting input identities found by
+        // discovery. This also applies to verified paths that bypass preview.
+        if (device.ConflictingUsbIdentity)
+        {
+            result = UsbMatch.Ambiguous;
+            return null;
+        }
         var first = all[0];
         if (!ByProduct.TryGetValue((first.Vid, first.Pid), out var subset)) return null;
         result = UsbMatch.LayoutMismatch;

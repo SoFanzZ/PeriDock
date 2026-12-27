@@ -787,6 +787,7 @@
             <CheckBox IsChecked="{Binding Muted}" Content="静音此设备" HorizontalAlignment="Left" Margin="0,9,0,6"/>
             <TextBlock Style="{StaticResource Body}" Text="电量回升到低电阈值以上 5 个百分点后，低电提醒重新计数。"/>
             <Border Height="1" Background="{DynamicResource Rule}" Margin="0,11,0,7"/>
+            <TextBlock Style="{StaticResource Body}" Text="临时操作 · 立即生效" Margin="0,0,0,6"/>
             <WrapPanel>
               <Button Content="{Binding Selected.SnoozeLabel}" Command="{Binding Do}" Margin="0,3,6,0"
                       CommandParameter="{Binding Selected.SnoozeAction}" Style="{StaticResource Quiet}"
@@ -795,7 +796,6 @@
                       IsEnabled="{Binding Selected.CanQuietDischarge}" CommandParameter="{Binding Selected.QuietAction}"
                       ToolTipService.ShowOnDisabled="True" ToolTip="{Binding Selected.QuietHint}"/>
             </WrapPanel>
-            <TextBlock Style="{StaticResource Body}" Text="以上两个操作立即生效。" Margin="0,6,0,0"/>
             <TextBlock Style="{StaticResource Body}" Text="{Binding Selected.QuietHint}" Foreground="{DynamicResource Accent}"
                        Margin="0,5,0,0" Visibility="{Binding Selected.DischargeQuieted,Converter={StaticResource Show}}"/>
           </StackPanel>
