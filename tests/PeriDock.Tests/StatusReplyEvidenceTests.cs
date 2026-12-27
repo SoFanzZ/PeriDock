@@ -8,6 +8,47 @@ namespace PeriDock.Tests;
 public sealed class StatusReplyEvidenceTests
 {
     [Fact]
+    public void EveryFrameDecoderRejectsBlankTransfersAndBoundsAnyPublishedValue()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(1);
+        foreach (var p in HidCatalog.Profiles)
+        {
+            var decoder = BatteryProtocols.Find(p.Protocol)!.Decode;
+            if (decoder == null) continue; // Dedicated sessions have separate transcript tests.
+            var target = Assert.IsType<HidTarget>(HidCatalog.Match(CatalogTests.Fixture(p)));
+            var request = HidCatalog.Request(target, StatusQuery.Battery);
+            var size = request.ReplyLength;
+            Assert.InRange(size, 1, 1024);
+            foreach (byte value in new byte[] { 0, 1, 85, 127, 170, 255 })
+            {
+                var fill = new byte[size];
+                Array.Fill(fill, value);
+                var result = decoder(target, fill, now);
+                Assert.True(result.Cells.Count == 0, $"Unexpected {p.Protocol} reading from 0x{value:X2} fill");
+                Assert.Null(result.BindingToken);
+            }
+            var random = new Random((p.Vid << 16) | p.Pid);
+            foreach (int length in new[] { 0, 1, 2, 3, size - 1, size, size + 1, 1024 })
+            {
+                var frame = new byte[length];
+                for (int i = 0; i < 8; i++)
+                {
+                    random.NextBytes(frame);
+                    if (length > 0 && i >= 4) frame[0] = request.ExpectedReport ?? 0;
+                    _ = request.IsReply(frame);
+                    var result = decoder(target, frame, now);
+                    if (length == 0) Assert.Empty(result.Cells);
+                    if (result.Cells.Count == 0) continue;
+                    // Random bytes may obey a short protocol. Check the admitted
+                    // value, not an assumption that every random frame is invalid.
+                    Assert.True(result.IsValidUpdate(now), $"Invalid {p.Protocol} observation");
+                    Assert.All(result.Cells, cell => Assert.Equal(now, cell.ReadAt));
+                }
+            }
+        }
+    }
+
+    [Fact]
     public async Task MatchingRequestEchoCannotCreateBatteryOrPairingEvidence()
     {
         int exercised = 0;

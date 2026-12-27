@@ -28,7 +28,7 @@
 
 Pin your peripherals to the taskbar, choose **bars or rings** and hover for details. Group Bluetooth, 2.4 GHz and wired connections on one card. Offline devices hide their readings. Optional battery history stays on your PC.
 
-This branch contains the **2.0.0-preview.3 local architecture preview**. See the [migration log](docs/refactor-2.0-round2.md) and [offline rule examples](docs/extensions-v1.md) in Chinese. The downloads below are for the stable release.
+This branch contains the **2.0.0-preview.4 local architecture preview**. See the [migration log](docs/refactor-2.0-round2.md) and [offline rule examples](docs/extensions-v1.md) in Chinese. The downloads below are for the stable release.
 
 ## Downloads
 
@@ -73,7 +73,7 @@ The local preview catalog lists **313 models, series and receiver entries** acro
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
-- The local 2.0.0-preview.3 build contains 475 matching rules. Two read by default, 144 can listen automatically, 38 can query automatically under specific conditions and 291 require approval. See [eligibility and limitations](docs/compatibility.md).
+- The local 2.0.0-preview.4 build contains 475 matching rules. Two read by default, 144 can listen automatically, 38 can query automatically under specific conditions and 291 require approval. See [eligibility and limitations](docs/compatibility.md).
 - In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
 - The preview adds Ninjutso and Sprime mice. Confirm the Sora V2 receiver trial in device diagnostics. Selected AirPods, Beats and Fast Pair earbuds can show nearby readings under **诊断 → 查看附近广播**. Unmatched broadcasts stay separate from the paired device. Hardware validation is pending.
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
