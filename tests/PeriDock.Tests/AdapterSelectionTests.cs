@@ -19,6 +19,32 @@ public sealed class AdapterSelectionTests
     }
 
     [Fact]
+    public async Task DescribingACapabilityNeverCachesAuthorizationForAChangedInterface()
+    {
+        await using var hid = new HidBatteryAdapter(new NoIo(), new Clock());
+        IDeviceAdapter adapter = hid;
+        foreach (var profile in HidCatalog.Profiles)
+        {
+            var source = CatalogTests.Fixture(profile);
+            var ports = source.Interfaces!.ToArray();
+            var live = HidCatalog.Classify(source with { Interfaces = ports });
+            var target = Assert.IsType<HidTarget>(HidCatalog.Match(live));
+            Assert.Same(profile, HidCatalog.ProfileFor(live));
+            Assert.Equal(target.Protocol, profile.Protocol);
+            Assert.Equal(target.AutoReadCandidate, live.AutoReadCandidate);
+            Assert.Equal(target.Capabilities | (live.ListenOnly ? Capability.Notifications : Capability.None),
+                adapter.Describe(live));
+            // The same endpoint, ID and array instance can now present a different layout.
+            ports[0] = ports[0] with { Page = (ushort)(ports[0].Page ^ 1) };
+            Assert.Null(HidCatalog.ProfileFor(live));
+            Assert.False(hid.Matches(live));
+            Assert.Equal(Capability.None, adapter.Describe(live));
+            Assert.Equal(Failure.Unsupported, (await hid.ReadAsync(live, default)).Error);
+            Assert.Null(await hid.SubscribeAsync(live, _ => Assert.Fail("Unexpected subscription"), default));
+        }
+    }
+
+    [Fact]
     public async Task EveryExistingSignatureMatchesTheFrozenSelectionWithReversedRegistration()
     {
         var clock = new Clock();

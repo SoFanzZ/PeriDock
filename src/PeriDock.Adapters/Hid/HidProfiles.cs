@@ -187,8 +187,27 @@ public static partial class HidCatalog
 
     public static HidTarget? Match(Endpoint device) => Match(device, out _);
 
+    // Capability selection and discovery need only a validated layout. Keep it
+    // local to this lookup; never reuse an earlier match to authorize a transfer.
+    private readonly record struct Layout(HidProfile Profile, HidInterface Channel, HidInterface? Companion);
+    internal static HidProfile? ProfileFor(Endpoint device) => MatchCore(device, null, out _)?.Profile;
+
     internal static HidTarget? Match(Endpoint device, out UsbMatch result)
-        => MatchCore(device, null, out result);
+    {
+        if (MatchCore(device, null, out result) is not { } match) return null;
+        var profile = match.Profile;
+        return new(profile.Protocol, match.Channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
+        {
+            RequiresPreview = profile.Preview,
+            AutoReadCandidate = profile.IsAutomaticMatch(match.Channel, device.Interfaces!),
+            PollSensitive = profile.PollSensitive,
+            Capabilities = profile.Capabilities,
+            StatusProduct = profile.StatusProduct,
+            Reports = profile.Reports,
+            Slots = profile.Slots,
+            Companion = match.Companion
+        };
+    }
 
     // The offline reviewer uses the production matcher on one proposed revision.
     // Return a verdict only. Never expose an executable target or change the catalog.
@@ -198,7 +217,14 @@ public static partial class HidCatalog
         return result;
     }
 
-    private static HidTarget? MatchCore(Endpoint device, HidProfile[]? subset, out UsbMatch result)
+    private static bool ContainsGamepad(IReadOnlyList<HidInterface> all)
+    {
+        for (int i = 0; i < all.Count; i++)
+            if (FunctionOf(all[i]) == DeviceKind.Gamepad) return true;
+        return false;
+    }
+
+    private static Layout? MatchCore(Endpoint device, HidProfile[]? subset, out UsbMatch result)
     {
         result = UsbMatch.Unknown;
         if (device.IsBluetooth || device.IsSystemGamepad || device.Interfaces is not { Count: > 0 } all)
@@ -223,12 +249,12 @@ public static partial class HidCatalog
             return null;
         }
         result = UsbMatch.LayoutMismatch;
-        for (int i = 0; i < all.Count; i++)
+        for (int i = 1; i < all.Count; i++)
         {
             var port = all[i];
             if (port.Vid != first.Vid || port.Pid != first.Pid || port.Revision != first.Revision) return null;
         }
-        HidTarget? target = null;
+        Layout? target = null;
         foreach (var profile in subset)
         {
             if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
@@ -239,7 +265,7 @@ public static partial class HidCatalog
             HidInterface? companion = null;
             if (profile.Companion is { } shape)
             {
-                if (profile.Protocol == HidProtocol.Retro87 && all.Any(i => FunctionOf(i) == DeviceKind.Gamepad)) continue;
+                if (profile.Protocol == HidProtocol.Retro87 && ContainsGamepad(all)) continue;
                 companion = shape.Select(all, out ambiguous, descriptorOnly: profile.Protocol == HidProtocol.Retro87);
                 if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
                 if (companion == null || companion.HandleKey == channel.HandleKey) continue;
@@ -254,19 +280,9 @@ public static partial class HidCatalog
                 if (device.Key.Slot == 2) companion = second;
             }
             if (target != null) { result = UsbMatch.Ambiguous; return null; }
-            target = new(profile.Protocol, channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
-            {
-                RequiresPreview = profile.Preview,
-                AutoReadCandidate = profile.IsAutomaticMatch(channel, all),
-                PollSensitive = profile.PollSensitive,
-                Capabilities = profile.Capabilities,
-                StatusProduct = profile.StatusProduct,
-                Reports = profile.Reports,
-                Slots = profile.Slots,
-                Companion = companion
-            };
+            target = new(profile, channel, companion);
         }
-        if (target != null) result = target.RequiresPreview ? UsbMatch.Preview : UsbMatch.VerifiedPath;
+        if (target is { } match) result = match.Profile.Preview ? UsbMatch.Preview : UsbMatch.VerifiedPath;
         return target;
     }
 }

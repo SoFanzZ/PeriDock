@@ -141,18 +141,19 @@ public static partial class HidCatalog
                 Connection = LinkState.Unknown, SystemPercent = null, SystemCharging = null,
                 PreviewProtocol = false, UsbMatch = UsbMatch.IdentificationOnly
             };
-        if (Match(device, out var result) is not { } target)
+        if (MatchCore(device, null, out var result) is not { } match)
             return ClassifyUsage(result == UsbMatch.Unknown ? device : device with { UsbMatch = result });
+        var target = match.Profile;
         return device with
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
             Vendor = target.Vendor, Kind = target.Kind, Label = target.Model,
-            PreviewProtocol = target.RequiresPreview, UsbMatch = result,
+            PreviewProtocol = target.Preview, UsbMatch = result,
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
             PollSensitive = target.PollSensitive,
             BatteryProtocol = target.Protocol.ToString(),
             Method = BatteryProtocols.MethodOf(target.Protocol, target.Link),
-            AutoReadCandidate = target.AutoReadCandidate && device is
+            AutoReadCandidate = target.IsAutomaticMatch(match.Channel, device.Interfaces!) && device is
                 { SystemPercent: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing,
                     Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None },
             ReceiverSlots = target.Slots, ListenOnly = IsListenOnly(target.Protocol)
