@@ -151,21 +151,28 @@ public sealed class Telemetry
             if (cell.Value.IsValid) Remember(cell);
     }
 
-    public void Invalidate(LinkState next, Failure reason)
+    public void Invalidate(LinkState next, Failure reason) => ClearReadings(next, reason, false);
+
+    private void ClearReadings(LinkState next, Failure reason, bool sameSession)
     {
         settling = null;
-        if (next != LinkState.Online)
+        // A failed poll cannot cancel an unplug, a removal or a completed
+        // snapshot. Older notifications can still arrive on this subscription.
+        if (!sameSession)
         {
-            absent = null;
-            lastGattSnapshot = null;
-            sampledBeforeSnapshotEnd?.Clear();
+            waitingAfterCharge = null;
+            if (next != LinkState.Online)
+            {
+                absent = null;
+                lastGattSnapshot = null;
+                sampledBeforeSnapshotEnd?.Clear();
+            }
         }
         state = next;
         features = null;
         error = reason;
         pendingZeros.Clear();
         status = null;
-        waitingAfterCharge = null;
         postChargeRead = false;
         live.Clear();
     }
@@ -184,7 +191,7 @@ public sealed class Telemetry
         // for history, but never notify or display it as the post-charge level.
         // Repeated state reports cannot keep moving the fence or force polling.
         var priorCharge = status?.GetValueOrDefault(change.Part)?.Charge ?? accepted[change.Part].Value.Charge;
-        if (change.ObservedAt > evidence && change.Charge is ChargeState.Discharging or ChargeState.NotCharging &&
+        if (change.Charge is ChargeState.Discharging or ChargeState.NotCharging &&
             (priorCharge is ChargeState.Charging or ChargeState.Full ||
                 priorCharge == ChargeState.Unknown && powered?.GetValueOrDefault(change.Part) >= evidence))
         {
@@ -213,11 +220,12 @@ public sealed class Telemetry
 
     // Check the sensor time before a delayed event can win a poll race or
     // reset the read deadline. An explicit withdrawal wins a same-time tie.
-    private bool Superseded(string part, DateTimeOffset at, DateTimeOffset now) =>
+    private bool Superseded(string part, DateTimeOffset at, DateTimeOffset now, bool withdrawal = false) =>
         lastGattSnapshot is { } snapshot && snapshot <= now && at < snapshot && !live.Contains(part) &&
             sampledBeforeSnapshotEnd?.Contains(part) != true ||
         accepted.GetValueOrDefault(part)?.EvidenceAt is { } seen && seen <= now && seen > at ||
-        waitingAfterCharge != null && waitingAfterCharge.TryGetValue(part, out var stopped) && stopped <= now && stopped > at ||
+        waitingAfterCharge != null && waitingAfterCharge.TryGetValue(part, out var stopped) && stopped <= now &&
+            (stopped > at || !withdrawal && stopped == at) ||
         absent != null && absent.TryGetValue(part, out var removed) && removed <= now && removed >= at ||
         pendingZeros.TryGetValue(part, out var zero) && zero <= now && zero > at;
 
@@ -225,7 +233,7 @@ public sealed class Telemetry
     {
         if (report is not { State: LinkState.Online, Error: Failure.None, IsSnapshot: false }) return false;
         if (report is { Cells: [], Absent: [{ Part: not null } missing] })
-            return Superseded(missing.Part, missing.ObservedAt, now);
+            return Superseded(missing.Part, missing.ObservedAt, now, withdrawal: true);
         return report is { Cells: [{ Source: Origin.Gatt, Part: not null, SampledAt: { } whenSeen } cell], Absent: [] } &&
             Superseded(cell.Part, whenSeen, now);
     }
@@ -236,7 +244,7 @@ public sealed class Telemetry
     {
         var last = accepted.GetValueOrDefault(part.Part);
         if (last is { Value.Source: not (Origin.Gatt or Origin.Windows) } ||
-            Superseded(part.Part, part.ObservedAt, now)) return false;
+            Superseded(part.Part, part.ObservedAt, now, withdrawal: true)) return false;
         absent ??= new(StringComparer.Ordinal);
         if (absent.Count >= Observation.MaxParts && !absent.ContainsKey(part.Part)) return false;
         absent[part.Part] = part.ObservedAt;
@@ -258,13 +266,14 @@ public sealed class Telemetry
         }
         if (report.Error != Failure.None || report.State != LinkState.Online)
         {
-            Invalidate(report.State, report.Error);
+            ClearReadings(report.State, report.Error,
+                sameSession: report.State != LinkState.Offline && report.Error != Failure.Disconnected);
             return false;
         }
         if (!report.IsValidUpdate(now) ||
             accepted.Count + report.Cells.Count(c => !accepted.ContainsKey(c.Part)) > Observation.MaxParts)
         {
-            Invalidate(report.State, Failure.InvalidReport);
+            ClearReadings(report.State, Failure.InvalidReport, sameSession: true);
             return false;
         }
 
@@ -272,7 +281,7 @@ public sealed class Telemetry
             value == offlineLevel)
         {
             RememberCache(value, now);
-            Invalidate(LinkState.Online, Failure.Cached);
+            ClearReadings(LinkState.Online, Failure.Cached, sameSession: true);
             return false;
         }
 
@@ -430,7 +439,8 @@ public sealed class Telemetry
         live.RemoveWhere(part => accepted[part].Value.ReadAt <= through && Missing(part));
         if (waitingAfterCharge != null)
             foreach (var part in waitingAfterCharge.Keys)
-                if (!live.Contains(part)) waitingAfterCharge.Remove(part);
+                if (!live.Contains(part) && Missing(part) && through > waitingAfterCharge[part])
+                    waitingAfterCharge.Remove(part);
         if (status != null)
             foreach (var part in status.Keys)
                 if (!live.Contains(part)) status.Remove(part);
