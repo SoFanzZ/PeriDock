@@ -152,8 +152,26 @@ Section "PeriDock"
     SetOutPath "$INSTDIR"
     IfErrors rollback
     ${If} $PreviousBuild != ""
-        !insertmacro RemoveOwnedFiles "$INSTDIR\previous"
-        !insertmacro RemoveEmptyTree
+        StrCpy $Tree "$INSTDIR\previous"
+        !insertmacro RefuseLink "$Tree"
+        !insertmacro RefuseLink "$Tree\runtime"
+        ${If} ${FileExists} "$Tree\PeriDock.dll"
+        ${AndIfNot} ${FileExists} "$Tree\runtime\PeriDock.dll"
+            ; Only the old flat layout owns files such as README.md at the root.
+            !insertmacro RefuseLink "$Tree\notices"
+            !insertmacro RefuseLink "$Tree\zh-Hans"
+            !include "RemoveLegacy.nsh"
+            ${If} $PreviousVersion != "1.0.0"
+                !include "RemoveLegacy12.nsh"
+            ${EndIf}
+            RMDir "$Tree\notices"
+            RMDir "$Tree\zh-Hans"
+            Delete "$Tree\Uninstall.exe"
+            RMDir "$Tree"
+        ${Else}
+            !insertmacro RemoveOwnedFiles "$INSTDIR\previous"
+            !insertmacro RemoveEmptyTree
+        ${EndIf}
         IfFileExists "$INSTDIR\previous" 0 done
         MessageBox MB_ICONINFORMATION "旧目录中仍有额外或占用中的文件，已保留在 $INSTDIR\previous。下次升级前请检查并移出该目录。" /SD IDOK
     ${EndIf}

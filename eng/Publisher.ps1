@@ -40,8 +40,8 @@ function Set-PeriDockSignature([string]$Path, [Security.Cryptography.X509Certifi
 }
 
 function Get-PeriDockBinaryNames {
-    return @('PeriDock.exe', 'PeriDock.Probe.exe', 'PeriDock.dll', 'PeriDock.Probe.dll',
-        'PeriDock.Adapters.dll', 'PeriDock.Application.dll', 'PeriDock.Core.dll', 'PeriDock.Windows.dll')
+    return @('PeriDock.exe', 'tools/PeriDock.Probe.exe', 'runtime/PeriDock.dll', 'runtime/PeriDock.Probe.dll',
+        'runtime/PeriDock.Adapters.dll', 'runtime/PeriDock.Application.dll', 'runtime/PeriDock.Core.dll', 'runtime/PeriDock.Windows.dll')
 }
 
 function Get-PeriDockProjectBinaries([string]$Directory) {
@@ -54,11 +54,11 @@ function Get-PeriDockProjectBinaries([string]$Directory) {
     $files = @(Get-ChildItem -LiteralPath $root.FullName -Recurse -File -Force -ErrorAction Stop |
         Where-Object {
             $_.Name -match '^PeriDock.*\.dll$' -or
-                ($_.Extension -ieq '.exe' -and ($_.Name -cne 'createdump.exe' -or $_.DirectoryName -ine $root.FullName))
+                ($_.Extension -ieq '.exe' -and [IO.Path]::GetRelativePath($root.FullName, $_.FullName).Replace('\','/') -cne 'runtime/createdump.exe')
         })
     if ($files.Count -ne $required.Count) { throw 'Unexpected PeriDock payload binary count.' }
     foreach ($file in $files) {
-        if ($file.DirectoryName -ine $root.FullName -or $file.Name -cnotin $required -or
+        if ([IO.Path]::GetRelativePath($root.FullName, $file.FullName).Replace('\','/') -cnotin $required -or
             ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "Unexpected project binary $($file.Name)"
         }
@@ -71,7 +71,7 @@ function Assert-PeriDockArchivePublisher([IO.Compression.ZipArchive]$Archive, [s
     $required = Get-PeriDockBinaryNames
     $entries = @($Archive.Entries | Where-Object {
         $_.FullName -match '(^|[\\/])PeriDock[^\\/]*\.dll$' -or
-            ($_.FullName -match '\.exe$' -and $_.FullName -cne 'PeriDock/createdump.exe')
+            ($_.FullName -match '\.exe$' -and $_.FullName -cne 'PeriDock/runtime/createdump.exe')
     })
     if ($entries.Count -ne $required.Count) { throw 'Unexpected PeriDock archive binary count.' }
     # Use only fixed names from our allowlist. Verify the actual archived bytes
@@ -82,7 +82,7 @@ function Assert-PeriDockArchivePublisher([IO.Compression.ZipArchive]$Archive, [s
         foreach ($name in $required) {
             $entry = $Archive.GetEntry("PeriDock/$name")
             if (!$entry -or $entry.Length -gt 64MB) { throw "Missing or oversized project file $name" }
-            $file = Join-Path $scratch $name
+            $file = Join-Path $scratch ([IO.Path]::GetFileName($name))
             try {
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $file)
                 Assert-PeriDockPublisher $file $Thumbprint

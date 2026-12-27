@@ -12,6 +12,13 @@ public sealed record HistoryConnectionChoice(string Key, LinkKind Link, string L
 public sealed partial class PanelViewModel
 {
     private BatteryHistory? history;
+    private BatteryHistory? CardHistory => HistoryEnabled && !MonitoringPaused && history is { Paused: false } ? history : null;
+
+    private void RefreshCardEstimates()
+    {
+        foreach (var row in all) row.RefreshEstimate(CardHistory);
+    }
+
     public IReadOnlyList<HistoryPartChoice> HistoryParts { get; private set; } = [];
     public string? HistoryPart
     {
@@ -128,6 +135,7 @@ public sealed partial class PanelViewModel
     {
         history = book;
         HistoryEnabled = enabled;
+        RefreshCardEstimates();
         retentionDays = days;
         if (rangeDays > days) rangeDays = days;
         Raise(nameof(HistoryEnabled)); Raise(nameof(HistoryToggle));

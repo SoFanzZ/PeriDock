@@ -1,6 +1,11 @@
-# PeriDock 1.2.1-preview.1
+# PeriDock 1.2.1-preview.2
 
 本地修复预览，适用于 Windows 10 和 Windows 11 x64。公开下载仍为 [1.2.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)。
+
+## 首页续航与目录整理
+
+- 在“设置 → 设备与历史”开启本机历史。放电记录足够后，设备卡片会在连接方式旁显示预计可用时间。多部件耳机会注明对应部件。估算基于最近 24 小时的有效记录。
+- 便携版完整解压后，双击根目录的 `PeriDock.exe`。离线手册和[型号索引](devices.md)放在 `docs`，排障工具在 `tools`，运行依赖和第三方声明分别放在 `runtime` 与 `notices`。请保留全部子目录。
 
 ## 电量与提醒
 

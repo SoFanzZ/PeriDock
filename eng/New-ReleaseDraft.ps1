@@ -30,7 +30,7 @@ $checksums = foreach ($suffix in 'setup.exe','self-contained.zip','desktop-runti
 # Loose copy for reading before installation. Do not regenerate it from a different checkout.
 $zip = [IO.Compression.ZipFile]::OpenRead("$folder/$base-self-contained.zip")
 try {
-    $entry = $zip.GetEntry('PeriDock/guide.html')
+    $entry = $zip.GetEntry('PeriDock/docs/guide.html')
     if (!$entry) { throw 'Missing offline guide.' }
     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$folder/$base-guide.html", $true)
 } finally { $zip.Dispose() }

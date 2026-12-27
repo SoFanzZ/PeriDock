@@ -454,6 +454,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     {
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
+        RefreshCardEstimates();
         if (paused)
         {
             EndUsbSearch();
@@ -521,7 +522,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         bool refreshDetails = true;
         void UpdateRow(DeviceRow row, DeviceCard value)
         {
-            bool rebind = row.Update(value, now);
+            bool rebind = row.Update(value, now, CardHistory);
             if (row == previousSelection) refreshDetails = rebind;
         }
         if (cards.Count == all.Count && all.Select(r => r.Id).SequenceEqual(cards.Select(c => c.Id)))
@@ -547,7 +548,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
                     Selected = row;
                 }
                 if (row != null) UpdateRow(row, card);
-                else row = new DeviceRow(card, now)
+                else row = new DeviceRow(card, now, CardHistory)
                 {
                     TaskbarRequested = ChangeTaskbar,
                     TaskbarColorRequested = ChangeTaskbarColor

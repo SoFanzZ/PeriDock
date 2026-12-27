@@ -2,7 +2,7 @@
 
 PeriDock 把鼠标、键盘和耳机的电量放到 Windows 桌面上。把鼠标停在时钟旁的 PeriDock 图标上，可查看一台设备的电量。想同时看到多台设备的百分比，可以开启“任务栏电量”。修改按键、灯效、配对或固件请使用厂商工具。
 
-**本手册对应 1.2.1-preview.1 本地预览版**，适用于 Windows 10 和 Windows 11 x64。可在“设置 → 版本更新”查看已安装版本。本版未签名。此前 Windows 11 测试包括 ARM64 上的 x64 仿真，原生 Windows 11 x64 与两套系统的多设备长时间运行仍待实机验证。具体型号、连接方式和已知限制请查阅随包的 `compatibility.md` 与 `known-issues.md`。
+**本手册对应 1.2.1-preview.2 本地预览版**，适用于 Windows 10 和 Windows 11 x64。可在“设置 → 版本更新”查看已安装版本。本版未签名。此前 Windows 11 测试包括 ARM64 上的 x64 仿真，原生 Windows 11 x64 与两套系统的多设备长时间运行仍待实机验证。具体型号、连接方式和已知限制请查阅随包的 `compatibility.md` 与 `known-issues.md`。
 
 ## 第一次查看电量
 
@@ -13,7 +13,7 @@ PeriDock 把鼠标、键盘和耳机的电量放到 Windows 桌面上。把鼠�
 3. 点设备卡片，核对连接方式、读数来源和“最近成功”的时间。没有看到设备时，先展开“未连接”和“隐藏”，也可以点“管理设备”后按 `F5` 刷新。
 4. 在详情或设置页按 `Esc` 返回原列表，在管理页按 `Esc` 回到主列表，在主列表按 `Esc` 收起面板。关闭窗口只收起面板，监控仍会继续。要完全关闭程序，右键托盘图标，选择“退出 PeriDock”。
 
-卡片第二行显示连接方式和读数时间。经典蓝牙和低功耗蓝牙都显示“蓝牙”，2.4 GHz 接收器显示“2.4G”，确认通过数据线连接时显示“有线”。星闪单独标注，尚未识别具体连接方式的 USB 设备只标“USB”。
+卡片第二行显示连接方式和读数时间。开启电量历史且近期放电记录足够时，旁边还会显示“预计可用”时间。经典蓝牙和低功耗蓝牙都显示“蓝牙”，2.4 GHz 接收器显示“2.4G”，确认通过数据线连接时显示“有线”。星闪单独标注，尚未识别具体连接方式的 USB 设备只标“USB”。
 
 点开设备详情可查电量来源。“厂商 HID”表示通过厂商的设备接口读取，“蓝牙电池服务”表示通过标准蓝牙电池服务读取，“系统报告”来自 Windows。没有有效读数时，卡片只保留连接方式。
 
@@ -95,6 +95,8 @@ PeriDock 把鼠标、键盘和耳机的电量放到 Windows 桌面上。把鼠�
 设置页上方可直接跳到“常用”“设备与历史”“备份维护”“版本更新”。右上角打开离线使用手册。“备份维护”下的“诊断与维护”提供“打开数据目录”。版本号和“发布页”入口在“版本更新”中。
 
 ## 便携版下载与启动
+
+完整解压后，从根目录运行 `PeriDock.exe`。按 `F1` 或打开 `docs/guide.html` 查看离线手册。`docs/devices.md` 按品牌列出各型号和连接的读取方式。`tools` 下是排障工具，`runtime` 存放程序依赖，`notices` 保存第三方声明。移动时请保留完整的 PeriDock 目录。
 
 1. 从 [PeriDock 发布页](https://github.com/SoFanzZ/PeriDock/releases)打开所需版本，展开 Assets。不要下载标有 Source code 的源码包。若使用 GitHub Actions 构建附件，先解开外层压缩包。
 2. 已装 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0) 时优先选择 `desktop-runtime.zip`。不确定时选 `self-contained.zip`，它自带运行时。
@@ -334,6 +336,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath ".\下载的程序包.zip"
 
 在“设置 → 设备与历史”打开“记录本机电量历史”，或在任意在线设备的详情点“开启记录”。这个开关适用于所有设备，默认关闭。开启后从当前读数开始在本机记录，默认保留 7 天，可直接选择 24 小时、7 天或 30 天。
 
+首页始终使用最近 24 小时内当前连接的放电记录。分耳设备跟随卡片显示的电池，例如“右耳预计可用 3 小时”。时间取整后用分钟、小时或天显示。正在充电、读数失效、暂停记录或样本不足时不显示估算。恢复记录后，等待新的连续放电记录。首页估算不会额外唤醒设备。
+
 打开在线设备详情，在“电量历史”切换时间范围。这里能看到当前电量、区间最低和最高电量、首尾净变化和记录条数。切换查看范围不会删除数据。要查看更长的范围，请先在设置中延长保留时间。延长后不会补出以前未记录的读数。
 
 曲线用实线表示放电、虚线表示充电，断连或长时间没有读数时会断开。将鼠标移到曲线上查看记录时刻和数值。也可用 `Tab` 聚焦曲线，按左右方向键逐点查看，用 `Home` 或 `End` 跳到首尾。界面时间为本地时间。
@@ -431,7 +435,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath ".\下载的程序包.zip"
 若要离线分析，在要反馈的 USB 连接上打开“预览适配报告”，只保存这一条连接。将文件名替换为实际文件名，在程序目录的 PowerShell 运行以下命令。分析工具仅读取管道传入的 JSON，不访问硬件或网络，无须退出桌面程序。
 
 ```powershell
-Get-Content -LiteralPath .\report.json -Raw | .\PeriDock.Probe.exe --explain
+Get-Content -LiteralPath .\report.json -Raw | .\tools\PeriDock.Probe.exe --explain
 ```
 
 这会给出目录内可比对的布局、接口冲突或修订不符等说明。报告不含产品名，请另外核对公开型号。工具不提供授权，不会把报告内容写回程序。整机报告、截断、多连接、超出 128 KiB 的报告均不能用于此命令。用 `--catalog` 可离线查看完整目录。
@@ -439,12 +443,12 @@ Get-Content -LiteralPath .\report.json -Raw | .\PeriDock.Probe.exe --explain
 日常使用无需运行命令或测量脚本。若需运行下方硬件诊断命令，先退出桌面程序，再在程序目录打开 PowerShell。按需选择一条命令。
 
 ```powershell
-.\PeriDock.Probe.exe --version
-.\PeriDock.Probe.exe --platform
-.\PeriDock.Probe.exe --interfaces
-.\PeriDock.Probe.exe --watch-check
-.\PeriDock.Probe.exe --read
-.\PeriDock.Probe.exe --fresh
+.\tools\PeriDock.Probe.exe --version
+.\tools\PeriDock.Probe.exe --platform
+.\tools\PeriDock.Probe.exe --interfaces
+.\tools\PeriDock.Probe.exe --watch-check
+.\tools\PeriDock.Probe.exe --read
+.\tools\PeriDock.Probe.exe --fresh
 ```
 
 - `--version` 只显示版本，`--platform` 查看系统、架构、运行时和权限状态。两者均不扫描设备。

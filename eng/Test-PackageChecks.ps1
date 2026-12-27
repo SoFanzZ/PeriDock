@@ -80,6 +80,13 @@ try {
     $expectedUi = [semver]::TryParse($checked.ProductVersion, [ref]$parsedVersion) -and
         $parsedVersion -ge [semver]'1.2.0-preview.4'
     if ($checked.UiSmokeSupported -ne $expectedUi) { throw 'Unexpected UI-only capability.' }
+    . "$PSScriptRoot/ProgramIdentity.ps1"
+    $programHashes = Get-PeriDockProgramHashes $program
+    $runtime = if (Test-Path -LiteralPath "$program/runtime/PeriDock.dll") { "$program/runtime" } else { $program }
+    if ($programHashes.'PeriDock.exe' -cne (Get-FileHash -LiteralPath "$program/PeriDock.exe").Hash -or
+        $programHashes.'PeriDock.dll' -cne (Get-FileHash -LiteralPath "$runtime/PeriDock.dll").Hash) {
+        throw 'Measurement program hashes do not match the packaged launcher and managed entry point.'
+    }
     foreach ($option in @(@{LaunchUiSmoke=$true}, @{LaunchSmoke=$true}, @{LaunchSmoke=$true; LaunchUiSmoke=$true})) {
         $message = if ($option.Count -eq 2) { 'Choose either UI-only or discovery smoke.' }
                    else { 'Smoke requires a separately extracted directory.' }
@@ -109,7 +116,9 @@ try {
         # Keep the length the same so the content check has to run.
         $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
         try {
-            $stream = $edit.GetEntry('PeriDock/README.md').Open()
+            $organized = $null -ne $edit.GetEntry('PeriDock/runtime/PeriDock.dll')
+            $manual = if ($organized) { 'PeriDock/docs/README.md' } else { 'PeriDock/README.md' }
+            $stream = $edit.GetEntry($manual).Open()
             try {
                 $byte = $stream.ReadByte()
                 $stream.Position = 0
@@ -120,21 +129,21 @@ try {
             & $pairCheck @fixture
             throw 'Accepted different shared files.'
         } catch {
-            if ($_.Exception.Message -ne 'Different shared file PeriDock/README.md') { throw }
+            if ($_.Exception.Message -ne "Different shared file $manual") { throw }
         }
         $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
-        try { $edit.GetEntry('PeriDock/README.md').Delete() } finally { $edit.Dispose() }
+        try { $edit.GetEntry($manual).Delete() } finally { $edit.Dispose() }
         try {
             & $pairCheck @fixture
             throw 'Accepted missing shared documentation.'
         } catch {
-            if ($_.Exception.Message -ne 'Missing shared file PeriDock/README.md') { throw }
+            if ($_.Exception.Message -ne "Missing shared file $manual") { throw }
         }
         Copy-Item -LiteralPath $pairs[0].DesktopRuntime -Destination $scratch -Force
         (Get-Item -LiteralPath $scratch).IsReadOnly = $false
         $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
         # An offline publish can have the correct launcher version but stale project references.
-        $manifest = 'PeriDock/PeriDock.Probe.deps.json'
+        $manifest = if ($organized) { 'PeriDock/runtime/PeriDock.Probe.deps.json' } else { 'PeriDock/PeriDock.Probe.deps.json' }
         try {
             $entry = $edit.GetEntry($manifest)
             $reader = [IO.StreamReader]::new($entry.Open())
@@ -156,7 +165,17 @@ try {
             $null = & $verify -Package $scratch -ExpectedSha256 (Get-FileHash -LiteralPath $scratch -Algorithm SHA256).Hash
             throw 'Accepted missing probe dependencies.'
         } catch {
-            if ($_.Exception.Message -ne 'Missing file PeriDock.Probe.deps.json') { throw }
+            if ($_.Exception.Message -ne "Missing file $($manifest.Substring(9))") { throw }
+        }
+        if ($organized) {
+            $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
+            try { $null = $edit.CreateEntry('PeriDock/README.md') } finally { $edit.Dispose() }
+            try {
+                $null = & $verify -Package $scratch -ExpectedSha256 (Get-FileHash -LiteralPath $scratch).Hash
+                throw 'Accepted an extra file at the package root.'
+            } catch {
+                if ($_.Exception.Message -ne 'Unexpected package root file README.md') { throw }
+            }
         }
     }
     foreach ($invalid in 'monitor.json.tmp-', "monitor.json.tmp-$($token.Substring(1))", "monitor.json.tmp-${token}0",

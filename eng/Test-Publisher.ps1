@@ -47,7 +47,8 @@ try {
     [IO.File]::WriteAllText($fixture, '# unsigned')
     Assert-PeriDockRejection { Assert-PeriDockPublisher $fixture $id } 'Expected a valid embedded signature*NotSigned*'
     $names = Get-PeriDockBinaryNames
-    foreach ($name in $names + @('createdump.exe','coreclr.dll')) {
+    $null = New-Item -ItemType Directory -Path "$scratch/tools","$scratch/runtime"
+    foreach ($name in $names + @('runtime/createdump.exe','runtime/coreclr.dll')) {
         [IO.File]::WriteAllText((Join-Path $scratch $name), 'fixture')
     }
     $files = @(Get-PeriDockProjectBinaries $scratch)
@@ -85,11 +86,17 @@ try {
         } finally { $memory.Dispose() }
     }
 
-    [IO.File]::Delete((Join-Path $scratch 'PeriDock.Probe.exe'))
+    [IO.File]::Move("$scratch/tools/PeriDock.Probe.exe", "$scratch/PeriDock.Probe.exe")
+    Assert-PeriDockRejection { Get-PeriDockProjectBinaries $scratch } 'Unexpected project binary*'
+    [IO.File]::Delete("$scratch/PeriDock.Probe.exe")
     Assert-PeriDockRejection { Get-PeriDockProjectBinaries $scratch } 'Unexpected PeriDock payload*'
 } finally {
-    foreach ($name in (Get-PeriDockBinaryNames) + @('unsigned.ps1','createdump.exe','coreclr.dll')) {
+    foreach ($name in (Get-PeriDockBinaryNames) + @('unsigned.ps1','PeriDock.Probe.exe','runtime/createdump.exe','runtime/coreclr.dll')) {
         [IO.File]::Delete((Join-Path $scratch $name))
+    }
+    foreach ($folder in 'tools','runtime') {
+        $path = Join-Path $scratch $folder
+        if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path) }
     }
     [IO.Directory]::Delete($scratch)
 }

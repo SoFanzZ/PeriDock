@@ -43,21 +43,22 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     private DeviceCard card;
     private DateTimeOffset now;
     private RecordedCell? minimum;
+    private TimeSpan? remaining;
     private string? driverHost;
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public DeviceRow(DeviceCard card, DateTimeOffset now)
+    public DeviceRow(DeviceCard card, DateTimeOffset now, BatteryHistory? history = null)
     {
         this.card = card;
-        Update(card, now);
+        Update(card, now, history);
     }
 
     // True when consumers of the whole row must rebind its controls.
-    internal bool Update(DeviceCard value, DateTimeOffset at)
+    internal bool Update(DeviceCard value, DateTimeOffset at, BatteryHistory? history = null)
     {
         if (PropertyChanged is { } notify && Rename == null && SamplesOnly(card, value))
         {
-            UpdateSamples(value, at, notify);
+            UpdateSamples(value, at, history, notify);
             return false;
         }
         var priorDriver = DriverUrl;
@@ -69,6 +70,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         var headset = HeadsetLevels.From(card);
         Parts = BatteryTile.Create(headset);
         MinimumPart = HeadsetName(headset?.PositionOf(minimum?.Value) ?? BatteryPosition.Unspecified);
+        remaining = Trend.ForCard(history, card, now);
         if (Rename == null) PropertyChanged?.Invoke(this, AllProperties);
         else
         {
@@ -120,7 +122,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         return before with { Device = after.Device, Last = after.Last, Current = after.Current } == after;
     }
 
-    private void UpdateSamples(DeviceCard value, DateTimeOffset at, PropertyChangedEventHandler notify)
+    private void UpdateSamples(DeviceCard value, DateTimeOffset at, BatteryHistory? history, PropertyChangedEventHandler notify)
     {
         bool snoozeChanged = (card.Options.SnoozeUntil > now) != (value.Options.SnoozeUntil > at);
         var oldSuccess = DisplayedSampleTime;
@@ -134,6 +136,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         now = at;
         if (minimum != null && card.Active.Current.Count == 1) minimum = card.Active.DisplayReading;
         if (oldPercent != Percent && HasParts) Parts = BatteryTile.Create(HeadsetLevels.From(card));
+        RefreshEstimate(history, percentChanged: oldPercent != Percent);
         void Changed(string property) => notify(this, new(property));
         if (cardChanged) Changed(nameof(Card));
         var newSuccess = DisplayedSampleTime;
@@ -195,6 +198,16 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public int? Percent => minimum?.Value.Percent;
     public IReadOnlyList<BatteryTile> Parts { get; private set; } = [];
     public string MinimumPart { get; private set; } = "";
+    public string RuntimeEstimate => remaining is { } time ? $"{MinimumPart}预计可用 {Trend.FormatDuration(time)}" : "";
+    internal void RefreshEstimate(BatteryHistory? history, bool percentChanged = false)
+    {
+        var next = Trend.ForCard(history, card, now);
+        if (remaining == next) return;
+        remaining = next;
+        PropertyChanged?.Invoke(this, new(nameof(RuntimeEstimate)));
+        if (!percentChanged) PropertyChanged?.Invoke(this, new(nameof(AccessibleName)));
+    }
+
     public bool HasParts => Parts.Count > 0;
     public bool ShowProgress => Percent != null && !HasParts;
     public bool SingleReading => HasReading && !HasParts;
@@ -508,6 +521,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
 
     private string LinkCaption => Online && ConnectedWithoutBattery(card.Active) ? $"{Link} · 已连接" : Link;
     public string AccessibleName => $"{Title}，{Kind}，{LinkCaption}" + (HasReading ? $"，{Value}" : "") + $"，{Status}" +
+        (remaining != null ? $"，{RuntimeEstimate}" : "") +
         (HasParts ? "，" + string.Join("，", Parts.Select(p => $"{p.Name} {p.Value} {p.Charge}")) :
             ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定托盘提示" : "") + (Hidden ? "，已隐藏" : "");
 

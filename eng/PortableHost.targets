@@ -1,0 +1,14 @@
+<Project>
+  <!-- Bind the managed DLL relative to the native Windows launcher, using the
+       SDK's normal resources, manifest and GUI subsystem. No bootstrap process,
+       PATH change or self-extraction. Imported only by Publish-Portable.ps1. -->
+  <Target Name="CreatePeriDockPortableHost" AfterTargets="Publish"
+          Condition="'$(PeriDockPublishRoot)' != '' and '$(UseAppHost)' == 'true'">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PeriDockHostDir)\$(AssemblyName).exe"
+                   AppBinaryName="$(PeriDockRuntimePath)\$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="$(_UseWindowsGraphicalUserInterface)"
+                   DisableCetCompat="$(_DisableCetCompat)" />
+  </Target>
+</Project>

@@ -41,6 +41,14 @@ public sealed partial class DesktopTests
     [Fact]
     public void HelpLinksUseTheInstalledCopyAndDoNotSendAnyDeviceData()
     {
+        const string root = @"C:\我的程序\PeriDock";
+        const string runtime = root + @"\runtime\";
+        Assert.Equal(root + @"\docs\guide.html", ProductLinks.GuidePath(runtime));
+        Assert.Equal(root + @"\docs\compatibility.html", ProductLinks.CompatibilityPath(runtime));
+        Assert.True(App.IsInstallerDirectory(runtime, root));
+        Assert.True(App.IsInstallerDirectory(root, root));
+        Assert.False(App.IsInstallerDirectory(runtime, root + "2"));
+        Assert.False(App.IsInstallerDirectory(root + @"\tools", root));
         Assert.Equal(@"C:\我的程序\PeriDock\guide.html", ProductLinks.GuidePath(@"C:\我的程序\PeriDock"));
         Assert.Equal(@"C:\我的程序\PeriDock\compatibility.html", ProductLinks.CompatibilityPath(@"C:\我的程序\PeriDock"));
         Assert.Equal("https://github.com/SoFanzZ/PeriDock/releases", ProductLinks.Releases);
@@ -783,6 +791,7 @@ public sealed partial class DesktopTests
                 };
                 var connected = keyboard with { Active = active, Channels = [active] };
                 CheckPowerCards(window, vm, connected, Layout);
+                CheckCardEstimates(window, vm, connected, earbuds, Layout);
                 vm.Display([cards[0], connected, cards[1]], Now.AddMinutes(3), false);
                 vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
                 Layout("compact-connections");
@@ -1662,7 +1671,9 @@ public sealed partial class DesktopTests
                     t => t.Text == "已连接 · 电量不可用");
                 vm.Navigate();
                 Layout("modes-wired-home", 1.5, 345);
-                Assert.Contains(Descendants<TextBlock>(root), t => t.Text == "有线 · 已连接 · 电量不可用" && t.ActualWidth >= 140);
+                var wiredCaption = Assert.Single(Descendants<TextBlock>(window.DeviceList),
+                    t => t.Name == "ReadingTime" && t.Text == "有线 · 已连接 · 电量不可用");
+                AssertUnclippedCaption(wiredCaption);
                 CheckNode75Guide(vm, root, Layout);
                 vm.Theme = ThemePalette.For(ColorTheme.Graphite);
                 vm.Navigate(manage: true);

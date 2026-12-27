@@ -296,8 +296,13 @@
                           </Button>
                         </Grid>
                       </DockPanel>
-                      <TextBlock x:Name="ReadingTime" Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Secondary}"
-                                 Text="{Binding CardDetail}" ToolTip="{Binding CardDetail}"/>
+                      <WrapPanel>
+                        <TextBlock x:Name="ReadingTime" Margin="0,4,10,0" FontSize="12" Foreground="{DynamicResource Secondary}"
+                                   Text="{Binding CardDetail}" ToolTip="{Binding CardDetail}"/>
+                        <TextBlock x:Name="RuntimeEstimate" Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Accent}"
+                                   Text="{Binding RuntimeEstimate}" TextWrapping="Wrap"
+                                   ToolTip="根据近 24 小时内连续放电的实测数据估算，实际续航会随使用情况变化。"/>
+                      </WrapPanel>
                     </StackPanel>
                     <StackPanel x:Name="ReadingColumn" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
                       <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
@@ -362,6 +367,10 @@
                 </local:DriverButton>
                 </Grid>
                 <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding RuntimeEstimate}" Value="">
+                    <Setter TargetName="RuntimeEstimate" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="ReadingTime" Property="Margin" Value="0,4,0,0"/>
+                  </DataTrigger>
                   <MultiTrigger>
                     <MultiTrigger.Conditions>
                       <Condition SourceName="Card" Property="IsMouseOver" Value="False"/>

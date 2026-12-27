@@ -4,12 +4,21 @@ function Get-PeriDockProgramHashes {
     $files = @('PeriDock.exe','PeriDock.dll','PeriDock.Core.dll','PeriDock.Adapters.dll',
         'PeriDock.Application.dll','PeriDock.Windows.dll','PeriDock.deps.json','PeriDock.runtimeconfig.json',
         'Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')
-    if (Test-Path -LiteralPath (Join-Path $Directory 'coreclr.dll') -PathType Leaf) {
+    $runtime = $Directory
+    $nested = Join-Path $Directory 'runtime'
+    if (Test-Path -LiteralPath $nested -PathType Container) {
+        if ((Get-Item -LiteralPath $nested -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Expected a local runtime directory.'
+        }
+        $runtime = $nested
+    }
+    if (Test-Path -LiteralPath (Join-Path $runtime 'coreclr.dll') -PathType Leaf) {
         $files += 'coreclr.dll','PresentationFramework.dll'
     }
     $hashes = [ordered]@{}
     foreach ($name in $files) {
-        $item = Get-Item -LiteralPath (Join-Path $Directory $name) -ErrorAction Stop
+        $parent = if ($name -eq 'PeriDock.exe') { $Directory } else { $runtime }
+        $item = Get-Item -LiteralPath (Join-Path $parent $name) -ErrorAction Stop
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Expected a local application file.'
         }

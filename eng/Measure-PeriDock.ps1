@@ -4,7 +4,7 @@ param(
     # Leave up to one 10-minute sampling interval before the first steady observation.
     [ValidateRange(5, 172800)][int]$DurationSeconds = 29400,
     [ValidateRange(5, 600)][int]$IntervalSeconds = 60,
-    [string]$Exe = (Join-Path $PSScriptRoot 'PeriDock.exe')
+    [string]$Exe = (Join-Path $PSScriptRoot '..\PeriDock.exe')
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

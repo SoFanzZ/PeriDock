@@ -134,7 +134,9 @@ public sealed partial class HistoryViewTests
             var at = Now.AddMinutes((i - levels.Length + 1) * 15);
             book.Observe([Card(at, levels[i])], at);
         }
-        var trend = Trend.Create(book, new DeviceRow(Card(Now, levels[^1]), Now), Now);
+        var row = new DeviceRow(Card(Now, levels[^1]), Now, book);
+        var trend = Trend.Create(book, row, Now);
+        Assert.Equal(expected == EstimateStatus.Available, row.RuntimeEstimate.Length > 0);
         Assert.Equal(expected, trend.Analysis.Status);
         Assert.Equal(levels[^1], trend.CurrentPercent);
         Assert.Equal(expected == EstimateStatus.Available, trend.Analysis.Remaining != null);
@@ -150,6 +152,119 @@ public sealed partial class HistoryViewTests
         var sample = new RecordedCell(new(Cell.Main, level, null, source, at, at, phase), at);
         var view = new ChannelView(Mouse, LinkState.Online, Failure.None, [sample], [sample], false);
         return new(Mouse.Id, Mouse.Name, new(), view, [view], false);
+    }
+
+    private static BatteryHistory MeasuredRun(int level = 60, int minutes = 15, int drops = 8)
+    {
+        var book = new BatteryHistory(null, Now);
+        for (int i = 8; i >= 0; i--)
+        {
+            var at = Now.AddMinutes(-minutes * i);
+            book.Observe([Card(at, level + Math.Min(i, drops))], at);
+        }
+        return book;
+    }
+
+    [Theory]
+    [InlineData(1, 15, 8, "15 分钟")]
+    [InlineData(60, 15, 8, "15 小时")]
+    [InlineData(72, 30, 6, "2 天")]
+    public void HomeAndHistoryUseTheSameDuration(int level, int minutes, int drops, string expected)
+    {
+        var book = MeasuredRun(level, minutes, drops);
+        var row = new DeviceRow(Card(Now, level), Now, book);
+        Assert.Equal("预计可用 " + expected, row.RuntimeEstimate);
+        Assert.Contains(expected, Trend.Create(book, row, Now).Caption);
+    }
+
+    [Fact]
+    public void CardEstimateTracksTheLiveChannelWithoutWaitingForNavigationOrAnotherReading()
+    {
+        var book = MeasuredRun();
+        var vm = new PanelViewModel();
+        var card = Card(Now, 60);
+        vm.Display([card], Now, false);
+        var row = Assert.Single(vm.Rows);
+        var changes = new List<string?>();
+        row.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        Assert.Empty(row.RuntimeEstimate);
+        vm.SetHistory(book, true, 7);
+        Assert.Equal("预计可用 15 小时", row.RuntimeEstimate);
+        Assert.Contains(nameof(DeviceRow.RuntimeEstimate), changes);
+        Assert.Contains(nameof(DeviceRow.AccessibleName), changes);
+        Assert.Contains(row.RuntimeEstimate, row.AccessibleName);
+        vm.Open(row.Id);
+        Assert.Contains("15 小时", vm.Chart!.Caption);
+        vm.HistoryRangeIndex = 1;
+        Assert.Null(vm.Chart.Analysis.Remaining);
+        vm.Navigate();
+        Assert.Equal("预计可用 15 小时", row.RuntimeEstimate);
+        changes.Clear();
+        vm.Display([card], Now.AddSeconds(1), false);
+        Assert.DoesNotContain(nameof(DeviceRow.RuntimeEstimate), changes);
+        vm.Display([card], Now.AddMinutes(36), false);
+        Assert.Empty(row.RuntimeEstimate);
+        Assert.DoesNotContain("预计", row.AccessibleName);
+        Assert.Contains(nameof(DeviceRow.RuntimeEstimate), changes);
+
+        vm.Display([card], Now, false);
+        Assert.NotEmpty(row.RuntimeEstimate);
+        vm.SetPaused(true);
+        Assert.Empty(row.RuntimeEstimate);
+        vm.SetPaused(false);
+        Assert.NotEmpty(row.RuntimeEstimate);
+        vm.SetHistory(null, false, 7);
+        Assert.Empty(row.RuntimeEstimate);
+        vm.SetHistory(book, true, 7);
+        Assert.NotEmpty(row.RuntimeEstimate);
+        var paused = book.CopyForEdit();
+        paused.SetPaused(true, Now);
+        vm.SetHistory(paused, true, 7);
+        Assert.Empty(row.RuntimeEstimate);
+        paused.SetPaused(false, Now);
+        vm.SetHistory(paused, true, 7);
+        Assert.Empty(row.RuntimeEstimate);
+        vm.SetHistory(book, true, 7);
+        Assert.NotEmpty(row.RuntimeEstimate);
+        book.ClearDevice(card, new Preferences(), Now);
+        vm.SetHistory(book, true, 7);
+        Assert.Empty(row.RuntimeEstimate);
+        Assert.Equal("60%", row.Value);
+    }
+
+    [Fact]
+    public void HomeNeverBorrowsAnotherModesOrPartsEstimateAndRejectsUnconfirmedSamples()
+    {
+        var book = MeasuredRun();
+        var card = Card(Now, 60);
+        var active = card.Active;
+        var live = Assert.Single(active.Current);
+        var other = live with { Value = live.Value with { Part = "other" } };
+        var row = new DeviceRow(card, Now, book);
+        row.PropertyChanged += (_, _) => { };
+        foreach (var channel in new[]
+        {
+            active with { Device = Mouse with { Key = new("wired", LinkKind.Cable) } },
+            active with { Current = [other], Last = [other] },
+            active with { Current = [] },
+            active with { Paused = true },
+            active with { BusReleased = true },
+            active with { State = LinkState.Offline },
+            active with { Error = Failure.Pending },
+            active with { Current = [live with { EvidenceAt = Now.AddSeconds(1) }] },
+            Card(Now, 60, ChargeState.Charging).Active,
+            Card(Now, 60, ChargeState.Unknown).Active,
+            Card(Now, 60, ChargeState.Full).Active,
+            Card(Now, 60, source: Origin.Windows).Active,
+            Card(Now, 59).Active
+        })
+        {
+            Assert.NotEmpty(row.RuntimeEstimate);
+            row.Update(card with { Active = channel, Channels = [channel] }, Now, book);
+            Assert.Empty(row.RuntimeEstimate);
+            Assert.DoesNotContain("预计", row.AccessibleName);
+            row.Update(card, Now, book);
+        }
     }
 
     [Fact]

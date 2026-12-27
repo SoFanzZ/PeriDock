@@ -42,10 +42,14 @@ if ($root -and ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAt
     throw 'Unexpected link.'
 }
 $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-$appSet = @('PeriDock.exe','PeriDock.dll','PeriDock.Probe.exe','PeriDock.Probe.dll',
-    'PeriDock.Windows.dll','PeriDock.Adapters.dll','PeriDock.Application.dll','PeriDock.Core.dll')
 $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
 try {
+    # This verifier is also used offline with the older, flat-layout ZIPs.
+    $organized = $null -ne $archive.GetEntry('PeriDock/runtime/PeriDock.dll')
+    $runtime = if ($organized) { 'runtime/' } else { '' }
+    $probe = if ($organized) { 'tools/PeriDock.Probe.exe' } else { 'PeriDock.Probe.exe' }
+    $appSet = @('PeriDock.exe',$probe) + @('PeriDock.dll','PeriDock.Probe.dll','PeriDock.Windows.dll',
+        'PeriDock.Adapters.dll','PeriDock.Application.dll','PeriDock.Core.dll' | ForEach-Object { "$runtime$_" })
     foreach ($entry in $archive.Entries) {
         if (!$entry.FullName.StartsWith('PeriDock/', [StringComparison]::Ordinal) -or
             $entry.FullName -match '[:\\]|(^|/)\.\.?(/|$)|//') { throw 'Unexpected archive path.' }
@@ -56,18 +60,30 @@ try {
             $name -match '(^|/)(fixtures/|measurements/|settings\.json|history-v1\.json|monitor\.json|samples\.csv)') {
             throw 'Unexpected development files in ZIP.'
         }
-        if ($name -in @('PeriDock.exe','PeriDock.Probe.exe')) {
+        if ($organized -and $name -cnotmatch '^(?:PeriDock\.exe$|(?:docs|notices|tools|runtime)/)') {
+            throw "Unexpected package root file $name"
+        }
+        if ($name -in @('PeriDock.exe',$probe)) {
             $stream = $entry.Open()
             $buffer = [IO.MemoryStream]::new()
             try {
                 if ($entry.Length -gt 4MB) { throw 'Unexpected executable size.' }
                 $stream.CopyTo($buffer)
                 $data = $buffer.ToArray()
+                $contents = [Text.Encoding]::UTF8.GetString($data)
+                if ($organized) {
+                    $target = if ($name -eq $probe) { '..\runtime\PeriDock.Probe.dll' } else { 'runtime\PeriDock.dll' }
+                    if (!$contents.Contains($target + [char]0)) { throw "Incorrect runtime binding for $name" }
+                }
                 $offset = [BitConverter]::ToInt32($data, 60)
+                # PE optional header, Subsystem: preserve the GUI desktop
+                # launcher and the console probe when rebinding their DLL paths.
+                $subsystem = if ($name -eq $probe) { 3 } else { 2 }
                 if ([BitConverter]::ToUInt16($data, 0) -ne 0x5A4D -or
                     [BitConverter]::ToUInt32($data, $offset) -ne 0x4550 -or
                     [BitConverter]::ToUInt16($data, $offset + 4) -ne 0x8664 -or
-                    [Text.Encoding]::UTF8.GetString($data) -notmatch 'requestedExecutionLevel\s+level="asInvoker"') {
+                    [BitConverter]::ToUInt16($data, $offset + 24 + 68) -ne $subsystem -or
+                    $contents -notmatch 'requestedExecutionLevel\s+level="asInvoker"') {
                     throw 'Expected x64 asInvoker application.'
                 }
             } finally { $buffer.Dispose(); $stream.Dispose() }
@@ -84,13 +100,18 @@ try {
                 (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash) { throw 'Extracted file mismatch.' }
         } finally { $stream.Dispose() }
     }
-    foreach ($required in $appSet + @('README.md','PeriDock.deps.json','PeriDock.runtimeconfig.json',
-        'PeriDock.Probe.deps.json','PeriDock.Probe.runtimeconfig.json','WinRT.Runtime.dll','notices/WinRT-LICENSE.txt')) {
+    $manuals = if ($organized) {
+        @('docs/README.md','docs/guide.html','docs/compatibility.html','docs/devices.md',
+          'tools/Measure-PeriDock.ps1','tools/Get-MeasurementReport.ps1','tools/ProgramIdentity.ps1')
+    } else { @('README.md') }
+    $components = @('PeriDock.deps.json','PeriDock.runtimeconfig.json','PeriDock.Probe.deps.json',
+        'PeriDock.Probe.runtimeconfig.json','WinRT.Runtime.dll' | ForEach-Object { "$runtime$_" })
+    foreach ($required in $appSet + $manuals + $components + @('notices/WinRT-LICENSE.txt')) {
         if (!$paths.Contains($required)) { throw "Missing file $required" }
     }
-    $selfContained = $paths.Contains('coreclr.dll')
+    $selfContained = $paths.Contains("${runtime}coreclr.dll")
     if ($selfContained) {
-        foreach ($required in 'PresentationFramework.dll','notices/dotnet-LICENSE.txt',
+        foreach ($required in "${runtime}PresentationFramework.dll",'notices/dotnet-LICENSE.txt',
             'notices/dotnet-THIRD-PARTY.txt','notices/desktop-LICENSE.txt') {
             if (!$paths.Contains($required)) { throw "Missing file $required" }
         }
@@ -120,7 +141,7 @@ if ($root) {
     # Check the trusted assembly without loading it. Latin-1 maps bytes 1:1
     # so the UTF-16 literal can start at either offset inside the metadata.
     $uiSupported = $false
-    $desktop = Get-Item -LiteralPath (Join-Path $root 'PeriDock.dll')
+    $desktop = Get-Item -LiteralPath (Join-Path $root "${runtime}PeriDock.dll")
     $parsed = $null
     if ([semver]::TryParse($version, [ref]$parsed) -and $parsed -ge [semver]'1.2.0-preview.4' -and $desktop.Length -le 8MB) {
         $bytes = [Text.Encoding]::GetEncoding(28591)
