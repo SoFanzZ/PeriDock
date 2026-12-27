@@ -62,16 +62,7 @@ public static class BatteryServiceCodec
                 if (!identifiers.Add(number)) return new Dictionary<string, BatteryPosition>();
                 assigned = Position(number);
             }
-            var named = label is { Length: > 0 and <= 64 } ? label.Trim().ToUpperInvariant() switch
-            {
-                "LEFT" or "LEFT EARBUD" or "LEFT EAR" or "LEFT BUD" or "LEFT EARBUD BATTERY" or
-                    "LEFT EARPHONE" or "LEFT BATTERY" or "左耳" or "左耳机" or "左耳电量" or "左耳电池" => BatteryPosition.Left,
-                "RIGHT" or "RIGHT EARBUD" or "RIGHT EAR" or "RIGHT BUD" or "RIGHT EARBUD BATTERY" or
-                    "RIGHT EARPHONE" or "RIGHT BATTERY" or "右耳" or "右耳机" or "右耳电量" or "右耳电池" => BatteryPosition.Right,
-                "CASE" or "CHARGING CASE" or "CHARGING CASE BATTERY" or "CASE BATTERY" or
-                    "充电盒" or "充电仓" or "充电舱" or "耳机盒" or "充电盒电量" or "充电盒电池" => BatteryPosition.Case,
-                _ => BatteryPosition.Unspecified
-            } : BatteryPosition.Unspecified;
+            var named = HeadsetLabel(label);
             if (assigned != BatteryPosition.Unspecified && named != BatteryPosition.Unspecified && assigned != named)
                 return new Dictionary<string, BatteryPosition>();
             var role = assigned != BatteryPosition.Unspecified ? assigned : named;
@@ -80,6 +71,51 @@ public static class BatteryServiceCodec
                 return new Dictionary<string, BatteryPosition>();
         }
         return result;
+    }
+
+    // Only cached characteristic metadata on a known headset is eligible.
+    // Normalize common separators, but never use a substring, a single letter,
+    // the Bluetooth name, locale heuristics or the order of services.
+    private static BatteryPosition HeadsetLabel(string? label)
+    {
+        if (label is not { Length: > 0 and <= 64 }) return BatteryPosition.Unspecified;
+        Span<char> normalized = stackalloc char[label.Length];
+        int length = 0;
+        bool space = false;
+        foreach (char c in label)
+        {
+            if (c == ' ') { space = length != 0; continue; }
+            if (c is '-' or '_')
+            {
+                if (length == 0) return BatteryPosition.Unspecified;
+                space = true;
+                continue;
+            }
+            if (char.IsControl(c)) return BatteryPosition.Unspecified;
+            if (space) normalized[length++] = ' ';
+            normalized[length++] = char.ToUpperInvariant(c);
+            space = false;
+        }
+        if (label.AsSpan().TrimEnd() is [.., '-' or '_']) return BatteryPosition.Unspecified;
+        return ((ReadOnlySpan<char>)normalized[..length]) switch
+        {
+            "LEFT" or "LEFT EARBUD" or "LEFT EAR" or "LEFT BUD" or "LEFT EARBUD BATTERY" or
+                "LEFT EARPHONE" or "LEFT BATTERY" or "LEFT EARBUD BATTERY LEVEL" or "LEFT BUD BATTERY" or
+                "BATTERY LEVEL LEFT" or "LEFT BATTERY LEVEL" or "BATTERY LEFT" or
+                "左耳" or "左耳机" or "左耳电量" or "左耳电池" or "左耳機" or "左耳電量" or "左耳電池" or
+                "左イヤホン" or "왼쪽 이어버드" => BatteryPosition.Left,
+            "RIGHT" or "RIGHT EARBUD" or "RIGHT EAR" or "RIGHT BUD" or "RIGHT EARBUD BATTERY" or
+                "RIGHT EARPHONE" or "RIGHT BATTERY" or "RIGHT EARBUD BATTERY LEVEL" or "RIGHT BUD BATTERY" or
+                "BATTERY LEVEL RIGHT" or "RIGHT BATTERY LEVEL" or "BATTERY RIGHT" or
+                "右耳" or "右耳机" or "右耳电量" or "右耳电池" or "右耳機" or "右耳電量" or "右耳電池" or
+                "右イヤホン" or "오른쪽 이어버드" => BatteryPosition.Right,
+            "CASE" or "CHARGING CASE" or "CHARGING CASE BATTERY" or "CASE BATTERY" or "CHARGING BOX" or
+                "CHARGING CASE BATTERY LEVEL" or "CASE BATTERY LEVEL" or "BATTERY LEVEL CASE" or
+                "充电盒" or "充电仓" or "充电舱" or "耳机盒" or "充电盒电量" or "充电盒电池" or
+                "充電盒" or "充電倉" or "充電艙" or "耳機盒" or "充電盒電量" or "充電盒電池" or
+                "充電ケース" or "충전 케이스" => BatteryPosition.Case,
+            _ => BatteryPosition.Unspecified
+        };
     }
 
     // GATT Specification Supplement §3.31.2. External power and actual charging are separate fields.
