@@ -46,11 +46,11 @@
 
 **蓝牙设备**只要通过 Windows 或标准蓝牙电池服务提供电量，就有机会直接显示。**有线和 2.4G 设备**还可通过标准 HID 字段、手柄接口或厂商协议读取。使用标准接口的设备无需出现在型号索引里。
 
-专用协议目录按 **35 个品牌**和其他设备分组，共收录 **308 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
+本地预览版的专用协议目录按 **37 个品牌**和其他设备分组，共收录 **313 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
 
 | 设备类型 | 目录条目 | 部分收录型号或系列 |
 | --- | ---: | --- |
-| 鼠标 | 201 | ATK ARC 01 ULTIMATE+、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2 |
+| 鼠标 | 206 | ATK ARC 01 ULTIMATE+、Ninjutso Sora V2、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2 |
 | 键盘 | 50 | ROG Azoth、VGN V98 PRO、NuPhy WH80、8BitDo Retro 87 X |
 | 耳机 | 45 | SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X |
 | 手柄 | 6 | 飞智 APEX 5、GameSir Tarantula Pro、GameSir Nova 系列 |
@@ -60,8 +60,8 @@
 | --- | --- |
 | 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ASTRO](docs/devices.md#astro) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA 狼蛛](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) |
 | E–I | [EWEADN](docs/devices.md#eweadn) · [Flydigi 飞智](docs/devices.md#flydigi) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [HECATE](docs/devices.md#hecate) · [Hitscan](docs/devices.md#hitscan) · [HyperX](docs/devices.md#hyperx) · [Incott](docs/devices.md#incott) · [Inphic 英菲克](docs/devices.md#inphic) |
-| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech 罗技](docs/devices.md#logitech) · [MCHOSE 迈从](docs/devices.md#mchose) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
-| R–S | [Rapoo 雷柏](docs/devices.md#rapoo) · [Razer 雷蛇](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [SteelSeries 赛睿](docs/devices.md#steelseries) |
+| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech 罗技](docs/devices.md#logitech) · [MCHOSE 迈从](docs/devices.md#mchose) · [Ninjutso](docs/devices.md#ninjutso) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
+| R–S | [Rapoo 雷柏](docs/devices.md#rapoo) · [Razer 雷蛇](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [Sprime](docs/devices.md#sprime) · [SteelSeries 赛睿](docs/devices.md#steelseries) |
 | V–Z | [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [Zaopin](docs/devices.md#zaopin) |
 
 [其他型号](docs/devices.md#other) · [按 USB 标识查找](docs/hid-catalog.md)
@@ -71,8 +71,9 @@
 <details>
 <summary>自动读取范围、实机示例与测试平台</summary>
 
+- 本地 1.2.1-preview.6 有 475 条匹配规则。2 条默认读取，144 条自动监听，38 条可在满足条件时自动查询，291 条需确认。详见[兼容性说明](docs/compatibility.md)。
 - 1.2.0 正式版的 456 条匹配规则中，2 条默认读取，144 条可自动监听，9 条可在核对有线接口后自动查询，301 条需要确认。可在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读。读取权限按连接保存。
-- 本地 1.2.1-preview.5 保留 456 条规则。新增 28 条华硕有线键鼠自动试读候选后，可自动监听 144 条、自动查询 37 条，另有 2 条常规读取和 273 条需确认。具体条件见[兼容性说明](docs/compatibility.md)。
+- 预览版新增 Ninjutso 和 Sprime 鼠标。Sora V2 的 2.4G 接收器需在诊断页确认试读。部分 AirPods、Beats 和 Fast Pair 耳机可在「诊断 → 查看附近广播」临时查看分耳或充电盒电量，地址不匹配或无法核实时不自动采用。上述新路径待实机核实。
 - Windows 10 实机曾读到 ATK ARC 01 ULTIMATE+ 的有线和 2.4G 电量、NuPhy Node 75 LP 的蓝牙电量及 HUAWEI FreeClip 2 的整体电量。Node 75 LP 的有线与 2.4G 仍无法确认电量。切换连接后不会沿用蓝牙旧读数。
 - 已有 Windows 10 实机、Windows 11 ARM64 下的 x64 仿真和 Windows Server 安装测试记录。原生 Windows 11 x64、双系统多设备长时间运行及实物重连见[验收清单](docs/acceptance.md)。
 

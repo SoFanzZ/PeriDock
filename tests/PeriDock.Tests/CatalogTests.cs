@@ -36,7 +36,7 @@ public sealed class CatalogTests
     [Fact]
     public void AutomaticCandidatesRequireAnExplicitReviewAndASingleSafeStatusPath()
     {
-        int listeners = 0, manual = 0;
+        int listeners = 0, manual = 0, ninja = 0;
         var cables = new List<string>();
         var asus = new List<ushort>();
         foreach (var profile in HidCatalog.Profiles)
@@ -78,6 +78,18 @@ public sealed class CatalogTests
                 continue;
             }
             Assert.Equal(LinkKind.Cable, target.Link);
+            if (target.Protocol == HidProtocol.NinjaStatus)
+            {
+                ninja++;
+                Assert.Equal("1915:AE11", first.ProductId);
+                Assert.Equal(HidExchange.Feature, request.Exchange);
+                Assert.Equal(new FeatureReportLayout(5, 32, 4, 704), request.FeatureLayout);
+                Assert.Equal(32, request.Payload.Length);
+                Assert.False((profile with { Link = LinkKind.Receiver }).AutoReadCandidate);
+                Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
+                Assert.False((profile with { Channel = profile.Channel with { Interface = null } }).AutoReadCandidate);
+                continue;
+            }
             Assert.Equal(HidExchange.Output, request.Exchange);
             Assert.True(HidCatalog.NeedsReportMetadata(first.Vid, first.Pid));
             if (target.Protocol == HidProtocol.RogDirect)
@@ -115,7 +127,8 @@ public sealed class CatalogTests
             }
         }
         Assert.Equal(144, listeners);
-        Assert.Equal(273, manual);
+        Assert.Equal(291, manual);
+        Assert.Equal(1, ninja);
         Assert.Equal<ushort>([0x18e3, 0x1906, 0x193c, 0x1947, 0x195e, 0x1977, 0x197d, 0x1a18,
             0x1a57, 0x1a66, 0x1a70, 0x1a83, 0x1a92, 0x1aae, 0x1af3, 0x1b04, 0x1b0a, 0x1b16,
             0x1b3f, 0x1b63, 0x1b67, 0x1b78, 0x1c0c, 0x1c24, 0x1c69, 0x1cd5, 0x1cef, 0x1d4c], asus.Order());

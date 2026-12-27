@@ -54,7 +54,7 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         item.FeatureLength >= feature.MinimumBytes && SupportedCollection(item.Page, item.Usage);
 
     public static bool SupportedCollection(ushort page, ushort usage) =>
-        (page, usage) is (1, 2 or 4 or 5 or 6) or (6, 1) or (0x0b, 5) or (0x0c, 1);
+        HidCatalog.FunctionOf(page, usage) != DeviceKind.Other || (page, usage) is (6, 1) or (0x0c, 1);
 
     public bool Matches(Endpoint endpoint) =>
         endpoint.PreviewProtocol && endpoint.StandardBatteryPreview && Select(endpoint) != null;
@@ -63,7 +63,8 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
     {
         if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview ||
             Select(endpoint)?.BatteryFeature is not { } feature) return Capability.None;
-        var level = feature.Field == BatteryField.RelativeStateOfCharge ? Capability.Percent : Capability.Percent | Capability.Tier;
+        var level = feature.Field == BatteryField.RelativeStateOfCharge ? Capability.Percent :
+            feature.Maximum - feature.Minimum < 100 ? Capability.Tier : Capability.Percent | Capability.Tier;
         return feature.Signals == BatterySignals.None ? level : level | Capability.Charging;
     }
 
@@ -74,7 +75,7 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
             return Task.FromResult(Observation.Fault(Failure.Unsupported));
         var (raw, on) = reader.ReadBattery(endpoint, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (raw > int.MaxValue || BatteryScale.FromRange((int)raw, feature.Minimum, feature.Maximum) is not { } level)
+        if (raw > int.MaxValue || BatteryScale.FromHidStrength((int)raw, feature.Minimum, feature.Maximum) is not { } level)
             return Task.FromResult(Observation.Fault(feature.HasNull ? Failure.Unavailable : Failure.InvalidReport));
         if ((on & ~feature.Signals) != 0 || !Enum.IsDefined(on) ||
             on == BatterySignals.Full && raw != feature.Maximum)

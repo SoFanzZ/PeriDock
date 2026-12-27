@@ -72,6 +72,8 @@ public sealed record DeviceCheck(string Link, string Access, string Result, stri
             device.UsbProperty is UsbBatteryProperty.Conflicting or UsbBatteryProperty.Invalid)
             return Check("Windows 属性", device.UsbProperty == UsbBatteryProperty.Invalid ? "电量超出范围" : "读数不一致或来源不明",
                 "已忽略无效数值。重新连接后再核对，仍有异常时可预览适配报告。");
+        if (row.CanInspectEarbuds && c.Error is Failure.Unsupported or Failure.Unavailable or Failure.Pending)
+            return Check("蓝牙已连接", "未确认电量", "点“查看附近广播”短时监听。未核实的广播只供对照，不会触发提醒。");
         if (c.Error == Failure.Unsupported)
             return Check(device.IsBluetooth ? "蓝牙" : "没有适用协议", "电量暂不可读",
                 row.MultiSlot ? "核对所选通道是否已配对，并确认型号在目录中。" :

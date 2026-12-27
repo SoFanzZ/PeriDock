@@ -26,6 +26,8 @@ internal static partial class NativeDevices
         [FieldOffset(16)] public byte HasNull;
         [FieldOffset(18)] public ushort Bits;
         [FieldOffset(20)] public ushort Count;
+        [FieldOffset(32)] public uint UnitsExponent;
+        [FieldOffset(36)] public uint Units;
         [FieldOffset(40)] public int Minimum;
         [FieldOffset(44)] public int Maximum;
         [FieldOffset(56)] public ushort Usage;
@@ -164,7 +166,8 @@ internal static partial class NativeDevices
             if (field.IsAlias != 0 || field.IsRange != 0 || (field.Report == 0) != (values[0].Report == 0)) return null;
             if (Measure(field) is not { } measure) continue;
             if (found != null || field.Count != 1 || field.Absolute != 1 || (field.Flags & 0x107) != 2 ||
-                caps.Feature < 1 + field.Bits / 8) return null;
+                field.Units != 0 || field.UnitsExponent != 0 || field.HasNull > 1 ||
+                caps.Feature < 1 + (field.Bits + 7) / 8) return null;
             found = new(field.Report, field.Collection, field.Bits, field.Minimum, field.Maximum, field.HasNull != 0)
                 { Field = measure };
         }

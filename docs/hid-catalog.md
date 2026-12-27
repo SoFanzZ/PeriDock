@@ -2,9 +2,10 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 456 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 181 条，C 级需确认 273 条。
+共 475 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 182 条，C 级需确认 291 条。
 
 - B 级可关闭。144 条仅监听专用状态上报。9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求，输入和输出都必须符合对应的独立报告要求。
+- 1 条有线 Ninjutso 规则要求独立的 32 字节 Feature 报告 05。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
 - B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。
 - 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。
 - C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。
@@ -12,16 +13,16 @@
 同一个型号可能有多条规则，多个型号也可能共用一条。此处不统计标准蓝牙、系统电量、Windows 手柄电池接口、标准 HID 字段或只识别连接的设备。
 分级说明桌面端如何开始读取。实际能否读到准确电量取决于固件、接口和连接状态。详见[实测台账](compatibility.md)与[协议依据](protocol-sources.md)。
 
-按 USB VID/PID 去重后共有 431 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
+按 USB VID/PID 去重后共有 450 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 137 | 181 | 1 | 2 | 171 | 146 | 319 |
+| 鼠标 | 149 | 188 | 1 | 2 | 172 | 164 | 338 |
 | 键盘 | 24 | 42 | 0 | 0 | 8 | 58 | 66 |
 | 耳机 | 1 | 50 | 0 | 0 | 2 | 49 | 51 |
 | 通用接收器 | 0 | 14 | 0 | 0 | 0 | 14 | 14 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 162 | 293 | 1 | 2 | 181 | 273 | 456 |
+| 全部规则 | 174 | 300 | 1 | 2 | 182 | 291 | 475 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -378,6 +379,35 @@
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | MCHOSE V9 Pro | 2.4G | 291D:385D | MCHOSE V9 PRO | FF90:0001 64/64/0 MI0 + FF21:0001 2/2/16 MI0 | C 需确认 | [#407](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/407) |
+
+## NinjaPower（5）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Ninjutso Sora V3 | 有线 | 093A:E010 | Ninjutso Sora V3 / Sora V3 | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Ten / Ten Air | 有线 | 093A:E020 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Ten / Ten Air | 有线 | 093A:EA01 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Ten / Ten Air | 2.4G | 093A:EB01 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir / Ninjutso Ten Receiver / Ninjutso Ten Air Receiver / Ninjutso TenAir Receiver / Ninjutso Ten Dongle / Ninjutso Ten Air Dongle / Ninjutso TenAir Dongle | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Sora V3 | 2.4G | 093A:EB02 | Ninjutso Sora V3 / Sora V3 / Ninjutso Sora V3 Receiver / Sora V3 Receiver / Ninjutso Sora V3 Dongle / Sora V3 Dongle | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+
+## NinjaStatus（14）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sprime PM1 | 有线 | 1915:AC11 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Sprime PM1 | 有线 | 1915:AC12 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Sprime PM1 | 有线 | 1915:AC13 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Sprime PM1 | 2.4G | 1915:AC1C | Sprime PM1 / Sprime PM1 Receiver / Sprime PM1 Dongle / Sprime PM1 8K / Sprime PM1 8K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Sprime PM1 | 2.4G | 1915:AD8C | Sprime PM1 / Sprime PM1 Receiver / Sprime PM1 Dongle / Sprime PM1 8K / Sprime PM1 8K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 有线 | 1915:AE11 | Ninjutso Sora V2 | FFA0:0001 0/0/704 MI1 | B 自动查询 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 有线 | 1915:AE12 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 有线 | 1915:AE13 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 有线 | 1915:AE14 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 有线 | 1915:AE15 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 有线 | 1915:AE16 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 2.4G | 1915:AE1C | Ninjutso Sora V2 / Ninjutso Sora V2 Receiver / Ninjutso Sora V2 Dongle / Ninjutso Sora V2 1K / Ninjutso Sora V2 1K Receiver / Ninjutso Sora V2 1K Dongle / Ninjutso Sora V2 Receiver 1K / Ninjutso Sora V2 Wireless Mouse / Sora V2 / Sora V2 Receiver / Sora V2 Dongle / Sora V2 1K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 8K | 2.4G | 1915:AE8A | Ninjutso Sora V2 8K / Ninjutso Sora V2 8K Receiver / Ninjutso Sora V2 8K Dongle / Ninjutso Sora V2 Receiver 8K / Ninjutso Sora V2 Receiver / Sora V2 8K / Sora V2 8K Receiver / Sora V2 8K Dongle / Ninjutso Sora V2 / Ninjutso Sora V2 Dongle / Sora V2 / Sora V2 Receiver / Sora V2 Dongle | FFA0:0001 0/0/74 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 8K | 2.4G | 1915:AE8C | Ninjutso Sora V2 8K / Ninjutso Sora V2 8K Receiver / Ninjutso Sora V2 8K Dongle / Ninjutso Sora V2 Receiver 8K / Ninjutso Sora V2 Receiver / Sora V2 8K / Sora V2 8K Receiver / Sora V2 8K Dongle / Ninjutso Sora V2 / Ninjutso Sora V2 Dongle / Sora V2 / Sora V2 Receiver / Sora V2 Dongle | FFA0:0001 0/0/74 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 
 ## Nova5（3）
 

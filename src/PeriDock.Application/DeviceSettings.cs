@@ -73,7 +73,7 @@ public sealed record Preferences
         Devices[id] = value;
     }
 
-    public const int CurrentSchema = 10;
+    public const int CurrentSchema = 11;
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
     public PanelExpansion Expansion { get; init; } = new();

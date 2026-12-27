@@ -3,7 +3,7 @@ namespace PeriDock.Core;
 public enum DeviceKind { Other, Mouse, Keyboard, Headset, Receiver, Gamepad }
 public enum LinkKind { Bluetooth, BluetoothLE, Receiver, Cable, Usb, NearLink, GamepadWireless, GamepadWired }
 public enum LinkState { Unknown, Online, Offline, NoResponse }
-public enum Origin : byte { Windows, Gatt, VendorHid, PassiveHid, StandardHid }
+public enum Origin : byte { Windows, Gatt, VendorHid, PassiveHid, StandardHid, BluetoothAdvert }
 public enum PowerSource { Unknown, Battery, External }
 public enum ChargeState { Unknown, Discharging, Charging, Full, NotCharging }
 public enum BatteryTier { Empty, Low, Medium, High, Full }
@@ -71,11 +71,14 @@ public sealed record BatteryFeature(byte ReportId, ushort Collection, ushort Bit
     public BatterySignals ValueSignals { get; init; }
     public BatterySignals ButtonSignals { get; init; }
     public BatterySignals Signals => ValueSignals | ButtonSignals;
-    public int MinimumBytes => 1 + Bits / 8 + System.Numerics.BitOperations.PopCount((uint)ValueSignals)
-        + (ButtonSignals == BatterySignals.None ? 0 : 1);
+    // A 7-bit percentage and a 1-bit state may share the last byte. Count
+    // only the minimum payload. The Windows HID parser owns actual offsets.
+    public int MinimumBytes => 1 + (Bits + System.Numerics.BitOperations.PopCount((uint)ButtonSignals) + 7) / 8
+        + System.Numerics.BitOperations.PopCount((uint)ValueSignals);
     public bool IsValid =>
         (Signals & ~(BatterySignals.Charging | BatterySignals.Discharging | BatterySignals.Full)) == 0 &&
-        (ValueSignals & ButtonSignals) == 0 && Bits is 8 or 16 && Minimum >= 0 && Maximum > Minimum && Maximum < (1 << Bits) &&
+        (ValueSignals & ButtonSignals) == 0 && Minimum >= 0 && Maximum > Minimum &&
+        (Bits is >= 2 and <= 16 && Maximum < (1 << Bits) || Bits == 32 && Minimum == 0 && Maximum == 100) &&
         (Field == BatteryField.Strength || Field == BatteryField.RelativeStateOfCharge && Minimum == 0 && Maximum == 100);
 }
 
@@ -108,12 +111,15 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public string? ContainerHint { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? RadioHint { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ushort? AppleModel { get; init; }
     public string Id => Key.Id;
     public string BusId => Key.Instance;
     // Compare the live interface, not battery state or a time of observation.
     // A slot's display name is transient and may be cleared when closing it.
     public bool SameHardware(Endpoint other, bool releasingSlot = false) =>
         Key == other.Key && Name == other.Name && ConfirmedIdentity == other.ConfirmedIdentity &&
+        RadioHint == other.RadioHint && AppleModel == other.AppleModel &&
         Vendor == other.Vendor && ContainerHint == other.ContainerHint && BatteryProtocol == other.BatteryProtocol &&
         ReceiverSlots == other.ReceiverSlots && FixedReceiverRoles == other.FixedReceiverRoles &&
         (releasingSlot && ReceiverSlots > 0 || Label == other.Label && Kind == other.Kind) &&
@@ -155,7 +161,8 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     [System.Text.Json.Serialization.JsonIgnore]
     public bool ListenOnly { get; init; }
     public bool IsWired => Link is LinkKind.Cable or LinkKind.GamepadWired;
-    public bool ConfirmsPresence => Connection == LinkState.Online && (IsWired || IsSystemGamepad);
+    public bool ConfirmsPresence => Connection == LinkState.Online && (IsWired || IsSystemGamepad ||
+        IsBluetooth && Kind is DeviceKind.Headset or DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Gamepad);
 }
 
 public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin Source,
@@ -165,6 +172,8 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
 {
     public const string Main = "main";
     public BatterySteps? Steps { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TenPercentSteps { get; init; }
     // Some devices replace the gauge with a charging code. Only an explicit
     // live observation may clear a previous gauge in this way.
     public bool ChargeOnly { get; init; }
@@ -185,6 +194,7 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
     public bool IsValid => ValidPart(Part)
         && Enum.IsDefined(Source) && Enum.IsDefined(Charge) && Enum.IsDefined(Power) && Enum.IsDefined(Position)
         && (Tier is null || Enum.IsDefined(Tier.Value))
+        && (!TenPercentSteps || Source == Origin.BluetoothAdvert && Percent % 10 == 0)
         && HasMeasurement && (Steps is null || Steps is { IsValid: true } && Tier.HasValue && Percent == null)
         && (Volts is null or > 0) && (SampledAt is null || SampledAt <= ReadAt);
 }

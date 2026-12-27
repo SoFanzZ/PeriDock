@@ -14,9 +14,18 @@ public enum HidProtocol
     Aerox, Aerox2, Nova5, Nova7, NovaHub, GameBuds, Arctis7Plus, MHub, MchoseV9, MchoseMc, BragiAudio,
     HidPlusAudio, Centurion, Keychron8K, SonixWide, MchoseGlw, MchoseInfo, SemicoKeyboard, Hecate, RazerAudio,
     RogAudio, VgnKc2, RogReceiver, RogDirect, CompXSingle, CloudFlight2, CloudClassic, InphicKp, HecateG5M, Flydigi,
-    Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream
+    Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream, NinjaStatus, NinjaPower
 }
 internal readonly record struct StatusReportPair(byte Output, byte Input);
+
+// HIDP_CAPS.FeatureReportByteLength describes the longest feature, including
+// its report ID. A shorter status transfer requires proof of both sizes.
+internal readonly record struct FeatureReportLayout(byte Id, int Length, byte OtherId = 0, int OtherLength = 0)
+{
+    internal bool Fits(int maximum) => Id != 0 && Length >= 2 &&
+        (OtherId == 0 ? OtherLength == 0 && maximum == Length :
+            OtherId != Id && OtherLength > Length && maximum == OtherLength);
+}
 
 public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, string Model,
     Vendor Vendor, DeviceKind Kind, LinkKind Link)
@@ -39,6 +48,10 @@ public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int Rep
     // exchange's reply. No session or device-supplied buffer becomes an outgoing request.
     internal Func<ReadOnlyMemory<byte>, StatusRequest>? FollowUp { get; init; }
     internal byte? ExpectedReport { get; init; }
+    internal FeatureReportLayout? FeatureLayout { get; init; }
+    // Allow a receiver's initial offline response to settle within the
+    // existing GET budget. Never resend a status command to wake a device.
+    internal Func<ReadOnlyMemory<byte>, bool>? ProvisionalReply { get; init; }
     // Only bridge discovery or verifying a paired model adds a third exchange, under the
     // same deadline, ownership and watch. Later frames cannot raise it.
     internal int ExchangeLimit { get; init; } = 2;
@@ -142,17 +155,20 @@ public static partial class HidCatalog
         return kind == DeviceKind.Other ? device : device with { Kind = kind };
     }
 
-    internal static DeviceKind FunctionOf(HidInterface port) => (port.Page, port.Usage) switch
+    internal static DeviceKind FunctionOf(HidInterface port) => FunctionOf(port.Page, port.Usage);
+
+    internal static DeviceKind FunctionOf(ushort page, ushort usage) => (page, usage) switch
     {
         (1, 2) => DeviceKind.Mouse,
         (1, 4 or 5) => DeviceKind.Gamepad,
-        (1, 6) => DeviceKind.Keyboard,
-        (0x0b, 5) => DeviceKind.Headset,
+        (1, 6 or 7) => DeviceKind.Keyboard, // Keyboard / Keypad
+        (0x0b, 5) or (0x0c, 5) => DeviceKind.Headset, // Telephony Headset / Consumer Headphone
         _ => DeviceKind.Other
     };
 
     public static StatusRequest Request(HidTarget target, StatusQuery query) => target.Protocol switch
     {
+        HidProtocol.NinjaStatus or HidProtocol.NinjaPower => NinjaForce.Request(target, query),
         // Revalidate the single-report requirement on the handle that will actually
         // send the query, even when an interface was replaced after enumeration.
         HidProtocol.CompX when target.AutoReadCandidate && target.Link == LinkKind.Cable &&

@@ -420,7 +420,7 @@ public sealed partial class BatteryHistory
         if (points.Count == 0 || chart is { Count: 0 }) return Result(EstimateStatus.Empty);
         if (current?.Percent is not > 0 || current.SampledAt is not { } time ||
             time > now || now - time > TimeSpan.FromMinutes(35) || current.Source == Origin.Windows ||
-            !current.IsValid || current.ReadAt > now) return Result(EstimateStatus.NoReading);
+            current.TenPercentSteps || !current.IsValid || current.ReadAt > now) return Result(EstimateStatus.NoReading);
         var phase = StateOf(current);
         if (phase is not (Phase.Discharging or Phase.Charging)) return Result(EstimateStatus.NotDischarging);
         var last = points[^1];

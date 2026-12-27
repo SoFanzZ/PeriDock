@@ -7,12 +7,14 @@ namespace PeriDock.Adapters.Hid;
 // Null means a field that is not constrained by the protocol. A report length of zero
 // explicitly means that this collection must not provide that direction of transfer.
 internal readonly record struct HidShape(ushort Page, ushort Usage, int? Input, int? Output, int? Feature,
-    int? Interface = null, int? SiblingBytes = null, byte? DedicatedReport = null, int? AlternateInterface = null)
+    int? Interface = null, int? SiblingBytes = null, byte? DedicatedReport = null, int? AlternateInterface = null,
+    int? SiblingFeature = null)
 {
     internal HidInterface? Select(IReadOnlyList<HidInterface> all, out bool ambiguous, bool descriptorOnly = false)
     {
         ambiguous = false;
         HidInterface? found = null;
+        HidInterface? otherFeature = null;
         for (int i = 0; i < all.Count; i++)
         {
             var port = all[i];
@@ -26,9 +28,19 @@ internal readonly record struct HidShape(ushort Page, ushort Usage, int? Input, 
                 continue;
             if (SiblingBytes is int sibling && port.InputLength == sibling &&
                 port.OutputLength == sibling && port.FeatureLength == 0) continue;
+            // Some products expose another vendor feature at the same usage
+            // on the same interface. Exclude only the known, different size.
+            if (SiblingFeature == port.FeatureLength && port.Interface == Interface &&
+                port.InputLength == 0 && port.OutputLength == 0)
+            {
+                if (otherFeature != null) { ambiguous = true; return null; }
+                otherFeature = port;
+                continue;
+            }
             if (found != null) { ambiguous = true; return null; }
             found = port;
         }
+        if (found != null && found.HandleKey == otherFeature?.HandleKey) { ambiguous = true; return null; }
         return found != null && (Interface == null || found.Interface == Interface ||
             AlternateInterface != null && found.Interface == AlternateInterface) &&
             (DedicatedReport == null || found.DedicatedReport == DedicatedReport) && LengthsMatch(found)
@@ -68,6 +80,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
     {
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
+            Protocol != HidProtocol.NinjaStatus &&
             (channel.DedicatedReport is not byte id || id != (Channel.DedicatedReport ?? Reports?.Input)) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
@@ -101,6 +114,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
                 Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
             Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 },
         HidProtocol.RogDirect => RogDirect.IsReviewedLayout(this),
+        HidProtocol.NinjaStatus => NinjaForce.ReviewedCable(this),
         _ => false
     };
 
@@ -127,6 +141,7 @@ public static partial class HidCatalog
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy),
         X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
         .. MouseProfiles(),
+        .. NinjaForce.Profiles(),
         .. KeyboardProfiles(),
         .. Rapoo.Profiles(),
         .. LogitechProfiles(),

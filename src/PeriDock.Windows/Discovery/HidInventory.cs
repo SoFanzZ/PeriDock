@@ -57,6 +57,14 @@ internal static class HidInventory
             };
         // A lone radio is not evidence of multiple competing interfaces.
         if (device.Link == LinkKind.Usb && HidCatalog.NamedReceiver(name)) return device;
+        var battery = new BatteryProperties();
+        foreach (var node in group) battery.Add(node.BatteryPercent, node.Charging);
+        // Some devices expose a status-only HID collection with no Input
+        // report. Allow its own Windows percentage to name the function, never
+        // a percentage on an unrelated consumer control or parent devnode.
+        if (device is { Link: LinkKind.Usb, Kind: DeviceKind.Other, UsbMatch: UsbMatch.Unknown } &&
+            battery.Percent.HasValue && PropertyFunction(group) is { } owner)
+            device = device with { Kind = owner };
         // Identity must be checked before merging equal percentages, considering
         // a generic Feature or allowing even a previously verified cable query.
         if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device))
@@ -65,8 +73,6 @@ internal static class HidInventory
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
                 AutoReadCandidate = false, PreviewProtocol = false, BatteryProtocol = null, ListenOnly = false
             };
-        var battery = new BatteryProperties();
-        foreach (var node in group) battery.Add(node.BatteryPercent, node.Charging);
         if (device.Link is LinkKind.Usb or LinkKind.Cable &&
             battery.Percent.HasValue && ConflictingOwner(group, device.Kind))
             return device with { UsbProperty = UsbBatteryProperty.Conflicting, AutoReadCandidate = false };
@@ -86,6 +92,23 @@ internal static class HidInventory
             };
         }
         return StandardBatteryAdapter.Identify(device);
+    }
+
+    private static DeviceKind? PropertyFunction(IReadOnlyList<Collection> group)
+    {
+        DeviceKind? owner = null;
+        foreach (var node in group)
+        {
+            var kind = HidCatalog.FunctionOf(node.Info);
+            if (node.BatteryPercent == null)
+            {
+                if (kind != DeviceKind.Other) return null;
+                continue;
+            }
+            if (kind == DeviceKind.Other || owner.HasValue) return null;
+            owner = kind;
+        }
+        return owner;
     }
 
     private static bool ConflictingIdentity(IReadOnlyList<Collection> group, Endpoint device)

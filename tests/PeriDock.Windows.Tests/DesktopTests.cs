@@ -1725,6 +1725,7 @@ public sealed partial class DesktopTests
                 idleModel.Navigate();
                 Assert.True(idleWindow.RetireIfIdle());
                 RenderShowcase(vm, root, earbuds, Layout);
+                RenderEarbudPreview(vm, root, Layout);
                 Enter("closing panel");
                 window.AllowClose = true;
                 window.Close();

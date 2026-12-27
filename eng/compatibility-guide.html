@@ -90,6 +90,7 @@ function card(r){
  s.append(node('b',r.model),node('span',r.link),node('span',r.id||'无 USB 编号','id'),node('span',r.state,'tag'+(['曾读到','通过对照'].includes(r.state)?' ok':'')));
  d.append(node('div',notes[r.state]));
  if(r.state==='B 自动查询'&&r.family?.startsWith('CompX'))d.append(node('div','输入和输出都须只使用报告 ID 08。'));
+ if(r.state==='B 自动查询'&&r.family?.startsWith('NinjaStatus'))d.append(node('div','只使用 32 字节的电量报告 05，不读写配置。'));
  if(r.state==='B 自动查询'&&r.family?.startsWith('RogDirect'))d.append(node('div','输入和输出都须独占无编号报告（ID 00）。部分型号只提供电量档位。'));
  if(r.state.startsWith('B '))d.append(node('div','B 级可关闭。需匹配名称和接口，设备容器有效、连接唯一且热插拔监听正常。遇到异常会停止自动尝试。'));
  if(r.state.startsWith('B ')&&r.layout?.includes('允许并存'))d.append(node('div','同用途的两个接口并存时，只有核对长度并确认各自使用不同的报告编号，才会自动尝试。'));

@@ -337,7 +337,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         }
         if (declarations != 1 || version < 1 || (version == 1 && aliasMaps > 1) ||
             automaticReading != (version >= 9) || readingChoices != (version >= 9) ||
-            invalidRollback || rollback != (version >= 10)) throw new JsonException();
+            invalidRollback || rollback && version < 10 || !rollback && version == 10) throw new JsonException();
         return (version, aliases, namedShortcut);
     }
 
@@ -401,7 +401,10 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         bool needsV8 = value.GlanceSeconds != GlanceDuration.Default ||
             value.GlanceKey != GlanceShortcut.Disabled && GlanceShortcutConverter.PresetName(value.GlanceKey) == null;
         bool needsV9 = !value.AutomaticReading || value.ReadingChoices.Count != 0;
-        var persisted = value with { Schema = value.AlternateRollback.HasValue ? 10 : needsV9 ? 9 : needsV8 ? 8 : value.GlanceKey != GlanceShortcut.Disabled ? 7 :
+        // Older versions validate Origin and would quarantine settings containing
+        // a broadcast reading. Only require v11 when this new value is present.
+        bool needsV11 = value.Last.Values.Any(cells => cells.Any(c => c.Value.Source == Origin.BluetoothAdvert));
+        var persisted = value with { Schema = needsV11 ? 11 : value.AlternateRollback.HasValue ? 10 : needsV9 ? 9 : needsV8 ? 8 : value.GlanceKey != GlanceShortcut.Disabled ? 7 :
             needsV6 ? 6 : needsV5 ? 5 : needsV4 ? 4 : value.HistoryDays == 30 ? 3 : 2 };
         AtomicJson.Write(FilePath, BackupPath, persisted, Format, MaxBytes, Compact);
     }

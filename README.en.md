@@ -46,11 +46,11 @@ Pin your peripherals to the taskbar, choose **bars or rings** and hover for deta
 
 **Bluetooth** devices can report levels through Windows or the standard Bluetooth Battery Service. For **USB and 2.4 GHz**, PeriDock can also read standard HID battery fields, gamepad APIs and vendor reports. Devices that use a standard interface can work even if they are absent from the index.
 
-The vendor catalog lists **308 models, series and receiver entries** across **35 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
+The local preview catalog lists **313 models, series and receiver entries** across **37 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
 
 | Type | Entries | Selected models and series |
 | --- | ---: | --- |
-| Mice | 201 | ATK ARC 01 ULTIMATE+, Razer Viper V3 Pro, Logitech PRO X SUPERLIGHT 2, Rapoo VT9 PRO V2 |
+| Mice | 206 | ATK ARC 01 ULTIMATE+, Ninjutso Sora V2, Razer Viper V3 Pro, Logitech PRO X SUPERLIGHT 2, Rapoo VT9 PRO V2 |
 | Keyboards | 50 | ROG Azoth, VGN V98 PRO, NuPhy WH80, 8BitDo Retro 87 X |
 | Headsets | 45 | SteelSeries Arctis Nova 7, HyperX Cloud III Wireless, Logitech G733, ASTRO A20 X |
 | Gamepads | 6 | Flydigi APEX 5, GameSir Tarantula Pro, GameSir Nova series |
@@ -60,8 +60,8 @@ The vendor catalog lists **308 models, series and receiver entries** across **35
 | --- | --- |
 | 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ASTRO](docs/devices.md#astro) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) |
 | E–I | [EWEADN](docs/devices.md#eweadn) · [Flydigi](docs/devices.md#flydigi) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [HECATE](docs/devices.md#hecate) · [Hitscan](docs/devices.md#hitscan) · [HyperX](docs/devices.md#hyperx) · [Incott](docs/devices.md#incott) · [Inphic](docs/devices.md#inphic) |
-| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech](docs/devices.md#logitech) · [MCHOSE](docs/devices.md#mchose) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
-| R–S | [Rapoo](docs/devices.md#rapoo) · [Razer](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [SteelSeries](docs/devices.md#steelseries) |
+| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech](docs/devices.md#logitech) · [MCHOSE](docs/devices.md#mchose) · [Ninjutso](docs/devices.md#ninjutso) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
+| R–S | [Rapoo](docs/devices.md#rapoo) · [Razer](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [Sprime](docs/devices.md#sprime) · [SteelSeries](docs/devices.md#steelseries) |
 | V–Z | [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [Zaopin](docs/devices.md#zaopin) |
 
 [Other models](docs/devices.md#other) · [Look up a USB ID](docs/hid-catalog.md)
@@ -71,8 +71,9 @@ The vendor catalog lists **308 models, series and receiver entries** across **35
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
+- The local 1.2.1-preview.6 build contains 475 matching rules. Two read by default, 144 can listen automatically, 38 can query automatically under specific conditions and 291 require approval. See [eligibility and limitations](docs/compatibility.md).
 - In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
-- The local 1.2.1-preview.5 build adds 28 ASUS wired profiles to automatic trials. Of 456 rules, 2 read by default, 144 can listen, 37 can query automatically and 273 require approval. See [eligibility and limitations](docs/compatibility.md).
+- The preview adds Ninjutso and Sprime mice. Confirm the Sora V2 receiver trial in device diagnostics. Selected AirPods, Beats and Fast Pair earbuds can show nearby readings under **诊断 → 查看附近广播**. Unmatched broadcasts stay separate from the paired device. Hardware validation is pending.
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
 - Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnect tests are on the [acceptance checklist](docs/acceptance.md).
 

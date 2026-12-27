@@ -58,7 +58,8 @@ internal static partial class NativeDevices
             var flag = Signal(entry.Usage);
             if (flag == 0 || (scalar & flag) != 0 || entry.Page != BatterySystem ||
                 entry.Collection != feature.Collection || entry.Absolute != 1 || (entry.Flags & 0x107) != 2 ||
-                entry.HasNull != 0 || entry.Count != 1 || entry.Minimum != 0 || entry.Maximum != 1 || entry.Bits != 8)
+                entry.Units != 0 || entry.UnitsExponent != 0 || entry.HasNull != 0 || entry.Count != 1 ||
+                entry.Minimum != 0 || entry.Maximum != 1 || entry.Bits != 8)
                 return null;
             scalar |= flag;
         }
@@ -73,8 +74,12 @@ internal static partial class NativeDevices
             {
                 // FeatureIndices covers every report in the collection. Count independent,
                 // numbered controls without ever reading them or using them as power signals.
+                // A separate standard charge-status report may coexist with
+                // the gauge. Never fetch it or combine asynchronously sampled flags.
+                bool separateState = entry.Page == BatterySystem && entry.Collection == feature.Collection &&
+                    entry.First >= Charging && last <= FullyCharged;
                 if (feature.ReportId == 0 || entry.Report == 0 ||
-                    entry.Page is not (0x08 or 0x09 or 0x0c or >= 0xff00)) return null;
+                    !separateState && entry.Page is not (0x08 or 0x09 or 0x0c or >= 0xff00)) return null;
                 int width = last - entry.First + 1;
                 if (width > limit - used[entry.Report]) return null;
                 used[entry.Report] += (ushort)width;

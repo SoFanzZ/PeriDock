@@ -367,6 +367,10 @@ public partial class App
                     model.Navigate();
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
+                case "earbuds":
+                    if (!gate.Paused && !smoke && panel?.IsVisible == true)
+                        await model.InspectEarbudsAsync(card, platform.Earbuds.InspectAsync);
+                    return;
                 case "firmware":
                     var status = await monitor.ReadFeaturesAsync(card.Device.Id);
                     if (model.Selected?.Id == id) model.Message(status switch
@@ -500,6 +504,7 @@ public partial class App
         if (!transition) return;
         if (gate.Paused)
         {
+            model.CloseEarbudPreview();
             glance?.Dismiss();
             model.TaskbarEditor.Finish(false);
             rescan.Stop();

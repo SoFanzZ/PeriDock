@@ -37,6 +37,8 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         try
         {
             using var ownership = transport.Claim(endpoint);
+            if (target.Protocol == HidProtocol.NinjaPower)
+                return await NinjaForce.ReadPowerAsync(transport, endpoint, target, time, cancellationToken).ConfigureAwait(false);
             if (target.Protocol == HidProtocol.CloudClassic)
                 return await HyperX.ReadClassicAsync(transport, endpoint, time, cancellationToken).ConfigureAwait(false);
             if (target.Protocol == HidProtocol.RogReceiver)
@@ -65,6 +67,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
             var now = time.GetUtcNow();
             return target.Protocol switch
             {
+                HidProtocol.NinjaStatus => NinjaForce.DecodeStatus(target, reply.Span, now),
                 HidProtocol.CompX or HidProtocol.CompXControl =>
                     CompX.Decode(reply.Span, now, (target.Capabilities & Capability.Charging) != 0),
                 HidProtocol.HecateG5M => HecateMouse.Decode(reply.Span, now),

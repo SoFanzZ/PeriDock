@@ -4,7 +4,7 @@
 
 Use **Ctrl+F** to find a model or choose a brand. Check the column for the connection you use. A device can have different rules for USB and wireless.
 
-[8BitDo](#8bitdo) · [AJAZZ](#ajazz) · [ASUS / ROG / TUF](#asus) · [ASTRO](#astro) · [ATK](#atk) · [Attack Shark](#attack-shark) · [AULA 狼蛛](#aula) · [CHERRY](#cherry) · [CORSAIR](#corsair) · [EWEADN](#eweadn) · [Flydigi 飞智](#flydigi) · [GameSir](#gamesir) · [GANSS](#ganss) · [HECATE](#hecate) · [Hitscan](#hitscan) · [HyperX](#hyperx) · [Incott](#incott) · [Inphic 英菲克](#inphic) · [Keychron](#keychron) · [LAMZU](#lamzu) · [Logitech 罗技](#logitech) · [MCHOSE 迈从](#mchose) · [NuPhy](#nuphy) · [Pulsar](#pulsar) · [Rapoo 雷柏](#rapoo) · [Razer 雷蛇](#razer) · [Redragon](#redragon) · [SCYROX](#scyrox) · [SKN](#skn) · [SteelSeries 赛睿](#steelseries) · [VGN](#vgn) · [VXE](#vxe) · [Weikav](#weikav) · [WLmouse](#wlmouse) · [Zaopin](#zaopin) · [其他 / Other](#other) · [NuPhy 仅识别 / Identification only](#nuphy-receivers)
+[8BitDo](#8bitdo) · [AJAZZ](#ajazz) · [ASUS / ROG / TUF](#asus) · [ASTRO](#astro) · [ATK](#atk) · [Attack Shark](#attack-shark) · [AULA 狼蛛](#aula) · [CHERRY](#cherry) · [CORSAIR](#corsair) · [EWEADN](#eweadn) · [Flydigi 飞智](#flydigi) · [GameSir](#gamesir) · [GANSS](#ganss) · [HECATE](#hecate) · [Hitscan](#hitscan) · [HyperX](#hyperx) · [Incott](#incott) · [Inphic 英菲克](#inphic) · [Keychron](#keychron) · [LAMZU](#lamzu) · [Logitech 罗技](#logitech) · [MCHOSE 迈从](#mchose) · [Ninjutso](#ninjutso) · [NuPhy](#nuphy) · [Pulsar](#pulsar) · [Rapoo 雷柏](#rapoo) · [Razer 雷蛇](#razer) · [Redragon](#redragon) · [SCYROX](#scyrox) · [SKN](#skn) · [Sprime](#sprime) · [SteelSeries 赛睿](#steelseries) · [VGN](#vgn) · [VXE](#vxe) · [Weikav](#weikav) · [WLmouse](#wlmouse) · [Zaopin](#zaopin) · [其他 / Other](#other) · [NuPhy 仅识别 / Identification only](#nuphy-receivers)
 
 ## 如何查看 · Reading the list
 
@@ -16,9 +16,9 @@ Use **Ctrl+F** to find a model or choose a brand. Check the column for the conne
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |
 
-**35 个品牌分组**及其他设备，共 308 个型号、系列和接收器条目，对应 456 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
+**37 个品牌分组**及其他设备，共 313 个型号、系列和接收器条目，对应 475 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
 
-**35 brand groups** plus other devices. The 308 model, series and receiver entries combine 456 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
+**37 brand groups** plus other devices. The 313 model, series and receiver entries combine 475 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
 
 [接口、硬件编号与来源 / USB IDs and sources](hid-catalog.md) · [实机记录 / Hardware checks](compatibility.md) · [反馈设备 / Report a device](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
 
@@ -288,6 +288,15 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | MCHOSE 无线鼠标 (MCHOSE A7 V3 Ultra+ / MCHOSE K5 Ultra) | 鼠标 / Mouse | C | — |
 | 无线键盘 · MCHOSE (MCHOSE G98 V2) | 键盘 / Keyboard | C | — |
 
+### Ninjutso
+
+| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
+| --- | --- | :---: | :---: |
+| Ninjutso Sora V2 | 鼠标 / Mouse | C | B · 查询 / Query (1915:AE11)<br>C (1915:AE12, 1915:AE13, 1915:AE14, 1915:AE15, 1915:AE16) |
+| Ninjutso Sora V2 8K | 鼠标 / Mouse | C | — |
+| Ninjutso Sora V3 | 鼠标 / Mouse | C | C |
+| Ninjutso Ten / Ten Air | 鼠标 / Mouse | C | C |
+
 ### NuPhy
 
 [查看仅识别的 2.4G 接收器 / See identification-only 2.4G receivers](#nuphy-receivers)
@@ -441,6 +450,12 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | --- | --- | :---: | :---: |
 | SKN Link-KM (JZM5 mouse) | 鼠标 / Mouse | C | — |
 | SKN Ultra-Link 8K | 鼠标 / Mouse | C | — |
+
+### Sprime
+
+| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
+| --- | --- | :---: | :---: |
+| Sprime PM1 | 鼠标 / Mouse | C | C |
 
 ### SteelSeries
 

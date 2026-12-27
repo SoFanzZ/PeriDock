@@ -23,7 +23,9 @@ public sealed class StandardCollectionTests
     [InlineData(1, 4, DeviceKind.Gamepad)]
     [InlineData(1, 5, DeviceKind.Gamepad)]
     [InlineData(1, 6, DeviceKind.Keyboard)]
+    [InlineData(1, 7, DeviceKind.Keyboard)]
     [InlineData(0x0b, 5, DeviceKind.Headset)]
+    [InlineData(0x0c, 5, DeviceKind.Headset)]
     public void StandardFeatureAloneCanIdentifyADirectFunction(ushort page, ushort usage, DeviceKind expected)
     {
         var port = Power.Info with { Page = page, Usage = usage };
@@ -38,6 +40,72 @@ public sealed class StandardCollectionTests
             port with { BatteryFeature = null }, port with { Page = 0x0c, Usage = 1 },
             port with { BatteryFeature = port.BatteryFeature! with { Maximum = 0 } }
         }) Assert.False(Assemble([Power with { Info = invalid }]).AutoReadCandidate);
+    }
+
+    [Theory]
+    [InlineData(1, 2, DeviceKind.Mouse)]
+    [InlineData(1, 4, DeviceKind.Gamepad)]
+    [InlineData(1, 5, DeviceKind.Gamepad)]
+    [InlineData(1, 6, DeviceKind.Keyboard)]
+    [InlineData(1, 7, DeviceKind.Keyboard)]
+    [InlineData(0x0b, 5, DeviceKind.Headset)]
+    [InlineData(0x0c, 5, DeviceKind.Headset)]
+    public void WindowsBatteryOnOneStatusOnlyFunctionNeedsNoFeatureProbe(ushort page, ushort usage, DeviceKind kind)
+    {
+        var node = Power with { BatteryPercent = 42, Charging = 1,
+            Info = Power.Info with { Page = page, Usage = usage, BatteryFeature = null } };
+        var consumer = node with { BatteryPercent = null, Charging = null,
+            Info = node.Info with { HandleKey = "media", Page = 0x0c, Usage = 1 } };
+        var device = Assemble([node, consumer]);
+        Assert.Equal(kind, device.Kind);
+        Assert.Equal(42, device.SystemPercent);
+        Assert.True(device.SystemCharging);
+        Assert.False(device.PreviewProtocol || device.AutoReadCandidate);
+        Assert.Null(StandardBatteryAdapter.Select(device));
+        Assert.Null(Assemble([node with { Product = "Wireless Dongle" }]).SystemPercent);
+        Assert.Null(Assemble([node with { BatteryPercent = null }, consumer with { BatteryPercent = 42 }]).SystemPercent);
+        Assert.Null(Assemble([node, consumer with { BatteryPercent = 42 }]).SystemPercent);
+        Assert.Null(Assemble([node, node with { Info = node.Info with { HandleKey = "dup" } }]).SystemPercent);
+        Assert.Null(Assemble([node with { BatteryPercent = 255 }]).SystemPercent);
+    }
+
+    [Fact]
+    public void KnownVendorAndWindowsRoutesNeverAlsoSelectTheStandardFeature()
+    {
+        foreach (var profile in HidCatalog.Profiles.Where(p => p.Protocol is HidProtocol.NinjaStatus or HidProtocol.NinjaPower))
+        {
+            var shape = profile.Channel;
+            var vendor = Power with { Product = profile.Products[0], Info = new("status", profile.Vid, profile.Pid, 1,
+                shape.Interface ?? 1, shape.Page, shape.Usage, shape.Input ?? 0, shape.Output ?? 0, shape.Feature ?? 0) };
+            var mouse = vendor with { Info = new HidInterface("mouse", profile.Vid, profile.Pid, 1, 0, 1, 2, 5, 0, 2)
+                { BatteryFeature = new(3, 0, 7, 0, 100, true) } };
+            var classified = Assemble([vendor, mouse]);
+            Assert.Equal(profile.Link, classified.Link);
+            Assert.False(classified.StandardBatteryPreview);
+            Assert.Null(StandardBatteryAdapter.Select(classified));
+            var withLevel = Assemble([mouse with { BatteryPercent = 57 }, vendor]);
+            if (profile.Link == LinkKind.Cable)
+            {
+                Assert.False(withLevel.PreviewProtocol);
+                Assert.Equal(57, withLevel.SystemPercent);
+            }
+            else Assert.Null(withLevel.SystemPercent);
+            Assert.False(withLevel.StandardBatteryPreview);
+            Assert.Null(StandardBatteryAdapter.Select(withLevel));
+        }
+    }
+
+    [Fact]
+    public void AnUnrelatedKeypadOrHeadphoneNeverAcquiresAnotherDevicesPercentage()
+    {
+        var keypad = Power with { Info = Power.Info with { Page = 1, Usage = 7 } };
+        var headset = Power with { Info = Power.Info with { HandleKey = "c", Page = 0x0c, Usage = 5 } };
+        Assert.False(Assemble([keypad, headset]).StandardBatteryPreview);
+        Assert.False(Assemble([Body, headset]).StandardBatteryPreview);
+        Assert.False(Assemble([keypad, Power with { Info = Power.Info with { HandleKey = "d" } }]).AutoReadCandidate);
+        var wired = Assemble([keypad with { BatteryPercent = 70 }]);
+        Assert.Equal(70, wired.SystemPercent);
+        Assert.False(wired.PreviewProtocol);
     }
 
     [Theory]

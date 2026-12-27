@@ -2,15 +2,19 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters;
 
-public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service = null) : IDeviceAdapter
+public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service = null,
+    IEarbudBatterySource? earbuds = null) : IDeviceAdapter
 {
     public string Protocol => "windows-bluetooth";
     public bool Matches(Endpoint endpoint) => endpoint.IsBluetooth;
     public Capability Capabilities(Endpoint endpoint) => endpoint.Link == LinkKind.BluetoothLE
         ? Capability.Percent | Capability.Notifications | Capability.MultipleCells | Capability.Power |
           Capability.Charging | (service is IFirmwareReader ? Capability.Firmware : Capability.None) :
+        CanListen(endpoint) ? Capability.Percent | Capability.MultipleCells | Capability.Charging :
         endpoint.SystemCharging.HasValue && endpoint.SystemPercent is >= 0 and <= 100
             ? Capability.Percent | Capability.Charging : Capability.Percent;
+
+    private bool CanListen(Endpoint endpoint) => earbuds != null && IEarbudBatterySource.CanRead(endpoint);
 
     public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
@@ -22,10 +26,44 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
         if (endpoint is { SystemPercent: >= 0 and <= 100, DiscoveryError: Failure.None })
             return Observation.Report(new Cell(Cell.Main, endpoint.SystemPercent, null, Origin.Windows, time.GetUtcNow(), null,
                 endpoint.SystemCharge));
-        if (endpoint.Link == LinkKind.BluetoothLE && service is not null)
-            return await service.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
-        return Observation.Fault(endpoint.DiscoveryError == Failure.None ? Failure.Unsupported : endpoint.DiscoveryError,
-            LinkState.Online);
+        long start = time.GetTimestamp();
+        var primary = endpoint.Link == LinkKind.BluetoothLE && service is not null
+            ? await service.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false)
+            : Observation.Fault(endpoint.DiscoveryError == Failure.None ? Failure.Unsupported : endpoint.DiscoveryError,
+                LinkState.Online);
+        // Preserve the standard service and its errors. A slow BAS read must
+        // not run a three-second optional scan into the six-second deadline.
+        if (!CanListen(endpoint) || primary.Error != Failure.Unsupported ||
+            primary.State is LinkState.Offline or LinkState.NoResponse) return primary;
+        cancellationToken.ThrowIfCancellationRequested();
+        // A discovered service can be notification-only. Keep its original
+        // subscription opportunity even when a broadcast yields no level.
+        Observation Missing(Failure error) => Observation.Fault(error, LinkState.Online) with
+        {
+            DirectReadError = endpoint.Link == LinkKind.BluetoothLE && primary.State == LinkState.Online
+                ? primary.Error : Failure.None
+        };
+        if (time.GetElapsedTime(start) > TimeSpan.FromSeconds(2)) return Missing(Failure.Unavailable);
+        try
+        {
+            var signal = await earbuds!.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (signal is not { Verified: true, Cells.Count: > 0 and <= 3 })
+                return Missing(Failure.Unavailable);
+            var now = time.GetUtcNow();
+            if (!signal.Cells.All(c => c is { IsValid: true, Source: Origin.BluetoothAdvert, Percent: not null,
+                    SampledAt: { } at } && c.ReadAt <= now && now - at <= TimeSpan.FromSeconds(4)) ||
+                signal.Cells.Select(c => c.Position).Distinct().Count() != signal.Cells.Count)
+                return Missing(Failure.InvalidReport);
+            return new Observation(LinkState.Online, signal.Cells, IsSnapshot: true);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A missing local LE scanner cannot prove that a connected audio
+            // device disconnected. Only the primary transport can report that.
+            var reason = DeviceErrors.From(ex);
+            return Missing(reason == Failure.Disconnected ? Failure.Unavailable : reason);
+        }
     }
 
     public async Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken)

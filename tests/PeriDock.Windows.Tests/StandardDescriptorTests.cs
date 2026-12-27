@@ -40,6 +40,8 @@ public sealed class StandardDescriptorTests
         Assert.Equal(54, (int)Marshal.OffsetOf<HidCaps>(nameof(HidCaps.OutputValues)));
         Assert.Equal(60, (int)Marshal.OffsetOf<HidCaps>(nameof(HidCaps.FeatureValues)));
         Assert.Equal(72, Marshal.SizeOf<ValueCaps>());
+        Assert.Equal(32, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.UnitsExponent)));
+        Assert.Equal(36, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.Units)));
         Assert.Equal(40, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.Minimum)));
         Assert.Equal(56, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.Usage)));
         Assert.Equal(72, Marshal.SizeOf<BinaryCaps>());
@@ -88,10 +90,12 @@ public sealed class StandardDescriptorTests
     [InlineData(1, 2)]
     [InlineData(1, 4)]
     [InlineData(1, 6)]
+    [InlineData(1, 7)]
     [InlineData(1, 5)]
     [InlineData(6, 1)]
     [InlineData(0x0b, 5)]
     [InlineData(0x0c, 1)]
+    [InlineData(0x0c, 5)]
     public void StandardRelativeCapacityRequiresAnIndependentZeroToHundredPercentFeature(ushort page, ushort usage)
     {
         var caps = Caps with { Page = page, Usage = usage };
@@ -116,8 +120,56 @@ public sealed class StandardDescriptorTests
             Battery with { Absolute = 0 }, Battery with { Count = 2 }, Battery with { IsAlias = 1 },
             Battery with { Maximum = 256 }, Battery with { Maximum = 0 }, Battery with { Minimum = -1 },
             Battery with { Flags = 3 }, Battery with { Flags = 6 }, Battery with { Bits = 16 },
-            Battery with { Bits = 7 }, Battery with { Bits = 0 }
+            Battery with { Bits = 7, Maximum = 128 }, Battery with { Bits = 0 }, Battery with { Bits = 1, Maximum = 1 },
+            Battery with { Units = 0xF0D121 }, Battery with { UnitsExponent = 1 }, Battery with { HasNull = 2 }
         }) Assert.Null(FindBattery(Caps, [item]));
+    }
+
+    [Theory]
+    [InlineData(2, 3, 2)]
+    [InlineData(3, 5, 2)]
+    [InlineData(4, 10, 2)]
+    [InlineData(7, 100, 2)]
+    [InlineData(9, 511, 3)]
+    [InlineData(12, 4095, 3)]
+    [InlineData(16, 65535, 3)]
+    [InlineData(32, 100, 5)]
+    public void StatusFieldsMustFitTheirDeclaredLogicalAndPhysicalBudget(ushort bits, int maximum, ushort length)
+    {
+        var caps = Caps with { Feature = length };
+        var level = Battery with { Bits = bits, Maximum = maximum };
+        Assert.Equal(length, FindBattery(caps, [level])!.MinimumBytes);
+        Assert.Null(FindBattery(caps with { Feature = (ushort)(length - 1) }, [level]));
+        Assert.Null(FindBattery(caps, [level with { Maximum = bits < 32 ? 1 << bits : 101 }]));
+        Assert.Null(FindBattery(caps, [level with { Units = 1 }]));
+        Assert.Null(FindBattery(caps, [level with { UnitsExponent = 0x0f }]));
+    }
+
+    [Fact]
+    public void PackedLevelAndFlagsMustFitTheSameReportWithoutReadingAnotherOne()
+    {
+        var packed = Battery with { Bits = 7 };
+        var charging = new BinaryCaps { Page = 0x85, First = 0x44, Report = Battery.Report,
+            Collection = Battery.Collection, Absolute = 1, Flags = 2 };
+        var caps = Caps with { FeatureButtons = 1, FeatureIndices = 2 };
+        var feature = FindBattery(caps, [packed], [charging]);
+        Assert.Equal(BatterySignals.Charging, feature!.ButtonSignals);
+        Assert.Equal(2, feature.MinimumBytes);
+        Assert.Null(FindBattery(caps, [Battery], [charging]));
+        var three = charging with { IsRange = 1, Last = 0x46 };
+        var bigger = caps with { FeatureIndices = 4 };
+        Assert.Null(FindBattery(bigger, [packed], [three]));
+        Assert.Equal(2, FindBattery(bigger, [packed with { Bits = 5, Maximum = 31 }], [three])!.MinimumBytes);
+        var other = three with { Report = 6 };
+        Assert.Equal(BatterySignals.None, FindBattery(bigger, [Battery], [other])!.Signals);
+        Assert.Null(FindBattery(bigger, [Battery], [other with { Collection = 6 }]));
+        Assert.Null(FindBattery(bigger, [Battery], [other with { First = 0x43, Last = 0x45 }]));
+        Assert.Null(FindBattery(bigger, [Battery], [other with { Report = 0 }]));
+        var scalar = Battery with { Page = 0x85, Usage = 0x44, Maximum = 1, HasNull = 0 };
+        var pair = Caps with { Feature = 3, FeatureIndices = 2, FeatureValues = 2 };
+        Assert.Null(FindBattery(pair, [packed, scalar with { UnitsExponent = 2 }]));
+        Assert.Null(FindBattery(pair, [packed, scalar with { Units = 2 }]));
+        Assert.Equal(BatterySignals.Charging, FindBattery(pair, [packed, scalar])!.Signals);
     }
 
     [Fact]
@@ -148,7 +200,7 @@ public sealed class StandardDescriptorTests
         foreach (var invalid in new[]
         {
             range with { Page = 7 }, range with { Last = 0x47 }, range with { First = 0x46, Last = 0x44 },
-            range with { Flags = 0 }, range with { Flags = 6 }, range with { Flags = 0x42 }, range with { Report = 5 },
+            range with { Flags = 0 }, range with { Flags = 6 }, range with { Flags = 0x42 }, range with { Report = 0 },
             range with { Absolute = 0 }, range with { Collection = 4 }, range with { IsAlias = 1 }
         }) Assert.Null(FindBattery(caps, [Battery], [invalid]));
         var scalar = Caps with { FeatureIndices = 2, FeatureValues = 2, Feature = 3 };

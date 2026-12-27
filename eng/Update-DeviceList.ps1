@@ -10,7 +10,7 @@ $docs = (Resolve-Path -LiteralPath "$PSScriptRoot/../docs").Path
 # and verify every kind/link/grade subtotal before writing the reader's index.
 function Get-DeviceCategory([string]$Family, [string]$Model) {
     switch -Regex ($Family) {
-        '^(Aerox2|Aula8K|Aurora|CompX(Control|Single)?|Evision|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
+        '^(Aerox2|Aula8K|Aurora|CompX(Control|Single)?|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
         '^(ByControl|ByKeyboard|ByShared|ByV4|CherryBoard2?|CounterBoard|MchoseGlw|NuPhy|Retro87|SemicoKeyboard|SonixInfo|SonixLevel|SonixPage|SonixWide|VgnBoard)$' { return '键盘' }
         '^(Arctis7Plus|AtkN9|AulaG9|BragiAudio|Centurion(F2)?|CloudAlpha|CloudClassic|CloudFlight2|CloudIII|GameBuds|Hecate|HidPlusAudio|MHub|MchoseMc|MchoseV9|Nova5|Nova7|NovaHub|NovaStation|RazerAudio|RogAudio)$' { return '耳机' }
         '^(Flydigi|GameSirInfo|GameSirNova)$' { return '手柄' }
@@ -26,7 +26,7 @@ function Get-DeviceCategory([string]$Family, [string]$Model) {
 
 $brands = '8BitDo','AJAZZ','ASUS','ASTRO','ATK','Attack Shark','AULA','CHERRY','CORSAIR','EWEADN',
     'Flydigi','GameSir','GANSS','HECATE','Hitscan','HyperX','Incott','Inphic','Keychron','LAMZU',
-    'Logitech','MCHOSE','NuPhy','Pulsar','Rapoo','Razer','Redragon','SCYROX','SKN','SteelSeries',
+    'Logitech','MCHOSE','Ninjutso','NuPhy','Pulsar','Rapoo','Razer','Redragon','SCYROX','SKN','Sprime','SteelSeries',
     'VGN','VXE','Weikav','WLmouse','Zaopin'
 function Get-Brand([string]$Family, [string]$Model) {
     if ($Family -eq 'VgnKc2') { return 'VGN' }
@@ -68,7 +68,7 @@ foreach ($line in Get-Content -LiteralPath "$docs/hid-catalog.md" -Encoding utf8
         if ($mode -notin $modes) { throw "Unknown device link $mode" }
         $rules.Add([pscustomobject]@{
             Brand=Get-Brand $family $c[0]; Kind=Get-DeviceCategory $family $c[0]
-            Model=$c[0]; Mode=$mode; Grade=$grades[$c[5]]; Products=$c[3]
+            Model=$c[0]; Mode=$mode; Grade=$grades[$c[5]]; Products=$c[3]; Hardware=$c[2]
         })
     } else { throw "Unexpected catalog row $line" }
 }
@@ -194,8 +194,18 @@ foreach ($brand in $brands + 'Other') {
         $cells = foreach ($mode in $modes) {
             if (!$hasNearLink -and $mode -eq '星闪') { continue }
             $levels = @($entry.Group | Where-Object Mode -eq $mode | Select-Object -ExpandProperty Grade -Unique)
-            if ($levels.Count -gt 1) { throw "Conflicting grades for $model on $mode." }
-            if ($levels.Count) { $levels[0] } else { '—' }
+            if ($levels.Count -gt 1) {
+                # Distinct revisions of the same model may have different permissions.
+                $variants = $entry.Group | Where-Object Mode -eq $mode
+                foreach ($variant in ($variants | Group-Object Hardware)) {
+                    if (@($variant.Group.Grade | Select-Object -Unique).Count -gt 1) {
+                        throw "Conflicting grades for $model on $mode ($($variant.Name))."
+                    }
+                }
+                ($variants | Group-Object Grade | ForEach-Object {
+                    "$($_.Name) ($($_.Group.Hardware -join ', '))"
+                }) -join '<br>'
+            } elseif ($levels.Count) { $levels[0] } else { '—' }
         }
         if ($aliases.ContainsKey($model)) { $model += " ($($aliases[$model]))" }
         $lines.Add("| $model | $kind / $($kinds[$kind]) | $($cells -join ' | ') |")

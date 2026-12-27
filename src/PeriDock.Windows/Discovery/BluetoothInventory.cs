@@ -12,19 +12,28 @@ internal static partial class BluetoothInventory
     internal const string IsConnected = "System.Devices.Aep.IsConnected";
     private const string Address = "System.Devices.Aep.DeviceAddress";
     private const string ContainerProperty = "System.Devices.ContainerId";
+    internal const string AepContainer = "System.Devices.Aep.ContainerId";
+    internal const string ModelName = "System.Devices.Aep.ModelName";
     private const string MajorClass = "System.Devices.Aep.Bluetooth.Cod.Major";
     private const string MinorClass = "System.Devices.Aep.Bluetooth.Cod.Minor";
     private const string Appearance = "System.Devices.Aep.Bluetooth.Le.Appearance";
     private const string BatteryLife = "System.Devices.BatteryLife";
     private const string Charging = "System.Devices.ChargingState";
     internal static readonly string[] Properties =
-        [IsConnected, Address, ContainerProperty, MajorClass, MinorClass, Appearance, BatteryLife, Charging];
+        [IsConnected, Address, ContainerProperty, AepContainer, ModelName, MajorClass, MinorClass, Appearance, BatteryLife, Charging];
 
     internal static string Selector(bool le) => le
         ? BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)
         : BluetoothDevice.GetDeviceSelectorFromPairingState(true);
 
-    internal sealed record Node(string? Address, Guid? Container, int Value, int? ChargingState = null);
+    internal sealed record Node(string? Address, Guid? Container, int? Value, int? ChargingState = null)
+    {
+        internal LinkKind? Root { get; init; }
+        internal string? RootName { get; init; }
+        internal bool? Connected { get; init; }
+        internal ushort? AppleProduct { get; init; }
+        internal bool AudioSink { get; init; }
+    }
     internal readonly record struct BatteryMatch(int? Percent, Failure Error, bool? Charging = null);
 
     [GeneratedRegex(@"(?:DEV_|&|_)([0-9a-f]{12})(?:_|\\|&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -48,7 +57,7 @@ internal static partial class BluetoothInventory
                 ? new(properties.Percent, Failure.None, properties.Charging) : new(null, snapshot.Error);
         var normalized = Normalize(address);
         if (!IsAddress(normalized)) normalized = null;
-        var matches = snapshot.Items.Where(n => normalized != null && n.Address == normalized).ToArray();
+        var matches = snapshot.Items.Where(n => n.Value != null && normalized != null && n.Address == normalized).ToArray();
         if (matches.Length == 0 && DeviceNames.ValidContainer(container))
         {
             matches = snapshot.Items.Where(n => n.Container == container).ToArray();
@@ -85,22 +94,9 @@ internal static partial class BluetoothInventory
         foreach (var item in peers)
         {
             token.ThrowIfCancellationRequested();
-            var state = item.Properties.GetValueOrDefault(IsConnected) is bool connected
-                ? (connected ? LinkState.Online : LinkState.Offline) : LinkState.Unknown;
-            var address = item.Properties.GetValueOrDefault(Address) as string;
-            var container = item.Properties.GetValueOrDefault(ContainerProperty) as Guid?;
-            var (level, error, charging) = MatchLevel(address, container, snapshot,
-                item.Properties.GetValueOrDefault(BatteryLife) as byte?, item.Properties.GetValueOrDefault(Charging) as byte?);
-            string name = DeviceNames.Display(item.Name, "蓝牙设备");
-            var kind = DeviceNames.BluetoothKind(name, le,
-                item.Properties.GetValueOrDefault(Appearance) as ushort?,
-                item.Properties.GetValueOrDefault(MajorClass) as ushort?,
-                item.Properties.GetValueOrDefault(MinorClass) as ushort?);
-            var key = new ChannelKey(DeviceNames.Key("bt:" + item.Id), le ? LinkKind.BluetoothLE : LinkKind.Bluetooth);
-            paths[key.Id] = item.Id;
-            result.Add(new Endpoint(key, name, kind, state, DeviceNames.Brand(name),
-                level, DiscoveryError: error)
-                { ContainerHint = DeviceNames.ContainerHint(container), RadioHint = RadioHint(address), SystemCharging = charging });
+            var endpoint = Resolve(item.Id, item.Name, le, item.Properties, snapshot);
+            paths[endpoint.Id] = item.Id;
+            result.Add(endpoint);
         }
         return result;
     }
@@ -123,9 +119,18 @@ internal static partial class BluetoothInventory
                 }
                 var bluetooth = Level(set, device);
                 var standard = ByteProperty(set, device, NativeDevices.BatteryLife);
-                if ((bluetooth ?? standard) is not (>= 0 and <= 100)) continue;
-                AddNode(nodes, GetAddress(DeviceId(set, device) ?? ""), ContainerId(set, device), bluetooth, standard,
+                bool hasLevel = (bluetooth ?? standard) is >= 0 and <= 100;
+                if (!hasLevel && name is not ("BTHENUM" or "BTHLE")) continue;
+                var id = DeviceId(set, device) ?? "";
+                var container = ContainerId(set, device);
+                if (hasLevel) AddNode(nodes, GetAddress(id), container, bluetooth, standard,
                     ByteProperty(set, device, NativeDevices.ChargingState));
+                if (DescribeNode(id, container) is { } metadata)
+                {
+                    if (metadata.Root.HasValue)
+                        metadata = metadata with { Connected = RootConnection(set, device), RootName = Name(set, device, FriendlyName) };
+                    nodes.Add(metadata);
+                }
             }
         }
         return nodes;

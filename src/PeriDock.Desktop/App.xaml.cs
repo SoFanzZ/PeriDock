@@ -265,6 +265,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         try
         {
             panel = new MainWindow(model);
+            panel.IsVisibleChanged += (_, e) => { if (!(bool)e.NewValue) model.CloseEarbudPreview(); };
             _ = new System.Windows.Interop.WindowInteropHelper(panel).EnsureHandle();
             if (uiOnly)
             {
@@ -502,6 +503,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     {
         if (stopping) return;
         stopping = true;
+        model.CloseEarbudPreview();
         model.GlanceRequested -= ChangeGlance;
         model.PreviewRequested -= HandlePreview;
         model.GlanceSecondsChanged -= ChangeGlanceSeconds;

@@ -224,8 +224,9 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     internal bool Unadapted => !card.CanSplit && card.Active.Error == Failure.Unsupported &&
         !ConnectedWithoutBattery(card.Active) && card.Device is not { Link: LinkKind.Usb, Kind: DeviceKind.Other };
     public bool CanSelectTaskbar => ShowOnTaskbar || !Hidden && !card.UnnamedUsb &&
-        (card.CanSplit || card.Active.Error != Failure.Unsupported);
-    public string TaskbarHint => Current?.ChargeOnly == true && !Hidden ? "只显示充电标记，待设备重新报告电量。" :
+        (card.CanSplit || card.Active.Error != Failure.Unsupported || CanInspectEarbuds);
+    public string TaskbarHint => CanInspectEarbuds && !HasReading && !Hidden ? "可提前勾选，收到已核实的电量后显示。附近广播预览不会显示在任务栏。" :
+        Current?.ChargeOnly == true && !Hidden ? "只显示充电标记，待设备重新报告电量。" :
         NonPercent != null && !Hidden ? "任务栏直接显示档位或电压，不换算百分比。" :
         CanSelectTaskbar ? "勾选即生效。隐藏或暂停后收起，断联后清空电量。" :
         Hidden ? "取消隐藏后可选择在任务栏显示。" : "此连接无法提供电量。可先绑定同一设备能读取电量的连接。";
@@ -317,6 +318,12 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public bool Full => Current?.Charge == ChargeState.Full;
     public bool ShowCharge => !HasParts && Current != null && !Charging && !Full;
     public bool Online => card.Online;
+    public bool CanInspectEarbuds => Online && !card.Active.BusReleased &&
+        card.Device is { IsBluetooth: true, Kind: DeviceKind.Headset, Connection: LinkState.Online };
+    public string EarbudTitle => EarbudModels.Name(card.Device.AppleModel) ?? "蓝牙耳机";
+    public string EarbudHelp => EarbudModels.IsApple(card.Device)
+        ? "将耳机靠近电脑，或打开盒盖。电量以 10% 为一档。"
+        : "在电脑旁唤醒耳机或打开盒盖。仅部分耳机广播分耳电量。";
     public bool Unconfirmed => !Online && card.Active is { State: not LinkState.Offline, Error: not Failure.Disconnected };
     public string TrialStopped => card.Active is { Discovered: true, PreviewEnabled: false, Device.PreviewProtocol: true,
         ReadingMode: not (ReadingMode.Automatic or ReadingMode.Remembered),
@@ -494,7 +501,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public static string SourceName(Origin source) => source switch
     {
         Origin.Windows => "系统报告", Origin.Gatt => "蓝牙电池服务", Origin.PassiveHid => "被动报告",
-        Origin.StandardHid => "标准 HID", _ => "厂商 HID"
+        Origin.StandardHid => "标准 HID", Origin.BluetoothAdvert => "蓝牙广播", _ => "厂商 HID"
     };
 
     internal static string FormatValue(Cell? cell) => cell?.ChargeOnly == true ? "充电中" :
@@ -535,7 +542,9 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         (HasParts ? "，" + string.Join("，", Parts.Select(p => $"{p.Name} {p.Value} {p.Charge}")) :
             ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定托盘提示" : "") + (Hidden ? "，已隐藏" : "");
 
-    public string Detail => minimum is { } sample ? $"{Link} · {Age(sample.EvidenceAt)}" : LinkCaption;
+    public string Detail => minimum is { } sample ?
+        sample.Value.TenPercentSteps
+            ? $"{Link} · 约 10% 一档" : $"{Link} · {Age(sample.EvidenceAt)}" : LinkCaption;
     // Keep the right-hand state short. The second line explains what the user
     // can actually do on this connection, without exposing protocol names.
     internal string? CardActionHint
@@ -547,6 +556,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             if (c.BusReleased) return "关闭驱动后恢复";
             if (c.ReceiverReportsOffline) return "接收器仍在";
             if (c.State == LinkState.Offline || c.Error == Failure.Disconnected) return null;
+            if (CanInspectEarbuds && c.Error is Failure.Unsupported or Failure.Unavailable or Failure.Pending) return "可查看耳机广播";
             return c.Error switch
             {
                 Failure.Busy => "请关闭厂商工具",
@@ -583,7 +593,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public string ReadingSummary => !SingleReading ? "" :
         Current?.Power is PowerSource.External or PowerSource.Battery ? $"{Charge} · {Power}" : Charge;
     public bool ShowExplanation => !HasReading || card.Active.Error != Failure.None || card.Active.Stale ||
-        Current?.Percent == null || Current.Source == Origin.Windows || Paused || card.Active.BusReleased;
+        Current?.Percent == null || Current.Source is Origin.Windows or Origin.BluetoothAdvert || Paused || card.Active.BusReleased;
     public string Power => !HasReading ? "" : Current?.Power switch
     {
         PowerSource.External => "外接电源", PowerSource.Battery => "电池供电", _ => "供电来源未知"
@@ -684,21 +694,28 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
                 "当前槽位或设备没有返回可用的电量功能。请确认设备已唤醒，并核对所选槽位。",
             Failure.Unsupported => UnsupportedExplanation(),
             Failure.Pending when card.Device.ListenOnly => "正在等待外设上报电量。可唤醒或使用设备，无需反复刷新。",
+            Failure.Pending when CanInspectEarbuds => "正在等待耳机更新电量，无需反复刷新。",
             Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
             Failure.Timeout when card.Device.ListenOnly => "暂时没有新的电量上报。监听仍在进行，唤醒外设后会自动更新。",
             Failure.Timeout => "设备可能正在休眠。可在唤醒后重试。",
+            Failure.Unavailable when CanInspectEarbuds => "耳机已连接，暂未收到能确认归属的电量。",
             Failure.Unavailable => "尚未收到新的电量，连接恢复后将自动重试。",
             Failure.SystemError => "系统读取异常。请检查连接，稍后重试或查看诊断。",
         _ when Current is { ChargeOnly: true } => "充电期间设备只报告充电状态，恢复上报后再显示电量。",
         _ when Current is { Tier: not null, Percent: null } => "设备只提供电量档位，不参与百分比提醒和历史曲线。",
             _ when Current is { Volts: not null, Percent: null } => "设备只提供电压，无法换算为可靠的电量百分比。",
             _ when Current?.Source == Origin.Windows => "Windows 未提供测量时刻。显示首次观察到这一读数的时间。",
+            _ when Current?.Source == Origin.BluetoothAdvert => Current.TenPercentSteps
+                ? "来自已匹配的蓝牙广播，约每 10% 一档。未上报的耳机或充电盒不会补值。"
+                : "来自已匹配的蓝牙广播。各部件独立上报，缺失时不补值。",
             _ when card.Device.Link == LinkKind.Receiver && !Combined => "接收器已识别。外设的具体型号需单独确认。",
             _ => "仅读取状态。硬件配置请使用官方工具。"
         };
 
     private string UnsupportedExplanation()
     {
+        if (CanInspectEarbuds) return "耳机已连接，Windows 暂未提供电量。";
+        if (card.Device.IsBluetooth && Online) return "蓝牙已连接，系统和设备暂未提供可用电量。";
         if (IndicatorGuide != null)
         {
             var state = card.Device.Link == LinkKind.Receiver

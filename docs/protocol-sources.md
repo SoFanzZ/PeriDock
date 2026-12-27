@@ -1,5 +1,19 @@
 # 外设协议来源与复用
 
+## 1.2.1-preview.6 · 鼠标、标准 HID 和蓝牙音频
+
+先核对三款软件的识别顺序，再按 PeriDock 现有的设备、适配器与读数模型独立实现。三款参考项目均以 GPL-3.0 发布。本轮只参考协议事实和处理思路，未复制源码、设备定义文件、驱动、脚本或资源，未新增运行时依赖。
+
+| 参考实现 | 有价值的做法 | PeriDock 采用的边界 |
+| --- | --- | --- |
+| [BatteryHub v1.1.5](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/devices.cpp#L145-L208) | 先判断已知协议，结合设备属性和标准字段。[AirPods 路径](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/airpods.cpp)区分广播与专用驱动 | 复用系统信息和标准接口，仅解析公开广播字段，不安装驱动 |
+| [HaloBattery v2.1.1](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/Generic/GenericHidProtocolProvider.cs) | 同一协议族按设备定义复用，[蓝牙属性](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/BluetoothPnpProvider.cs#L260-L325)与[耳机广播](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/Vendors/Earbuds/AdvertBudsProvider.cs#L352-L400)分离 | 在静态规则中限定允许的状态命令。公开地址与配对连接匹配且无产品冲突时才可自动采用 |
+| [BatteryHub Taskbar v3.1](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/autodetect.rs#L1-L11) | 区分同族候选与明确命中，按[产品信息与广播](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/airpods.rs#L117-L178)判断耳机 | 未命中专用协议时仅走有证据的系统和标准路径。不向未知 HID 枚举试发命令 |
+
+- 鼠标协议参考 [C++](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp)、[HaloBattery 定义](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/Definitions/ninjutso_sprime.json)、[Rust](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L297)、[接口尺寸](https://github.com/wushuai0802/myfinder-device-battery/blob/43ea590cacabd3f365cf6c39f88ce43cf407ed07/docs/compatibility.md#L82)、[请求回显](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/252)及[双集合案例](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1198)。05/15 状态报告只解码 32 字节，04 只核对描述符。Windows [SetFeature](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidsdi/nf-hidsdi-hidd_setfeature) 和 [GetFeature](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidsdi/nf-hidsdi-hidd_getfeature) 的缓冲区长度取自集合能力。
+- [USB HID Usage Tables 1.6](https://usb.org/sites/default/files/hut1_6.pdf) 第 33、87、126 页与 [HIDP_VALUE_CAPS](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/ns-hidpi-_hidp_value_caps) 用于核对键盘、耳机、电池字段及位宽。独立集合不得混读按键，只有同报告且证据明确的标志才表示充电。
+- 端点和设备容器参见 [Windows 设备信息](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/device-information-properties)。耳机型号与电量布局另核对 [CAPod](https://github.com/d4rken-org/capod/tree/1c2bb94924bb742c25064cff54807483cf4c772b/app/src/main/java/eu/darken/capod/pods/core/apple/ble/devices) 和 [Google Fast Pair Battery Notification](https://developers.google.com/nearby/fast-pair/specifications/extensions/batterynotification)。解析不保留账户过滤数据、原始广播或蓝牙地址。
+
 ## 1.2.1-preview.5 · 唤醒与显示
 
 - 参考 [BatteryHub 的接收器连接事件](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/hidpp_events.h#L2-L10)和 [Solaar 的通知处理](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/notifications.py#L189-L199)核对 HID++ 通知。限定四个接收器型号、FF00:0001 专用集合、7 字节短报告和已授权槽位。未写入开启通知的寄存器。

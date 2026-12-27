@@ -509,6 +509,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 // when a sibling reveals another owner. Retire the old session
                 // immediately, even on paths that never required a trial.
                 replaced = !route.Present || previous.Name != device.Name ||
+                    device.IsBluetooth && (previous.Kind == DeviceKind.Headset || device.Kind == DeviceKind.Headset) &&
+                        !previous.SameHardware(device) ||
                     previous.PreviewProtocol != device.PreviewProtocol ||
                     previous.BatteryProtocol != device.BatteryProtocol || previous.UsbMatch != device.UsbMatch ||
                     (device.PreviewProtocol && (previous.AutoReadCandidate != device.AutoReadCandidate ||
@@ -634,7 +636,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 bool disconnected = BluetoothDisconnect(route, report);
                 var newer = FinishNotifications(route, active, disconnected, out var power, report);
                 if (start == route.UpdateNumber || disconnected) Accept(route, report);
-                else if (newer != null && report.IsSnapshot &&
+                // A live BAS push wins over the entire fallback broadcast.
+                // Their component identifiers are not interchangeable.
+                else if (newer != null && report.IsSnapshot && !report.Cells.Any(c => c.Source == Origin.BluetoothAdvert) &&
                     report.Error == Failure.None && report.State == LinkState.Online && report.IsValidUpdate(time.GetUtcNow()))
                 {
                     // A completed read isn't necessarily a newer sample. Keep ties with the
@@ -660,7 +664,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             if (IsSlotted(endpoint) && !active.TriedSlotFeed && adapter is IReceiverSlotEvents events &&
                 report.Error is Failure.None or Failure.Disconnected or Failure.Timeout or Failure.Pending)
                 await AttachSlotFeedAsync(route, active, events, token).ConfigureAwait(false);
-            if (report.State == LinkState.Online && report.Error is Failure.None or Failure.Unsupported &&
+            if (report.State == LinkState.Online &&
+                (report.Error is Failure.None or Failure.Unsupported ||
+                    report.DirectReadError == Failure.Unsupported && IEarbudBatterySource.CanRead(endpoint)) &&
                 active.Capabilities.HasFlag(Capability.Notifications))
                 await SubscribeAsync(route, active, endpoint, adapter, token).ConfigureAwait(false);
         }
@@ -708,6 +714,15 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
 
     private void Accept(Route route, Observation report)
     {
+        // A manually repeated refresh can fall into the passive scanner's
+        // quiet interval. Keep the original age and reminder state. Neither
+        // a failed scan nor a previous connection may be reused here.
+        if (report is { Error: Failure.Pending, State: LinkState.Online, Cells.Count: 0 } &&
+            IEarbudBatterySource.CanRead(route.Device) && route.Samples.HasLiveBroadcast)
+        {
+            if (route.Poll.Due) SetDue(route, Failure.Pending);
+            return;
+        }
         if (BluetoothDisconnect(route, report))
         {
             // A direct GATT disconnect can precede Windows enumeration by several
@@ -840,7 +855,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         var span = route.Samples.NeedsWakeConfirmation
             ? TimeSpan.FromSeconds(7)
             : PollPolicy.Next(route.Device, error, route.Failures,
-                route.Session.Subscription is not null and not IBatteryLevelSubscription { CoversAllLevels: false });
+                route.Session.Subscription is not null and not IBatteryLevelSubscription { CoversAllLevels: false } &&
+                !route.Samples.HasLiveBroadcast);
         route.Poll = new(time, span);
     }
 

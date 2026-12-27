@@ -8,7 +8,9 @@ namespace PeriDock.Windows.Discovery;
 internal static class DeviceNames
 {
     private static readonly string[] HeadsetWords =
-        ["FREEBUDS", "FREECLIP", "HEADSET", "BUDS", "AIRPODS", "耳机", "HEADPHONE", "EARBUD", "EARPHONE", "耳麦", "TWS", "WF-1000", "WH-1000"];
+        ["FREEBUDS", "FREECLIP", "HEADSET", "BUDS", "AIRPODS", "AIR PODS", "POWERBEATS", "耳机", "耳塞",
+            "HEADPHONE", "EARBUD", "EARPHONE", "耳麦", "TWS", "WF-1000", "WH-1000",
+            "BEATSX", "BEATS FIT", "BEATS SOLO", "BEATS STUDIO", "BEATS FLEX"];
     private static readonly string[] KeyboardWords = ["KEYBOARD", "NUPHY", "NODE 75", "NODE 100", "键盘", "WH80"];
 
     // Do not persist raw instance paths, addresses, or serials.
@@ -61,7 +63,7 @@ internal static class DeviceNames
             _ => DeviceKind.Other
         } : (major, minor) switch
         {
-            (4, 1 or 6) => DeviceKind.Headset,
+            (4, 1 or 2 or 6) => DeviceKind.Headset,
             (5, 2) => DeviceKind.Gamepad,
             (5, 0x10) => DeviceKind.Keyboard,
             (5, 0x20) => DeviceKind.Mouse,

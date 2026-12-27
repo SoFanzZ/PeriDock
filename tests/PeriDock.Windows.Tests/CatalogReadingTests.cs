@@ -37,6 +37,19 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
+            if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.NinjaStatus } ninja)
+            {
+                Assert.Equal(LinkKind.Cable, ninja.Link);
+                Assert.Equal(StatusQuery.Battery, query);
+                var request = HidCatalog.Request(ninja, query);
+                Assert.True(WindowsHid.Fits(ninja.Collection, request));
+                byte[] reply = new byte[32];
+                reply[0] = 5;
+                reply[1] = 0x15;
+                reply[9] = 73;
+                Assert.True(request.IsReply(reply));
+                return Task.FromResult<ReadOnlyMemory<byte>>(reply);
+            }
             if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.RogDirect } target)
             {
                 Assert.Equal(LinkKind.Cable, target.Link);
@@ -191,7 +204,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Queries);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(181, count);
+        Assert.Equal(182, count);
     }
 
     [Theory]

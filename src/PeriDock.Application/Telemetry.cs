@@ -141,6 +141,7 @@ public sealed class Telemetry
     internal bool MultipleParts => accepted.Count > 1 || HasAbsentParts;
     internal bool HasPendingZero => pendingZeros.Count != 0;
     internal bool HasLiveEvidence => live.Count != 0;
+    internal bool HasLiveBroadcast => live.Count > 0 && live.All(part => accepted[part].Value.Source == Origin.BluetoothAdvert);
     private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;
     private DeviceFeatures? features;
@@ -302,7 +303,7 @@ public sealed class Telemetry
     private bool Withdraw(AbsentBattery part, DateTimeOffset now)
     {
         var last = accepted.GetValueOrDefault(part.Part);
-        if (last is { Value.Source: not (Origin.Gatt or Origin.Windows) } ||
+        if (last is { Value.Source: not (Origin.Gatt or Origin.Windows or Origin.BluetoothAdvert) } ||
             Superseded(part.Part, part.ObservedAt, now, withdrawal: true)) return false;
         absent ??= new(StringComparer.Ordinal);
         if (absent.Count >= Observation.MaxParts && !absent.ContainsKey(part.Part)) return false;
@@ -314,6 +315,10 @@ public sealed class Telemetry
         if (pendingZeros.GetValueOrDefault(part.Part) <= part.ObservedAt) pendingZeros.Remove(part.Part);
         if (accepted.GetValueOrDefault(Cell.Main)?.Value.Source == Origin.Windows)
             live.Remove(Cell.Main);
+        // The BAS part name may differ from the broadcast name. The radio
+        // cannot supply older siblings after an explicit withdrawal.
+        live.RemoveWhere(p => accepted[p].Value.Source == Origin.BluetoothAdvert &&
+            accepted[p].EvidenceAt <= part.ObservedAt);
         return true;
     }
 
@@ -362,7 +367,8 @@ public sealed class Telemetry
         var aggregate = accepted.GetValueOrDefault(Cell.Main);
         foreach (var cell in report.Cells)
         {
-            if ((HasAbsentParts || waitingAfterCharge?.Count > 0) && cell.Source == Origin.Windows) continue;
+            if ((HasAbsentParts || waitingAfterCharge?.Count > 0) &&
+                cell.Source is Origin.Windows or Origin.BluetoothAdvert) continue;
             if (cell.Source == Origin.Gatt)
             {
                 if (Superseded(cell.Part, cell.SampledAt ?? cell.ReadAt, now))
@@ -482,7 +488,11 @@ public sealed class Telemetry
         if (report.Cells.Any(c => c.Source == Origin.Gatt && c.Part != Cell.Main))
             live.Remove(Cell.Main);
         if (report.Cells.Any(c => c.Source == Origin.Windows))
-            live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source == Origin.Gatt);
+            live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source is Origin.Gatt or Origin.BluetoothAdvert);
+        // A standard service push can arrive between advertisements. Do not
+        // combine a fresh direct measurement with old broadcast siblings.
+        if (report.Cells.Any(c => c.Source == Origin.Gatt))
+            live.RemoveWhere(part => accepted[part].Value.Source == Origin.BluetoothAdvert);
         if (changed) features = report.Features;
         state = LinkState.Online;
         error = LiveError;
@@ -574,13 +584,14 @@ public sealed class Telemetry
     private IReadOnlyList<RecordedCell> Current(Endpoint endpoint, DateTimeOffset now)
     {
         if (state != LinkState.Online || error != Failure.None || live.Count == 0 || waitingWindows) return [];
-        var maxAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
+        var standardAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
         var timestamp = clock.GetTimestamp();
         var last = Last;
         List<RecordedCell>? subset = null;
         for (int i = 0; i < last.Count; i++)
         {
             var item = last[i];
+            var maxAge = item.Value.Source == Origin.BluetoothAdvert ? TimeSpan.FromMinutes(4) : standardAge;
             if (live.Contains(item.Value.Part) && waitingAfterCharge?.ContainsKey(item.Value.Part) != true &&
                 item.IsFresh(now, maxAge) &&
                 ages.TryGetValue(item.Value.Part, out var age) &&

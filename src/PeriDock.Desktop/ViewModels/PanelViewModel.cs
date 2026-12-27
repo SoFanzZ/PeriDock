@@ -574,6 +574,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             Raise(nameof(CustomOrder));
             Raise(nameof(SortLabel));
         }
+        CheckEarbudSelection();
         // Home and settings have no live selection. Rebuilding the hidden bindings
         // on every monitor tick also wakes the history and connection editors.
         if (previousSelection == null && Selected == null) return;
@@ -704,6 +705,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         TaskbarEditor.Finish(false);
         MergeId = null;
         Selected = selected;
+        CheckEarbudSelection();
         RefreshNotificationBlock();
         comparing = false;
         Timeline = [];
@@ -792,6 +794,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (!settings) Updates.CancelManualCheck();
         CancelRename();
         Selected = null;
+        CloseEarbudPreview();
         UpdateConnections();
         FocusDriver = false;
         FocusConnections = false;
