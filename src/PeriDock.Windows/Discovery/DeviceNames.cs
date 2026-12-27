@@ -25,8 +25,19 @@ internal static class DeviceNames
             ? Key(path[..^suffix.Length]) : null;
     }
 
-    internal static string OpaqueKey(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value)))[..32];
+    internal static string OpaqueKey(string value)
+    {
+        // Keep the v1 byte sequence and uppercase hex output stable across upgrades.
+        // Bound the stack even for unusually long instance paths or non-ASCII names.
+        ReadOnlySpan<byte> prefix = "PeriDock/v1/"u8;
+        int length = checked(prefix.Length + Encoding.UTF8.GetByteCount(value));
+        Span<byte> bytes = length <= 512 ? stackalloc byte[length] : new byte[length];
+        prefix.CopyTo(bytes);
+        Encoding.UTF8.GetBytes(value, bytes[prefix.Length..]);
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(bytes, digest);
+        return Convert.ToHexString(digest[..16]);
+    }
 
     private static readonly Guid SystemContainer = new("00000000-0000-0000-FFFF-FFFFFFFFFFFF");
     private static readonly Guid InvalidContainer = new("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
