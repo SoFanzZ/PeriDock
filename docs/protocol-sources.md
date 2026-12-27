@@ -2,6 +2,7 @@
 
 ## 2.0 · 标准 HID 和蓝牙电池服务
 
+- 对照 [Bluetooth SIG Assigned Numbers §2.4.2.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html) 与 [Battery Service §3.2.1.3](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 核对部件标识。状态中的编号与同服务的有效格式描述必须一致。当前拒绝大于 0x0110 的保留值，0x010D、0x010E 可标记左右，0x0106 主电池和 0x0110 外部电池均不能单独证明是充电盒。
 - Windows HID 解析器的 [HIDP_VALUE_CAPS 布局](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/ns-hidpi-_hidp_value_caps)、[数值字段](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/value-capability-arrays)与[数据索引](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/data-indices)用于核对特性报告中的范围和位置。PeriDock 只接受有独立编号、完整索引、容量有效的旁路控制字段。只读取唯一电池报告。
 - Windows 手柄使用 [BatteryReport](https://learn.microsoft.com/en-us/uwp/api/windows.devices.power.batteryreport) 中剩余与完全充电容量的比值。不同控制器的[上报单位可能不同](https://learn.microsoft.com/en-us/uwp/api/windows.devices.power.batteryreport.fullchargecapacityinmilliwatthours)，因此只展示原始容量比，不自行标注能量单位。只有原始量程相同、分子发生变化时，才把相同的取整百分比视为新容量证据。
 - [Bluetooth SIG Battery Service 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 第 3.1、3.2 节区分电量值、可选状态、部件归属和电池是否存在。仅在同一个服务内配对。一次收到的状态只有携带有效百分比时才能更新电量。

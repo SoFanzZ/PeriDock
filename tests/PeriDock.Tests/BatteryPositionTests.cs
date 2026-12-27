@@ -52,6 +52,31 @@ public sealed class BatteryPositionTests
             .Select(i => ($"test-{i}", (ushort?)i))));
     }
 
+    [Theory]
+    [InlineData(0x0111)]
+    [InlineData(0x1000)]
+    [InlineData(0xffff)]
+    public void UnassignedStatusIdentifiersCannotSupplyAValueOrRemoval(ushort id)
+    {
+        var now = clock.GetUtcNow();
+        byte lo = (byte)id, hi = (byte)(id >> 8);
+        Assert.Null(BatteryServiceCodec.ReadStatus([3, 0x41, 0, lo, hi, 47]));
+        Assert.Null(BatteryServiceCodec.StatusNotification([1, 0, 0, lo, hi], "a", now, now));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", id, "right")]));
+        Assert.Empty(BatteryServiceCodec.Positions([("a", id)]));
+    }
+
+    [Fact]
+    public void CachedPositionAndStandardDescriptionMustAgreeEvenWhenWireIdMatches()
+    {
+        Assert.Null(BatteryServiceCodec.ReadStatus([1, 0x41, 0, 0x0e, 1], BatteryPosition.Left, 0x010e));
+        Assert.Null(BatteryServiceCodec.ReadStatus([0, 0, 0], BatteryPosition.Left, 0x010e));
+        Assert.NotNull(BatteryServiceCodec.ReadStatus([1, 0x41, 0, 1, 0], BatteryPosition.Left, 1));
+        Assert.NotNull(BatteryServiceCodec.ReadStatus([1, 0x41, 0, 0x10, 1], BatteryPosition.Case, 0x0110));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", 0, "right")]));
+        Assert.Empty(BatteryServiceCodec.Positions([("a", 0)]));
+    }
+
     [Fact]
     public void ConflictingLevelStatusIdentifierCannotLabelTheOtherEar()
     {

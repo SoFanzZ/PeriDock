@@ -8,6 +8,11 @@ public sealed class HeadsetLabelTests
     [Theory]
     [InlineData(" Left_Earbud-Battery Level ", "right  battery level", "Charging Case Battery Level")]
     [InlineData("Battery Level - Left", "BATTERY_RIGHT", "case battery level")]
+    [InlineData("Left earphone battery level", "Right earphone battery level", "Battery Level (Charging Case)")]
+    [InlineData("Battery (Left)", "Battery (Right)", "Battery (Case)")]
+    [InlineData("Battery level (left earbud)", "Battery level (right earbud)", "Battery Level (Case)")]
+    [InlineData("左耳机电量", "右耳机电量", "充电仓电量")]
+    [InlineData("左耳機電量", "右耳機電量", "充電艙電量")]
     [InlineData("左耳電量", "右耳機", "充電盒")]
     [InlineData("左イヤホン", "右イヤホン", "充電ケース")]
     [InlineData("왼쪽 이어버드", "오른쪽 이어버드", "충전 케이스")]
@@ -21,7 +26,25 @@ public sealed class HeadsetLabelTests
         Assert.Empty(BatteryServiceCodec.HeadsetPositions([("first", null, box), ("second", null, "Case")]));
     }
 
+    [Fact]
+    public void ARemainingBatteryCaptionNeitherAssignsNorContradictsASide()
+    {
+        var roles = BatteryServiceCodec.HeadsetRoles([
+            ("a", 0x010e, "Battery left", null), ("b", null, "Battery left", "left earbud"),
+            ("c", null, null, "Battery left")]);
+        Assert.Equal(BatteryPosition.Right, roles["a"]);
+        Assert.Equal(BatteryPosition.Left, roles["b"]);
+        Assert.Equal(BatteryPosition.Unspecified, roles["c"]);
+        Assert.Equal(BatteryPosition.Left,
+            BatteryServiceCodec.HeadsetPositions([("a", null, "Battery - Left")])["a"]);
+    }
+
     [Theory]
+    [InlineData("Battery left")]
+    [InlineData("Battery level left")]
+    [InlineData("Battery-level left")]
+    [InlineData("Battery Level (L)")]
+    [InlineData("(left) right")]
     [InlineData("Left and right")]
     [InlineData("Left-Right")]
     [InlineData("Left earbud battery lifetime")]
