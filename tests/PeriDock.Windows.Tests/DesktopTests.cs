@@ -128,12 +128,12 @@ public sealed partial class DesktopTests
         Assert.Equal(2, items.Count);
         Assert.Equal(cable.Device.Id, items[1].ChannelId);
         Assert.StartsWith("恢复 有线 · ", items[1].Caption);
-        var actions = new List<(string, string?)>();
-        vm.Requested += (action, target) => actions.Add((action, target));
+        var actions = new List<DriverIntent>();
+        vm.DriverRequested += actions.Add;
         vm.RestoreInterface.Execute(items[1]);
         vm.Display([original], Now, false);
         vm.RestoreInterface.Execute(items[1]);
-        Assert.Equal(("restore-interface", cable.Device.Id), Assert.Single(actions));
+        Assert.Equal(new DriverIntent(DriverAction.Restore, merged, cable.Device.Id), Assert.Single(actions));
     }
 
     [Fact]
@@ -645,6 +645,8 @@ public sealed partial class DesktopTests
                 }
                 (string? Action, string? Target) last = default;
                 vm.Requested += (action, id) => last = (action, id);
+                DriverIntent? driver = null;
+                vm.DriverRequested += intent => driver = intent;
                 void Request(DependencyObject page, string action, string? id = null)
                 {
                     last = default;
@@ -890,7 +892,7 @@ public sealed partial class DesktopTests
                 var links = Descendants<Button>(root).Where(b => b.Command == vm.OpenDriver).ToList();
                 Assert.Equal(cards.Length, links.Count);
                 ExecuteBoundCommand(links[0]);
-                Assert.Equal(("driver", cards[0].Id), last);
+                Assert.Equal(new DriverIntent(DriverAction.Open, cards[0]), driver);
                 Assert.True(vm.Home);
                 var offline = vm.Rows.Single(row => row.Card.Active.State == LinkState.Offline);
                 ExecuteBoundCommand(links.Single(b => Equals(b.CommandParameter, offline.Id)));
@@ -901,12 +903,14 @@ public sealed partial class DesktopTests
                 Assert.DoesNotContain(Descendants<TextBlock>(offlinePage), t => t.Text.Contains("82%", StringComparison.Ordinal));
                 Assert.Equal(Visibility.Collapsed, offlinePage.Shortcuts.Children[0].Visibility);
                 var address = (TextBox)offlinePage.FindName("DriverEditor");
-                var driverButton = Descendants<Button>(offlinePage).Single(b => b.CommandParameter as string == "driver");
+                var driverButton = Descendants<Button>(offlinePage).Single(b => b.Command == vm.OpenSelectedDriver);
                 Assert.False(driverButton.IsEnabled);
                 address.SetCurrentValue(TextBox.TextProperty, "https://example.org/driver");
                 Assert.Equal("https://example.org/driver", vm.DriverUrl);
                 Assert.True(driverButton.IsEnabled);
-                Request(offlinePage, "driver", offline.Id);
+                driver = null;
+                ExecuteBoundCommand(driverButton);
+                Assert.Equal(new DriverIntent(DriverAction.Open, offline.Card), driver);
                 vm.Navigate();
                 Layout("home-narrow", width: 345);
                 Layout("returned");
@@ -1020,7 +1024,7 @@ public sealed partial class DesktopTests
                 var restore = Assert.Single(Descendants<Button>(details), b => b.CommandParameter is ReleasedInterface);
                 Assert.Same(vm.RestoreInterface, restore.Command);
                 ExecuteBoundCommand(restore);
-                Assert.Equal(("restore-interface", linked.Device.Id), last);
+                Assert.Equal(new DriverIntent(DriverAction.Restore, linked, linked.Device.Id), driver);
                 var split = Descendants<Button>(details).Single(b => b.CommandParameter as string == "split");
                 Assert.Equal(Visibility.Visible, split.Visibility);
                 Request(details, "split", linked.Id);

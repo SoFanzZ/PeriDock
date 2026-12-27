@@ -100,42 +100,6 @@ public sealed partial class DeviceMonitor
         PublishChange(presentationOnly ? SnapshotReason.Presentation : SnapshotReason.Monitoring);
     }
 
-    // Hand a shared receiver to its vendor application only after its in-flight I/O is drained.
-    public async Task<bool> ReleaseBusAsync(string busId)
-    {
-        Task[] closing;
-        (Route Route, Session Session)[] selected;
-        lock (sync)
-        {
-            if (disposed || !routes.Values.Any(r => r.Present && r.Device.BusId == busId)) return false;
-            releasedBuses.Add(busId);
-            closing = routes.Values.Where(r => r.Device.BusId == busId)
-                .Select(r => Invalidate(r, LinkState.Unknown, Failure.Unavailable)).ToArray();
-            selected = routes.Values.Where(r => r.Present && r.Device.BusId == busId)
-                .Select(r => (r, r.Session)).ToArray();
-        }
-        PublishChange();
-        try
-        {
-            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await Task.WhenAll(closing).WaitAsync(wait.Token).ConfigureAwait(false);
-            await runner.RunAsync(busId, _ => Task.FromResult(true), wait.Token).ConfigureAwait(false);
-            lock (sync) return !disposed && releasedBuses.Contains(busId) &&
-                selected.All(item => item.Route.Present && item.Route.Session == item.Session);
-        }
-        catch (Exception) { return false; }
-    }
-
-    public void RestoreBus(string busId)
-    {
-        lock (sync)
-        {
-            if (!releasedBuses.Remove(busId)) return;
-            foreach (var route in routes.Values.Where(r => r.Device.BusId == busId)) route.Poll = default;
-        }
-        PublishChange();
-    }
-
     // A stale click must never toggle the new connection. Re-evaluate the active
     // member using the same rules as the UI, under the same lock as the mutation.
     public string? ApplyPreview(PreviewIntent intent) => intent.Slot == 0

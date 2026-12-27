@@ -570,11 +570,11 @@
               <ItemsControl ItemsSource="{Binding Selected.ReleasedInterfaces}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Button Command="{Binding DataContext.RestoreInterface,RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                    <local:DriverButton Command="{Binding DataContext.RestoreInterface,RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                             CommandParameter="{Binding}" Margin="0,5,0,0" HorizontalContentAlignment="Left"
                             Style="{StaticResource Quiet}" AutomationProperties.Name="{Binding Caption}">
                       <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}"/>
-                    </Button>
+                    </local:DriverButton>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -711,7 +711,7 @@
         <Border Style="{StaticResource Box}" x:Name="DriverSection">
           <StackPanel>
             <DockPanel>
-              <local:DriverButton DockPanel.Dock="Right" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="driver"
+              <local:DriverButton DockPanel.Dock="Right" Style="{StaticResource Quiet}" Command="{Binding OpenSelectedDriver}"
                   Visibility="{Binding Selected.OpenDriverDirectly,Converter={StaticResource Show}}"
                   Content="打开 ↗" Padding="10,4" MinHeight="28" IsEnabled="{Binding CanOpenDriver}"
                   ToolTip="使用默认浏览器打开当前网址" AutomationProperties.Name="打开网页驱动"/>

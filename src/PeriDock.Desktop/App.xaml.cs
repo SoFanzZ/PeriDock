@@ -80,7 +80,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System,
                 automaticReadReady: smoke || measurement != null ? null : () => platform.Discovery.HidWatchReady);
-            drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
+            drivers = new DriverLauncher(monitor.TryHandoffAsync, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
             model.ApplyContrast(ContrastColors.Current);
             model.TransparentTaskbar = loaded.Value.TransparentTaskbar;
@@ -107,6 +107,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
             monitor.SnapshotRequested += ScheduleSnapshot;
             model.Requested += Handle;
+            model.DriverRequested += HandleDriver;
             model.PreviewRequested += HandlePreview;
             model.InspectionRequested += HandleInspection;
             tray = new TrayService(model.Theme, () => model.CanRefresh);
@@ -518,6 +519,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         model.GlanceRequested -= ChangeGlance;
         model.PreviewRequested -= HandlePreview;
         model.InspectionRequested -= HandleInspection;
+        model.DriverRequested -= HandleDriver;
         model.Requested -= Handle;
         model.GlanceSecondsChanged -= ChangeGlanceSeconds;
         registration?.Dispose();

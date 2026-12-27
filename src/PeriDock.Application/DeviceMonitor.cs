@@ -32,7 +32,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     private readonly object sync = new();
     private readonly Dictionary<string, Route> routes = [];
     private readonly HashSet<Task> pending = [];
-    private readonly HashSet<string> releasedBuses = [];
+    private readonly Dictionary<string, long> releasedBuses = [];
+    private long nextHandoff;
     private readonly SemaphoreSlim scanning = new(1, 1);
     private CancellationTokenSource discoveryEpoch = new();
     private bool queuedAutomaticScan;
@@ -90,7 +91,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             {
                 var group = Group(r);
                 var options = preferences.For(group);
-                var released = releasedBuses.Contains(r.Device.BusId);
+                var released = releasedBuses.TryGetValue(r.Device.BusId, out long handoff);
                 var view = r.Samples.View(r.Device, options.Paused || released, now);
                 var extra = !view.Paused && view.State == LinkState.Online ? r.Session.Extra : null;
                 var features = extra is null ? view.Features : view.Features is null ? extra :
@@ -106,7 +107,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     DirectReadError = r.Present && view.CanUseReadings && view.Current is [{ Value.Source: Origin.Windows }]
                         ? r.Session.DirectReadError : Failure.None,
                     ResolvedPlaceholder = r.Session.ResolvedPlaceholder,
-                    BusReleased = released,
+                    BusReleased = released, Handoff = handoff,
                     AdapterConflict = r.Present && r.Session.AdapterConflict,
                     ReadingMode = r.Mode, CanRememberReading = CanRemember(r),
                     AutomaticCandidate = r.ReadingFingerprint != null && r.Device.AutoReadCandidate,
@@ -123,7 +124,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     }
 
     private string Group(Route route) => DeviceLayout.GroupOf(route.Device, preferences);
-    private bool Paused(Route route) => preferences.For(Group(route)).Paused || releasedBuses.Contains(route.Device.BusId);
+    private bool Paused(Route route) => preferences.For(Group(route)).Paused || releasedBuses.ContainsKey(route.Device.BusId);
     private void ClearHiddenPin()
     {
         if (preferences.Pinned is { } id && preferences.For(id).Hidden)

@@ -177,18 +177,6 @@ public partial class App
                     model.Message(detached);
                     await RefreshAsync(success: detached);
                     return;
-                case "restore-card":
-                case "restore-interface":
-                    var selected = action == "restore-card" ? id : model.Selected?.Id;
-                    var releasedChannels = monitor.Snapshot().FirstOrDefault(x => x.Id == selected)?.Channels
-                        .Where(c => c.BusReleased && (action == "restore-card" || c.Device.Id == id))
-                        .DistinctBy(c => c.Device.BusId).ToArray();
-                    var released = releasedChannels is [var channel] ? channel : null;
-                    if (released == null) return;
-                    monitor.RestoreBus(released.Device.BusId);
-                    if (gate.Paused) model.Message("已取消让出接口。全局监控仍处于暂停状态。");
-                    else await RefreshAsync(true, selected, restoredBus: released.Device.BusId);
-                    return;
                 case "diagnostic-settings":
                 case "taskbar-settings":
                     if (action == "diagnostic-settings" ? model.OpenDiagnosticSettings() : model.OpenTaskbarSettings())
@@ -337,12 +325,6 @@ public partial class App
                     await SetPauseAsync(PauseCause.ScreenLock, action == "lock");
                     return;
             }
-            var driverChannel = action == "driver-interface" ? id : null;
-            if (action == "driver-interface")
-            {
-                if (driverChannel == null) return;
-                id = model.Selected?.Id;
-            }
             if (id == null) return;
             var card = monitor.Snapshot().FirstOrDefault(x => x.Id == id);
             if (action == "rename")
@@ -490,21 +472,6 @@ public partial class App
                     ExpireBinding();
                     model.Navigate(manage: true);
                     await RefreshAsync();
-                    return;
-                case "driver":
-                case "driver-interface":
-                    if (!model.DriverCommandCurrent(card))
-                    {
-                        model.Message("设备连接已变化，请重新确认。");
-                        return;
-                    }
-                    var custom = model.Selected?.Id == id ? model.CustomDriver : card.Options.DriverUrl;
-                    var address = custom ?? WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
-                    if (address == null) { model.Open(id, editDriver: true); return; }
-                    var notice = await drivers.OpenAsync(card, address, () => !stopping, driverChannel,
-                        target => monitor.Snapshot().FirstOrDefault(x => x.Id == card.Id)?.Channels.Any(c =>
-                            Shell.DriverLauncher.StillHeld(c, target)) == true);
-                    if (!stopping && (model.Home || model.Selected?.Id == id)) model.Message(notice);
                     return;
                 case "official":
                     // This action is restricted to support articles or Bluetooth settings.

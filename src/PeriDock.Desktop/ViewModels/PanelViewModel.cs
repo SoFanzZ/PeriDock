@@ -19,6 +19,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<string, string?>? Requested;
+    internal event Action<DriverIntent>? DriverRequested;
     internal event Action<PreviewIntent>? PreviewRequested;
     public ICommand ChangePreview { get; }
     public ICommand InspectNearby { get; }
@@ -31,6 +32,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public ICommand SelectDevice { get; }
     public ICommand BeginRename { get; }
     public ICommand OpenDriver { get; }
+    public ICommand OpenSelectedDriver { get; }
     public ICommand OpenDriverInterface { get; }
     public ICommand OpenLowest { get; }
     public ICommand DismissNotice { get; }
@@ -76,24 +78,30 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             if (!Home || o is not string id || all.FirstOrDefault(r => r.Id == id) is not { } row) return;
             if (row.HasReleasedChannel)
             {
-                if (row.ReleasedInterfaces.Take(2).Count() == 1) Requested?.Invoke("restore-card", row.Id);
+                if (row.ReleasedInterfaces.Take(2).Count() == 1) DriverRequested?.Invoke(new(DriverAction.Restore, row.Card));
                 else Open(row.Id);
             }
-            else if (row.HasDriver && row.OpenDriverDirectly) Requested?.Invoke("driver", row.Id);
+            else if (row.HasDriver && row.OpenDriverDirectly) DriverRequested?.Invoke(new(DriverAction.Open, row.Card));
             else Open(row.Id, editDriver: true);
+        });
+        OpenSelectedDriver = new ActionCommand(_ =>
+        {
+            if (CanOpenDriver && Selected is { } row && !row.ChooseDriverInterface)
+                DriverRequested?.Invoke(new(DriverAction.Open, row.Card));
         });
         OpenDriverInterface = new ActionCommand(o =>
         {
             if (o is DriverInterface choice && CanOpenDriver && Selected?.DriverInterfaces.Contains(choice) == true)
-                Requested?.Invoke("driver-interface", choice.ChannelId);
+                DriverRequested?.Invoke(new(DriverAction.Open, Selected.Card, choice.ChannelId));
             else Message("连接已变化，请重新选择接口。");
         });
         OpenLowest = new ActionCommand(_ => { if (Home && Lowest is { } row) Open(row.Id); });
         DismissNotice = new ActionCommand(_ => Message(""));
         RestoreInterface = new ActionCommand(o =>
         {
-            if (o is ReleasedInterface item && Selected?.ReleasedInterfaces.Any(x => x.ChannelId == item.ChannelId) == true)
-                Requested?.Invoke("restore-interface", item.ChannelId);
+            if (o is ReleasedInterface item && Selected?.ReleasedInterfaces.Contains(item) == true)
+                DriverRequested?.Invoke(new(DriverAction.Restore, Selected.Card, item.ChannelId));
+            else Message("连接已变化，请重新选择接口。");
         });
         DetachConnection = new ActionCommand(o =>
         {
@@ -105,7 +113,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     private List<DeviceRow> all = [];
     internal bool DriverCommandCurrent(DeviceCard current) =>
         all.FirstOrDefault(row => row.Id == current.Id) is { } shown &&
-        Shell.DriverLauncher.SameCommand(shown.Card, current);
+        DriverHandoff.SameCommand(shown.Card, current);
     private DeviceRow? renaming;
     private DeviceSection? renameSection;
     internal DeviceRow? Renaming => renaming;

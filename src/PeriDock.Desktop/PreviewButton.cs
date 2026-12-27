@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using PeriDock.Application;
-using PeriDock.Desktop.Shell;
 using PeriDock.Desktop.ViewModels;
 
 namespace PeriDock.Desktop;
@@ -19,7 +18,7 @@ public sealed class DriverButton : GuardedButton
     protected override object? Capture() => (CommandParameter, CurrentCard);
     protected override bool Matches(object initial) =>
         initial is ValueTuple<object?, DeviceCard?> value && Equals(value.Item1, CommandParameter) &&
-        value.Item2 is { } original && CurrentCard is { } current && DriverLauncher.SameCommand(original, current);
+        value.Item2 is { } original && CurrentCard is { } current && DriverHandoff.SameCommand(original, current);
 }
 
 public abstract class GuardedButton : Button

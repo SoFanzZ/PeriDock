@@ -9,8 +9,8 @@ using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop.ViewModels;
 
-public sealed record ReleasedInterface(string ChannelId, string Caption);
-public sealed record DriverInterface(string ChannelId, string Caption);
+public sealed record ReleasedInterface(string ChannelId, string Caption, DriverStamp Stamp);
+public sealed record DriverInterface(string ChannelId, string Caption, DriverStamp Stamp);
 public sealed record ReceiverSlotChoice(string Caption, PreviewIntent Action)
 {
     public bool Active => !Action.Enable;
@@ -389,25 +389,25 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         card.Id == next.Id && card.Device.Key == next.Device.Key && card.Channels.Count == next.Channels.Count &&
         card.Channels.Zip(next.Channels).All(pair => pair.First.Device.SameHardware(pair.Second.Device));
     public bool HasReleasedChannel => card.Channels.Any(c => c.BusReleased);
-    public bool ChooseDriverInterface => card.Channels.Count > 1 && DriverLauncher.Targets(card).Length > 1;
+    public bool ChooseDriverInterface => card.Channels.Count > 1 && DriverHandoff.Targets(card).Length > 1;
     public bool OpenDriverDirectly => !ChooseDriverInterface;
     public IReadOnlyList<DriverInterface> DriverInterfaces
     {
         get
         {
-            if (card.Channels.Count < 2 || DriverLauncher.Targets(card) is not { Length: > 1 } targets) return [];
+            if (card.Channels.Count < 2 || DriverHandoff.Targets(card) is not { Length: > 1 } targets) return [];
             var modes = BoundModeRow.For(card);
             return targets.Select(c =>
             {
                 var mode = modes.FirstOrDefault(m => m.Id == c.Device.Id);
                 return new DriverInterface(c.Device.Id,
-                    $"{mode?.Name ?? LinkName(c.Device.Link)} · {mode?.Model ?? c.Device.Label ?? c.Device.Name}");
+                    $"{mode?.Name ?? LinkName(c.Device.Link)} · {mode?.Model ?? c.Device.Label ?? c.Device.Name}", DriverHandoff.Stamp(c));
             }).OrderBy(i => i.Caption, StringComparer.CurrentCulture).ThenBy(i => i.ChannelId, StringComparer.Ordinal).ToArray();
         }
     }
     public IEnumerable<ReleasedInterface> ReleasedInterfaces => card.Channels.Where(c => c.BusReleased)
         .DistinctBy(c => c.Device.BusId).Select(c => new ReleasedInterface(c.Device.Id,
-            $"恢复 {LinkName(c.Device.Link)} · {c.Device.Label ?? c.Device.Name}"));
+            $"恢复 {LinkName(c.Device.Link)} · {c.Device.Label ?? c.Device.Name}", DriverHandoff.Stamp(c)));
     public string ChannelDetails
     {
         get

@@ -56,6 +56,7 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     public bool ChargeStartedAtTarget { get; init; }
     public int EnabledSlots { get; init; }
     internal long PreviewSession { get; init; }
+    internal long Handoff { get; init; }
     // A sibling's change invalidates combined picker actions but not this transport.
     internal long TransportSession { get; init; }
     // No persistent identifier. A removal, even followed immediately by a
