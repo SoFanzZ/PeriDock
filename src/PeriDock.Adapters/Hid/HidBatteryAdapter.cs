@@ -10,6 +10,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
             ? source.ListenForSlotLinks(receiver, publish, token) : null;
 
     public string Protocol => "hid-status";
+    public AdapterSource Source => AdapterSource.CatalogHid;
     private static bool UsesWindows(Endpoint endpoint) => endpoint is
         { Link: LinkKind.Cable, UsbProperty: UsbBatteryProperty.Available, SystemPercent: >= 0 and <= 100 };
     public bool Matches(Endpoint endpoint) => !UsesWindows(endpoint) && HidCatalog.Match(endpoint) is not null;

@@ -64,9 +64,15 @@ public interface IBluetoothPropertySnapshot
 }
 
 // Adapter instances are stateless or keep state per channel. Subscriptions belong to the caller.
+// Closed set of built-in evidence sources. A match describes capability only.
+// This is an internal product boundary, never a third-party execution contract.
+public enum AdapterSource { Fallback, WindowsUsbProperty, Bluetooth, WindowsGamepad, StandardHid, CatalogHid }
+
 public interface IDeviceAdapter : IAsyncDisposable
 {
     string Protocol { get; }
+    AdapterSource Source => AdapterSource.Fallback;
+    // Descriptor-only, side-effect free. The monitor evaluates these outside its state lock.
     bool Matches(Endpoint endpoint);
     Capability Capabilities(Endpoint endpoint);
     Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken);

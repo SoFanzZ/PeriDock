@@ -13,6 +13,7 @@ public interface IStandardBatteryReader
 public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimeProvider time) : IDeviceAdapter
 {
     public string Protocol => "hid-battery-strength";
+    public AdapterSource Source => AdapterSource.StandardHid;
 
     public static Endpoint Identify(Endpoint device)
     {

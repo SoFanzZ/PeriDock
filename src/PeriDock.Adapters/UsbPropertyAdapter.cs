@@ -6,6 +6,7 @@ namespace PeriDock.Adapters;
 public sealed class UsbPropertyAdapter(TimeProvider time) : IDeviceAdapter
 {
     public string Protocol => "windows-usb-property";
+    public AdapterSource Source => AdapterSource.WindowsUsbProperty;
     public bool Matches(Endpoint endpoint) => endpoint is
         { Link: LinkKind.Usb or LinkKind.Cable, Connection: LinkState.Online, PreviewProtocol: false,
           SystemPercent: >= 0 and <= 100, DiscoveryError: Failure.None,

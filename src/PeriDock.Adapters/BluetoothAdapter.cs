@@ -6,6 +6,7 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
     IEarbudBatterySource? earbuds = null) : IDeviceAdapter
 {
     public string Protocol => "windows-bluetooth";
+    public AdapterSource Source => AdapterSource.Bluetooth;
     public bool Matches(Endpoint endpoint) => endpoint.IsBluetooth;
     public Capability Capabilities(Endpoint endpoint) => endpoint.Link == LinkKind.BluetoothLE
         ? Capability.Percent | Capability.Notifications | Capability.MultipleCells | Capability.Power |

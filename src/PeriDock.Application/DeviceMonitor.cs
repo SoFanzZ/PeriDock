@@ -1,3 +1,4 @@
+using PeriDock.Application.DeviceEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -208,6 +209,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             (route.Samples.MultipleParts || route.Session.Subscription is IBatteryLevelSubscription { MultipleBatteries: true }) &&
             route.Session.SnapshotDeadline.Due));
 
+    private readonly record struct MatchWork(Route Route, Session Session, Endpoint Device,
+        long UpdateNumber, bool Requested, AdapterSelection Selection = default);
+
     // Scans serialize independently of channel queries. A slow mouse cannot delay publishing a Bluetooth result.
     public async Task<RefreshResult> RefreshAsync(bool force = false, string? only = null, string? channel = null)
     {
@@ -241,6 +245,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 initialWatch = automaticReadReady?.Invoke() == true ? watchGeneration : null;
             }
             var scan = await discovery.ScanAsync(token).ConfigureAwait(false);
+            List<MatchWork>? candidates = null;
             lock (sync)
             {
                 if (disposed || suspended || epoch != generation) return default;
@@ -253,7 +258,6 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (UsbError == Failure.None) RecordUsbRemovals();
                 else originalUsb = null;
                 inventoryReady = true;
-                Dictionary<string, Task>? slotBatches = null;
                 foreach (var route in routes.Values)
                 {
                     if (!route.Present || Paused(route) || route.Session.Subscription is IStatusSubscription)
@@ -289,52 +293,83 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     if (route.Session.BluetoothWakeRequested && (route.Poll.Due || OtherModeActive(route)))
                         route.Session.BluetoothWakeRequested = false;
                     if (!requested && !NeedsRead(route)) continue;
-                    IDeviceAdapter? adapter;
-                    try
+                    (candidates ??= []).Add(new(route, route.Session, route.Device, route.UpdateNumber, requested));
+                }
+            }
+
+            // Matching cannot hold up removal, suspension or a user withdrawing permission.
+            // Discovery is still serialized. No device I/O occurs in this pass.
+            if (candidates != null)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var work = candidates[i];
+                    candidates[i] = work with { Selection = AdapterSelection.Resolve(adapters, work.Device) };
+                }
+                lock (sync)
+                {
+                    if (disposed || suspended || epoch != generation) return default;
+                    Dictionary<string, Task>? slotBatches = null;
+                    foreach (var work in candidates)
                     {
-                        adapter = adapters.FirstOrDefault(x => x.Matches(route.Device));
+                        var route = work.Route;
+                        // A path can be removed and reused while a candidate is being evaluated.
+                        // Revalidate the exact session, read generation, intent and access at commit.
+                        if (!route.Present || !ReferenceEquals(route.Session, work.Session) ||
+                            !ReferenceEquals(route.Device, work.Device) || route.UpdateNumber != work.UpdateNumber ||
+                            route.Session.Running || route.Session.Subscription is IStatusSubscription || Paused(route) ||
+                            (route.Device.PreviewProtocol && !route.PreviewEnabled) ||
+                            !routes.TryGetValue(route.DiscoveryId, out var current) || !ReferenceEquals(current, route))
+                            continue;
+                        bool requested = work.Requested && (only == null || Group(route) == only);
+                        if (!route.ReadCooldown.Due || (!requested && !NeedsRead(route)) ||
+                            (requested && route.Samples.NeedsWakeConfirmation && !route.Poll.Due)) continue;
+
+                        var match = work.Selection;
+                        var adapter = match.Adapter;
                         route.Session.Adapter = adapter;
-                        route.Session.Capabilities = adapter?.Capabilities(route.Device) ?? Capability.None;
+                        route.Session.Capabilities = match.Capabilities;
+                        if (match.Outcome == MatchOutcome.Failed)
+                        {
+                            var error = match.Error;
+                            route.Samples.Invalidate(LinkState.Unknown, error);
+                            SetDue(route, error);
+                            CheckReadingFailure(route, error);
+                            Fault?.Invoke(error);
+                            continue;
+                        }
+                        if (adapter is null)
+                        {
+                            // A directly attached keyboard can be online without any battery service.
+                            // Never infer a live wireless child from the presence of its receiver.
+                            var state = route.Device.ConfirmsPresence
+                                ? LinkState.Online : LinkState.Unknown;
+                            route.Samples.Invalidate(state, Failure.Unsupported);
+                            route.Poll = PollDelay.Disabled;
+                            CheckReadingFailure(route, Failure.Unsupported);
+                            continue;
+                        }
+                        if (route.Session.Subscription == null && route.Session.Registration is { RetryOnRequest: true } registration &&
+                            (requested || (registration.RetryAfter.Scheduled && registration.RetryAfter.Due)))
+                            route.Session.Registration = null;
+                        // A Windows aggregate can hide independent BAS readings. Check once per
+                        // headset session, then follow the normal schedule for the winning source.
+                        bool probe = !route.Session.CheckedHeadsetService && route.Device is
+                            { Kind: DeviceKind.Headset, Link: LinkKind.BluetoothLE };
+                        route.Session.CheckedHeadsetService |= probe;
+                        bool fresh = requested || probe || route.Session.BluetoothWakeRequested ||
+                            route.Samples.HasAbsentParts || MatchesOfflineCache(route) ||
+                            route.Samples.NeedsDirectRead(route.Device, time.GetUtcNow());
+                        // Give each explicitly selected slot its own bounded query interval.
+                        // A batch of sleeping siblings must not spend a later slot's timeout
+                        // before it has even reached the receiver. Other buses stay concurrent.
+                        bool slotted = IsSlotted(route.Device);
+                        var prior = slotted ? slotBatches?.GetValueOrDefault(route.Device.BusId) : null;
+                        var job = StartRead(route, adapter, fresh, prior);
+                        if (slotted) (slotBatches ??= [])[route.Device.BusId] = job;
+                        jobs.Add(job);
                     }
-                    catch (Exception ex)
-                    {
-                        var error = DeviceErrors.From(ex);
-                        route.Samples.Invalidate(LinkState.Unknown, error);
-                        SetDue(route, error);
-                        CheckReadingFailure(route, error);
-                        Fault?.Invoke(error);
-                        continue;
-                    }
-                    if (adapter is null || (route.Device.ListenOnly && !route.Session.Capabilities.HasFlag(Capability.Notifications)))
-                    {
-                        // A directly attached keyboard can be online without any battery service.
-                        // Never infer a live wireless child from the presence of its receiver.
-                        var state = route.Device.ConfirmsPresence
-                            ? LinkState.Online : LinkState.Unknown;
-                        route.Samples.Invalidate(state, Failure.Unsupported);
-                        route.Poll = PollDelay.Disabled;
-                        CheckReadingFailure(route, Failure.Unsupported);
-                        continue;
-                    }
-                    if (route.Session.Subscription == null && route.Session.Registration is { RetryOnRequest: true } registration &&
-                        (requested || (registration.RetryAfter.Scheduled && registration.RetryAfter.Due)))
-                        route.Session.Registration = null;
-                    // A Windows aggregate can hide independent BAS readings. Check once per
-                    // headset session, then follow the normal schedule for the winning source.
-                    bool probe = !route.Session.CheckedHeadsetService && route.Device is
-                        { Kind: DeviceKind.Headset, Link: LinkKind.BluetoothLE };
-                    route.Session.CheckedHeadsetService |= probe;
-                    bool fresh = requested || probe || route.Session.BluetoothWakeRequested ||
-                        route.Samples.HasAbsentParts || MatchesOfflineCache(route) ||
-                        route.Samples.NeedsDirectRead(route.Device, time.GetUtcNow());
-                    // Give each explicitly selected slot its own bounded query interval.
-                    // A batch of sleeping siblings must not spend a later slot's timeout
-                    // before it has even reached the receiver. Other buses stay concurrent.
-                    bool slotted = IsSlotted(route.Device);
-                    var prior = slotted ? slotBatches?.GetValueOrDefault(route.Device.BusId) : null;
-                    var job = StartRead(route, adapter, fresh, prior);
-                    if (slotted) (slotBatches ??= [])[route.Device.BusId] = job;
-                    jobs.Add(job);
                 }
             }
         }
@@ -494,48 +529,15 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             }
             else
             {
-                var previous = route.Device;
-                // A receiver guard can arrive one scan before its vendor
-                // collection. Re-run the ordinary upgrade checks once that
-                // same receiver finally has a model. A guard grants nothing.
-                if (previous is { Link: LinkKind.Receiver, Label: null,
-                        UsbMatch: UsbMatch.LayoutMismatch or UsbMatch.Ambiguous } &&
-                    device.Label != null && device.Key == previous.Key &&
-                    device.ContainerHint == previous.ContainerHint && route.Samples.Last.Count == 0 &&
-                    previous.Interfaces is [var oldPort, ..] && device.Interfaces is [var newPort, ..] &&
-                    oldPort.Vid == newPort.Vid && oldPort.Pid == newPort.Pid && oldPort.Revision == newPort.Revision)
-                    remembered |= UpgradeUsbBinding(device, scan);
-                // The same interface layout can lose a verified cable match
-                // when a sibling reveals another owner. Retire the old session
-                // immediately, even on paths that never required a trial.
-                replaced = !route.Present || previous.Name != device.Name ||
-                    device.IsBluetooth && (previous.Kind == DeviceKind.Headset || device.Kind == DeviceKind.Headset) &&
-                        !previous.SameHardware(device) ||
-                    previous.PreviewProtocol != device.PreviewProtocol ||
-                    previous.BatteryProtocol != device.BatteryProtocol || previous.UsbMatch != device.UsbMatch ||
-                    (device.PreviewProtocol && (previous.AutoReadCandidate != device.AutoReadCandidate ||
-                        previous.ContainerHint != device.ContainerHint ||
-                        previous.Vendor != device.Vendor || previous.Kind != device.Kind || previous.Label != device.Label ||
-                        previous.PollSensitive != device.PollSensitive ||
-                        previous.Key != device.Key || previous.SystemPercent != device.SystemPercent)) ||
-                    previous.ReceiverSlots != device.ReceiverSlots || previous.FixedReceiverRoles != device.FixedReceiverRoles ||
-                    previous.ListenOnly != device.ListenOnly ||
-                    previous.StandardBatteryPreview != device.StandardBatteryPreview ||
-                    previous.ConfirmedIdentity != device.ConfirmedIdentity ||
-                    !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []);
-                if (replaced) route.StopTrial(PreviewStop.Connection);
-                if (replaced || previous.Connection != device.Connection)
-                    Invalidate(route, device.Connection, Failure.Unavailable, rememberPrevious: device.SystemPercent == null);
-                if (previous.SystemPercent != device.SystemPercent || previous.SystemCharging != device.SystemCharging ||
-                    previous.DiscoveryError != device.DiscoveryError)
-                {
-                    // A completed property read may still refer to an older discovery snapshot.
-                    if (route.Session.Running) Invalidate(route, device.Connection, Failure.Unavailable);
-                    route.Poll = default;
-                }
-                if (device.IsBluetooth && device.Connection == LinkState.Online &&
-                    (!route.Present || previous.Connection != LinkState.Online))
-                    route.Session.BluetoothReturning = true;
+                var change = EndpointTransition.Compare(route.Device, device, route.Present,
+                    route.Session.Running, route.Samples.Last.Count != 0);
+                if (change.ReviewUsbBinding) remembered |= UpgradeUsbBinding(device, scan);
+                replaced = change.RevokeTrial;
+                if (change.RevokeTrial) route.StopTrial(PreviewStop.Connection);
+                if (change.EndSession)
+                    Invalidate(route, device.Connection, Failure.Unavailable, change.RememberPrevious);
+                if (change.ResetPoll) route.Poll = default;
+                if (change.BluetoothReturning) route.Session.BluetoothReturning = true;
                 route.Device = device;
                 route.Present = true;
             }
