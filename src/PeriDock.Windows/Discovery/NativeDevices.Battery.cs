@@ -162,7 +162,6 @@ internal static partial class NativeDevices
     {
         if (!Eligible(caps) || values.Length != caps.FeatureValues || binary.Length != caps.FeatureButtons) return null;
         BatteryFeature? found = null;
-        bool hasRange = false;
         foreach (var field in values)
         {
             // The gauge itself is always one scalar. Unrelated ranges can
@@ -174,7 +173,6 @@ internal static partial class NativeDevices
                     field.Absolute != 1 || (field.Flags & 0x107) != 2 || field.Usage == 0 ||
                     field.Count < 2 || field.LastUsage - field.Usage + 1 != field.Count ||
                     field.LastDataIndex - field.DataIndex + 1 != field.Count) return null;
-                hasRange = true;
                 continue;
             }
             if (Measure(field) is not { } measure) continue;
@@ -185,14 +183,15 @@ internal static partial class NativeDevices
                 { Field = measure };
         }
         if (found is not { IsValid: true }) return null;
-        if (hasRange && !IndependentRanges(caps, found.ReportId, values, binary)) return null;
+        if (!DistinctFeatureIndices(caps, found.ReportId, values, binary)) return null;
         // Only a battery value and optional standard state bits may share this report.
         return WithPowerSignals(caps, found, values, binary);
     }
 
-    // HIDP_VALUE_CAPS assigns one data index per usage in a range. Only
-    // inspect metadata. No report other than the gauge will ever be read.
-    private static bool IndependentRanges(HidCaps caps, byte gauge, ReadOnlySpan<ValueCaps> values,
+    // Windows assigns one index per usage across the collection's Feature
+    // reports, including scalar values, buttons and ranges. A usage value
+    // array has a single index. This step only inspects descriptor metadata.
+    private static bool DistinctFeatureIndices(HidCaps caps, byte gauge, ReadOnlySpan<ValueCaps> values,
         ReadOnlySpan<BinaryCaps> binary)
     {
         // Eligible limits the total to 32 value descriptors plus 64 indices.

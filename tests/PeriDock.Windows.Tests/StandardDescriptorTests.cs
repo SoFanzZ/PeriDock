@@ -78,7 +78,7 @@ public sealed class StandardDescriptorTests
         Assert.Equal(new BatteryFeature(12, 5, 8, 0, 100, true), FindBattery(Caps, [Battery]));
         Assert.Equal(0, FindBattery(Caps, [Battery with { Report = 0 }])!.ReportId);
         var multiple = Caps with { FeatureValues = 2, FeatureIndices = 2 };
-        var other = Battery with { Page = 0xff05, Usage = 7 };
+        var other = Battery with { Page = 0xff05, Usage = 7, DataIndex = 1 };
         Assert.NotNull(FindBattery(multiple, [other with { Report = 6 }, Battery]));
         Assert.Null(FindBattery(multiple, [other, Battery]));
         Assert.Null(FindBattery(multiple, [Battery, Battery with { Report = 9 }]));
@@ -150,18 +150,72 @@ public sealed class StandardDescriptorTests
         Assert.Null(FindBattery(caps, [level with { UnitsExponent = 0x0f }]));
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(16)]
+    [InlineData(24)]
+    [InlineData(32)]
+    public void ExplicitScalarFlagsRespectTheirActualWidth(ushort width)
+    {
+        var power = Battery with { DataIndex = 1, Page = 0x85, Usage = 0x44, Maximum = 1, HasNull = 0, Bits = width };
+        ushort bytes = (ushort)(2 + (width + 7) / 8);
+        var caps = Caps with { FeatureValues = 2, FeatureIndices = 2, Feature = bytes };
+        var field = FindBattery(caps, [power, Battery]);
+        Assert.NotNull(field);
+        Assert.Equal(BatterySignals.Charging, field.ValueSignals);
+        Assert.Equal(bytes, field.MinimumBytes);
+        Assert.Equal(field, FindBattery(caps, [Battery, power]));
+        Assert.Null(FindBattery(caps with { Feature = (ushort)(bytes - 1) }, [power, Battery]));
+        foreach (var invalid in new[] { power with { Maximum = 2 }, power with { HasNull = 1 },
+            power with { Count = 2 }, power with { Flags = 0x42 }, power with { Absolute = 0 },
+            power with { Collection = 4 }, power with { DataIndex = 0 }, power with { Units = 4 } })
+            Assert.Null(FindBattery(caps, [Battery, invalid]));
+    }
+
+    [Fact]
+    public void DataIndicesAndSignalWidthsAreIndependentOfDescriptorOrder()
+    {
+        var gauge = Battery with { Bits = 7, DataIndex = 3 };
+        var charging = Battery with { DataIndex = 1, Page = 0x85, Usage = 0x44, HasNull = 0, Maximum = 1 };
+        var unplugged = charging with { DataIndex = 0, Usage = 0x45, Bits = 16 };
+        var full = new BinaryCaps { Page = 0x85, First = 0x46, Report = Battery.Report, Collection = Battery.Collection,
+            DataIndex = 2, Absolute = 1, Flags = 2 };
+        for (ushort bits = 0; bits <= 34; bits++)
+        {
+            var power = charging with { Bits = bits };
+            ushort length = (ushort)(4 + (bits + 7) / 8);
+            var caps = Caps with { FeatureValues = 3, FeatureButtons = 1, FeatureIndices = 4, Feature = length };
+            var feature = FindBattery(caps, [power, gauge, unplugged], [full]);
+            if (bits is < 2 or > 32)
+            {
+                Assert.Null(feature);
+                continue;
+            }
+            Assert.NotNull(feature);
+            Assert.Equal(length, feature.MinimumBytes);
+            Assert.Equal(new BatterySignalWidths(bits == 8 ? (byte)0 : (byte)bits, 16), feature.SignalWidths);
+            Assert.Equal(feature, FindBattery(caps, [gauge, unplugged, power], [full]));
+            Assert.Null(FindBattery(caps with { Feature = (ushort)(length - 1) }, [power, gauge, unplugged], [full]));
+            Assert.Null(FindBattery(caps, [power, gauge, unplugged], [full with { DataIndex = 1 }]));
+        }
+    }
+
     [Fact]
     public void PackedLevelAndFlagsMustFitTheSameReportWithoutReadingAnotherOne()
     {
         var packed = Battery with { Bits = 7 };
         var charging = new BinaryCaps { Page = 0x85, First = 0x44, Report = Battery.Report,
-            Collection = Battery.Collection, Absolute = 1, Flags = 2 };
+            Collection = Battery.Collection, Absolute = 1, Flags = 2, DataIndex = 1 };
         var caps = Caps with { FeatureButtons = 1, FeatureIndices = 2 };
         var feature = FindBattery(caps, [packed], [charging]);
         Assert.Equal(BatterySignals.Charging, feature!.ButtonSignals);
         Assert.Equal(2, feature.MinimumBytes);
         Assert.Null(FindBattery(caps, [Battery], [charging]));
-        var three = charging with { IsRange = 1, Last = 0x46 };
+        var three = charging with { IsRange = 1, Last = 0x46, LastDataIndex = 3 };
         var bigger = caps with { FeatureIndices = 4 };
         Assert.Null(FindBattery(bigger, [packed], [three]));
         Assert.Equal(2, FindBattery(bigger, [packed with { Bits = 5, Maximum = 31 }], [three])!.MinimumBytes);
@@ -170,7 +224,7 @@ public sealed class StandardDescriptorTests
         Assert.Null(FindBattery(bigger, [Battery], [other with { Collection = 6 }]));
         Assert.Null(FindBattery(bigger, [Battery], [other with { First = 0x43, Last = 0x45 }]));
         Assert.Null(FindBattery(bigger, [Battery], [other with { Report = 0 }]));
-        var scalar = Battery with { Page = 0x85, Usage = 0x44, Maximum = 1, HasNull = 0 };
+        var scalar = Battery with { Page = 0x85, Usage = 0x44, Maximum = 1, HasNull = 0, DataIndex = 1 };
         var pair = Caps with { Feature = 3, FeatureIndices = 2, FeatureValues = 2 };
         Assert.Null(FindBattery(pair, [packed, scalar with { UnitsExponent = 2 }]));
         Assert.Null(FindBattery(pair, [packed, scalar with { Units = 2 }]));
@@ -181,15 +235,15 @@ public sealed class StandardDescriptorTests
     public void StatusOnlySameReportAndCollectionSupportsBinaryRangesAndByteFields()
     {
         var range = new BinaryCaps { Page = 0x85, First = 0x44, Last = 0x46, IsRange = 1, Report = Battery.Report,
-            Collection = Battery.Collection, Flags = 2, Absolute = 1 };
+            Collection = Battery.Collection, Flags = 2, Absolute = 1, DataIndex = 1, LastDataIndex = 3 };
         var caps = Caps with { Feature = 3, FeatureButtons = 1, FeatureIndices = 4 };
         var feature = FindBattery(caps, [Battery], [range]);
         Assert.Equal(BatterySignals.Charging | BatterySignals.Discharging | BatterySignals.Full, feature!.ButtonSignals);
         Assert.Equal(3, feature.MinimumBytes);
         Assert.NotNull(FindBattery(caps, [Battery with { Report = 0 }], [range with { Report = 0 }]));
-        var normal = Battery with { Page = 0x85, Usage = 0x44, Maximum = 1, HasNull = 0 };
+        var normal = Battery with { Page = 0x85, Usage = 0x44, Maximum = 1, HasNull = 0, DataIndex = 1 };
         var mixed = caps with { Feature = 4, FeatureValues = 2 };
-        var combined = FindBattery(mixed, [Battery, normal], [range with { First = 0x45 }]);
+        var combined = FindBattery(mixed, [Battery, normal], [range with { First = 0x45, DataIndex = 2 }]);
         Assert.Equal(BatterySignals.Charging, combined!.ValueSignals);
         Assert.Equal(BatterySignals.Discharging | BatterySignals.Full, combined.ButtonSignals);
         Assert.Equal(4, combined.MinimumBytes);
@@ -277,16 +331,50 @@ public sealed class StandardDescriptorTests
         Assert.NotNull(FindBattery(caps with { Feature = 5 }, [Battery, Controls], [extra]));
     }
 
+    [Theory]
+    [InlineData(0, 1, 2, true)]
+    [InlineData(2, 0, 1, true)]
+    [InlineData(1, 2, 0, false)]
+    [InlineData(1, 0, 1, false)]
+    [InlineData(0, 1, 1, false)]
+    [InlineData(0, 1, 3, false)]
+    [InlineData(3, 1, 2, false)]
+    public void BinaryStateRangesCannotOverlapTheGauge(ushort valueIndex, ushort start, ushort end, bool valid)
+    {
+        var caps = Caps with { Feature = 3, FeatureIndices = 3, FeatureButtons = 1 };
+        var flags = new BinaryCaps { Page = 0x85, First = 0x44, Last = 0x45, IsRange = 1, Report = Battery.Report,
+            Collection = Battery.Collection, Flags = 2, Absolute = 1, DataIndex = start, LastDataIndex = end };
+        var field = Battery with { DataIndex = valueIndex };
+        Assert.Equal(valid, FindBattery(caps, [field], [flags]) != null);
+        Assert.Equal(valid, FindBattery(caps, [field], [flags with { Report = 7, Page = 8 }]) != null);
+    }
+
+    [Fact]
+    public void ScalarAndButtonControlsShareOneIndexSpaceAcrossAllFeatureReports()
+    {
+        Assert.Null(FindBattery(Caps, [Battery with { DataIndex = 1 }]));
+        var caps = Caps with { Feature = 3, FeatureIndices = 2, FeatureValues = 2 };
+        var extra = Battery with { Page = 0xff11, Report = 13, Usage = 1 };
+        Assert.Null(FindBattery(caps, [Battery, extra]));
+        Assert.Null(FindBattery(caps, [extra with { DataIndex = 2 }, Battery]));
+        Assert.NotNull(FindBattery(caps, [extra with { DataIndex = 1 }, Battery]));
+        var status = new BinaryCaps { Page = 0x85, First = 0x44, Report = Battery.Report,
+            Collection = Battery.Collection, Flags = 2, Absolute = 1 };
+        var mixed = caps with { FeatureButtons = 1, FeatureValues = 1 };
+        Assert.Null(FindBattery(mixed, [Battery], [status]));
+        Assert.NotNull(FindBattery(mixed, [Battery], [status with { DataIndex = 1 }]));
+    }
+
     [Fact]
     public void IndependentControlsMustFitTogetherWithinEachNumberedReport()
     {
         var binary = new BinaryCaps { Page = 0xff60, First = 1, Last = 8, Report = 6, IsRange = 1,
-            Flags = 2, Absolute = 1 };
-        var more = binary with { First = 9, Last = 17 };
+            Flags = 2, Absolute = 1, DataIndex = 1, LastDataIndex = 8 };
+        var more = binary with { First = 9, Last = 17, DataIndex = 9, LastDataIndex = 17 };
         var caps = Caps with { Feature = 3, FeatureButtons = 2, FeatureIndices = 18 };
         Assert.Null(FindBattery(caps, [Battery], [binary, more]));
         Assert.NotNull(FindBattery(caps, [Battery], [binary, more with { Report = 7 }]));
-        var scalar = Battery with { Page = 0xff60, Usage = 4, Report = 6 };
+        var scalar = Battery with { Page = 0xff60, Usage = 4, Report = 6, DataIndex = 9 };
         var mixed = caps with { FeatureValues = 2, FeatureButtons = 1, FeatureIndices = 10 };
         Assert.NotNull(FindBattery(mixed, [scalar, Battery], [binary]));
         Assert.Null(FindBattery(mixed, [scalar with { Count = 2 }, Battery], [binary]));
@@ -299,8 +387,9 @@ public sealed class StandardDescriptorTests
     public void IndependentNumberedSettingsDoNotDisqualifyOrJoinTheBatteryReport()
     {
         var charging = new BinaryCaps { Page = 0x85, First = 0x44, Report = Battery.Report,
-            Collection = Battery.Collection, Flags = 2, Absolute = 1 };
-        var controls = charging with { Page = 0xff60, Report = 6, Collection = 7, IsRange = 1, First = 1, Last = 12 };
+            Collection = Battery.Collection, Flags = 2, Absolute = 1, DataIndex = 13 };
+        var controls = charging with { Page = 0xff60, Report = 6, Collection = 7, IsRange = 1,
+            First = 1, Last = 12, DataIndex = 1, LastDataIndex = 12 };
         var caps = Caps with { Feature = 3, FeatureButtons = 2, FeatureIndices = 14 };
         foreach (ushort page in new ushort[] { 8, 9, 0x0c, 0xff60 })
         {
@@ -322,8 +411,8 @@ public sealed class StandardDescriptorTests
             controls with { Flags = 0 }, controls with { Flags = 6 }, controls with { IsRange = 2 }
         }) Assert.Null(FindBattery(independent, [Battery], [bad]));
         var largest = independent with { Feature = 9, FeatureIndices = 65 };
-        Assert.NotNull(FindBattery(largest, [Battery], [controls with { Last = 64 }]));
-        Assert.Null(FindBattery(largest with { Feature = 10, FeatureIndices = 66 }, [Battery], [controls with { Last = 65 }]));
+        Assert.NotNull(FindBattery(largest, [Battery], [controls with { Last = 64, LastDataIndex = 64 }]));
+        Assert.Null(FindBattery(largest with { Feature = 10, FeatureIndices = 66 }, [Battery], [controls with { Last = 65, LastDataIndex = 65 }]));
     }
 
     [Fact]

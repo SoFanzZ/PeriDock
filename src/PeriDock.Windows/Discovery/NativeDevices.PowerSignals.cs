@@ -46,8 +46,8 @@ internal static partial class NativeDevices
         int limit = (caps.Feature - 1) * 8;
         Span<ushort> used = stackalloc ushort[256];
         used.Clear();
-        int indices = values.Length;
         BatterySignals scalar = default, flags = default;
+        BatterySignalWidths widths = default;
         foreach (ref readonly var entry in values)
         {
             if (entry.Report != feature.ReportId)
@@ -55,17 +55,23 @@ internal static partial class NativeDevices
                 uint bits = (uint)entry.Bits * entry.Count;
                 if (bits == 0 || bits > limit - used[entry.Report]) return null;
                 used[entry.Report] += (ushort)bits;
-                if (entry.IsRange == 1) indices += entry.Count - 1;
                 continue;
             }
             if (Measure(entry) != null) continue;
             var flag = Signal(entry.Usage);
             if (flag == 0 || (scalar & flag) != 0 || entry.Page != BatterySystem ||
-                entry.Collection != feature.Collection || entry.Absolute != 1 || (entry.Flags & 0x107) != 2 ||
+                entry.Collection != feature.Collection || entry.Absolute != 1 || (entry.Flags & 0x147) != 2 ||
                 entry.Units != 0 || entry.UnitsExponent != 0 || entry.HasNull != 0 || entry.Count != 1 ||
-                entry.Minimum != 0 || entry.Maximum != 1 || entry.Bits != 8)
+                entry.Minimum != 0 || entry.Maximum != 1 || entry.Bits is < 2 or > 32)
                 return null;
             scalar |= flag;
+            if (entry.Bits != 8)
+                widths = flag switch
+                {
+                    BatterySignals.Charging => widths with { Charging = (byte)entry.Bits },
+                    BatterySignals.Discharging => widths with { Discharging = (byte)entry.Bits },
+                    _ => widths with { Full = (byte)entry.Bits }
+                };
         }
 
         foreach (ref readonly var entry in binary)
@@ -86,7 +92,6 @@ internal static partial class NativeDevices
                 int width = last - entry.First + 1;
                 if (width > limit - used[entry.Report]) return null;
                 used[entry.Report] += (ushort)width;
-                indices += width;
                 continue;
             }
             if (entry.Page != BatterySystem || entry.Collection != feature.Collection ||
@@ -96,12 +101,10 @@ internal static partial class NativeDevices
                 var flag = Signal(usage);
                 if (flag == 0 || ((flags | scalar) & flag) != 0) return null;
                 flags |= flag;
-                indices++;
             }
         }
-        if (caps.FeatureIndices != indices) return null;
 
-        var result = feature with { ValueSignals = scalar, ButtonSignals = flags };
+        var result = feature with { ValueSignals = scalar, ButtonSignals = flags, SignalWidths = widths };
         return result.IsValid && caps.Feature >= result.MinimumBytes ? result : null;
     }
 

@@ -115,6 +115,42 @@ public sealed class StandardBatteryTests
     }
 
     [Fact]
+    public void LegacyFlagsKeepTheirSerializedIdentityAndMixedWidthsCannotChangeItSilently()
+    {
+        var legacy = new BatteryFeature(12, 5, 8, 0, 100, true) { ValueSignals = BatterySignals.Charging };
+        const string expected = """{"ReportId":12,"Collection":5,"Bits":8,"Minimum":0,"Maximum":100,"HasNull":true,"Field":0,"ValueSignals":1,"ButtonSignals":0,"Signals":1,"MinimumBytes":3,"IsValid":true}""";
+        Assert.Equal(expected, System.Text.Json.JsonSerializer.Serialize(legacy));
+        var compact = legacy with { SignalWidths = new(Charging: 3) };
+        Assert.True(compact.IsValid);
+        Assert.Equal(legacy.MinimumBytes, compact.MinimumBytes);
+        Assert.NotEqual(expected, System.Text.Json.JsonSerializer.Serialize(compact));
+        Assert.NotEqual(compact, legacy);
+        Assert.Equal(compact, System.Text.Json.JsonSerializer.Deserialize<BatteryFeature>(
+            System.Text.Json.JsonSerializer.Serialize(compact)));
+        foreach (var invalid in new BatterySignalWidths[] { new(1), new(8), new(33), new(0, 2), new(0, 0, 31) })
+            Assert.False((legacy with { SignalWidths = invalid }).IsValid);
+    }
+
+    [Fact]
+    public async Task MixedWidthStatusRequiresExactlyOneGaugeRequest()
+    {
+        var field = Power.BatteryFeature! with { ValueSignals = BatterySignals.Charging | BatterySignals.Discharging,
+            SignalWidths = new(Charging: 4, Discharging: 16), ButtonSignals = BatterySignals.Full };
+        Assert.Equal(5, field.MinimumBytes);
+        var port = Power with { FeatureLength = 5, BatteryFeature = field };
+        var device = StandardBatteryAdapter.Identify(Usb with { Interfaces = [port] });
+        var reader = new Reader(38, BatterySignals.Charging);
+        await using var adapter = new StandardBatteryAdapter(reader, new Clock());
+        var sample = Assert.Single((await adapter.ReadAsync(device, default)).Cells);
+        Assert.Equal(38, sample.Percent);
+        Assert.Equal(ChargeState.Charging, sample.Charge);
+        Assert.Equal(1, reader.Calls);
+        var shortPort = port with { FeatureLength = 4 };
+        Assert.False(StandardBatteryAdapter.Identify(Usb with { Interfaces = [shortPort] }).AutoReadCandidate);
+        Assert.Null(StandardBatteryAdapter.Select(device with { Interfaces = [shortPort] }));
+    }
+
+    [Fact]
     public async Task DeclaredBatteryStatusAndLevelShareOneReadWithoutAssumingChargingOrFull()
     {
         var feature = Power.BatteryFeature! with { ValueSignals = BatterySignals.Charging,

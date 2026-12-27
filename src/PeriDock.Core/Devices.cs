@@ -65,21 +65,42 @@ public enum BatteryField { Strength, RelativeStateOfCharge }
 [Flags]
 public enum BatterySignals : byte { None = 0, Charging = 1, Discharging = 2, Full = 4 }
 
+// Omit the standard eight-bit widths from the stored authorization
+// fingerprint. Preserve each non-standard width, even if the total report
+// length stays the same, so a new layout requires a fresh identity check.
+public readonly record struct BatterySignalWidths(byte Charging = 0, byte Discharging = 0, byte Full = 0)
+{
+    internal bool Fits(BatterySignals enabled) =>
+        Valid(Charging, enabled & BatterySignals.Charging) &&
+        Valid(Discharging, enabled & BatterySignals.Discharging) && Valid(Full, enabled & BatterySignals.Full);
+
+    private static bool Valid(byte bits, BatterySignals flag) => bits == 0 ||
+        flag != 0 && bits is >= 2 and <= 32 and not 8;
+
+    internal int BitCount(BatterySignals enabled) =>
+        Size(Charging, enabled & BatterySignals.Charging) +
+        Size(Discharging, enabled & BatterySignals.Discharging) + Size(Full, enabled & BatterySignals.Full);
+
+    private static int Size(byte bits, BatterySignals flag) => flag == 0 ? 0 : bits == 0 ? 8 : bits;
+}
+
 public sealed record BatteryFeature(byte ReportId, ushort Collection, ushort Bits, int Minimum, int Maximum, bool HasNull)
 {
     public BatteryField Field { get; init; }
-    // Only explicitly described, same-report battery states. Value fields
-    // are byte-wide booleans. Button fields are returned by the HID parser.
+    // Only same-report status fields whose logical range is exactly 0..1.
+    // Button fields and scalar values use different Windows parser calls.
     public BatterySignals ValueSignals { get; init; }
     public BatterySignals ButtonSignals { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public BatterySignalWidths SignalWidths { get; init; }
     public BatterySignals Signals => ValueSignals | ButtonSignals;
     // A 7-bit percentage and a 1-bit state may share the last byte. Count
     // only the minimum payload. The Windows HID parser owns actual offsets.
-    public int MinimumBytes => 1 + (Bits + System.Numerics.BitOperations.PopCount((uint)ButtonSignals) + 7) / 8
-        + System.Numerics.BitOperations.PopCount((uint)ValueSignals);
+    public int MinimumBytes => 1 + (Bits + SignalWidths.BitCount(ValueSignals) +
+        System.Numerics.BitOperations.PopCount((uint)ButtonSignals) + 7) / 8;
     public bool IsValid =>
         (Signals & ~(BatterySignals.Charging | BatterySignals.Discharging | BatterySignals.Full)) == 0 &&
-        (ValueSignals & ButtonSignals) == 0 && Minimum >= 0 && Maximum > Minimum &&
+        (ValueSignals & ButtonSignals) == 0 && SignalWidths.Fits(ValueSignals) && Minimum >= 0 && Maximum > Minimum &&
         (Bits is >= 2 and <= 16 && Maximum < (1 << Bits) || Bits == 32 && Minimum == 0 && Maximum == 100) &&
         (Field == BatteryField.Strength || Field == BatteryField.RelativeStateOfCharge && Minimum == 0 && Maximum == 100);
 }
