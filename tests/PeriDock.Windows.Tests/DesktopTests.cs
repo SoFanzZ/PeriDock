@@ -578,6 +578,8 @@ public sealed partial class DesktopTests
     {
         var oldConnections = await SampleOldConnectionsAsync();
         Exception? failure = null;
+        var checkpoint = "starting STA";
+        void Enter(string scenario) => Volatile.Write(ref checkpoint, scenario);
         var thread = new Thread(() =>
         {
             try
@@ -589,6 +591,7 @@ public sealed partial class DesktopTests
                 {
                     Source = new Uri("pack://application:,,,/PeriDock;component/Theme.xaml")
                 });
+                Enter("taskbar and hover details");
                 CheckTaskbarStrip();
                 CheckHoverCharts();
                 CheckTransparentTaskbar();
@@ -596,9 +599,11 @@ public sealed partial class DesktopTests
                 CheckTaskbarStyles();
                 CheckIconVariants();
                 CheckShellSpacing();
+                Enter("navigation and commands");
                 CheckNavigationKeys();
                 CheckPreviewCommandBinding();
                 CheckWheelRouting();
+                Enter("offline smoke views");
                 var offlineView = new PanelViewModel();
                 var smokeHost = new MainWindow(offlineView) { AllowClose = true };
                 _ = new System.Windows.Interop.WindowInteropHelper(smokeHost).EnsureHandle();
@@ -616,6 +621,7 @@ public sealed partial class DesktopTests
                     LayoutAt(scenario, scale, width, 570);
                 void LayoutAt(string scenario, double scale, int width, int height)
                 {
+                    Enter(scenario);
                     var size = new Size(width, height);
                     root.Measure(size);
                     root.Arrange(new Rect(size));
@@ -1692,6 +1698,7 @@ public sealed partial class DesktopTests
                 idleModel.Navigate();
                 Assert.True(idleWindow.RetireIfIdle());
                 RenderShowcase(vm, root, earbuds, Layout);
+                Enter("closing panel");
                 window.AllowClose = true;
                 window.Close();
                 if (Environment.GetEnvironmentVariable("PERIDOCK_TEST_WINDOW") == "1")
@@ -1699,6 +1706,7 @@ public sealed partial class DesktopTests
                     CheckOpenPickerWheel();
                     CheckNativePopup();
                 }
+                Enter("application shutdown");
                 app.Shutdown();
             }
             catch (Exception ex) { failure = ex; }
@@ -1706,7 +1714,16 @@ public sealed partial class DesktopTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(25)));
+        // Software rendering hundreds of views under x64 emulation may exceed one
+        // interval. A stalled stage must still fail, even on an emulated runner.
+        var previous = "starting STA";
+        for (var interval = 1; !thread.Join(TimeSpan.FromSeconds(25)); interval++)
+        {
+            var current = Volatile.Read(ref checkpoint);
+            Assert.True(current != previous && interval < 4,
+                $"WPF checks still running after {interval * 25}s. Last stages: {previous} → {current}.");
+            previous = current;
+        }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }

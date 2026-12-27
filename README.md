@@ -51,7 +51,14 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙、2.4G 和有线外
 </p>
 
 <details>
-<summary>展开看六套配色、任务栏悬停、托盘图标和自定义色板</summary>
+<summary>展开看电量速览、连接管理、六套配色和任务栏样式</summary>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-glance-parts-Graphite.png" alt="用快捷键速览电量与耳机分项" width="244">
+  <img src="assets/screenshots/simulated-reading-bound-restore.png" alt="在有线键盘详情里恢复已绑定接收器的读取" width="288">
+</p>
+
+速览会区分精确百分比和设备上报的高、中、低档位。多种连接共用一张卡片，每条连接的读取开关仍可单独调整。
 
 <p align="center">
   <img src="assets/screenshots/simulated-shell-standard-200.png" width="440" alt="低电量与充电标记">

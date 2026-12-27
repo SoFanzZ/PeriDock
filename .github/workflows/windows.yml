@@ -135,12 +135,28 @@ jobs:
           dotnet restore PeriDock.slnx --runtime win-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all
       - name: Test source under Windows 11 x64 emulation
         shell: pwsh
-        run: dotnet test PeriDock.slnx -c Release --no-restore -- RunConfiguration.TargetPlatform=x64
+        run: dotnet test PeriDock.slnx -c Release --no-restore --logger trx --results-directory artifacts/emulation/default -- RunConfiguration.TargetPlatform=x64
       - name: Repeat on Windows 11 with the Windows thread pool
         env:
           DOTNET_ThreadPool_UseWindowsThreadPool: "1"
         shell: pwsh
-        run: dotnet test PeriDock.slnx -c Release --no-build -- RunConfiguration.TargetPlatform=x64
+        run: dotnet test PeriDock.slnx -c Release --no-build --logger trx --results-directory artifacts/emulation/windows -- RunConfiguration.TargetPlatform=x64
+      - name: Report WPF render duration on the emulated host
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($pool in 'default','windows') {
+            $dir = "artifacts/emulation/$pool"
+            if (!(Test-Path $dir)) { continue }
+            foreach ($file in Get-ChildItem $dir -Filter '*.trx') {
+              $run = [xml](Get-Content -LiteralPath $file.FullName -Raw)
+              foreach ($item in $run.TestRun.Results.UnitTestResult) {
+                if ($item.testName -like '*.WpfRendersEachPageAndRespondsToCommandsOnSta') {
+                  Write-Host "WPF render ($pool) $($item.outcome) $($item.duration)"
+                }
+              }
+            }
+          }
 
   release-assets:
     name: Prepare release files without publishing

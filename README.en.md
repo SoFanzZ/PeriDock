@@ -51,7 +51,14 @@ Real PeriDock controls rendered with **synthetic data**. See the [device list](d
 </p>
 
 <details>
-<summary>Explore all six themes, hover cards, tray icons and the color picker</summary>
+<summary>Explore the battery shortcut, linked connections, six themes and taskbar styles</summary>
+
+<p align="center">
+  <img src="assets/screenshots/simulated-glance-parts-Graphite.png" alt="Battery glance with earbud and case levels" width="244">
+  <img src="assets/screenshots/simulated-reading-bound-restore.png" alt="Restoring a linked receiver from the wired keyboard view" width="288">
+</p>
+
+The shortcut shows percentages or low, medium and high levels as reported by the device. Linked connections share one card. You can control battery queries for each connection separately.
 
 <p align="center">
   <img src="assets/screenshots/simulated-shell-standard-200.png" width="440" alt="Low battery and charging indicators">
