@@ -82,7 +82,7 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
 }
 
 /// <summary>Only touched by the monitor under its state lock. Failed samples never overwrite accepted data.</summary>
-public sealed class Telemetry
+public sealed partial class Telemetry
 {
     // Elapsed time is process-local and never serialized. Keep one counter per accepted battery part,
     // including across a reconnect that repeats the same Windows property.
@@ -286,7 +286,6 @@ public sealed class Telemetry
         if (last is { Value.Source: not (Origin.Gatt or Origin.Windows or Origin.BluetoothAdvert) } ||
             Superseded(part.Part, part.ObservedAt, now, withdrawal: true)) return false;
         absent ??= new(StringComparer.Ordinal);
-        if (absent.Count >= Observation.MaxParts && !absent.ContainsKey(part.Part)) return false;
         absent[part.Part] = part.ObservedAt;
         waitingAfterCharge?.Remove(part.Part);
         gattPhases?.Remove(part.Part);
@@ -315,8 +314,7 @@ public sealed class Telemetry
                 sameSession: report.State != LinkState.Offline && report.Error != Failure.Disconnected);
             return false;
         }
-        if (!report.IsValidUpdate(now) ||
-            accepted.Count + report.Cells.Count(c => !accepted.ContainsKey(c.Part)) > Observation.MaxParts)
+        if (!report.IsValidUpdate(now) || !CanFit(report, out var retired) || !PrepareWithdrawals(report, now))
         {
             ClearReadings(report.State, Failure.InvalidReport, sameSession: true);
             return false;
@@ -473,6 +471,7 @@ public sealed class Telemetry
             return false;
         }
         if (report.IsSnapshot) RetireMissing(report, now);
+        if (retired != null) MakeRoom(retired);
         if (report.Cells.Any(c => c.Source == Origin.Gatt && c.Part != Cell.Main))
             live.Remove(Cell.Main);
         if (report.Cells.Any(c => c.Source == Origin.Windows))
@@ -485,60 +484,6 @@ public sealed class Telemetry
         state = LinkState.Online;
         error = LiveError;
         return changed;
-    }
-
-    private Failure LiveError => live.Count != 0 ? Failure.None : HasPendingZero ? Failure.Pending :
-        HasAbsentParts ? Failure.Unavailable : Failure.None;
-
-    internal Failure? CompleteConcurrentSnapshot(Observation report, DateTimeOffset now, IReadOnlyDictionary<string, DateTimeOffset> pushed)
-    {
-        if (state != LinkState.Online || error is not (Failure.None or Failure.Pending or Failure.Unavailable))
-            return null;
-        RetireMissing(report, now, pushed);
-        if (error == LiveError) return null;
-        error = LiveError;
-        return error;
-    }
-
-    // Call only with the original, validated full result. A missing part is
-    // unavailable, not an explicit "absent" signal. Its earlier read stays in
-    // Last but notifications sampled before this snapshot cannot revive it.
-    private void RetireMissing(Observation report, DateTimeOffset now, IReadOnlyDictionary<string, DateTimeOffset>? pushed = null)
-    {
-        var through = report.Cells.Count == 0 ? DateTimeOffset.MinValue : report.Cells.Max(c => c.ReadAt);
-        foreach (var item in report.Absent) if (item.ObservedAt > through) through = item.ObservedAt;
-        if (report.Cells.All(c => c.Source == Origin.Gatt) &&
-            (lastGattSnapshot == null || lastGattSnapshot > now || through >= lastGattSnapshot))
-        {
-            lastGattSnapshot = through;
-            // A complete read fences off parts it omitted. An explicit reading or
-            // withdrawal already has its own timestamp, often earlier than the last
-            // sibling. Use that timestamp when a return notification arrives late.
-            sampledBeforeSnapshotEnd?.Clear();
-            foreach (var cell in report.Cells)
-                if ((cell.SampledAt ?? cell.ReadAt) < through)
-                    (sampledBeforeSnapshotEnd ??= new(StringComparer.Ordinal)).Add(cell.Part);
-            foreach (var part in report.Absent)
-                if (part.ObservedAt < through)
-                    (sampledBeforeSnapshotEnd ??= new(StringComparer.Ordinal)).Add(part.Part);
-        }
-        bool Missing(string part) => pushed?.ContainsKey(part) != true &&
-            !report.Cells.Any(c => c.Part == part) && !report.Absent.Any(a => a.Part == part);
-        live.RemoveWhere(part => accepted[part].Value.ReadAt <= through && Missing(part));
-        if (gattPhases != null)
-            foreach (var part in gattPhases.Keys)
-                if (!live.Contains(part) && Missing(part) && through >= gattPhases[part].At)
-                    gattPhases.Remove(part);
-        if (waitingAfterCharge != null)
-            foreach (var part in waitingAfterCharge.Keys)
-                if (!live.Contains(part) && Missing(part) && through > waitingAfterCharge[part])
-                    waitingAfterCharge.Remove(part);
-        if (status != null)
-            foreach (var part in status.Keys)
-                if (!live.Contains(part)) status.Remove(part);
-        if (pendingZeros.Count == 0) return;
-        foreach (var part in pendingZeros.Where(p => p.Value <= through && Missing(p.Key)).Select(p => p.Key).ToArray())
-            pendingZeros.Remove(part);
     }
 
     // Only the current route can confirm a sample. Do not use a persisted level or
