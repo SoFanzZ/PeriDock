@@ -1,4 +1,5 @@
 using PeriDock.Application;
+using PeriDock.Application.Services;
 using PeriDock.Application.Storage;
 using PeriDock.Application.Updates;
 using PeriDock.Core;
@@ -110,6 +111,13 @@ public partial class App
             log?.Write(LogEvent.Shell, DeviceErrors.From(ex));
             if (!stopping) model.Message("未能读取设备信息，请稍后重试。");
         }
+    }
+
+    private bool ApplyDeviceEdit(string id, DeviceEdit edit)
+    {
+        if (monitor.TryEditDevice(id, edit)) return true;
+        model.Message("设备或设置已变化，请核对后重试。");
+        return false;
     }
 
     private async void Handle(string action, string? id)
@@ -329,7 +337,8 @@ public partial class App
             var card = monitor.Snapshot().FirstOrDefault(x => x.Id == id);
             if (action == "rename")
             {
-                if (model.CommitRename(id, card, monitor.Configure) && writer == null)
+                if (model.CommitRename(id, card, (key, settings) =>
+                    monitor.TryEditDevice(key, DeviceEdit.Rename(card?.Options.Alias, settings.Alias))) && writer == null)
                     model.Message("设置文件只读，当前修改仅在本次运行有效。");
                 return;
             }
@@ -380,8 +389,9 @@ public partial class App
                         model.GamepadsEnabled ? monitor.GamepadError : null));
                     return;
                 case "save":
-                    if (!model.HasDraft || !model.TryEdit(card.Options, out var changed)) return;
-                    monitor.Configure(id, changed);
+                    if (!model.HasDraft || model.Selected is not { } selected || selected.Id != id ||
+                        !model.TryEdit(selected.Card.Options, out var changed) ||
+                        !ApplyDeviceEdit(id, DeviceEdit.Details(selected.Card.Options, changed))) return;
                     model.Navigate();
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
@@ -391,7 +401,7 @@ public partial class App
                     else await RefreshAsync(true, id);
                     return;
                 case "pause":
-                    monitor.Configure(id, card.Options with { Paused = !card.Options.Paused });
+                    if (!ApplyDeviceEdit(id, DeviceEdit.Pause(!card.Options.Paused))) return;
                     if (card.Options.Paused) await RefreshAsync(true, id);
                     return;
                 case "visibility":
@@ -410,12 +420,11 @@ public partial class App
                     return;
                 case "taskbar-on":
                 case "taskbar-off":
-                    monitor.Configure(id, card.Options with { ShowOnTaskbar = action == "taskbar-on" });
+                    if (!ApplyDeviceEdit(id, DeviceEdit.Taskbar(action == "taskbar-on"))) return;
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
                 case "pin":
-                    if (card.Options.Hidden) monitor.Configure(id, card.Options with { Hidden = false });
-                    monitor.Pin(card.Pinned ? null : id);
+                    if (!monitor.TryTogglePin(card)) model.Message("设备或固定状态已变化，请核对后重试。");
                     return;
                 case "quiet-discharge":
                 case "resume-discharge":
@@ -432,7 +441,7 @@ public partial class App
                     return;
                 case "resume-alerts":
                     if (card.Options.SnoozeUntil == null) return;
-                    monitor.Configure(id, card.Options with { SnoozeUntil = null });
+                    if (!ApplyDeviceEdit(id, DeviceEdit.EndSnooze(card.Options.SnoozeUntil))) return;
                     model.Message(card.Options.Muted ? "已取消延后。此设备仍处于静音状态。" : "已取消延后提醒。");
                     return;
                 case "dismiss-association":

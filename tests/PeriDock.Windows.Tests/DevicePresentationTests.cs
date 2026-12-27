@@ -221,7 +221,7 @@ public sealed class DevicePresentationTests
             Assert.Equal("rename", action);
             Assert.NotNull(id);
             Assert.Equal(card.Id, id);
-            Assert.True(vm.CommitRename(id, current, settings.Devices.Add));
+            Assert.True(vm.CommitRename(id, current, settings.Devices.TryAdd));
         };
         draft.Save.Execute(null);
         Assert.Equal(card.Id, vm.Rows[1].Id);
@@ -236,7 +236,7 @@ public sealed class DevicePresentationTests
         vm.Navigate();
         vm.BeginRename.Execute(saved.Id);
         vm.Rows[0].Rename!.Text = "   ";
-        Assert.True(vm.CommitRename(saved.Id, saved, (key, value) => settings.Devices[key] = value));
+        Assert.True(vm.CommitRename(saved.Id, saved, (key, value) => { settings.Devices[key] = value; return true; }));
         Assert.Equal(current.Options, settings.For(card.Id));
         Assert.Equal(card.Title, Assert.Single(DeviceLayout.Cards(card.Channels, settings)).Title);
     }
@@ -244,7 +244,7 @@ public sealed class DevicePresentationTests
     [Fact]
     public void RenameCannotWriteUntouchedInvalidCancelledOrRemovedDevices()
     {
-        static void NeverSave(string id, DeviceSettings options) => Assert.Fail("Unexpected write");
+        static bool NeverSave(string id, DeviceSettings options) => throw new InvalidOperationException("Unexpected write");
         var vm = new PanelViewModel();
         var card = Card();
         vm.Display([card], Now, false);
@@ -260,6 +260,12 @@ public sealed class DevicePresentationTests
             Assert.False(vm.CommitRename(card.Id, card, NeverSave));
             Assert.Same(draft, row.Rename);
         }
+        draft.Text = "新名称";
+        Assert.False(vm.CommitRename(card.Id, card with { Options = new(Alias: "其他更新") }, NeverSave));
+        Assert.Same(draft, row.Rename);
+        Assert.False(vm.CommitRename(card.Id, card, (_, _) => false));
+        Assert.Same(draft, row.Rename);
+        Assert.Contains("已变化", vm.Notice);
         draft.Cancel.Execute(null);
         Assert.Null(row.Rename);
         Assert.False(vm.HasNotice);

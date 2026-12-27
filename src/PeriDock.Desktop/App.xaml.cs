@@ -189,24 +189,18 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     }
 
     private void ApplyTaskbarColor(string id, int? color) =>
-        ApplyDeviceAppearance(id, current => current with { TaskbarColor = color });
+        ApplyDeviceAppearance(id, DeviceEdit.Color(color));
 
     private void ApplyDeviceIcon(string id, DeviceIcon icon) =>
-        ApplyDeviceAppearance(id, current => current with { Icon = icon });
+        ApplyDeviceAppearance(id, DeviceEdit.Icon(icon));
 
-    private void ApplyDeviceAppearance(string id, Func<DeviceSettings, DeviceSettings> change)
+    private void ApplyDeviceAppearance(string id, DeviceEdit change)
     {
-        // The device or its settings can change while the palette is open.
         if (stopping) return;
-        var card = monitor.Snapshot().FirstOrDefault(c => c.Id == id);
-        if (card == null)
+        try
         {
-            model.Message("设备列表已更新，请重新选择设备。");
-            return;
+            if (!ApplyDeviceEdit(id, change)) return;
         }
-        var updated = change(card.Options);
-        if (card.Options == updated) return;
-        try { monitor.Configure(id, updated); }
         catch (DeviceCapacityException)
         {
             Dispatcher.InvokeAsync(() => { if (!stopping) model.RejectCapacity(id); });

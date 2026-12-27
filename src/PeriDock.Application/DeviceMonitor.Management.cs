@@ -1,3 +1,4 @@
+using PeriDock.Application.Services;
 using PeriDock.Application.Storage;
 using PeriDock.Core;
 
@@ -82,22 +83,58 @@ public sealed partial class DeviceMonitor
     public void Configure(string id, DeviceSettings value)
     {
         if (!value.IsValid) throw new ArgumentException("Invalid device settings.", nameof(value));
-        bool presentationOnly;
+        SnapshotReason reason;
+        lock (sync) reason = StoreDeviceLocked(id, value);
+        PublishChange(reason);
+    }
+
+    private SnapshotReason StoreDeviceLocked(string id, DeviceSettings value)
+    {
+        var previous = preferences.For(id);
+        bool presentationOnly = DesktopPreferences.PresentationOnly(previous, value);
+        bool toggle = previous.Paused != value.Paused;
+        preferences.SetDevice(id, value);
+        if (toggle || previous.ChargeTarget != value.ChargeTarget)
+            foreach (var route in routes.Values.Where(r => Group(r) == id))
+            {
+                if (toggle) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+                else chargeReminders.EndChannel(route.Device.Id);
+            }
+        Save();
+        return presentationOnly ? SnapshotReason.Presentation : SnapshotReason.Monitoring;
+    }
+
+    public bool TryEditDevice(string id, DeviceEdit edit)
+    {
+        SnapshotReason reason;
         lock (sync)
         {
-            var previous = preferences.For(id);
-            presentationOnly = Services.DesktopPreferences.PresentationOnly(previous, value);
-            bool toggle = previous.Paused != value.Paused;
-            preferences.SetDevice(id, value);
-            if (toggle || previous.ChargeTarget != value.ChargeTarget)
-                foreach (var route in routes.Values.Where(r => Group(r) == id))
-                {
-                    if (toggle) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
-                    else chargeReminders.EndChannel(route.Device.Id);
-                }
+            if (disposed || !routes.Values.Any(r => Group(r) == id && DisplayRoute(r))) return false;
+            var live = preferences.For(id);
+            if (edit.Apply(live) is not { IsValid: true } updated) return false;
+            if (live == updated) return true;
+            reason = StoreDeviceLocked(id, updated);
+        }
+        PublishChange(reason);
+        return true;
+    }
+
+    // Pinning from the hidden section must expose exactly one complete snapshot.
+    public bool TryTogglePin(DeviceCard shown)
+    {
+        lock (sync)
+        {
+            string id = shown.Id;
+            if (disposed || !routes.Values.Any(r => Group(r) == id && DisplayRoute(r)) ||
+                (preferences.Pinned == id) != shown.Pinned) return false;
+            var live = preferences.For(id);
+            if (live.Hidden != shown.Options.Hidden) return false;
+            if (live.Hidden) preferences.SetDevice(id, live with { Hidden = false });
+            preferences = preferences with { Pinned = shown.Pinned ? null : id };
             Save();
         }
-        PublishChange(presentationOnly ? SnapshotReason.Presentation : SnapshotReason.Monitoring);
+        PublishChange(SnapshotReason.Presentation);
+        return true;
     }
 
     // A stale click must never toggle the new connection. Re-evaluate the active

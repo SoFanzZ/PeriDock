@@ -118,6 +118,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     private DeviceSection? renameSection;
     internal DeviceRow? Renaming => renaming;
     internal bool HasRenameDraft => renaming?.Rename is { } draft && draft.Text != draft.Original;
+    private const string RenameConflict = "设备或名称已变化，请取消后重新编辑。";
     private const string InvalidAlias = "别名最多 60 个字符，不能包含控制字符。";
     private const string FinishRename = "请先按 Enter 保存名称，或按 Esc 取消重命名。";
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
@@ -769,10 +770,10 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (row != null) row.Rename = null;
         Raise(nameof(ShowSearchButton));
         Raise(nameof(CanFindUsb));
-        if (Notice is InvalidAlias or FinishRename) Message("");
+        if (Notice is InvalidAlias or FinishRename or RenameConflict) Message("");
     }
 
-    internal bool CommitRename(string id, DeviceCard? current, Action<string, DeviceSettings> save)
+    internal bool CommitRename(string id, DeviceCard? current, Func<string, DeviceSettings, bool> save)
     {
         if (renaming?.Id != id || renaming.Rename is not { } draft) return false;
         if (current?.Id != id)
@@ -793,7 +794,11 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             Message(InvalidAlias);
             return false;
         }
-        save(id, updated);
+        if (draft.OriginalAlias != current.Options.Alias || !save(id, updated))
+        {
+            Message(RenameConflict);
+            return false;
+        }
         CancelRename();
         return true;
     }
