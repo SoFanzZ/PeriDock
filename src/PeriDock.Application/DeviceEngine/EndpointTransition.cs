@@ -20,21 +20,15 @@ internal readonly record struct EndpointTransition(
             previous.Interfaces is [var oldPort, ..] && device.Interfaces is [var newPort, ..] &&
             oldPort.Vid == newPort.Vid && oldPort.Pid == newPort.Pid && oldPort.Revision == newPort.Revision;
 
-        bool replaced = !present || previous.Name != device.Name ||
-            device.IsBluetooth && (previous.Kind == DeviceKind.Headset || device.Kind == DeviceKind.Headset) &&
-                !previous.SameHardware(device) ||
-            previous.PreviewProtocol != device.PreviewProtocol ||
-            previous.BatteryProtocol != device.BatteryProtocol || previous.UsbMatch != device.UsbMatch ||
+        // A public channel key may be reused after a hot swap. Evaluate physical
+        // continuity for all transports, including non-preview and passive routes.
+        bool replaced = !present || !previous.SameHardware(device) ||
+            previous.PreviewProtocol != device.PreviewProtocol || previous.UsbMatch != device.UsbMatch ||
+            previous.Method != device.Method || previous.PollSensitive != device.PollSensitive ||
+            previous.UsbProperty != device.UsbProperty || previous.DiscoveryError != device.DiscoveryError ||
+            previous.ListenOnly != device.ListenOnly || previous.StandardBatteryPreview != device.StandardBatteryPreview ||
             (device.PreviewProtocol && (previous.AutoReadCandidate != device.AutoReadCandidate ||
-                previous.ContainerHint != device.ContainerHint ||
-                previous.Vendor != device.Vendor || previous.Kind != device.Kind || previous.Label != device.Label ||
-                previous.PollSensitive != device.PollSensitive ||
-                previous.Key != device.Key || previous.SystemPercent != device.SystemPercent)) ||
-            previous.ReceiverSlots != device.ReceiverSlots || previous.FixedReceiverRoles != device.FixedReceiverRoles ||
-            previous.ListenOnly != device.ListenOnly ||
-            previous.StandardBatteryPreview != device.StandardBatteryPreview ||
-            previous.ConfirmedIdentity != device.ConfirmedIdentity ||
-            !(previous.Interfaces ?? []).SequenceEqual(device.Interfaces ?? []);
+                previous.SystemPercent != device.SystemPercent));
 
         bool linkChanged = replaced || previous.Connection != device.Connection;
         bool properties = previous.SystemPercent != device.SystemPercent ||

@@ -11,6 +11,9 @@ internal readonly record struct AdapterSelection(MatchOutcome Outcome, IDeviceAd
     // snapshot. An uncertain active match must never cause an extra device command.
     public static AdapterSelection Resolve(IReadOnlyList<IDeviceAdapter> adapters, Endpoint device)
     {
+        // An ambiguous owner disqualifies even a generic fallback. Otherwise
+        // the presence of another adapter could bypass the inventory guard.
+        if (device.ConflictingUsbIdentity) return new(MatchOutcome.Conflicting);
         AdapterSelection cached = default, live = default, fallback = default;
         var error = Failure.None;
         for (int i = 0; i < adapters.Count; i++)

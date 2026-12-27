@@ -29,73 +29,6 @@ public readonly record struct RefreshResult(bool Completed, IReadOnlySet<string>
 
 public sealed partial class DeviceMonitor : IAsyncDisposable
 {
-    private sealed class Session
-    {
-        private static long nextPreviewId;
-        public long TransportId { get; } = Interlocked.Increment(ref nextPreviewId);
-        public long PreviewId { get; private set; } = Interlocked.Increment(ref nextPreviewId);
-        public void ExpirePreview() => PreviewId = Interlocked.Increment(ref nextPreviewId);
-        public CancellationTokenSource Stop { get; } = new();
-        public bool Running;
-        public bool ReadingDetails;
-        public bool CheckedHeadsetService;
-        public bool BluetoothWakeRequested;
-        public bool BluetoothReturning;
-        public PollDelay BluetoothReview;
-        public Failure DirectReadError;
-        public bool ResolvedPlaceholder;
-        public IDeviceAdapter? Adapter;
-        public bool AdapterConflict;
-        public DeviceKind? ReportedKind;
-        public string? SlotModel;
-        public Capability Capabilities;
-        public DeviceFeatures? Extra;
-        public Registration? Registration;
-        public IAsyncDisposable? Subscription;
-        public int RetryCount;
-        public Queue<Observation>? PendingNotifications;
-        public bool AwaitingBatteryRead;
-        public DateTimeOffset ReadStarted;
-        public PollDelay SnapshotDeadline;
-        public LinkWatch? Watch;
-        public bool ActivityUsed;
-        public ReceiverWakeTarget? WakeTarget;
-        public PollDelay WakeDelay;
-        public SlotFeed? SlotFeed;
-        public bool TriedSlotFeed;
-        public bool SlotWakePending;
-        public bool SlotOffline;
-        public PollDelay SlotWakeCooldown;
-    }
-
-    private sealed class Route(Endpoint device, Telemetry telemetry)
-    {
-        public Endpoint Device = device;
-        public Telemetry Samples = telemetry;
-        public string DiscoveryId = device.Id;
-        public Session Session = new();
-        public bool Present = true;
-        public long LastSeen;
-        public PollDelay LinkCooldown;
-        public PollDelay ReadCooldown;
-        public bool PreviewEnabled;
-        public string? ReadingFingerprint;
-        public ReadingMode Mode;
-        public int ReadingErrors;
-        public PreviewStop InterruptedBy;
-        public void StopTrial(PreviewStop reason)
-        {
-            if (PreviewEnabled) InterruptedBy = reason;
-            PreviewEnabled = false;
-        }
-        public int Failures;
-        public PollDelay Poll;
-        public long UpdateNumber;
-        public int? SessionOfflineLevel;
-        public bool BluetoothWakeUsed;
-        public PollDelay BluetoothReviewCooldown;
-    }
-
     private readonly object sync = new();
     private readonly Dictionary<string, Route> routes = [];
     private readonly HashSet<Task> pending = [];
@@ -245,7 +178,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 inventoryReady = false;
                 initialWatch = automaticReadReady?.Invoke() == true ? watchGeneration : null;
             }
-            var scan = await discovery.ScanAsync(token).ConfigureAwait(false);
+            var scan = DiscoveryBatch.Normalize(await discovery.ScanAsync(token).ConfigureAwait(false));
             lock (sync)
             {
                 if (disposed || suspended || epoch != generation) return default;
@@ -315,52 +248,6 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         }
     }
 
-    // Never debounce a disconnection. Even if the same path returns immediately it is a new session.
-    private void OnRemoved(DeviceRemoval removal)
-    {
-        bool changed = false;
-        lock (sync)
-        {
-            if (disposed || suspended) return;
-            removedWhileScanning?.Add(removal);
-            foreach (var route in routes.Values)
-            {
-                if (!route.Present || !removal.Affects(route.Device)) continue;
-                MarkAbsent(route, Failure.None);
-                changed = true;
-            }
-            if (changed) RecordUsbRemovals();
-        }
-        if (changed) PublishChange();
-    }
-
-    private void MarkAbsent(Route route, Failure error)
-    {
-        RetireBrokenPipeDelay(route, error);
-        route.Present = false;
-        route.StopTrial(PreviewStop.Connection);
-        Invalidate(route, error == Failure.None ? LinkState.Offline : LinkState.Unknown,
-            error == Failure.None ? Failure.Disconnected : error);
-        if (route.Device.IsWired && error == Failure.None)
-            RecheckBoundWireless(Group(route), unplugged: true);
-    }
-
-    private void RecheckBoundWireless(string group, bool unplugged)
-    {
-        foreach (var peer in routes.Values)
-        {
-            if (!peer.Present || Paused(peer) || Group(peer) != group) continue;
-            var device = peer.Device;
-            bool radio = device.Link is LinkKind.Receiver or LinkKind.NearLink;
-            if (!radio && device.Link != LinkKind.GamepadWireless && !(device.IsBluetooth && device.Connection == LinkState.Online)) continue;
-            // Plugging in must not wake sleeping devices. After unplugging, allow one
-            // immediate link check for a dongle even during its normal sleep backoff.
-            if (!peer.Samples.HasLiveEvidence && !peer.Session.Running && !(radio && unplugged)) continue;
-            if (device.IsBluetooth) RememberOffline(peer);
-            Invalidate(peer, LinkState.Unknown, Failure.Unavailable);
-        }
-    }
-
     // A connected Windows endpoint can expose its offline level for a while before the property changes.
     private int? OfflineLevel(Route route) => route.SessionOfflineLevel ??
         (preferences.OfflineLevels.TryGetValue(route.Device.Id, out int cached) ? cached : null);
@@ -383,100 +270,6 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.SessionOfflineLevel = null;
         preferences.OfflineLevels[route.Device.Id] = level;
         Save();
-    }
-
-    private void Reconcile(ScanResult scan)
-    {
-        var seen = new HashSet<string>();
-        bool remembered = false;
-        // Compare old evidence before updating any peers. Otherwise the result would
-        // depend on whether discovery enumerated the cable or Bluetooth first.
-        if (routes.Count != 0)
-        {
-            // A lost removal event must retire the previous radio property, not
-            // the new value that arrived in this same scan.
-            foreach (var priorCable in routes.Values)
-                if (priorCable.Present && priorCable.Device.IsWired && scan.ErrorFor(priorCable.Device.Link) == Failure.None &&
-                    !scan.Endpoints.Any(d => d.Key == priorCable.Device.Key))
-                    MarkAbsent(priorCable, Failure.None);
-            foreach (var device in scan.Endpoints)
-                if (device.IsWired && scan.ErrorFor(device.Link) == Failure.None &&
-                    (!device.IsSystemGamepad || preferences.GamepadsEnabled) &&
-                    (!routes.TryGetValue(device.Id, out var prior) || !prior.Present) &&
-                    removedWhileScanning?.Any(item => item.Affects(device)) != true)
-                    RecheckBoundWireless(DeviceLayout.GroupOf(device, preferences), unplugged: false);
-        }
-        foreach (var original in WithSelectedSlots(scan.Endpoints))
-        {
-            if (original.IsSystemGamepad && !preferences.GamepadsEnabled) continue;
-            if (removedWhileScanning is { Count: > 0 } lost && lost.Any(item => item.Affects(original))) continue;
-            if (!seen.Add(original.Id)) continue;
-            routes.TryGetValue(original.Id, out var route);
-            var device = original;
-            if (!original.FixedReceiverRoles && original.Key is { Slot: not null, Child: null })
-            {
-                var token = preferences.Bindings.GetValueOrDefault(original.Id) ?? route?.Device.Key.Child;
-                if (token != null) device = original with { Key = original.Key with { Child = token } };
-            }
-            bool replaced = route == null;
-            if (route == null)
-            {
-                remembered |= UpgradeUsbBinding(device, scan);
-                var telemetry = new Telemetry(device.FixedReceiverRoles ? null : preferences.Last.GetValueOrDefault(device.Id), time);
-                route = new Route(device, telemetry) { DiscoveryId = original.Id };
-                routes.Add(original.Id, route);
-            }
-            else
-            {
-                var change = EndpointTransition.Compare(route.Device, device, route.Present,
-                    route.Session.Running, route.Samples.Last.Count != 0);
-                if (change.ReviewUsbBinding) remembered |= UpgradeUsbBinding(device, scan);
-                replaced = change.RevokeTrial;
-                if (change.RevokeTrial) route.StopTrial(PreviewStop.Connection);
-                if (change.EndSession)
-                    Invalidate(route, device.Connection, Failure.Unavailable, change.RememberPrevious);
-                if (change.ResetPoll) route.Poll = default;
-                if (change.BluetoothReturning) route.Session.BluetoothReturning = true;
-                route.Device = device;
-                route.Present = true;
-            }
-
-            route.LastSeen = time.GetTimestamp();
-            if (device.PreviewProtocol || route.ReadingFingerprint != null)
-                remembered |= ReconcileReading(route, replaced);
-            // Catalogue matches can be remembered even if the first read was busy or the
-            // mouse was asleep. Do not collect an inventory of unrelated USB peripherals.
-            if (device.ReceiverSlots == 0 && device.Label != null &&
-                device.Link is LinkKind.Cable or LinkKind.Receiver or LinkKind.NearLink)
-                remembered |= RememberConnection(device);
-            if (device.IsBluetooth && device.Connection != LinkState.Online)
-            {
-                RememberOffline(route);
-                route.Samples.Invalidate(device.Connection,
-                    device.Connection == LinkState.Offline ? Failure.Disconnected : Failure.Unavailable);
-            }
-        }
-        if (remembered) Save();
-        foreach (var pair in routes)
-        {
-            if (seen.Contains(pair.Key) || !pair.Value.Present) continue;
-            var error = scan.ErrorFor(pair.Value.Device.Link);
-            MarkAbsent(pair.Value, error);
-        }
-
-        // Keep recent offline cards for comparison and manual merging. Hot-plugging transient USB devices must
-        // not leave an unbounded set of inactive sessions in a long-lived tray process.
-        if (routes.Count > 64)
-        {
-            var expired = routes.Values.Where(r => !r.Present && !preferences.Devices.ContainsKey(Group(r))
-                    && !preferences.Groups.ContainsKey(r.Device.Id) && preferences.Pinned != Group(r))
-                .OrderByDescending(r => r.LastSeen).Skip(64).ToArray();
-            foreach (var route in expired)
-            {
-                routes.Remove(route.DiscoveryId);
-                Track(EndSessionAsync(route.Session, route.Device.BusId));
-            }
-        }
     }
 
     // Caller owns sync. Both the normal poll and the wake confirmation use the
@@ -759,57 +552,5 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 route.Session.Subscription is not null and not IBatteryLevelSubscription { CoversAllLevels: false } &&
                 !route.Samples.HasLiveBroadcast);
         route.Poll = new(time, span);
-    }
-
-    private Task Invalidate(Route route, LinkState state, Failure reason, bool rememberPrevious = true)
-    {
-        chargeReminders.EndChannel(route.Device.Id);
-        if (state == LinkState.Offline && rememberPrevious) RememberOffline(route);
-        var previous = route.Session;
-        route.Session = new Session();
-        if (route.Device.FixedReceiverRoles) route.Samples = new Telemetry(null, time);
-        route.Failures = 0;
-        route.Poll = default;
-        route.Samples.Invalidate(state, reason);
-        var task = EndSessionAsync(previous, route.Device.BusId);
-        Track(task);
-        return task;
-    }
-
-    private async Task EndSessionAsync(Session previous, string bus)
-    {
-        try
-        {
-            // Propagate the session stop before returning from a removal. Otherwise a late
-            // link reply could start the battery command before the cancellation relay runs.
-            // Only QueryRunner and internal waits see this token. Native callbacks remain
-            // isolated on QueryRunner's separate, asynchronously cancelled I/O token.
-            previous.Stop.Cancel();
-            if (previous.SlotFeed != null) await DetachSlotFeed(previous, bus).ConfigureAwait(false);
-            // Enqueue teardown before another session can subscribe. A late CCCD disable would silence it.
-            if (previous.Subscription is { } lease)
-                await CloseSubscriptionAsync(bus, lease).ConfigureAwait(false);
-        }
-        finally { previous.Stop.Dispose(); }
-    }
-
-    private Task CloseSubscriptionAsync(string bus, IAsyncDisposable lease) =>
-        runner.SerializeAsync(bus, () => ReleaseAsync(lease), CancellationToken.None);
-
-    private static async Task ReleaseAsync(IAsyncDisposable resource)
-    {
-        try { await resource.DisposeAsync().ConfigureAwait(false); }
-        catch (Exception) { /* Device removal can invalidate an outstanding native subscription. */ }
-    }
-
-    private void Track(Task work)
-    {
-        if (work.IsCompletedSuccessfully) return;
-        pending.Add(work);
-        _ = work.ContinueWith(t =>
-        {
-            lock (sync) pending.Remove(t);
-            if (t.Exception is not null) Fault?.Invoke(Failure.SystemError);
-        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }
