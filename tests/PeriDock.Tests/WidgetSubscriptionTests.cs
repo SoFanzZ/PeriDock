@@ -172,6 +172,41 @@ public sealed class WidgetSubscriptionTests
         Assert.Equal("Unavailable", cleared.State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WallClockRollbackCannotResurrectAnExpiredReading(bool delivered)
+    {
+        using var stream = Open();
+        var original = Frame(Card(60, approx: true));
+        stream.Publish(1, original);
+        if (delivered) Assert.True(stream.TryTake(out _));
+        clock.AdjustClock(5);
+        if (!delivered) stream.Publish(2, original);
+        Assert.True(stream.TryTake(out var expired));
+        Assert.Equal("Unavailable", expired.State);
+        clock.AdjustClock(-5);
+        clock.AdvanceSeconds(2);
+        stream.Publish(3, original);
+        Assert.False(stream.TryTake(out _));
+        stream.Publish(4, Frame(Card(50, approx: true)));
+        Assert.True(stream.TryTake(out var fresh));
+        Assert.Equal(50, fresh.Percent);
+    }
+
+    [Fact]
+    public void SourceChangeAtTheSameTimeNeverExtendsTheShorterLifetime()
+    {
+        using var stream = Open();
+        stream.Publish(1, Frame(Card(52)));
+        var coarse = Frame(Card(50, approx: true));
+        stream.Publish(2, coarse);
+        clock.Advance(5);
+        Assert.True(stream.TryTake(out var value));
+        Assert.Equal("Unavailable", value.State);
+        Assert.Null(value.Percent);
+    }
+
     [Fact]
     public void ConsumerFailureRetriesAtMostThreeTimesWithoutBlockingAnotherReader()
     {

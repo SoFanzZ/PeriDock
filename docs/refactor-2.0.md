@@ -68,3 +68,9 @@
 - 桌面层已不直接引用 Adapters。型号与接口核对由协议目录提供，实物样本清单移到 [Application 服务](../src/PeriDock.Application/Services/HardwareSamples.cs)，Windows 组装两者。界面消费查询结果，实物样本不参与实时读数和权限判断。ATK 对照需匹配已确认布局。Node 75 仅名称近似、缺少接口或修订不同均不能引用已拒绝的结论。
 - [生产依赖检查](../tests/PeriDock.Windows.Tests/ArchitectureTests.cs)核对五个已编译程序集，防止 Application 与 Adapters 互相依赖、核心模块引入 Windows 桌面框架、桌面直接调用协议实现。106 项相关测试通过，见 `artifacts/refactor-200/reference-audit/`。
 - 给同一份合成 `--soak` 夹具增加读数调用计数，分别对 89943be 和新版的普通与 Windows 线程池运行。每次从第 0 分钟到第 480 分钟，按每分钟一步推进逻辑时钟，11 个检查点逐项一致。两条共享接收器连接为 161、131 次，忙碌连接 151 次，蓝牙键盘 40 次，经典蓝牙设备 161 次，共 644 次。含忙碌、失败和从系统属性读取的尝试。退出前关闭 20 个订阅，退出完成后全部 21 个关闭。对照见 `artifacts/refactor-200/comparison/reads-*-pool*.csv`。保留逐连接上限检查，防止总数持平掩盖个别设备多读。未测实体耗电。
+
+## 二次复查 · 时钟校正
+
+- 用固定时钟复现 5 个问题场景。主程序在系统时钟快进并校正后重新显示已清除的 25% 系统读数，另一次回放中重复使用过期的 7% 读数触发紧急提醒。组件则在两种交付状态下重新交付旧值，或把同时间戳的广播按较长的 GATT 时限保留。均使用合成数据。
+- [EvidenceAge](../src/PeriDock.Application/BatteryEngine/EvidenceAge.cs)按部件同时核对墙上时间与单调经过时间。一旦某次观测已被判定过期，重复系统值和供电位变化不会恢复它。有效新读数仍能更新，同一耳机的另一只耳朵不受影响。过期状态只在当前进程中保留，不修改存储格式。
+- 修正后 261 项时效、历史、提醒和组件测试通过，另加双耳分别过期和恢复的用例。证据见 `artifacts/refactor-200/clock-before/`、`widget-before/`、`clock-audit/`、`preview-final/`。

@@ -70,9 +70,10 @@ internal sealed class WidgetSubscription : IDisposable
     private readonly WidgetFields fields;
     private bool closed;
     private int failures;
-    private long received, sent, sentAt, observedAt;
+    private long received, sent, sentAt;
     private DateTimeOffset evidence;
-    private TimeSpan remaining, maxAge;
+    private TimeSpan maxAge;
+    private EvidenceAge age;
     private Value? pending, last;
 
     private WidgetSubscription(WidgetGrant grant, DeviceCard owner)
@@ -145,21 +146,26 @@ internal sealed class WidgetSubscription : IDisposable
                 return;
             }
             var limit = ReadingPolicy.MaxAge(card.Device.Kind, reading.Value.Source);
-            if (observed < evidence || now - observed > limit)
+            if (observed < evidence)
             {
                 Offer(new(WidgetState.Unavailable));
                 return;
             }
             // Redelivery of an unchanged Windows property cannot renew its lifetime,
             // even if the wall clock moves backwards.
-            if (observed != evidence)
+            if (observed != evidence || maxAge == TimeSpan.Zero)
             {
                 evidence = observed;
-                observedAt = at;
                 maxAge = limit;
-                remaining = limit - (now - evidence);
+                age = new(at, now - observed);
             }
-            if (clock.GetElapsedTime(observedAt, at) > remaining)
+            else if (limit < maxAge)
+            {
+                // Different sources can carry the same timestamp. Never
+                // give a coarse advertisement the lifetime of a GATT sample.
+                maxAge = limit;
+            }
+            if (ExpiredReading(now, at))
             {
                 Offer(new(WidgetState.Unavailable));
                 return;
@@ -172,6 +178,14 @@ internal sealed class WidgetSubscription : IDisposable
 
     private void Offer(Value next) => pending = next == last ? null : next;
 
+    // Once cleared for age, this observation stays cleared even if Windows
+    // corrects its wall clock. A genuinely newer measurement can resume delivery.
+    private bool ExpiredReading(DateTimeOffset now, long at)
+    {
+        age = age.Check(clock, at, now - evidence, maxAge);
+        return now < evidence || age.Expired;
+    }
+
     public bool TryTake(out WidgetEvent message)
     {
         lock (sync)
@@ -180,8 +194,7 @@ internal sealed class WidgetSubscription : IDisposable
             Expire();
             var at = clock.GetTimestamp();
             var now = clock.GetUtcNow();
-            if (!closed && (pending ?? last)?.State == WidgetState.Available &&
-                (now < evidence || now - evidence > maxAge || clock.GetElapsedTime(observedAt, at) > remaining))
+            if (!closed && (pending ?? last)?.State == WidgetState.Available && ExpiredReading(now, at))
                 Offer(new(WidgetState.Unavailable));
             if (pending is not { } value || value.State == WidgetState.Available && sent != 0 &&
                 clock.GetElapsedTime(sentAt, at) < TimeSpan.FromSeconds(1)) return false;

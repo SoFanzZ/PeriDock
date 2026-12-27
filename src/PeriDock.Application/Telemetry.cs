@@ -80,7 +80,7 @@ public sealed class Telemetry
     // Elapsed time is process-local and never serialized. Keep one counter per accepted battery part,
     // including across a reconnect that repeats the same Windows property.
     private readonly TimeProvider clock;
-    private readonly Dictionary<string, (long Start, TimeSpan InitialAge)> ages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EvidenceAge> ages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RecordedCell> accepted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> pendingZeros = new(StringComparer.Ordinal);
     private Dictionary<string, DateTimeOffset>? absent;
@@ -398,7 +398,7 @@ public sealed class Telemetry
                     // unknown without losing the last confirmed power state.
                     (status ??= new(StringComparer.Ordinal))[cell.Part] =
                         new(cell.Part, evidence, ChargeState.Unknown, cell.Power);
-                    if (seen <= now) ages.TryAdd(cell.Part, (clock.GetTimestamp(), now - seen));
+                    if (seen <= now) ages.TryAdd(cell.Part, new(clock.GetTimestamp(), now - seen));
                     continue;
                 }
                 postChargeRead |= !waitingWindows;
@@ -423,14 +423,14 @@ public sealed class Telemetry
                     changed = true;
                 }
                 if (firstSeen > now) live.Remove(cell.Part);
-                else ages.TryAdd(cell.Part, (clock.GetTimestamp(), now - firstSeen));
+                else ages.TryAdd(cell.Part, new(clock.GetTimestamp(), now - firstSeen));
                 continue;
             }
             // A Windows property has a first observation time but no sensor sampling timestamp.
             int? shadow = cell.Source != Origin.Gatt ? null : systemPercent ??
                 (aggregate?.Value.Source == Origin.Windows ? aggregate.Value.Percent : last?.SupersededWindowsPercent);
             if (last?.EvidenceAt != evidence || !ages.ContainsKey(cell.Part))
-                ages[cell.Part] = (clock.GetTimestamp(), now - evidence);
+                ages[cell.Part] = new(clock.GetTimestamp(), now - evidence);
             if (cell.Source != Origin.Gatt) gattPhases?.Remove(cell.Part);
             else if (status?.GetValueOrDefault(cell.Part) is not { } overlay || overlay.ObservedAt < evidence)
                 RecordGattPhase(cell.Part, evidence, cell.Charge, cell.Power);
@@ -546,6 +546,18 @@ public sealed class Telemetry
             Current(endpoint, now).Count == 0;
     }
 
+    private bool StillFresh(RecordedCell item, DateTimeOffset now, long timestamp, TimeSpan maxAge)
+    {
+        if (item.EvidenceAt is not { } observed || !ages.TryGetValue(item.Value.Part, out var age) || age.Expired)
+            return false;
+        var checkedAge = age.Check(clock, timestamp, now - observed, maxAge);
+        if (!checkedAge.Expired) return item.IsFresh(now, maxAge);
+        // Retain the historical value. Repeating a Windows percentage or
+        // overlaying a charge bit must not undo an observed expiration.
+        ages[item.Value.Part] = checkedAge;
+        return false;
+    }
+
     private IReadOnlyList<RecordedCell> Current(Endpoint endpoint, DateTimeOffset now)
     {
         if (state != LinkState.Online || error != Failure.None || live.Count == 0 || waitingWindows) return [];
@@ -557,9 +569,7 @@ public sealed class Telemetry
             var item = last[i];
             var maxAge = ReadingPolicy.MaxAge(endpoint.Kind, item.Value.Source);
             if (live.Contains(item.Value.Part) && waitingAfterCharge?.ContainsKey(item.Value.Part) != true &&
-                item.IsFresh(now, maxAge) &&
-                ages.TryGetValue(item.Value.Part, out var age) &&
-                clock.GetElapsedTime(age.Start, timestamp) <= maxAge - age.InitialAge)
+                StillFresh(item, now, timestamp, maxAge))
             {
                 if (status?.GetValueOrDefault(item.Value.Part) is { } change && change.ObservedAt <= now &&
                     change.ObservedAt >= item.EvidenceAt)

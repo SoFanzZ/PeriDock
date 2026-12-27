@@ -69,6 +69,68 @@ public sealed class ClockCorrectionTests
     }
 
     [Fact]
+    public async Task ForwardJumpThenCorrectionCannotRearmAnExpiredLowReadingOrReminder()
+    {
+        int reads = 0;
+        var adapter = new TestBrand((_, _) => Task.FromResult(Observation.Report(time.Cell(++reads == 1 ? 7 : 55))));
+        await using var monitor = new DeviceMonitor(new Inventory(Mouse), [adapter], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(7, Assert.Single(monitor.Snapshot()).Percent);
+        time.AdjustClock(20);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        time.AdjustClock(-20);
+        var sink = new Notifications();
+        var review = monitor.ReviewReminders(sink);
+        Assert.Empty(sink.Sent);
+        Assert.Null(Assert.Single(review.Cards).Percent);
+        Assert.Equal(1, reads);
+        time.Advance(3);
+        await monitor.RefreshAsync();
+        Assert.Equal(55, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public void OnlyTheExpiredHeadsetPartWaitsForNewEvidenceAfterClockCorrection()
+    {
+        var headset = new Endpoint(new("parts", LinkKind.BluetoothLE), "fixture", DeviceKind.Headset, LinkState.Online);
+        var readings = new Telemetry(time: time);
+        ChannelView Current() => readings.View(headset, false, time.GetUtcNow());
+        var left = time.Cell(8, "left", source: Origin.Gatt);
+        readings.Apply(Observation.Report(left, time.Cell(83, "right", source: Origin.Gatt)), time.GetUtcNow());
+        time.Advance(8);
+        readings.Apply(Observation.Report(time.Cell(79, "right", source: Origin.Gatt)), time.GetUtcNow());
+        Assert.Equal(8, Current().Percent);
+        time.AdjustClock(4);
+        Assert.Equal("right", Assert.Single(Current().Current).Value.Part);
+        time.AdjustClock(-4);
+        Assert.Equal(79, Current().Percent);
+        Assert.Equal(2, Current().Last.Count);
+        time.AdvanceSeconds(1);
+        readings.Apply(Observation.Report(time.Cell(9, "left", source: Origin.Gatt)), time.GetUtcNow());
+        Assert.Equal(2, Current().Current.Count);
+        Assert.Equal(9, Current().Percent);
+    }
+
+    [Fact]
+    public async Task RepeatingTheSameSystemValueAfterAnExpiredSnapshotDoesNotRestoreIt()
+    {
+        var peer = Mouse with { Key = new("cached", LinkKind.Bluetooth), Connection = LinkState.Online, SystemPercent = 25 };
+        var inventory = new Inventory(peer);
+        await using var monitor = new DeviceMonitor(inventory, [new Adapters.BluetoothAdapter(time)], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Equal(25, Assert.Single(monitor.Snapshot()).Percent);
+        time.AdjustClock(20);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        time.AdjustClock(-20);
+        await monitor.RefreshAsync(true);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        inventory.Items = [peer with { SystemPercent = 24 }];
+        time.AdvanceSeconds(1);
+        await monitor.RefreshAsync();
+        Assert.Equal(24, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
     public async Task AnUnchangedSystemLevelCannotRenewAfterRollbackAndReconnection()
     {
         var peer = Mouse with { Key = new("peer", LinkKind.Bluetooth), Connection = LinkState.Online, SystemPercent = 52 };
