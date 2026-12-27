@@ -60,6 +60,62 @@ public sealed class GattBatteryLayoutTests
         Assert.Empty(unsupported.Paths);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AServiceRefusalDoesNotRenameTheAccessibleBatteryOrClaimFullCoverage(bool first)
+    {
+        var layout = Layout(2);
+        if (first) layout.DeniedService();
+        layout.AddService([new(23)], [new(24)]);
+        if (!first) layout.DeniedService();
+        layout.Validate();
+        var path = Assert.Single(layout.Paths);
+        Assert.Equal("bas-0017", path.Part);
+        Assert.Equal(24, path.Status!.Handle);
+        Assert.True(layout.Multiple);
+        Assert.False(layout.Complete);
+        var recovered = Layout(2);
+        recovered.AddService([new(23)], [new(24)]);
+        recovered.AddService([new(28)], []);
+        recovered.Validate();
+        Assert.Equal(path, recovered.Paths[0]);
+        Assert.True(recovered.Complete);
+    }
+
+    [Fact]
+    public void MissingOrDeniedServicesCannotBeConvertedToFullLevelCoverage()
+    {
+        var partial = Layout(2);
+        partial.AddService([new(9)], []);
+        Assert.False(partial.Complete);
+        Assert.Equal(Failure.InvalidReport, Assert.Throws<DeviceException>(partial.Validate).Reason);
+        partial.AddService([], []);
+        partial.Validate();
+        Assert.False(partial.Complete);
+        Assert.Throws<DeviceException>(partial.DeniedService);
+        var refusal = Layout(2);
+        refusal.DeniedService();
+        refusal.DeniedService();
+        Assert.Equal(Failure.AccessDenied, Assert.Throws<DeviceException>(refusal.Validate).Reason);
+        var absent = Layout();
+        absent.AddService([], []);
+        Assert.Equal(Failure.Unsupported, Assert.Throws<DeviceException>(absent.Validate).Reason);
+        var status = Layout();
+        status.AddService([], [new(6)]);
+        status.Validate();
+        Assert.False(status.Complete);
+        Assert.False(status.Multiple);
+    }
+
+    [Fact]
+    public void UnpairedStatusHandlesCannotBeReusedByAnotherService()
+    {
+        var layout = Layout(2);
+        layout.AddService([new(2)], [new(3), new(4)]);
+        Assert.Throws<DeviceException>(() => layout.AddService([new(4)], []));
+    }
+
     [Fact]
     public void DuplicateHandlesAndUnboundedDiscoveryAreRejectedBeforeAnyRead()
     {

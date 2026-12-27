@@ -23,13 +23,24 @@ internal readonly record struct GattBatteryComponent(string Part, BatteryPositio
     internal async ValueTask<Reading> ReadAsync(bool levelReadable, bool statusReadable, TimeProvider time,
         Func<bool, Task<(Failure Error, byte[] Value)>> read)
     {
+        // WinRT can express a per-characteristic refusal as either a status
+        // or an exception. Preserve cancellation, link loss and all other errors.
+        async ValueTask<(Failure Error, byte[] Value)> ReadField(bool details)
+        {
+            try { return await read(details).ConfigureAwait(false); }
+            catch (Exception ex) when (DeviceErrors.From(ex) == Failure.AccessDenied)
+            {
+                return (Failure.AccessDenied, []);
+            }
+        }
+
         BatteryLevelStatus? status = null;
         // An uncached read has no hardware timestamp. Its start is a conservative
         // bound when a notification races the response (including a two-step read).
         var started = time.GetUtcNow();
         if (statusReadable)
         {
-            var result = await read(true).ConfigureAwait(false);
+            var result = await ReadField(true).ConfigureAwait(false);
             if (result.Error == Failure.None)
             {
                 status = BatteryServiceCodec.ReadStatus(result.Value, Position, Description);
@@ -43,7 +54,7 @@ internal readonly record struct GattBatteryComponent(string Part, BatteryPositio
                 return new(Error: result.Error);
         }
         if (!levelReadable) return new(Error: Failure.Unsupported);
-        var level = await read(false).ConfigureAwait(false);
+        var level = await ReadField(false).ConfigureAwait(false);
         if (level.Error != Failure.None) return new(Error: level.Error);
         if (BatteryServiceCodec.Parse(level.Value, Part, time.GetUtcNow()) is not { } measurement)
             return new(Error: Failure.InvalidReport);

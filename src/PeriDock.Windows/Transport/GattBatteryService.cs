@@ -30,6 +30,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 bool readStatus = status?.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read) == true;
                 var sample = await session.Component(part).ReadAsync(readLevel, readStatus, time, async useStatus =>
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     session.EnsureConnected();
                     var result = await (useStatus ? status! : characteristic!).ReadValueAsync(BluetoothCacheMode.Uncached)
                         .AsTask(cancellationToken).ConfigureAwait(false);
@@ -78,7 +79,10 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
                 cancellationToken.ThrowIfCancellationRequested();
                 var mode = SubscriptionMode(flags);
                 if (mode == Mode.None) continue;
-                var error = Map(await listen(characteristic, mode, cancellationToken).ConfigureAwait(false));
+                Failure error;
+                try { error = Map(await listen(characteristic, mode, cancellationToken).ConfigureAwait(false)); }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+                    DeviceErrors.From(ex) == Failure.AccessDenied) { error = Failure.AccessDenied; }
                 // The optional charge indication must not cost us a working level
                 // subscription on devices that refuse this additional CCCD.
                 if (error is Failure.AccessDenied or Failure.InvalidReport && optional?.Invoke(characteristic) == true)
@@ -117,16 +121,32 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             var layout = new GattBatteryLayout<GattCharacteristic>(session.Services.Count, c => c.AttributeHandle);
             foreach (var service in session.Services)
             {
+                ct.ThrowIfCancellationRequested();
                 session.EnsureConnected();
-                var result = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached)
-                    .AsTask(ct).ConfigureAwait(false);
+                GattCharacteristicsResult result;
+                try
+                {
+                    result = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached)
+                        .AsTask(ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested && DeviceErrors.From(ex) == Failure.AccessDenied)
+                {
+                    layout.DeniedService();
+                    continue;
+                }
+                if (result.Status == GattCommunicationStatus.AccessDenied)
+                {
+                    layout.DeniedService();
+                    continue;
+                }
                 if (result.Status != GattCommunicationStatus.Success) throw new DeviceException(Map(result.Status));
                 var levels = result.Characteristics.Where(c => c.Uuid == LevelId).ToArray();
                 var details = result.Characteristics.Where(c => c.Uuid == StatusId).ToArray();
                 layout.AddService(levels, details);
             }
-            if (layout.Paths.Count == 0) throw new DeviceException(Failure.Unsupported);
-            session.Prepare(layout.Paths);
+            ct.ThrowIfCancellationRequested();
+            layout.Validate();
+            session.Prepare(layout);
             return session;
         }
         catch
@@ -183,7 +203,7 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
 
     private sealed class Session(BluetoothLEDevice device, TimeProvider time) : IBatteryLevelSubscription
     {
-        public bool MultipleBatteries => Paths.Count > 1;
+        public bool MultipleBatteries { get; private set; }
         public bool CoversAllLevels { get; private set; } = true;
         public bool Headset { get; init; }
         public List<GattDeviceService> Services { get; } = [];
@@ -197,8 +217,11 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
         private Action<Observation>? callback;
         private int disposed;
 
-        public void Prepare(IReadOnlyList<GattBatteryPath<GattCharacteristic>> paths)
+        public void Prepare(GattBatteryLayout<GattCharacteristic> layout)
         {
+            var paths = layout.Paths;
+            MultipleBatteries = layout.Multiple;
+            CoversAllLevels = layout.Complete;
             Paths = paths;
             foreach (var (part, level, status) in paths)
             {
@@ -217,8 +240,10 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             foreach (var path in paths)
                 if (path.Level != null) Descriptions[path.Part] = ReadDescription(path.Level);
             Positions = Headset
-                ? BatteryServiceCodec.HeadsetPositions(paths.Select(
-                    path => (path.Part, Descriptions.GetValueOrDefault(path.Part), ReadLabel(path.Primary))))
+                ? BatteryServiceCodec.HeadsetRoles(paths.Select(path =>
+                    (path.Part, Descriptions.GetValueOrDefault(path.Part),
+                        path.Level != null ? ReadLabel(path.Level) : null,
+                        path.Status != null ? ReadLabel(path.Status) : null)))
                 : BatteryServiceCodec.Positions(Descriptions.Select(e => (e.Key, e.Value)));
         }
 
@@ -239,8 +264,16 @@ public sealed partial class GattBatteryService(WindowsDiscovery discovery, TimeP
             callback = update;
             characteristic.ValueChanged += OnValue;
             subscribed.Add(characteristic);
-            var status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(mode)
-                .AsTask(ct).ConfigureAwait(false);
+            GattCommunicationStatus status;
+            try
+            {
+                status = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(mode)
+                    .AsTask(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && DeviceErrors.From(ex) == Failure.AccessDenied)
+            {
+                status = GattCommunicationStatus.AccessDenied;
+            }
             if (status != GattCommunicationStatus.Success)
             {
                 characteristic.ValueChanged -= OnValue;

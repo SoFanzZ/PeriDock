@@ -6,6 +6,23 @@ namespace PeriDock.Tests;
 
 public sealed class BatteryPositionTests
 {
+    [Fact]
+    public void CachedBatteryStatusLabelsMustAgreeWithEveryExplicitHeadsetRole()
+    {
+        var roles = BatteryServiceCodec.HeadsetRoles([
+            ("a", null, "Battery Level", "Left Earbud Battery Level Status"),
+            ("b", 0x010e, "右耳", "Right Battery Level Status"),
+            ("c", null, null, "Charging Case Battery Level Status")]);
+        Assert.Equal(BatteryPosition.Left, roles["a"]);
+        Assert.Equal(BatteryPosition.Right, roles["b"]);
+        Assert.Equal(BatteryPosition.Case, roles["c"]);
+        Assert.Empty(BatteryServiceCodec.HeadsetRoles([("a", null, "left", "right")]));
+        Assert.Empty(BatteryServiceCodec.HeadsetRoles([("a", 0x010e, null, "left")]));
+        Assert.Empty(BatteryServiceCodec.HeadsetRoles([("a", null, null, "case"), ("b", null, "case", null)]));
+        Assert.Equal(BatteryPosition.Unspecified, BatteryServiceCodec.HeadsetRoles(
+            [("a", null, null, "probably left")])["a"]);
+    }
+
     private readonly Clock clock = new();
 
     [Theory]

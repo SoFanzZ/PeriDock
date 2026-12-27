@@ -49,12 +49,18 @@ public static class BatteryServiceCodec
     // Accept only unambiguous, whole, explicit component descriptions; never infer
     // the case from "main", "external", a service ordinal or an advertised name.
     public static IReadOnlyDictionary<string, BatteryPosition> HeadsetPositions(
-        IEnumerable<(string Part, ushort? Description, string? Label)> parts)
+        IEnumerable<(string Part, ushort? Description, string? Label)> parts) =>
+        HeadsetRoles(parts.Select(p => (p.Part, p.Description, p.Label, (string?)null)));
+
+    // Resolve only within the already paired service. A user description on
+    // the status characteristic can add an explicit role, never override one.
+    internal static IReadOnlyDictionary<string, BatteryPosition> HeadsetRoles(
+        IEnumerable<(string Part, ushort? Description, string? Label, string? StatusLabel)> parts)
     {
         var result = new Dictionary<string, BatteryPosition>(StringComparer.Ordinal);
         HashSet<ushort> identifiers = [];
         HashSet<BatteryPosition> positions = [];
-        foreach (var (part, description, label) in parts)
+        foreach (var (part, description, label, statusLabel) in parts)
         {
             var assigned = BatteryPosition.Unspecified;
             if (description is ushort number)
@@ -63,6 +69,10 @@ public static class BatteryServiceCodec
                 assigned = Position(number);
             }
             var named = HeadsetLabel(label);
+            var status = HeadsetLabel(statusLabel);
+            if (named != BatteryPosition.Unspecified && status != BatteryPosition.Unspecified && status != named)
+                return new Dictionary<string, BatteryPosition>();
+            if (named == BatteryPosition.Unspecified) named = status;
             if (assigned != BatteryPosition.Unspecified && named != BatteryPosition.Unspecified && assigned != named)
                 return new Dictionary<string, BatteryPosition>();
             var role = assigned != BatteryPosition.Unspecified ? assigned : named;
@@ -102,15 +112,18 @@ public static class BatteryServiceCodec
             "LEFT" or "LEFT EARBUD" or "LEFT EAR" or "LEFT BUD" or "LEFT EARBUD BATTERY" or
                 "LEFT EARPHONE" or "LEFT BATTERY" or "LEFT EARBUD BATTERY LEVEL" or "LEFT BUD BATTERY" or
                 "BATTERY LEVEL LEFT" or "LEFT BATTERY LEVEL" or "BATTERY LEFT" or
+                "LEFT BATTERY LEVEL STATUS" or "LEFT EARBUD BATTERY LEVEL STATUS" or
                 "左耳" or "左耳机" or "左耳电量" or "左耳电池" or "左耳機" or "左耳電量" or "左耳電池" or
                 "左イヤホン" or "왼쪽 이어버드" => BatteryPosition.Left,
             "RIGHT" or "RIGHT EARBUD" or "RIGHT EAR" or "RIGHT BUD" or "RIGHT EARBUD BATTERY" or
                 "RIGHT EARPHONE" or "RIGHT BATTERY" or "RIGHT EARBUD BATTERY LEVEL" or "RIGHT BUD BATTERY" or
                 "BATTERY LEVEL RIGHT" or "RIGHT BATTERY LEVEL" or "BATTERY RIGHT" or
+                "RIGHT BATTERY LEVEL STATUS" or "RIGHT EARBUD BATTERY LEVEL STATUS" or
                 "右耳" or "右耳机" or "右耳电量" or "右耳电池" or "右耳機" or "右耳電量" or "右耳電池" or
                 "右イヤホン" or "오른쪽 이어버드" => BatteryPosition.Right,
             "CASE" or "CHARGING CASE" or "CHARGING CASE BATTERY" or "CASE BATTERY" or "CHARGING BOX" or
                 "CHARGING CASE BATTERY LEVEL" or "CASE BATTERY LEVEL" or "BATTERY LEVEL CASE" or
+                "CHARGING CASE BATTERY LEVEL STATUS" or "CASE BATTERY LEVEL STATUS" or
                 "充电盒" or "充电仓" or "充电舱" or "耳机盒" or "充电盒电量" or "充电盒电池" or
                 "充電盒" or "充電倉" or "充電艙" or "耳機盒" or "充電盒電量" or "充電盒電池" or
                 "充電ケース" or "충전 케이스" => BatteryPosition.Case,
