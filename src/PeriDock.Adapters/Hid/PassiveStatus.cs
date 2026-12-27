@@ -40,7 +40,6 @@ internal static class PassiveStatus
 
     internal static StatusRequest Listen(HidProtocol protocol) => protocol switch
     {
-        HidProtocol.RapooVt => Rapoo.Listen(),
         HidProtocol.Incott => new(HidExchange.Listen, [], 33, p => p.Length == 33 && p.Span[0] == 9),
         HidProtocol.RapooLegacy => new(HidExchange.Listen, [], 7, p => p.Length == 7 &&
             p.Span[0] == 0xbb && p.Span[1] == 0xb0),
@@ -60,7 +59,8 @@ internal static class PassiveStatus
 
     internal static Observation Decode(HidTarget target, ReadOnlySpan<byte> data, DateTimeOffset now)
     {
-        if (target.Protocol == HidProtocol.RapooVt) return Rapoo.Decode(target, data, now);
+        if (BatteryProtocols.Find(target.Protocol) is { Method: BatteryMethod.PassiveReport, Decode: { } decode })
+            return decode(target, data, now);
         int percent;
         var charge = ChargeState.Unknown;
         switch (target.Protocol)

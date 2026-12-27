@@ -4,6 +4,8 @@ public enum DeviceKind { Other, Mouse, Keyboard, Headset, Receiver, Gamepad }
 public enum LinkKind { Bluetooth, BluetoothLE, Receiver, Cable, Usb, NearLink, GamepadWireless, GamepadWired }
 public enum LinkState { Unknown, Online, Offline, NoResponse }
 public enum Origin : byte { Windows, Gatt, VendorHid, PassiveHid, StandardHid, BluetoothAdvert }
+// A descriptor explanation only. No value in this enum grants permission.
+public enum BatteryMethod : byte { Unspecified, StandardFeature, StatusReport, StatusSequence, PassiveReport }
 public enum PowerSource { Unknown, Battery, External }
 public enum ChargeState { Unknown, Discharging, Charging, Full, NotCharging }
 public enum BatteryTier { Empty, Low, Medium, High, Full }
@@ -135,7 +137,9 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     };
     public bool IsSystemGamepad => Link is LinkKind.GamepadWireless or LinkKind.GamepadWired;
     public bool StandardBatteryPreview { get; init; }
-    // Derived from the current descriptors. Neither field grants access to a device.
+    // Derived from the current descriptors. These fields do not grant access to a device.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BatteryMethod Method { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? BatteryProtocol { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]

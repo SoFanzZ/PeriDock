@@ -71,7 +71,8 @@ internal static class HidInventory
             return device with
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
-                AutoReadCandidate = false, PreviewProtocol = false, BatteryProtocol = null, ListenOnly = false
+                AutoReadCandidate = false, PreviewProtocol = false, BatteryProtocol = null, ListenOnly = false,
+                Method = BatteryMethod.Unspecified
             };
         if (device.Link is LinkKind.Usb or LinkKind.Cable &&
             battery.Percent.HasValue && ConflictingOwner(group, device.Kind))
@@ -223,6 +224,8 @@ internal static class HidInventory
         {
             PreviewProtocol = cableCandidate && !properties.Percent.HasValue,
             BatteryProtocol = cableCandidate && !properties.Percent.HasValue ? profile!.Protocol.ToString() : null,
+            Method = cableCandidate && !properties.Percent.HasValue
+                ? BatteryProtocols.MethodOf(profile!.Protocol) : BatteryMethod.Unspecified,
             AutoReadCandidate = cableCandidate && profile!.AutoReadCandidate && !properties.Percent.HasValue &&
                 !properties.Invalid && !properties.Conflicting,
             PollSensitive = device.PollSensitive && !properties.Percent.HasValue,

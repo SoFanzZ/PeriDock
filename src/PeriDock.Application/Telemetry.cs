@@ -36,6 +36,7 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     Capability Capabilities = Capability.None)
 {
     public bool BusReleased { get; init; }
+    public bool AdapterConflict { get; init; }
     public Failure DirectReadError { get; init; }
     public PreviewStop InterruptedBy { get; init; }
     public ReadingMode ReadingMode { get; init; }

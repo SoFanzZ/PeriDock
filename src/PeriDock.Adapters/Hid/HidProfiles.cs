@@ -114,8 +114,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
                 Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
             Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 },
         HidProtocol.RogDirect => RogDirect.IsReviewedLayout(this),
-        HidProtocol.NinjaStatus => NinjaForce.ReviewedCable(this),
-        _ => false
+        _ => BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true
     };
 
     internal bool HasName(string value)
@@ -141,9 +140,8 @@ public static partial class HidCatalog
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy),
         X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
         .. MouseProfiles(),
-        .. NinjaForce.Profiles(),
+        .. BatteryProtocols.Profiles(),
         .. KeyboardProfiles(),
-        .. Rapoo.Profiles(),
         .. LogitechProfiles(),
         .. BoardStatus.Profiles(),
         .. HeadsetStatus.Profiles(),
@@ -195,6 +193,17 @@ public static partial class HidCatalog
     public static HidTarget? Match(Endpoint device) => Match(device, out _);
 
     internal static HidTarget? Match(Endpoint device, out UsbMatch result)
+        => MatchCore(device, null, out result);
+
+    // The offline reviewer uses the production matcher on one proposed revision.
+    // Return a verdict only. Never expose an executable target or change the catalog.
+    internal static UsbMatch ReviewProfile(Endpoint device, HidProfile proposal)
+    {
+        _ = MatchCore(device, [proposal], out var result);
+        return result;
+    }
+
+    private static HidTarget? MatchCore(Endpoint device, HidProfile[]? subset, out UsbMatch result)
     {
         result = UsbMatch.Unknown;
         if (device.IsBluetooth || device.IsSystemGamepad || device.Interfaces is not { Count: > 0 } all)
@@ -207,7 +216,8 @@ public static partial class HidCatalog
             return null;
         }
         var first = all[0];
-        if (!ByProduct.TryGetValue((first.Vid, first.Pid), out var subset)) return null;
+        if (BatteryProtocols.RefusedRevision(first.Vid, first.Pid, first.Revision)) return null;
+        if (subset == null && !ByProduct.TryGetValue((first.Vid, first.Pid), out subset)) return null;
         result = UsbMatch.LayoutMismatch;
         for (int i = 0; i < all.Count; i++)
         {
@@ -217,7 +227,8 @@ public static partial class HidCatalog
         HidTarget? target = null;
         foreach (var profile in subset)
         {
-            if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
+            if (profile.Vid != first.Vid || profile.Pid != first.Pid ||
+                profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
                 continue;
             var channel = profile.Channel.Select(all, out bool ambiguous);
             if (ambiguous) { result = UsbMatch.Ambiguous; return null; }

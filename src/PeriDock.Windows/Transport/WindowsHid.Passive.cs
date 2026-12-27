@@ -15,7 +15,8 @@ public sealed partial class WindowsHid : IPassiveHidTransport
             !HidCatalog.IsListenOnly(target.Protocol) || target.Link != endpoint.Link || target.Collection.Page < 0xff00)
             throw new DeviceException(Failure.Unsupported);
         var request = HidCatalog.Request(target, StatusQuery.Battery);
-        if (request.FollowUp != null || request.Exchange != HidExchange.Listen || !Fits(target.Collection, request))
+        if (request.FollowUp != null || request.Exchange != HidExchange.Listen || request.Payload.Length != 0 ||
+            !Fits(target.Collection, request))
             throw new DeviceException(Failure.Unsupported);
 
         var claim = Claim(endpoint);
@@ -66,7 +67,8 @@ internal sealed class PassiveInput : IStatusSubscription
     private static async Task<Failure> PumpAsync(Stream input, HidTarget target, Action<Observation> update,
         Func<bool> watchReady, TimeProvider time, TimeSpan quiet, CancellationToken stop)
     {
-        var request = PassiveStatus.Listen(target.Protocol);
+        var request = HidCatalog.Request(target, StatusQuery.Battery);
+        if (request.Exchange != HidExchange.Listen || request.Payload.Length != 0) return Failure.Unsupported;
         var buffer = new byte[request.ReplyLength];
         long start = time.GetTimestamp(), last = start, published = 0;
         int burst = 0;

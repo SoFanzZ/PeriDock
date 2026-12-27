@@ -88,6 +88,10 @@ public sealed class AdapterSelectionTests
         var card = Assert.Single(monitor.Snapshot());
         Assert.Equal(device.SystemPercent, card.Percent);
         Assert.Equal(windows ? Failure.None : Failure.Unsupported, card.Active.Error);
+        Assert.Equal(!windows, card.Active.AdapterConflict);
+        var details = DiagnosticReport.Create([card], new(10, 0), Failure.None, Failure.None,
+            clock.GetUtcNow(), includeHardware: true);
+        Assert.Equal(!windows, details.Contains("adapterConflict", StringComparison.Ordinal));
         Assert.Equal(0, reads);
     }
 

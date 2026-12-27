@@ -45,6 +45,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public Failure DirectReadError;
         public bool ResolvedPlaceholder;
         public IDeviceAdapter? Adapter;
+        public bool AdapterConflict;
         public DeviceKind? ReportedKind;
         public string? SlotModel;
         public Capability Capabilities;
@@ -164,6 +165,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                         ? r.Session.DirectReadError : Failure.None,
                     ResolvedPlaceholder = r.Session.ResolvedPlaceholder,
                     BusReleased = released,
+                    AdapterConflict = r.Present && r.Session.AdapterConflict,
                     ReadingMode = r.Mode, CanRememberReading = CanRemember(r),
                     AutomaticCandidate = r.ReadingFingerprint != null && r.Device.AutoReadCandidate,
                     InterruptedBy = r.Device.PreviewProtocol ? r.InterruptedBy : PreviewStop.None,
@@ -329,6 +331,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                         var match = work.Selection;
                         var adapter = match.Adapter;
                         route.Session.Adapter = adapter;
+                        route.Session.AdapterConflict = match.Outcome == MatchOutcome.Conflicting;
                         route.Session.Capabilities = match.Capabilities;
                         if (match.Outcome == MatchOutcome.Failed)
                         {

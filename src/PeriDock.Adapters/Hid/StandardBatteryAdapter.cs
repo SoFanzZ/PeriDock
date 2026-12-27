@@ -20,15 +20,18 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         if (device.PreviewProtocol || Select(device) is not { } port) return device;
         return device with
         {
-            StandardBatteryPreview = true, PreviewProtocol = true, BatteryProtocol = "StandardHid",
+            StandardBatteryPreview = true, PreviewProtocol = true, BatteryProtocol = BatteryProtocols.Standard.Name,
+            Method = BatteryProtocols.Standard.Method,
             // A fallback for a known but inconsistent product still needs a manual decision.
             AutoReadCandidate = device is { UsbMatch: UsbMatch.Unknown, Link: LinkKind.Usb,
                 UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing, PollSensitive: false } &&
-                port is not { Vid: 0x19f5, Pid: 0x1030 or 0x2620 or 0x3247 }
+                !BatteryProtocols.RestrictedIdentity(port.Vid, port.Pid)
         };
     }
 
-    public static HidInterface? Select(Endpoint device)
+    public static HidInterface? Select(Endpoint device) => BatteryProtocols.Standard.Select(device);
+
+    internal static HidInterface? SelectField(Endpoint device)
     {
         if (device is not { Link: LinkKind.Usb or LinkKind.Cable, SystemPercent: null,
                 Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None,
@@ -74,13 +77,19 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         cancellationToken.ThrowIfCancellationRequested();
         if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview || Select(endpoint)?.BatteryFeature is not { } feature)
             return Task.FromResult(Observation.Fault(Failure.Unsupported));
-        var (raw, on) = reader.ReadBattery(endpoint, cancellationToken);
+        var sample = reader.ReadBattery(endpoint, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(BatteryProtocols.Standard.Decode(feature, sample, time.GetUtcNow()));
+    }
+
+    internal static Observation Decode(BatteryFeature feature, BatteryFeatureSample sample, DateTimeOffset now)
+    {
+        var (raw, on) = sample;
         if (raw > int.MaxValue || BatteryScale.FromHidStrength((int)raw, feature.Minimum, feature.Maximum) is not { } level)
-            return Task.FromResult(Observation.Fault(feature.HasNull ? Failure.Unavailable : Failure.InvalidReport));
+            return Observation.Fault(feature.HasNull ? Failure.Unavailable : Failure.InvalidReport);
         if ((on & ~feature.Signals) != 0 || !Enum.IsDefined(on) ||
             on == BatterySignals.Full && raw != feature.Maximum)
-            return Task.FromResult(Observation.Fault(Failure.InvalidReport));
+            return Observation.Fault(Failure.InvalidReport);
         var charge = on switch
         {
             BatterySignals.Charging => ChargeState.Charging,
@@ -89,11 +98,10 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
             _ when (feature.Signals & BatterySignals.Charging) != 0 => ChargeState.NotCharging,
             _ => ChargeState.Unknown
         };
-        var now = time.GetUtcNow();
-        return Task.FromResult(Observation.Report(new Cell(Cell.Main, level.Percent, level.Tier, Origin.StandardHid, now, now, charge)
+        return Observation.Report(new Cell(Cell.Main, level.Percent, level.Tier, Origin.StandardHid, now, now, charge)
         {
             Steps = level.Tier.HasValue ? new((int)raw - feature.Minimum, feature.Maximum - feature.Minimum) : null
-        }));
+        });
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

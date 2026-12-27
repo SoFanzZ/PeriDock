@@ -65,8 +65,8 @@ public interface IStatusTransport
 
 public static partial class HidCatalog
 {
-    internal static bool IsListenOnly(HidProtocol protocol) => protocol is
-        HidProtocol.RapooVt or HidProtocol.RapooLegacy or HidProtocol.Incott or HidProtocol.AulaG9 or HidProtocol.InphicKp;
+    internal static bool IsListenOnly(HidProtocol protocol) =>
+        BatteryProtocols.MethodOf(protocol) == BatteryMethod.PassiveReport;
 
     public static bool NamedReceiver(string name) =>
         name.Contains("dongle", StringComparison.OrdinalIgnoreCase) ||
@@ -92,8 +92,8 @@ public static partial class HidCatalog
 
     public static Endpoint Classify(Endpoint device)
     {
-        if (device.BatteryProtocol != null || device.AutoReadCandidate)
-            device = device with { BatteryProtocol = null, AutoReadCandidate = false };
+        if (device.BatteryProtocol != null || device.AutoReadCandidate || device.Method != BatteryMethod.Unspecified)
+            device = device with { BatteryProtocol = null, AutoReadCandidate = false, Method = BatteryMethod.Unspecified };
         // This revision acknowledges the WH80 battery query with FF and no value.
         // A present direct keyboard proves the wired connection only. Keep it out of Match.
         if (device.Link == LinkKind.Usb && device.Name.Equals("Node 75 LP", StringComparison.OrdinalIgnoreCase) &&
@@ -130,6 +130,7 @@ public static partial class HidCatalog
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
             PollSensitive = target.PollSensitive,
             BatteryProtocol = target.Protocol.ToString(),
+            Method = BatteryProtocols.MethodOf(target.Protocol),
             AutoReadCandidate = target.AutoReadCandidate && device is
                 { SystemPercent: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing,
                     Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None },
@@ -168,7 +169,9 @@ public static partial class HidCatalog
 
     public static StatusRequest Request(HidTarget target, StatusQuery query) => target.Protocol switch
     {
-        HidProtocol.NinjaStatus or HidProtocol.NinjaPower => NinjaForce.Request(target, query),
+        _ when BatteryProtocols.RefusedRevision(target.Collection.Vid, target.Collection.Pid,
+            target.Collection.Revision) => throw new DeviceException(Failure.Unsupported),
+        _ when BatteryProtocols.Find(target.Protocol) is { } plan => plan.Build(target, query),
         // Revalidate the single-report requirement on the handle that will actually
         // send the query, even when an interface was replaced after enumeration.
         HidProtocol.CompX when target.AutoReadCandidate && target.Link == LinkKind.Cable &&

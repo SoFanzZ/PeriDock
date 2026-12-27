@@ -13,6 +13,19 @@
 同一个型号可能有多条规则，多个型号也可能共用一条。此处不统计标准蓝牙、系统电量、Windows 手柄电池接口、标准 HID 字段或只识别连接的设备。
 分级说明桌面端如何开始读取。实际能否读到准确电量取决于固件、接口和连接状态。详见[实测台账](compatibility.md)与[协议依据](protocol-sources.md)。
 
+**如何理解诊断中的读取方式**
+
+仅在勾选硬件详情时提供 batteryMethod。以下列出已迁移的路径，其他内置协议沿用原处理器。字段表示接口能力，实际读取还需要授权和会话检查。
+
+- `StandardFeature`（StandardHid）只读独立电池字段。档位保留原精度。
+- `StatusReport`（NinjaStatus）按已审查的状态报告查询一次。
+- `StatusSequence`（NinjaPower）先核对接收器连接，再按顺序读取电量和充电状态。有线跳过接收器检查。
+- `PassiveReport`（AulaG9、Incott、InphicKp、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
+
+若硬件详情显示 adapterConflict，多个同级候选无法区分，程序已停止冲突查询。
+
+**按设备类型统计**
+
 按 USB VID/PID 去重后共有 450 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |

@@ -63,6 +63,9 @@ public static class DiagnosticReport
                     usbMatch = includeHardware && channel.Device.Interfaces is { Count: > 0 }
                         ? channel.Device.UsbMatch.ToString() : null,
                     listenOnly = includeHardware && channel.Device.ListenOnly ? true : (bool?)null,
+                    batteryMethod = includeHardware && channel.Device.Method != BatteryMethod.Unspecified &&
+                        Enum.IsDefined(channel.Device.Method) ? channel.Device.Method.ToString() : null,
+                    adapterConflict = includeHardware && channel.AdapterConflict ? true : (bool?)null,
                     slot = includeHardware && channel.Device.ReceiverSlots > 0 &&
                         channel.Device.Key.Slot is >= 1 and <= 6 ? channel.Device.Key.Slot : null,
                     slotCount = includeHardware && channel.Device.ReceiverSlots is >= 1 and <= 6
