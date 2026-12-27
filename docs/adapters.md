@@ -1,5 +1,9 @@
 # 接入和验证一个新设备
 
+## 2.0.0-preview.1 接入试点
+
+已有协议的硬件修订请先查看[离线规则模板](extensions-v1.md)。提交描述符、来源、正反样本和受影响的修订。离线校验通过后仍需代码审查和独立实机验证。主程序不会加载样例文件。标准 HID、NinjaForce 和 Rapoo VT 的内置实现参见 [BatteryProtocols](../src/PeriDock.Adapters/Hid/BatteryProtocols.cs)。
+
 ## 1.2.1-preview.6 新增接入方式
 
 - 多个硬件修订共用协议时，每条规则分别记录 VID/PID、完整产品名、接口、集合、报告编号与读取权限。先复用现有协议。共享接收器、存在配置区或描述符较长时，不能只看最大长度。参见 NinjaForce、NativeDevices.FeatureLayout 及 NinjaFeatureTests。
