@@ -1,0 +1,75 @@
+name: Refresh PeriDock release notes
+on:
+  push:
+    branches: ['maintenance/release-copy-120']
+permissions: {}
+concurrency:
+  group: peridock-release-copy-120
+  cancel-in-progress: false
+jobs:
+  notes:
+    if: github.repository == 'SoFanzZ/PeriDock' && github.ref == 'refs/heads/maintenance/release-copy-120'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Update titles and descriptions of v1.0.0 and v1.2.0 only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -eu
+          node <<'EDIT'
+          const assert = require('node:assert/strict');
+          const root = 'https://api.github.com/repos/SoFanzZ/PeriDock/releases/';
+          const versions = [
+            { id: 498073195, tag: 'v1.0.0', old: 'PeriDock 1.0.0 · 首个正式版 · Windows x64',
+              name: 'PeriDock 1.0.0 · 任务栏电量与提醒',
+              intro: '在 Windows 10 和 Windows 11 x64 的任务栏查看鼠标、键盘和耳机的剩余电量。可切换圆环与横条、隐藏百分比，或悬停查看详情。设备离线或读数过期时，任务栏会自动收起对应项。',
+              edits: [['选一个文件下载','下载与安装'],['从预发布版升级','界面与提醒改进'],['值得试一试','主要功能']] },
+            { id: 499369659, tag: 'v1.2.0', old: 'PeriDock 1.2.0 · 第二个正式版 · Windows x64',
+              name: 'PeriDock 1.2.0 · 自动读取与多模式连接',
+              intro: 'PeriDock 1.2.0 支持自动读取更多外设的电量，并可将同一设备的蓝牙、2.4G 和有线连接合并到一张卡片。切换连接时保留设备名称、配色和提醒设置，电量以当前连接的有效读数为准。\n\n**Windows 10 / 11 x64** · 简体中文 · 安装版与便携版功能相同',
+              edits: [['选择一个下载','下载与安装'],['相比第一版的变化','本版更新'],['对比第一版','比较 v1.0.0 与 v1.2.0'],['从 1.0.0 或本地预览版升级','升级与回退']] }
+          ];
+          const api = async (path, data) => {
+            const response = await fetch(root + path, {
+              redirect:'error', headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json','Content-Type':'application/json'},
+              method:data?'PATCH':'GET', body:data?JSON.stringify(data):undefined });
+            assert.equal(response.status,200, path+' returned '+response.status);
+            return response.json();
+          };
+          const invariant = r => [r.id,r.tag_name,r.published_at,r.draft,r.prerelease,r.target_commitish,
+            r.assets.map(a=>[a.id,a.name,a.size,a.digest,a.browser_download_url]).sort((a,b)=>a[0]-b[0])];
+          const references = s => s.match(/https?:\/\/[^)\s>]+|[a-f0-9]{64}/gi);
+          (async()=>{
+            assert.equal((await api('latest')).tag_name,'v1.2.0');
+            for(const v of versions){
+              const r=await api(v.id);
+              assert.equal(r.id,v.id); assert.equal(r.tag_name,v.tag); assert(!r.draft&&!r.prerelease);
+              v.snapshot=invariant(r);
+              if(r.name===v.name && !/首个正式版|第二个正式版|第一版/.test(r.body)){v.body=r.body;continue}
+              assert.equal(r.name,v.old);
+              const cut=r.body.search(/\r?\n\r?\n/);
+              assert(cut>0 && cut<310 && /首个正式版|第二个正式版/.test(r.body.slice(0,cut)));
+              let body=v.intro+r.body.slice(cut);
+              for (const [key,value] of [...v.edits,['适用范围与未验收项','兼容性与已知限制']]) {
+                assert(body.includes(key), v.tag+' missing '+key);
+                body=body.replace(key,value);
+              }
+              assert(!/首个正式版|第二个正式版|第一版/.test(body));
+              assert.deepEqual(references(body),references(r.body));
+              assert(body.includes('SHA-256') && body.includes('文件校验') && body.length<125000);
+              v.body=body; v.change=true;
+              console.log('Verified',v.tag,r.assets.length,'assets');
+            }
+            for(const v of versions){
+              if(v.change) await api(v.id,{name:v.name,body:v.body,make_latest:v.tag==='v1.2.0'?'true':'false'});
+              const result=await api(v.id); assert.deepEqual(invariant(result),v.snapshot);
+              assert.equal(result.name,v.name); assert.equal(result.body.replace(/\r/g,''),v.body.replace(/\r/g,''));
+              console.log('Confirmed',result.name);
+            }
+            assert.equal((await api('latest')).tag_name,'v1.2.0');
+          })().catch(e=>{console.error(e.message.slice(0,180));process.exitCode=1});
+          EDIT
