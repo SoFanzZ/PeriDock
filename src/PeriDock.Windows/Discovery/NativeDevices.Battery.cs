@@ -11,8 +11,8 @@ internal static partial class NativeDevices
     private const ushort DeviceControls = 0x06, BatteryStrength = 0x20;
     private const ushort BatterySystem = 0x85, RelativeState = 0x64;
 
-    // ABI offsets from HIDP_VALUE_CAPS (hidpi.h). Only the scalar arm of
-    // the final union is used, and only after IsRange has been rejected.
+    // ABI offsets from HIDP_VALUE_CAPS (hidpi.h). Usage and DataIndex are
+    // also the start of a range. Access the two end fields only for ranges.
     [StructLayout(LayoutKind.Explicit, Size = 72)]
     internal struct ValueCaps
     {
@@ -31,6 +31,9 @@ internal static partial class NativeDevices
         [FieldOffset(40)] public int Minimum;
         [FieldOffset(44)] public int Maximum;
         [FieldOffset(56)] public ushort Usage;
+        [FieldOffset(58)] public ushort LastUsage;
+        [FieldOffset(68)] public ushort DataIndex;
+        [FieldOffset(70)] public ushort LastDataIndex;
     }
 
     [LibraryImport("hid.dll")]
@@ -159,11 +162,21 @@ internal static partial class NativeDevices
     {
         if (!Eligible(caps) || values.Length != caps.FeatureValues || binary.Length != caps.FeatureButtons) return null;
         BatteryFeature? found = null;
+        bool hasRange = false;
         foreach (var field in values)
         {
-            // Numbered and unnumbered reports cannot share a collection. Reject
-            // ranges and aliases instead of guessing which usage a byte belongs to.
-            if (field.IsAlias != 0 || field.IsRange != 0 || (field.Report == 0) != (values[0].Report == 0)) return null;
+            // The gauge itself is always one scalar. Unrelated ranges can
+            // coexist only in a different, explicitly numbered Feature.
+            if (field.IsAlias != 0 || field.IsRange > 1 || (field.Report == 0) != (values[0].Report == 0)) return null;
+            if (field.IsRange == 1)
+            {
+                if (field.Report == 0 || field.Page is not (0x08 or 0x09 or 0x0c or >= 0xff00) ||
+                    field.Absolute != 1 || (field.Flags & 0x107) != 2 || field.Usage == 0 ||
+                    field.Count < 2 || field.LastUsage - field.Usage + 1 != field.Count ||
+                    field.LastDataIndex - field.DataIndex + 1 != field.Count) return null;
+                hasRange = true;
+                continue;
+            }
             if (Measure(field) is not { } measure) continue;
             if (found != null || field.Count != 1 || field.Absolute != 1 || (field.Flags & 0x107) != 2 ||
                 field.Units != 0 || field.UnitsExponent != 0 || field.HasNull > 1 ||
@@ -172,8 +185,44 @@ internal static partial class NativeDevices
                 { Field = measure };
         }
         if (found is not { IsValid: true }) return null;
+        if (hasRange && !IndependentRanges(caps, found.ReportId, values, binary)) return null;
         // Only a battery value and optional standard state bits may share this report.
         return WithPowerSignals(caps, found, values, binary);
+    }
+
+    // HIDP_VALUE_CAPS assigns one data index per usage in a range. Only
+    // inspect metadata. No report other than the gauge will ever be read.
+    private static bool IndependentRanges(HidCaps caps, byte gauge, ReadOnlySpan<ValueCaps> values,
+        ReadOnlySpan<BinaryCaps> binary)
+    {
+        // Eligible limits the total to 32 value descriptors plus 64 indices.
+        Span<bool> occupied = stackalloc bool[caps.FeatureIndices];
+        occupied.Clear();
+        foreach (ref readonly var field in values)
+        {
+            if (field.IsRange == 1 && field.Report == gauge) return false;
+            if (!Reserve(occupied, field.DataIndex, field.IsRange == 1 ? field.LastDataIndex : field.DataIndex))
+                return false;
+        }
+        foreach (ref readonly var field in binary)
+        {
+            if (field.IsRange == 1 && field.LastDataIndex - field.DataIndex != field.Last - field.First)
+                return false;
+            if (!Reserve(occupied, field.DataIndex, field.IsRange == 1 ? field.LastDataIndex : field.DataIndex))
+                return false;
+        }
+        return !occupied.Contains(false);
+
+        static bool Reserve(Span<bool> used, int first, int last)
+        {
+            if (first > last || last >= used.Length) return false;
+            for (int i = first; i <= last; i++)
+            {
+                if (used[i]) return false;
+                used[i] = true;
+            }
+            return true;
+        }
     }
 
     internal static unsafe BatteryFeatureSample BatteryValue(SafeFileHandle handle, BatteryFeature feature, ReadOnlySpan<byte> report)

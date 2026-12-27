@@ -19,6 +19,8 @@ internal static partial class NativeDevices
         [FieldOffset(15)] public byte Absolute;
         [FieldOffset(56)] public ushort First;
         [FieldOffset(58)] public ushort Last;
+        [FieldOffset(68)] public ushort DataIndex;
+        [FieldOffset(70)] public ushort LastDataIndex;
     }
 
     [LibraryImport("hid.dll")]
@@ -44,6 +46,7 @@ internal static partial class NativeDevices
         int limit = (caps.Feature - 1) * 8;
         Span<ushort> used = stackalloc ushort[256];
         used.Clear();
+        int indices = values.Length;
         BatterySignals scalar = default, flags = default;
         foreach (ref readonly var entry in values)
         {
@@ -52,6 +55,7 @@ internal static partial class NativeDevices
                 uint bits = (uint)entry.Bits * entry.Count;
                 if (bits == 0 || bits > limit - used[entry.Report]) return null;
                 used[entry.Report] += (ushort)bits;
+                if (entry.IsRange == 1) indices += entry.Count - 1;
                 continue;
             }
             if (Measure(entry) != null) continue;
@@ -64,7 +68,6 @@ internal static partial class NativeDevices
             scalar |= flag;
         }
 
-        int count = 0;
         foreach (ref readonly var entry in binary)
         {
             if (entry.IsAlias != 0 || entry.IsRange > 1 || entry.Absolute != 1 || (entry.Flags & 0x147) != 2) return null;
@@ -83,7 +86,7 @@ internal static partial class NativeDevices
                 int width = last - entry.First + 1;
                 if (width > limit - used[entry.Report]) return null;
                 used[entry.Report] += (ushort)width;
-                count += width;
+                indices += width;
                 continue;
             }
             if (entry.Page != BatterySystem || entry.Collection != feature.Collection ||
@@ -93,10 +96,10 @@ internal static partial class NativeDevices
                 var flag = Signal(usage);
                 if (flag == 0 || ((flags | scalar) & flag) != 0) return null;
                 flags |= flag;
-                count++;
+                indices++;
             }
         }
-        if (caps.FeatureIndices != values.Length + count) return null;
+        if (caps.FeatureIndices != indices) return null;
 
         var result = feature with { ValueSignals = scalar, ButtonSignals = flags };
         return result.IsValid && caps.Feature >= result.MinimumBytes ? result : null;

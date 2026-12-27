@@ -1,5 +1,10 @@
 # 外设协议来源与复用
 
+## 2.0 · 标准 HID 和蓝牙电池服务
+
+- Windows HID 解析器的 [HIDP_VALUE_CAPS 布局](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/ns-hidpi-_hidp_value_caps)、[数值字段](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/value-capability-arrays)与[数据索引](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/data-indices)用于核对特性报告中的范围和位置。PeriDock 只接受有独立编号、完整索引、容量有效的旁路控制字段。只读取唯一电池报告。
+- [Bluetooth SIG Battery Service 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 第 3.1、3.2 节区分电量值、可选状态、部件归属和电池是否存在。仅在同一个服务内配对。一次收到的状态只有携带有效百分比时才能更新电量。
+
 ## 1.2.1-preview.6 · 鼠标、标准 HID 和蓝牙音频
 
 先核对三款软件的识别顺序，再按 PeriDock 现有的设备、适配器与读数模型独立实现。三款参考项目均以 GPL-3.0 发布。本轮只参考协议事实和处理思路，未复制源码、设备定义文件、驱动、脚本或资源，未新增运行时依赖。

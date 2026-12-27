@@ -44,9 +44,14 @@ public sealed class StandardDescriptorTests
         Assert.Equal(36, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.Units)));
         Assert.Equal(40, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.Minimum)));
         Assert.Equal(56, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.Usage)));
+        Assert.Equal(58, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.LastUsage)));
+        Assert.Equal(68, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.DataIndex)));
+        Assert.Equal(70, (int)Marshal.OffsetOf<ValueCaps>(nameof(ValueCaps.LastDataIndex)));
         Assert.Equal(72, Marshal.SizeOf<BinaryCaps>());
         Assert.Equal(56, (int)Marshal.OffsetOf<BinaryCaps>(nameof(BinaryCaps.First)));
         Assert.Equal(58, (int)Marshal.OffsetOf<BinaryCaps>(nameof(BinaryCaps.Last)));
+        Assert.Equal(68, (int)Marshal.OffsetOf<BinaryCaps>(nameof(BinaryCaps.DataIndex)));
+        Assert.Equal(70, (int)Marshal.OffsetOf<BinaryCaps>(nameof(BinaryCaps.LastDataIndex)));
     }
 
     [Fact]
@@ -214,6 +219,62 @@ public sealed class StandardDescriptorTests
             normal with { Absolute = 0 }, normal with { Flags = 6 }, normal with { IsAlias = 1 },
             normal with { Page = 7 }, normal with { Collection = 3 }
         }) Assert.Null(FindBattery(scalar, [Battery, invalid]));
+    }
+
+    private static ValueCaps Controls => new()
+    {
+        Report = 8, Page = 0xff03, Usage = 1, LastUsage = 3, Flags = 2, Absolute = 1, Bits = 8,
+        Count = 3, IsRange = 1, DataIndex = 1, LastDataIndex = 3
+    };
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(0x0c)]
+    [InlineData(0xff03)]
+    public void ASeparateNumberedControlRangeNeverJoinsTheBatteryRead(ushort page)
+    {
+        var caps = Caps with { Feature = 4, FeatureValues = 2, FeatureIndices = 4 };
+        var controls = Controls with { Page = page };
+        var expected = FindBattery(Caps, [Battery]);
+        Assert.NotNull(expected);
+        Assert.Equal(expected, FindBattery(caps, [Battery, controls]));
+        Assert.Equal(expected, FindBattery(caps, [controls, Battery]));
+        Assert.Null(FindBattery(caps with { Feature = 3 }, [controls, Battery]));
+        Assert.Null(FindBattery(caps with { FeatureIndices = 5 }, [controls, Battery]));
+        Assert.Null(FindBattery(caps with { FeatureIndices = 3 }, [controls, Battery]));
+        Assert.Null(FindBattery(caps, [Battery with { Report = 0 }, controls]));
+    }
+
+    [Fact]
+    public void RangesNeverSupplyTheGaugeOrOverrideItsIdentity()
+    {
+        var caps = Caps with { Feature = 5, FeatureValues = 2, FeatureIndices = 4 };
+        foreach (var bad in new[]
+        {
+            Controls with { Report = 0 }, Controls with { Report = Battery.Report },
+            Controls with { DataIndex = 0, LastDataIndex = 2 }, Controls with { LastDataIndex = 2 },
+            Controls with { DataIndex = 2, LastDataIndex = 4 }, Controls with { Usage = 0, LastUsage = 2 },
+            Controls with { LastUsage = 1 }, Controls with { Page = 7 }, Controls with { Page = 6 },
+            Controls with { Page = 0x85 }, Controls with { Count = 2 }, Controls with { Bits = 0 },
+            Controls with { Bits = 65535 }, Controls with { IsAlias = 1 }, Controls with { Absolute = 0 },
+            Controls with { IsRange = 2 }, Controls with { Flags = 3 }, Controls with { Flags = 6 }
+        }) Assert.Null(FindBattery(caps, [Battery, bad]));
+    }
+
+    [Fact]
+    public void ControlRangesAndStatusFlagsMustOwnDisjointIndicesAndFitPerReport()
+    {
+        var caps = Caps with { Feature = 4, FeatureValues = 2, FeatureIndices = 6, FeatureButtons = 1 };
+        var power = new BinaryCaps { Page = 0x85, Report = Battery.Report, Collection = Battery.Collection,
+            First = 0x44, Last = 0x45, IsRange = 1, Flags = 2, Absolute = 1, DataIndex = 4, LastDataIndex = 5 };
+        var field = FindBattery(caps, [Battery, Controls], [power]);
+        Assert.Equal(BatterySignals.Charging | BatterySignals.Discharging, field!.ButtonSignals);
+        Assert.Null(FindBattery(caps, [Battery, Controls], [power with { DataIndex = 3, LastDataIndex = 4 }]));
+        Assert.Null(FindBattery(caps, [Battery, Controls], [power with { LastDataIndex = 4 }]));
+        var extra = power with { Report = Controls.Report, Page = 8, First = 1, Last = 2 };
+        Assert.Null(FindBattery(caps, [Battery, Controls], [extra]));
+        Assert.NotNull(FindBattery(caps with { Feature = 5 }, [Battery, Controls], [extra]));
     }
 
     [Fact]
