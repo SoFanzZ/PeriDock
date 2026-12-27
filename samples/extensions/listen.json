@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "publisher": "widget-lab",
+  "id": "fixture-listen",
+  "version": 1,
+  "behavior": 1,
+  "evidence": "synthetic-test-only",
+  "protocol": "RapooVt",
+  "templatePid": "1410",
+  "vid": "24AE",
+  "pid": "FF12",
+  "revision": "9002",
+  "name": "Synthetic Listener",
+  "link": "Receiver",
+  "collection": {
+    "number": 2,
+    "page": "FF00",
+    "usage": "0002",
+    "input": 19,
+    "output": 0,
+    "feature": 0
+  },
+  "positive": {
+    "report": "07000000000000014200000000104600000080",
+    "percent": 66,
+    "charge": "Discharging"
+  },
+  "invalidReport": "07000000000000016500000000104600000080"
+}

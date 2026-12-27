@@ -1,0 +1,237 @@
+using System.Text.Json;
+using PeriDock.Application;
+using PeriDock.Application.Services.Extensions;
+using PeriDock.Core;
+
+namespace PeriDock.Tests;
+
+public sealed class WidgetSubscriptionTests
+{
+    private readonly Clock clock = new();
+    private readonly WidgetIdentity client = new("fixture-publisher", "fixture-gauge", 1, 1, 1);
+
+    private DeviceCard Card(int level = 56, long transport = 9, string id = "private-device", bool approx = false)
+    {
+        var endpoint = new Endpoint(new(id, LinkKind.BluetoothLE), "private bluetooth name",
+            DeviceKind.Headset, LinkState.Online, ConfirmedIdentity: "private serial");
+        var cell = clock.Cell(level, charge: ChargeState.Charging,
+            source: approx ? Origin.BluetoothAdvert : Origin.Gatt) with { TenPercentSteps = approx };
+        var reading = new RecordedCell(cell, clock.GetUtcNow());
+        var channel = new ChannelView(endpoint, LinkState.Online, Failure.None, [reading], [reading], false)
+            { PreviewSession = 8, TransportSession = transport };
+        return new("private-group", "private alias", new("other alias"), channel, [channel], false);
+    }
+
+    private DeviceSnapshot Frame(params DeviceCard[] cards) => new(clock.GetUtcNow(), cards, ListOrder.Custom, 7);
+    private WidgetGrant Grant(WidgetFields fields = WidgetFields.Level, int minutes = 15) =>
+        new(client, fields, TimeSpan.FromMinutes(minutes), Card(), clock);
+    private WidgetSubscription Open(WidgetFields fields = WidgetFields.Level, int minutes = 15) =>
+        Assert.IsType<WidgetSubscription>(WidgetSubscription.Open(client, Grant(fields, minutes), Card()));
+
+    [Fact]
+    public void DefaultDenyAndScopeIncludeTheActualGrantAndTransport()
+    {
+        var grant = Grant();
+        Assert.Null(WidgetSubscription.Open(client, null, Card()));
+        Assert.Null(WidgetSubscription.Open(client, Grant(WidgetFields.None), Card()));
+        Assert.Null(WidgetSubscription.Open(client, Grant(WidgetFields.Charge), Card()));
+        Assert.Null(WidgetSubscription.Open(client, Grant((WidgetFields)5), Card()));
+        Assert.Null(WidgetSubscription.Open(client, Grant(minutes: 31), Card()));
+        Assert.Null(WidgetSubscription.Open(client, grant, Card(transport: 10)));
+        Assert.Null(WidgetSubscription.Open(client, grant, Card(id: "same display name")));
+        Assert.Null(WidgetSubscription.Open(client with { Api = 2 }, grant, Card()));
+        Assert.Null(WidgetSubscription.Open(client with { Publisher = "other" }, grant, Card()));
+        Assert.Null(WidgetSubscription.Open(client, grant, Card() with { Id = "other" }));
+        Assert.Null(WidgetSubscription.Open(client, grant, Card() with { Options = new(Hidden: true) }));
+        using var first = WidgetSubscription.Open(client, grant, Card());
+        Assert.NotNull(first);
+        Assert.Null(WidgetSubscription.Open(client, grant, Card()));
+        var expired = Grant(minutes: 1);
+        clock.Advance();
+        Assert.Null(WidgetSubscription.Open(client, expired, Card()));
+    }
+
+    [Fact]
+    public void OnlyApprovedFieldsAreSentWithIndependentTokensAndCorrectGranularity()
+    {
+        using var onlyLevel = Open();
+        using var alsoCharge = Open(WidgetFields.Level | WidgetFields.Charge);
+        var frame = Frame(Card(60, approx: true));
+        onlyLevel.Publish(1, frame);
+        alsoCharge.Publish(1, frame);
+        Assert.True(onlyLevel.TryTake(out var first));
+        Assert.True(alsoCharge.TryTake(out var second));
+        Assert.NotEqual(first.Device, second.Device);
+        Assert.Equal(60, first.Percent);
+        Assert.True(first.Approximate);
+        Assert.Null(first.Charge);
+        Assert.Equal("Charging", second.Charge);
+        var json = JsonSerializer.Serialize(second);
+        Assert.DoesNotContain("private", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("alias", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("fixture", json, StringComparison.OrdinalIgnoreCase);
+        Assert.InRange(json.Length, 1, 256);
+    }
+
+    [Fact]
+    public void DuplicateLateAndBurstFramesUseOneLatestSlotAndNeverIncreasePolling()
+    {
+        using var stream = Open();
+        var first = Frame(Card(10));
+        var last = Frame(Card(37));
+        stream.Publish(1, first);
+        Assert.True(stream.TryTake(out var initial));
+        for (int i = 2; i <= 1024; i++) stream.Publish(i, last);
+        stream.Publish(1023, first);
+        stream.Publish(1024, Frame());
+        Assert.False(stream.TryTake(out _));
+        clock.AdvanceSeconds(1);
+        Assert.True(stream.TryTake(out var latest));
+        Assert.Equal(37, latest.Percent);
+        Assert.Equal(initial.Sequence + 1, latest.Sequence);
+        Assert.False(stream.TryTake(out _));
+        stream.Publish(1025, last);
+        clock.AdvanceSeconds(1);
+        Assert.False(stream.TryTake(out _));
+    }
+
+    [Theory]
+    [InlineData("revoke", "Revoked")]
+    [InlineData("missing", "Disconnected")]
+    [InlineData("replace", "Disconnected")]
+    [InlineData("duplicate", "Disconnected")]
+    [InlineData("other-mode", "Disconnected")]
+    [InlineData("pause", "Disconnected")]
+    [InlineData("failure", "Failed")]
+    [InlineData("expire", "Expired")]
+    public void WithdrawalAlwaysBeatsQueuedLevelsAndCannotRevive(string action, string expected)
+    {
+        using var stream = Open(minutes: 2);
+        stream.Publish(1, Frame(Card()));
+        switch (action)
+        {
+            case "revoke": stream.Revoke(); break;
+            case "missing": stream.Publish(2, Frame()); break;
+            case "replace": stream.Publish(2, Frame(Card(transport: 10))); break;
+            case "duplicate": stream.Publish(2, Frame(Card(), Card())); break;
+            case "other-mode": stream.Publish(2, Frame(Card(id: "other"))); break;
+            case "pause": stream.Publish(2, Frame(Card() with { Options = new(Paused: true) })); break;
+            case "expire": clock.Advance(2); break;
+            case "failure": for (int i = 0; i < 3; i++) stream.DeliveryCompleted(false); break;
+        }
+        stream.Publish(3, Frame(Card()));
+        Assert.True(stream.TryTake(out var value));
+        Assert.Equal(expected, value.State);
+        Assert.Null(value.Percent);
+        Assert.Null(value.Charge);
+        Assert.Null(value.Approximate);
+        Assert.False(stream.TryTake(out _));
+        Assert.False(stream.TryUpdate(client with { Version = 2 }, WidgetFields.Level));
+        stream.Revoke();
+        Assert.False(stream.TryTake(out _));
+    }
+
+    [Fact]
+    public void IncompatibleUpdateRollsBackWithoutDroppingTheOldLeaseOrRestoringItsLifetime()
+    {
+        using var stream = Open(minutes: 2);
+        stream.Publish(1, Frame(Card()));
+        var v2 = client with { Version = 2 };
+        Assert.False(stream.TryUpdate(v2 with { Behavior = 2 }, WidgetFields.Level));
+        Assert.False(stream.TryUpdate(v2 with { Id = "other" }, WidgetFields.Level));
+        Assert.False(stream.TryUpdate(v2, WidgetFields.Level | WidgetFields.Charge));
+        Assert.True(stream.TryTake(out var value));
+        Assert.Equal(56, value.Percent);
+        Assert.Null(value.Charge);
+        clock.Advance();
+        Assert.True(stream.TryUpdate(v2, WidgetFields.Level));
+        Assert.False(stream.TryUpdate(client, WidgetFields.Level));
+        clock.Advance();
+        Assert.True(stream.TryTake(out var end));
+        Assert.Equal("Expired", end.State);
+    }
+
+    [Fact]
+    public void StaleQueuedValueAndWallClockCorrectionDoNotRefreshEvidence()
+    {
+        using var stream = Open();
+        var frame = Frame(Card(80, approx: true));
+        stream.Publish(1, frame);
+        clock.Advance(5);
+        clock.AdjustClock(-5);
+        stream.Publish(2, frame);
+        Assert.True(stream.TryTake(out var message));
+        Assert.Equal("Unavailable", message.State);
+        Assert.Null(message.Percent);
+        clock.AdvanceSeconds(2);
+        stream.Publish(3, Frame(Card(40, approx: true)));
+        Assert.True(stream.TryTake(out var next));
+        Assert.Equal(40, next.Percent);
+        clock.AdjustClock(5);
+        Assert.True(stream.TryTake(out var cleared));
+        Assert.Equal("Unavailable", cleared.State);
+    }
+
+    [Fact]
+    public void ConsumerFailureRetriesAtMostThreeTimesWithoutBlockingAnotherReader()
+    {
+        using var faulty = Open();
+        using var independent = Open();
+        var frame = Frame(Card());
+        faulty.Publish(1, frame);
+        independent.Publish(1, frame);
+        for (int attempt = 1; attempt <= 3; attempt++)
+        {
+            Assert.True(faulty.TryTake(out var update));
+            Assert.Equal(attempt, update.Sequence);
+            Assert.Equal(56, update.Percent);
+            faulty.DeliveryCompleted(false);
+            if (attempt < 3) Assert.False(faulty.TryTake(out _));
+            clock.AdvanceSeconds(1);
+        }
+        Assert.True(faulty.TryTake(out var stopped));
+        Assert.Equal("Failed", stopped.State);
+        Assert.Null(stopped.Percent);
+        Assert.True(independent.TryTake(out var live));
+        Assert.Equal(56, live.Percent);
+        independent.DeliveryCompleted(true);
+    }
+
+    [Fact]
+    public async Task ConsumerTrafficAndWithdrawalCannotDispatchHardwareOrExposeOldFrames()
+    {
+        var inventory = new Inventory(Card().Device);
+        int reads = 0;
+        var source = new TestBrand((_, _) =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult(Observation.Report(clock.Cell(82)));
+        });
+        await using var monitor = new DeviceMonitor(inventory, [source], new(), clock);
+        await monitor.RefreshAsync();
+        var frame = monitor.Capture();
+        var owner = Assert.Single(frame.Cards);
+        var grant = new WidgetGrant(client, WidgetFields.Level, TimeSpan.FromMinutes(1), owner, clock);
+        using var stream = Assert.IsType<WidgetSubscription>(WidgetSubscription.Open(client, grant, owner));
+        Parallel.For(1, 1001, sequence => stream.Publish(sequence, frame));
+        stream.Revoke();
+        Assert.True(stream.TryTake(out var value));
+        Assert.Equal("Revoked", value.State);
+        Assert.Null(value.Percent);
+        Assert.False(stream.TryTake(out _));
+        Assert.Equal(1, reads);
+        Assert.Equal(1, inventory.ScanCount);
+    }
+
+    [Fact]
+    public void UnloadingDropsPendingFramesAndLeavesNoResumableGrant()
+    {
+        using var stream = Open();
+        stream.Publish(1, Frame(Card()));
+        stream.Dispose();
+        stream.Dispose();
+        stream.Publish(2, Frame(Card()));
+        Assert.False(stream.TryTake(out _));
+        Assert.False(stream.TryUpdate(client with { Version = 2 }, WidgetFields.Level));
+    }
+}

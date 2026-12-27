@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "publisher": "example-lab",
+  "id": "fixture-status",
+  "version": 1,
+  "behavior": 1,
+  "evidence": "synthetic-test-only",
+  "protocol": "NinjaStatus",
+  "templatePid": "AE1C",
+  "vid": "1915",
+  "pid": "FF11",
+  "revision": "9001",
+  "name": "Synthetic Status Receiver",
+  "link": "Receiver",
+  "collection": {
+    "number": 1,
+    "page": "FFA0",
+    "usage": "0001",
+    "input": 0,
+    "output": 0,
+    "feature": 704
+  },
+  "positive": {
+    "report": "0515000000000000004900000100000000000000000000000000000000000000",
+    "percent": 73,
+    "charge": "NotCharging"
+  },
+  "invalidReport": "0515000000000000006500000100000000000000000000000000000000000000"
+}

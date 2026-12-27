@@ -3,6 +3,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/*.json" />
     <Compile Include="../../tools/PeriDock.Probe/ReportInspector.cs" Link="Probe/ReportInspector.cs" />
+    <Compile Include="../../tools/PeriDock.Probe/RuleReview.cs" Link="Probe/RuleReview.cs" />
+    <EmbeddedResource Include="../../samples/extensions/*.json" LogicalName="RuleSamples.%(Filename).json" />
     <ProjectReference Include="../../src/PeriDock.Application/PeriDock.Application.csproj" />
     <ProjectReference Include="../../src/PeriDock.Adapters/PeriDock.Adapters.csproj" />
   </ItemGroup>

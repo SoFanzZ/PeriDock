@@ -45,6 +45,8 @@ jobs:
           ./eng/Get-CompatibilityCoverage.ps1 -SelfTest | Format-Table
           ./eng/New-CompatibilityGuide.ps1
           node eng/Test-CompatibilityGuide.mjs
+      - name: Verify offline rule and read-only widget contracts
+        run: ./eng/Test-ExtensionContracts.ps1
       - name: Unit tests and WPF smoke tests
         run: dotnet test PeriDock.slnx --configuration Release --no-build --logger "trx" --results-directory artifacts/test-results
       - name: Repeat tests using the Windows thread pool

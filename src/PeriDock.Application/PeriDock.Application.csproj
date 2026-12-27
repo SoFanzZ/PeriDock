@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="PeriDock.Tests" />
+    <InternalsVisibleTo Include="PeriDock.Probe" />
     <ProjectReference Include="../PeriDock.Core/PeriDock.Core.csproj" />
   </ItemGroup>
 </Project>
