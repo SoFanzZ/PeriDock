@@ -28,9 +28,11 @@ internal static class DeviceNames
     internal static string OpaqueKey(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value)))[..32];
 
+    private static readonly Guid SystemContainer = new("00000000-0000-0000-FFFF-FFFFFFFFFFFF");
+    private static readonly Guid InvalidContainer = new("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+
     public static bool ValidContainer(Guid? id) => id is { } value && value != Guid.Empty &&
-        value != new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF") &&
-        value != new Guid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+        value != SystemContainer && value != InvalidContainer;
 
     public static string? ContainerHint(Guid? id) => ValidContainer(id) ? Key($"container:{id:D}") : null;
 

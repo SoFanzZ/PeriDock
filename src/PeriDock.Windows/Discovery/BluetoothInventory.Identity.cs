@@ -18,7 +18,7 @@ internal static partial class BluetoothInventory
         return flag switch { 0 => false, 0xff or 1 => true, _ => null };
     }
 
-    [GeneratedRegex(@"^Bluetooth(?:LE)?#Bluetooth(?:LE)?[0-9a-f]{2}(?::[0-9a-f]{2}){5}-([0-9a-f]{2}(?::[0-9a-f]{2}){5})$",
+    [GeneratedRegex(@"\A(?:Bluetooth#Bluetooth|BluetoothLE#BluetoothLE)[0-9a-f]{2}(?::[0-9a-f]{2}){5}-([0-9a-f]{2}(?::[0-9a-f]{2}){5})\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EndpointAddresses();
 
@@ -29,18 +29,18 @@ internal static partial class BluetoothInventory
         // text that happens to look like an address, or parse the friendly name.
         var match = EndpointAddresses().Match(id);
         var remote = match.Success ? Normalize(match.Groups[1].Value) : null;
-        conflict = IsAddress(remote) && IsAddress(normalized) && remote != normalized;
-        if (conflict) return null;
-        return IsAddress(normalized) ? normalized : IsAddress(remote) ? remote : null;
+        conflict = remote != null && normalized != null && remote != normalized;
+        return conflict ? null : normalized ?? remote;
     }
 
     [GeneratedRegex(@"_VID&0001004C_PID&([0-9a-f]{4})(?:\\|_|&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AppleProduct();
 
-    internal static Node? DescribeNode(string id, Guid? container)
+    internal static Node? DescribeNode(string id, Guid? container) =>
+        TryNodeAddress(id, out var address) ? DescribeNode(id, container, address) : null;
+
+    private static Node? DescribeNode(string id, Guid? container, string? address)
     {
-        var address = GetAddress(id);
-        if (!IsAddress(address)) address = null;
         if (address != null && (id.StartsWith(@"BTHENUM\DEV_", StringComparison.OrdinalIgnoreCase) ||
             id.StartsWith(@"BTHLE\DEV_", StringComparison.OrdinalIgnoreCase)))
             return new(address, container, null)
@@ -65,14 +65,20 @@ internal static partial class BluetoothInventory
         LinkKind link = le ? LinkKind.BluetoothLE : LinkKind.Bluetooth;
         string? address = RemoteAddress(id, properties.GetValueOrDefault(Address) as string, out bool conflict);
         var container = properties.GetValueOrDefault(ContainerProperty) as Guid?;
-        if (!DeviceNames.ValidContainer(container)) container = properties.GetValueOrDefault(AepContainer) as Guid?;
-        if (!DeviceNames.ValidContainer(container)) container = null;
+        var aep = properties.GetValueOrDefault(AepContainer) as Guid?;
+        if (!DeviceNames.ValidContainer(container)) container = DeviceNames.ValidContainer(aep) ? aep : null;
+        else if (DeviceNames.ValidContainer(aep) && aep != container)
+        {
+            conflict = true;
+            container = null;
+        }
         var nodes = snapshot.Items;
         Node? root = null;
         if (!conflict && snapshot.Error == Failure.None && (address != null || container.HasValue))
         {
-            foreach (var node in nodes)
+            for (int i = 0; i < nodes.Count; i++)
             {
+                var node = nodes[i];
                 if (node.Root != link || (address != null ? node.Address != address : node.Container != container)) continue;
                 if (root != null || container != null && node.Container != null && node.Container != container)
                 {
@@ -88,10 +94,21 @@ internal static partial class BluetoothInventory
         // a paired endpoint. A shared container cannot select between radios.
         var joinedAddress = address ?? root?.Address;
         container ??= root?.Container;
-        bool shared = container != null && (joinedAddress != null
-            ? nodes.Any(n => n.Container == container && n.Address != null && n.Address != joinedAddress)
-            : nodes.Where(n => n.Container == container && n.Address != null)
-                .Select(n => n.Address).Distinct().Skip(1).Any());
+        bool shared = false;
+        if (container.HasValue)
+        {
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                var sibling = nodes[i];
+                if (sibling.Container != container || sibling.Address == null) continue;
+                joinedAddress ??= sibling.Address;
+                if (sibling.Address != joinedAddress)
+                {
+                    shared = true;
+                    break;
+                }
+            }
+        }
         // When two radios share a container, only exact address evidence is
         // eligible. An address inferred from that container cannot disambiguate.
         if (shared && address == null) { root = null; conflict = true; }
@@ -100,8 +117,9 @@ internal static partial class BluetoothInventory
         ushort? product = null;
         if (!conflict && snapshot.Error == Failure.None)
         {
-            foreach (var node in nodes)
+            for (int i = 0; i < nodes.Count; i++)
             {
+                var node = nodes[i];
                 if (node.Container != null && container != null && node.Container != container) continue;
                 if (shared && node.Address == null) continue;
                 if (node.Address != null && address != null && node.Address != address) continue;
@@ -122,8 +140,8 @@ internal static partial class BluetoothInventory
             properties.GetValueOrDefault(MajorClass) as ushort?, properties.GetValueOrDefault(MinorClass) as ushort?);
         if (kind == DeviceKind.Other) kind = DeviceNames.Kind(model);
         if ((product.HasValue || audio && !conflict && !le) && kind == DeviceKind.Other) kind = DeviceKind.Headset;
-        var (level, error, charging) = MatchLevel(conflict ? null : address, conflict || shared ? null : container, snapshot,
-            properties.GetValueOrDefault(BatteryLife) as byte?, properties.GetValueOrDefault(Charging) as byte?);
+        var (level, error, charging) = MatchLevel(conflict ? null : address, conflict ? null : container, snapshot,
+            properties.GetValueOrDefault(BatteryLife) as byte?, properties.GetValueOrDefault(Charging) as byte?, !shared);
         var key = new ChannelKey(DeviceNames.Key("bt:" + id), link);
         return new Endpoint(key, name, kind, state, DeviceNames.Brand(name), level, DiscoveryError: error)
         {

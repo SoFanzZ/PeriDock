@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using PeriDock.Core;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
@@ -35,53 +34,6 @@ internal static partial class BluetoothInventory
         internal bool AudioSink { get; init; }
     }
     internal readonly record struct BatteryMatch(int? Percent, Failure Error, bool? Charging = null);
-
-    [GeneratedRegex(@"(?:DEV_|&|_)([0-9a-f]{12})(?:_|\\|&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex AddressPattern();
-
-    internal static string? GetAddress(string id)
-    {
-        var match = AddressPattern().Match(id);
-        return match.Success ? match.Groups[1].Value.ToUpperInvariant() : null;
-    }
-
-    internal static BatteryMatch MatchLevel(string? address, Guid? container, LevelSnapshot snapshot,
-        byte? endpointLevel = null, byte? endpointCharging = null)
-    {
-        var properties = new BatteryProperties();
-        // Endpoints with no matching battery property cannot lend a charging
-        // flag to a different devnode, even when the container matches.
-        if (endpointLevel is <= 100) properties.Add(endpointLevel, endpointCharging);
-        if (snapshot.Error != Failure.None)
-            return properties.Percent.HasValue && snapshot.Error != Failure.InvalidReport
-                ? new(properties.Percent, Failure.None, properties.Charging) : new(null, snapshot.Error);
-        var normalized = Normalize(address);
-        if (!IsAddress(normalized)) normalized = null;
-        var matches = snapshot.Items.Where(n => n.Value != null && normalized != null && n.Address == normalized).ToArray();
-        if (matches.Length == 0 && DeviceNames.ValidContainer(container))
-        {
-            matches = snapshot.Items.Where(n => n.Container == container).ToArray();
-            // Containers can be shared by several functions. Never override a contradictory radio identity.
-            var identities = matches.Select(n => n.Address).Where(IsAddress).Distinct().ToArray();
-            if (identities.Length > 1 || (normalized != null && identities.Length == 1 && identities[0] != normalized))
-                return new(null, Failure.InvalidReport);
-        }
-
-        foreach (var node in matches) properties.Add(node.Value, node.ChargingState);
-        return properties.Invalid || properties.Conflicting
-            ? new(null, Failure.InvalidReport) : new(properties.Percent, Failure.None, properties.Charging);
-    }
-
-    private static string? Normalize(string? address) => address?.Replace(":", "").Replace("-", "").ToUpperInvariant();
-
-    internal static string? RadioHint(string? address)
-    {
-        var normalized = Normalize(address);
-        return IsAddress(normalized) ? DeviceNames.Key("radio:" + normalized) : null;
-    }
-
-    private static bool IsAddress(string? value) => value is { Length: 12 } and not ("000000000000" or "FFFFFFFFFFFF")
-        && value.All(char.IsAsciiHexDigit);
 
     internal static async Task<IReadOnlyList<Endpoint>> EnumerateAsync(bool le,
         Task<LevelSnapshot> levelsTask, Dictionary<string, string> paths, CancellationToken token)
@@ -122,10 +74,11 @@ internal static partial class BluetoothInventory
                 bool hasLevel = (bluetooth ?? standard) is >= 0 and <= 100;
                 if (!hasLevel && name is not ("BTHENUM" or "BTHLE")) continue;
                 var id = DeviceId(set, device) ?? "";
+                if (!TryNodeAddress(id, out var address)) continue;
                 var container = ContainerId(set, device);
-                if (hasLevel) AddNode(nodes, GetAddress(id), container, bluetooth, standard,
+                if (hasLevel) AddNode(nodes, address, container, bluetooth, standard,
                     ByteProperty(set, device, NativeDevices.ChargingState));
-                if (DescribeNode(id, container) is { } metadata)
+                if (DescribeNode(id, container, address) is { } metadata)
                 {
                     if (metadata.Root.HasValue)
                         metadata = metadata with { Connected = RootConnection(set, device), RootName = Name(set, device, FriendlyName) };
