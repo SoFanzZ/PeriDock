@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -6,7 +7,7 @@ public sealed partial class DeviceMonitor
 {
     private sealed class Registration
     {
-        public Queue<Observation>? Early = new();
+        public NotificationBuffer? Early = new(Observation.MaxParts);
         public bool RetryOnRequest;
         public PollDelay RetryAfter;
         private DateTimeOffset? lastPassiveBreak;
@@ -56,7 +57,7 @@ public sealed partial class DeviceMonitor
                         active.SnapshotDeadline = route.Poll;
                         if (attempt.Early is { } buffer)
                         {
-                            foreach (var update in buffer)
+                            foreach (var update in buffer.Items)
                             {
                                 if (!IsActive(route, active)) break;
                                 if (route.Samples.SupersededNotification(update, time.GetUtcNow())) continue;
@@ -147,8 +148,7 @@ public sealed partial class DeviceMonitor
             if (attempt.Early is { } buffer)
             {
                 // A notification may precede the CCCD acknowledgement. Keep a bounded provisional queue.
-                if (buffer.Count == Observation.MaxParts) buffer.Dequeue();
-                buffer.Enqueue(update);
+                buffer.Add(update);
                 return;
             }
             // Delivery order need not match the sensor timestamp. An event
@@ -162,9 +162,7 @@ public sealed partial class DeviceMonitor
                     return;
                 // Resolve the race under the same lock as the read. Do not publish
                 // a provisional low alert before a pending disconnect arrives.
-                var pending = active.PendingNotifications ??= new();
-                if (pending.Count == Observation.MaxParts * 2) pending.Dequeue();
-                pending.Enqueue(update);
+                (active.PendingNotifications ??= new(Observation.MaxParts * 2)).Add(update);
                 return;
             }
             Accept(route, update);
@@ -177,7 +175,7 @@ public sealed partial class DeviceMonitor
     {
         power = null;
         active.AwaitingBatteryRead = false;
-        var pending = active.PendingNotifications;
+        var pending = active.PendingNotifications?.Items;
         active.PendingNotifications = null;
         if (pending == null || disconnected) return null;
         Dictionary<string, DateTimeOffset>? recent = null;

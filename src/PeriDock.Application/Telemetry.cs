@@ -260,6 +260,14 @@ public sealed class Telemetry
     internal bool SupersededNotification(Observation report, DateTimeOffset now)
     {
         if (report is not { State: LinkState.Online, Error: Failure.None, IsSnapshot: false }) return false;
+        if (NotificationBuffer.SingleEvent(report) && report.Absent.Count == 0)
+        {
+            if (report is { Status: { Part: not null } change, Cells: [] } &&
+                status?.GetValueOrDefault(change.Part) == change && change.ObservedAt <= now) return true;
+            if (report is { Status: null, Cells: [{ Part: not null } repeated] } && repeated.ReadAt <= now &&
+                live.Contains(repeated.Part) && NotificationBuffer.SameMeasurement(accepted[repeated.Part].Value, repeated))
+                return true;
+        }
         if (report is { Cells: [], Absent: [{ Part: not null } missing] })
             return Superseded(missing.Part, missing.ObservedAt, now, withdrawal: true);
         if (report is not { Cells: [{ Source: Origin.Gatt, Part: not null, SampledAt: { } whenSeen } cell], Absent: [] } ||

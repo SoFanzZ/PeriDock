@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -30,7 +31,7 @@ public sealed partial class DeviceMonitor
         public Registration? Registration;
         public IAsyncDisposable? Subscription;
         public int RetryCount;
-        public Queue<Observation>? PendingNotifications;
+        public NotificationBuffer? PendingNotifications;
         public bool AwaitingBatteryRead;
         public DateTimeOffset ReadStarted;
         public PollDelay SnapshotDeadline;
