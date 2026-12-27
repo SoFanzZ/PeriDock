@@ -42,6 +42,49 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
         PreviewIntent.From(Card(monitor)) with { Enable = true, Remember = true };
 
     [Fact]
+    public async Task AsusAutomaticReadingRequiresAReviewedCableAndActiveWatcher()
+    {
+        foreach (var profile in HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.RogDirect))
+        {
+            var raw = CatalogTests.Fixture(profile);
+            var device = HidCatalog.Classify(raw with
+            {
+                Key = new(new string('A', 32), LinkKind.Usb), ContainerHint = new string('B', 32)
+            });
+            inventory.Items = [device];
+            bool tier = (profile.Capabilities & Capability.Tier) != 0;
+            var frame = HidCatalog.Request(HidCatalog.Match(device)!, StatusQuery.Battery).Payload;
+            frame[5] = tier ? (byte)3 : (byte)57;
+            frame[6] = 63;
+            frame[11] = 77;
+            var replay = new HidReplay(frame);
+            ready = false;
+            await using var monitor = new DeviceMonitor(inventory, [new HidBatteryAdapter(replay, clock)],
+                new(), clock, automaticReadReady: () => ready);
+            await monitor.RefreshAsync();
+            Assert.Empty(replay.Queries);
+            ready = true;
+            await monitor.RefreshAsync();
+            await monitor.RefreshAsync();
+            if (profile.Link == LinkKind.Receiver)
+            {
+                Assert.Empty(replay.Queries);
+                Assert.False(device.AutoReadCandidate);
+                continue;
+            }
+            Assert.Equal([StatusQuery.Battery], replay.Queries);
+            Assert.Equal(ReadingMode.Automatic, Card(monitor).Active.ReadingMode);
+            int? percent = tier ? null : profile.Kind == DeviceKind.Mouse ? 57 :
+                profile.Pid is 0x193c or 0x1b04 ? 77 : 63;
+            Assert.Equal(percent, Card(monitor).Percent);
+            monitor.SetAutomaticReading(false);
+            await monitor.RefreshAsync();
+            Assert.Equal([StatusQuery.Battery], replay.Queries);
+            Assert.Null(Card(monitor).Percent);
+        }
+    }
+
+    [Fact]
     public async Task AutomaticCableUsesOnlyBatteryAndStopSurvivesRestart()
     {
         var d = Cable();

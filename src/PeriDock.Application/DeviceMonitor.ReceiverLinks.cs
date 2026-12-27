@@ -67,8 +67,17 @@ public sealed partial class DeviceMonitor
             foreach (var route in routes.Values)
             {
                 var active = route.Session;
-                if (active.WakeTarget == null && !Watchable(route)) continue;
-                var delay = active.WakeTarget != null ? active.WakeDelay.Remaining : active.Watch!.Next.Remaining;
+                if (active.BluetoothReview.Scheduled)
+                {
+                    var remaining = active.BluetoothReview.Remaining;
+                    if ((active.Running || removedWhileScanning != null) && remaining < TimeSpan.FromMilliseconds(250))
+                        remaining = TimeSpan.FromMilliseconds(250);
+                    if (next == null || remaining < next) next = remaining;
+                    continue;
+                }
+                bool waking = active.WakeTarget != null || active.SlotWakePending;
+                if (!waking && !Watchable(route)) continue;
+                var delay = waking ? active.WakeDelay.Remaining : active.Watch!.Next.Remaining;
                 if (route.ReadCooldown.Remaining > delay) delay = route.ReadCooldown.Remaining;
                 if ((route.Session.Running || removedWhileScanning != null) && delay < TimeSpan.FromMilliseconds(250))
                     delay = TimeSpan.FromMilliseconds(250);
@@ -84,9 +93,23 @@ public sealed partial class DeviceMonitor
         {
             if (disposed || suspended || !inventoryReady || removedWhileScanning != null) return Task.CompletedTask;
             List<Task>? checks = null;
+            Dictionary<string, Task>? slotBatches = null;
             foreach (var route in routes.Values)
             {
                 var active = route.Session;
+                if (active.SlotWakePending)
+                {
+                    if (active.Running || !active.WakeDelay.Due || !route.ReadCooldown.Due) continue;
+                    active.SlotWakePending = false;
+                    if (!CanWakeSlot(route, active) || active.Adapter is not { } selected) continue;
+                    active.SlotWakeCooldown = new(time, TimeSpan.FromSeconds(30));
+                    var bus = route.Device.BusId;
+                    var workForSlot = StartRead(route, selected, fresh: true, prior: slotBatches?.GetValueOrDefault(bus),
+                        onActivity: true);
+                    (slotBatches ??= [])[bus] = workForSlot;
+                    (checks ??= []).Add(workForSlot);
+                    continue;
+                }
                 if (active.WakeTarget is { } target)
                 {
                     if (!active.WakeDelay.Due || active.Running) continue;
@@ -108,6 +131,11 @@ public sealed partial class DeviceMonitor
                 var work = CheckLinkAsync(route, active, watch, reader);
                 Track(work);
                 (checks ??= []).Add(work);
+            }
+            if (ReviewBluetoothProperties() is { } review)
+            {
+                Track(review);
+                (checks ??= []).Add(review);
             }
             return checks == null ? Task.CompletedTask : Task.WhenAll(checks);
         }

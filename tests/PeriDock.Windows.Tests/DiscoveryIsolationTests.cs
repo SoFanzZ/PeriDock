@@ -27,6 +27,32 @@ public sealed class DiscoveryIsolationTests
     }
 
     [Fact]
+    public async Task ReconnectSnapshotReadsOnlyRequestedBluetoothFamiliesWithoutPublishingPaths()
+    {
+        int propertyReads = 0, hidReads = 0;
+        var sources = new InventorySources
+        {
+            Hid = (paths, token) => { hidReads++; return ConnectedAsync(paths, token); },
+            Bluetooth = PairedAsync,
+            Levels = _ =>
+            {
+                propertyReads++;
+                return Task.FromResult<IReadOnlyList<BluetoothInventory.Node>>([new(null, null, 55)]);
+            }
+        };
+        await using var inventory = new WindowsDiscovery(sources, TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3));
+        var snapshot = (IBluetoothPropertySnapshot)inventory;
+        var le = Assert.Single(await snapshot.ReadBluetoothPropertiesAsync(false, true, default));
+        Assert.Equal(LinkKind.BluetoothLE, le.Link);
+        Assert.Equal(55, le.SystemPercent);
+        Assert.Throws<DeviceException>(() => inventory.ResolveBluetooth(le.Id));
+        Assert.Equal(2, (await snapshot.ReadBluetoothPropertiesAsync(true, true, default)).Count);
+        Assert.Empty(await snapshot.ReadBluetoothPropertiesAsync(false, false, default));
+        Assert.Equal(2, propertyReads);
+        Assert.Equal(0, hidReads);
+    }
+
+    [Fact]
     public async Task AStuckPropertyReadDoesNotHideEitherBluetoothTransport()
     {
         int calls = 0;

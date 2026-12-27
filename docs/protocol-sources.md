@@ -1,5 +1,18 @@
 # 外设协议来源与复用
 
+## 1.2.1-preview.5 · 唤醒与显示
+
+- 参考 [BatteryHub 的接收器连接事件](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/hidpp_events.h#L2-L10)和 [Solaar 的通知处理](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/notifications.py#L189-L199)核对 HID++ 通知。限定四个接收器型号、FF00:0001 专用集合、7 字节短报告和已授权槽位。未写入开启通知的寄存器。
+- 参考 [HaloBattery 的系统蓝牙属性读取](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/BluetoothPnpProvider.cs#L653-L686)和[轮询协调](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Scheduling/PollingCoordinator.cs#L240-L281)，在现有 .NET 发现与调度中实现一次性补查和并发限制。
+- 参考 [BatteryHub Taskbar 的任务栏实现](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/bin/taskbar.rs#L8307-L8363)，沿用本项目独立的 WPF 渲染、空位验证与悬浮详情，加入示例预览、短时无读数留位和自动压缩。
+- 以上为行为和协议参考。本轮未引入这些项目的源码、可执行文件、图标或运行时依赖。
+
+## 1.2.1-preview.5 · 华硕有线键鼠自动试读
+
+- 核对 [BatteryTray 的只读命令和直连接口](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L5-L22)、[各型号有线编号与刻度](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207)、Battery Hub 的[鼠标报告长度](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L772-L805)与[键盘状态字段](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L1266-L1288)。沿用 PeriDock 的 RogDirect 解码器，逐条允许 20 条有线鼠标和 8 条有线键盘规则在满足 B 级条件时自动试读。
+- 仅允许独立的厂商集合，输入和输出都要明确为无编号报告。读取时再次核对报告 ID 00。鼠标只查 `12 07`，键盘只查 `12 01`。MD301 限 MI3，四款短报告鼠标只接受 64/64/0 布局。五款仅有四级电量的鼠标保留原始档位。无响应、零值和休眠回复均不显示 0%。无线接收器、Omni 和 SpeedNova 未扩大权限。
+- 仅完成软件回放。实际 USB 名称、接口布局和固件支持仍需实机确认。
+
 ## 1.2.0-preview.8 · 复核既有规则的读取条件
 
 - [SCYROX V6 的接口记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1930)与 [LAMZU THORN 的接口记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3456)给出对应有线编号和集合长度。结合 BatteryTray 的[设备表](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/oem_mouse.rs#L156-L162)、[有线传输类型](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/oem_mouse.rs#L98-L112)和[查询路径](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/oem_mouse.rs#L411-L450)，本项目仍使用自己的 CompX 解码器。额外要求本机描述符证明双向独占 ID 08，收到的电量报告须满足 17 字节、命令 04、长度和校验条件。产品名相近的其他型号不沿用。

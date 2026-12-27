@@ -30,7 +30,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private MainWindow? panel;
     private SettingsWriter? writer;
     private TrayService? tray;
-    private TaskbarService? taskbar;
+    private TaskbarGroup? taskbar;
     private readonly MonitoringGate gate = new();
     private bool stopping, degradedWatch;
     private int refreshes, renderPending;
@@ -87,6 +87,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             model.SetReminderDefaults(loaded.Value.Reminders);
             model.RestoreSections(loaded.Value.Expansion);
             model.ReadRememberedConnections = monitor.RememberedConnections;
+            model.InitializeAssociationPrompts(loaded.Value);
             model.UsbSearch = monitor;
             bindingExpiry.Tick += ExpireBinding;
             model.Updates.CheckOnStartup = loaded.Value.CheckUpdatesOnStartup;
@@ -109,7 +110,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             if (!smoke)
             {
                 if (measurement == null) InitializeGlance(loaded.Value);
-                taskbar = new TaskbarService(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position,
+                taskbar = new TaskbarGroup(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position,
                     ReadHoverHistory);
                 model.TaskbarEditor.Preview += taskbar.SetPlacement;
                 model.TaskbarEditor.Committed += ApplyPlacement;
@@ -235,7 +236,9 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void OnDisplaysChanged(object? sender, EventArgs e) =>
         Dispatcher.InvokeAsync(() =>
         {
-            if (!stopping) model.TaskbarEditor.RefreshDisplays();
+            if (stopping) return;
+            model.TaskbarEditor.RefreshDisplays();
+            taskbar?.RefreshDisplays();
         }, System.Windows.Threading.DispatcherPriority.ContextIdle);
 
     private void SystemAppearanceChanged(object sender, UserPreferenceChangedEventArgs e) =>

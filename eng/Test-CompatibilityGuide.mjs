@@ -50,9 +50,16 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,144,9,301,18]);
-assert.match(element('about').textContent,/B 级自动尝试 153 条/);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,144,37,273,18]);
+assert.match(element('about').textContent,/B 级自动尝试 181 条/);
 element('scope').value='B';
+for(const id of ['0B05:1A83','0B05:1B63','0B05:1947']){
+ search(id);
+ assert.match(results(),/B 自动查询.*无编号报告.*电量档位/);
+ assert.doesNotMatch(results(),/报告 ID 08/);
+}
+search('0B05:1A85');
+assert.equal(results(),'');
 search('373B:1015');
 assert.match(results(),/B 自动查询.*报告 ID 08/);
 element('link').value='2.4G';

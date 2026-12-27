@@ -24,7 +24,10 @@ public sealed class UsbInventoryTests
             HidInterface Port(string key, HidShape shape) =>
                 new(key, profile.Vid, profile.Pid, 1, shape.Interface ?? 1, shape.Page, shape.Usage,
                     shape.Input ?? 0, shape.Output ?? 0, shape.Feature ?? 0);
-            var ports = new List<HidInterface> { Port("status", profile.Channel) with { DedicatedReport = profile.Reports?.Input } };
+            var ports = new List<HidInterface>
+            {
+                Port("status", profile.Channel) with { DedicatedReport = profile.Channel.DedicatedReport ?? profile.Reports?.Input }
+            };
             if (profile.Companion is { } other) ports.Add(Port("other", other));
             var candidate = HidCatalog.Classify(Usb with { Name = profile.Products[0], Interfaces = ports });
             Assert.True(candidate.AutoReadCandidate);

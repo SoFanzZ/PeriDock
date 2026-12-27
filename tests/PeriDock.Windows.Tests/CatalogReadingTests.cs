@@ -37,6 +37,21 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
+            if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.RogDirect } target)
+            {
+                Assert.Equal(LinkKind.Cable, target.Link);
+                Assert.Equal(StatusQuery.Battery, query);
+                var request = HidCatalog.Request(target, query);
+                Assert.True(WindowsHid.Fits(target.Collection, request));
+                byte[] reply = new byte[target.Collection.InputLength];
+                reply[1] = 0x12;
+                reply[2] = target.Kind == DeviceKind.Keyboard ? (byte)1 : (byte)7;
+                reply[5] = (target.Capabilities & Capability.Tier) != 0 ? (byte)3 : (byte)73;
+                reply[6] = target.Collection.Pid is 0x193c or 0x1b04 ? (byte)3 : (byte)73;
+                reply[11] = 73;
+                Assert.True(request.IsReply(reply));
+                return Task.FromResult<ReadOnlyMemory<byte>>(reply);
+            }
             byte[] frame = new byte[17];
             frame[0] = 8;
             frame[1] = query == StatusQuery.ReceiverLink ? (byte)3 : (byte)4;
@@ -176,7 +191,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Queries);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(153, count);
+        Assert.Equal(181, count);
     }
 
     [Theory]
@@ -254,7 +269,12 @@ public sealed partial class CatalogContractTests
                 else Assert.Equal([StatusQuery.ReceiverLink, StatusQuery.Battery], replay.Queries);
             }
             var card = Assert.Single(monitor.Snapshot());
-            Assert.True(card.Percent == 73, $"{profile.Model} {d.Link}: {card.Active.Error} {card.Active.ReadingMode}");
+            if ((profile.Capabilities & Capability.Tier) != 0)
+            {
+                Assert.Null(card.Percent);
+                Assert.Equal(BatteryTier.High, Assert.Single(card.Active.Current).Value.Tier);
+            }
+            else Assert.True(card.Percent == 73, $"{profile.Model} {d.Link}: {card.Active.Error} {card.Active.ReadingMode}");
             if (!profile.Preview) continue;
             Assert.Equal(ReadingMode.Automatic, card.Active.ReadingMode);
             Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(card)));

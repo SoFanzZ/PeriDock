@@ -67,7 +67,8 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     // automatic access. A shared report within one collection is still excluded.
     internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
     {
-        if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) && channel.DedicatedReport != Reports?.Input ||
+        if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
+            (channel.DedicatedReport is not byte id || id != (Channel.DedicatedReport ?? Reports?.Input)) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
         bool sibling = false;
@@ -92,13 +93,16 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             (HidProtocol.RapooLegacy, 0x24ae, 0x1205 or 0x1215 or 0x1233 or 0x1244, 10, 0xbb);
     }
 
-    // A single fixed 04 request on the same CompX layout used by the known cable.
-    // Exclude radio links, shared collections and missing report identifiers.
-    private bool IsReviewedCable => Protocol == HidProtocol.CompX && Link == LinkKind.Cable &&
-        Kind == DeviceKind.Mouse && (Channel == new HidShape(0xff02, 2, 17, 17, 0, 1) ||
-            Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
-        Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 } &&
-        Products.Length == 1;
+    // Only single-request cable layouts. A positive match on an unnumbered
+    // collection (ID 00) is distinct from incomplete report metadata (null).
+    private bool IsReviewedCable => Link == LinkKind.Cable && Products.Length == 1 && Protocol switch
+    {
+        HidProtocol.CompX => Kind == DeviceKind.Mouse && (Channel == new HidShape(0xff02, 2, 17, 17, 0, 1) ||
+                Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
+            Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 },
+        HidProtocol.RogDirect => RogDirect.IsReviewedLayout(this),
+        _ => false
+    };
 
     internal bool HasName(string value)
     {

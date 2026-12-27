@@ -165,6 +165,62 @@ public sealed class IdentityTests
     }
 
     [Fact]
+    public void NewPairIsOfferedOnceAndChoosingItOnlyPreparesTheExistingReview()
+    {
+        var ble = Headset("BLE", LinkKind.BluetoothLE, First);
+        var classic = Headset("BT", LinkKind.Bluetooth, First);
+        var existing = new Preferences();
+        existing.KnownConnections[ble.Id] = new(DeviceKind.Headset, Vendor.Other, null);
+        var vm = new PanelViewModel();
+        vm.InitializeAssociationPrompts(existing);
+        vm.Display([ble, classic], DateTimeOffset.UtcNow, false);
+        vm.Open(ble.Id);
+        Assert.True(vm.HasSuggestion);
+        Assert.Null(vm.Target);
+        vm.Display([classic, ble], DateTimeOffset.UtcNow, false);
+        Assert.True(vm.HasSuggestion);
+        Assert.True(vm.SelectSuggestedConnection());
+        Assert.Equal("确认绑定", vm.AddConnectionLabel);
+        Assert.False(vm.HasSuggestion);
+        Assert.Equal(classic.Id, vm.MergeId);
+        Assert.True(vm.PrepareBinding(ble)?.RequireSuggestion);
+        Assert.False(vm.Selected!.Combined);
+        var third = Headset("other", LinkKind.BluetoothLE, First);
+        vm.Display([ble, classic, third], DateTimeOffset.UtcNow, false);
+        Assert.Null(vm.MergeId);
+        Assert.Equal("绑定", vm.AddConnectionLabel);
+        Assert.False(vm.SelectSuggestedConnection());
+        vm.Navigate();
+        vm.Display([ble, classic], DateTimeOffset.UtcNow, false);
+        vm.Open(classic.Id);
+        Assert.False(vm.HasSuggestion);
+        vm.Target = Assert.Single(vm.Others);
+        Assert.False(vm.PrepareBinding(classic)?.RequireSuggestion);
+    }
+
+    [Fact]
+    public void DismissedOldAndHiddenPairsKeepManualChoicesWithoutOfferingABinding()
+    {
+        var ble = Headset("BLE", LinkKind.BluetoothLE, First);
+        var classic = Headset("BT", LinkKind.Bluetooth, First);
+        var dismissed = new Preferences { DismissedAssociations = [DeviceAssociations.SuggestionKey(classic.Id, ble.Id)] };
+        var existing = new Preferences();
+        existing.KnownConnections[ble.Id] = existing.KnownConnections[classic.Id] = new(DeviceKind.Headset, Vendor.Other, null);
+        foreach (var settings in new[] { dismissed, existing, new Preferences() })
+        {
+            var peer = settings == dismissed || settings == existing ? classic :
+                classic with { Options = classic.Options with { Hidden = true } };
+            var vm = new PanelViewModel();
+            vm.InitializeAssociationPrompts(settings);
+            vm.Display([ble, peer], DateTimeOffset.UtcNow, false);
+            vm.Open(ble.Id);
+            Assert.False(vm.HasSuggestion);
+            Assert.False(vm.SelectSuggestedConnection());
+            Assert.Equal(classic.Id, Assert.Single(vm.Others).Id);
+        }
+    }
+
+    [Fact]
     public void AmbiguousNamesSharedContainersAndConflictingRadioIdentitiesAreNeverEnough()
     {
         var ble = Headset("BLE", LinkKind.BluetoothLE, First, Container);

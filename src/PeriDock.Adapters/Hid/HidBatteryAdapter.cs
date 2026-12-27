@@ -2,8 +2,13 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
 
-public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider time) : IDeviceAdapter, IReceiverLinkReader
+public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider time)
+    : IDeviceAdapter, IReceiverLinkReader, IReceiverSlotEvents
 {
+    IAsyncDisposable? IReceiverSlotEvents.ListenForSlotLinks(Endpoint receiver, Action<ReceiverSlotLink> publish,
+        CancellationToken token) => transport is IReceiverSlotEvents source && HidPlus.NotificationPort(receiver) != null
+            ? source.ListenForSlotLinks(receiver, publish, token) : null;
+
     public string Protocol => "hid-status";
     private static bool UsesWindows(Endpoint endpoint) => endpoint is
         { Link: LinkKind.Cable, UsbProperty: UsbBatteryProperty.Available, SystemPercent: >= 0 and <= 100 };

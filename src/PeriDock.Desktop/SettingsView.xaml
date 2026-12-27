@@ -129,9 +129,34 @@
               <CheckBox Style="{StaticResource SwitchRow}" x:Name="TransparentTaskbar" Content="透明背景，自动适配深浅" Margin="0,5,0,7"
                   IsChecked="{Binding TransparentTaskbar,Mode=TwoWay}" ToolTip="取消勾选后使用界面配色的底色。"/>
               <TextBlock Text="{Binding TaskbarHint}" Style="{StaticResource Body}" AutomationProperties.LiveSetting="Polite"/>
+              <StackPanel Visibility="{Binding TaskbarEditor.Locked,Converter={StaticResource Show}}">
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,2">
+                  <Button Content="调整屏幕与位置" Style="{StaticResource Quiet}" Command="{Binding TaskbarEditor.Begin}"/>
+                  <Button x:Name="SampleButton" Content="预览与选项" Style="{StaticResource Quiet}" Margin="5,0,0,0"
+                          Click="OnToggleSample"/>
+                </StackPanel>
+                <StackPanel x:Name="SampleOptions" Visibility="Collapsed" Margin="0,3,0,0">
+                  <CheckBox Style="{StaticResource SwitchRow}" Content="空间不足时自动收起数字" Margin="0,5,0,4"
+                      IsChecked="{Binding TaskbarEditor.AutoShrink,Mode=TwoWay}" IsEnabled="{Binding TaskbarEditor.ShowPercentage}"
+                      ToolTip="自动密度下，只有能多显示设备时才收起数字。空间恢复后自动展开。"/>
+                  <CheckBox Style="{StaticResource SwitchRow}" Content="无线键鼠断联后留位 2 分钟" Margin="0,5,0,4"
+                      IsChecked="{Binding TaskbarEditor.KeepPosition,Mode=TwoWay}"
+                      ToolTip="接收器仍在时，暂留灰色图标并清空电量。拔出、暂停或空间不足时收起。"/>
+                  <Border Background="{DynamicResource CanvasBrush}" CornerRadius="9" Padding="8" Margin="0,5,0,6">
+                    <StackPanel>
+                      <DockPanel Margin="1,0,1,6">
+                        <CheckBox DockPanel.Dock="Right" x:Name="EnlargeSample" Content="放大" FontSize="12" Click="OnSampleChanged"/>
+                        <CheckBox DockPanel.Dock="Right" x:Name="NarrowSample" Content="窄位" Margin="0,0,10,0" FontSize="12" Click="OnSampleChanged"/>
+                        <TextBlock Text="任务栏示例" FontSize="12" Foreground="{DynamicResource Secondary}"/>
+                      </DockPanel>
+                      <Border x:Name="SampleSurface" CornerRadius="6" HorizontalAlignment="Center">
+                        <local:TaskbarStrip x:Name="SampleStrip" IsVisibleChanged="OnSampleVisibility"/>
+                      </Border>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </StackPanel>
               <StackPanel DataContext="{Binding TaskbarEditor}" Margin="0,7,0,2">
-                <Button HorizontalAlignment="Left" Content="调整屏幕与位置" Style="{StaticResource Quiet}"
-                        Command="{Binding Begin}" Visibility="{Binding Locked,Converter={StaticResource Show}}"/>
                 <Border x:Name="PlacementEditor" Visibility="{Binding Editing,Converter={StaticResource Show}}" Background="{DynamicResource CanvasBrush}"
                         BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="9" Padding="10,8">
                   <StackPanel>

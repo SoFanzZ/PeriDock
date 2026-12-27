@@ -8,13 +8,20 @@ public sealed class BluetoothTests
 {
     private readonly Clock time = new();
 
-    private sealed class RadioEvents(params Endpoint[] devices) : IDiscovery, IBluetoothConnectionEvents
+    private sealed class RadioEvents(params Endpoint[] devices) : IDiscovery, IBluetoothConnectionEvents, IBluetoothPropertySnapshot
     {
         public event Action? Changed;
         public event Action<DeviceRemoval>? Removed;
         public event Action<string>? BluetoothConnected;
         public bool Subscribed => BluetoothConnected != null;
         public Endpoint[] Items { get; set; } = devices;
+        public List<(bool Classic, bool LowEnergy)> Snapshots { get; } = [];
+        public Task<IReadOnlyList<Endpoint>>? Held { get; init; }
+        public Task<IReadOnlyList<Endpoint>> ReadBluetoothPropertiesAsync(bool classic, bool lowEnergy, CancellationToken token)
+        {
+            Snapshots.Add((classic, lowEnergy));
+            return Held ?? Task.FromResult<IReadOnlyList<Endpoint>>(Items);
+        }
         public void Connect(string key)
         {
             BluetoothConnected?.Invoke(key);
@@ -23,6 +30,113 @@ public sealed class BluetoothTests
         public void Remove(string key) => Removed?.Invoke(new(key));
         public Task<ScanResult> ScanAsync(CancellationToken cancellationToken) => Task.FromResult(new ScanResult(Items));
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task LatePropertiesAfterReconnectionShareOneSnapshotAndDoNotRepeatGatt()
+    {
+        var keyboard = new Endpoint(new("keyboard", LinkKind.BluetoothLE), "fixture", DeviceKind.Keyboard,
+            LinkState.Offline, SystemPercent: 31);
+        var mouse = new Endpoint(new("mouse", LinkKind.Bluetooth), "fixture", DeviceKind.Mouse, LinkState.Offline);
+        var events = new RadioEvents(keyboard, mouse);
+        var service = new BatteryService(time) { Failure = Failure.Disconnected };
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time, service)], new(), time);
+        await monitor.RefreshAsync();
+        Assert.Null(monitor.NextReceiverCheckDelay());
+        keyboard = keyboard with { Connection = LinkState.Online };
+        mouse = mouse with { Connection = LinkState.Online };
+        events.Items = [keyboard, mouse];
+        await monitor.RefreshAsync();
+        Assert.Equal(1, service.Reads);
+        Assert.Equal(TimeSpan.FromSeconds(3), monitor.NextReceiverCheckDelay());
+        time.AdvanceSeconds(2);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Empty(events.Snapshots);
+        events.Items = [keyboard with { SystemPercent = 33 }, mouse with { SystemPercent = 71 }];
+        time.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal((true, true), Assert.Single(events.Snapshots));
+        Assert.Equal(1, service.Reads);
+        Assert.Equal(0, service.Watches);
+        Assert.Equal([33, 71], monitor.Snapshot().Select(card => card.Percent).Order());
+        Assert.All(monitor.Snapshot(), card => Assert.Equal(Origin.Windows, card.ConfirmedBattery?.Source));
+        Assert.Null(monitor.NextReceiverCheckDelay());
+    }
+
+    [Theory]
+    [InlineData("stale")]
+    [InlineData("conflict")]
+    [InlineData("other-radio")]
+    [InlineData("offline")]
+    [InlineData("duplicate")]
+    [InlineData("valid")]
+    public async Task FailedWakeOnlyAcceptsAnUnambiguousChangedWindowsProperty(string sample)
+    {
+        var radio = new Endpoint(new("ble", LinkKind.BluetoothLE), "fixture", DeviceKind.Keyboard, LinkState.Online,
+            SystemPercent: 31) { RadioHint = "same-radio" };
+        var events = new RadioEvents(radio);
+        var service = new BatteryService(time) { Failure = Failure.Disconnected };
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time, service)], new(), time);
+        await monitor.RefreshAsync(true);
+        Assert.Null(monitor.NextReceiverCheckDelay());
+        events.Connect(radio.BusId);
+        await monitor.RefreshAsync();
+        Assert.Equal(2, service.Reads);
+        var updated = radio with { SystemPercent = 45 };
+        events.Items = sample switch
+        {
+            "stale" => [radio],
+            "conflict" => [updated with { DiscoveryError = Failure.InvalidReport }],
+            "other-radio" => [updated with { RadioHint = "other-radio" }],
+            "offline" => [updated with { Connection = LinkState.Offline }],
+            "duplicate" => [updated, updated],
+            _ => [updated]
+        };
+        time.AdvanceSeconds(3);
+        for (int n = 0; n < 5; n++) await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal((false, true), Assert.Single(events.Snapshots));
+        Assert.Equal(2, service.Reads);
+        Assert.Equal(sample == "valid" ? 45 : (int?)null, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Null(monitor.NextReceiverCheckDelay());
+    }
+
+    [Fact]
+    public async Task RepeatedBluetoothReconnectsHaveAPerRadioPropertyReviewBudget()
+    {
+        var radio = new Endpoint(new("mouse", LinkKind.Bluetooth), "fixture", DeviceKind.Mouse, LinkState.Offline);
+        var events = new RadioEvents(radio);
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time)], new(), time);
+        for (int i = 0; i < 3; i++)
+        {
+            if (i == 2) time.AdvanceSeconds(30);
+            events.Items = [radio];
+            await monitor.RefreshAsync();
+            events.Items = [radio with { Connection = LinkState.Online }];
+            await monitor.RefreshAsync();
+            time.AdvanceSeconds(3);
+            await monitor.CheckReceiverLinksAsync(false);
+            Assert.Equal(i == 2 ? 2 : 1, events.Snapshots.Count);
+            Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        }
+    }
+
+    [Fact]
+    public async Task DelayedSnapshotCannotUndoASecondDisconnect()
+    {
+        var radio = new Endpoint(new("mouse", LinkKind.Bluetooth), "fixture", DeviceKind.Mouse, LinkState.Offline);
+        var held = new TaskCompletionSource<IReadOnlyList<Endpoint>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new RadioEvents(radio) { Held = held.Task };
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time)], new(), time);
+        await monitor.RefreshAsync();
+        events.Items = [radio with { Connection = LinkState.Online }];
+        await monitor.RefreshAsync();
+        time.AdvanceSeconds(3);
+        var review = monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal((true, false), Assert.Single(events.Snapshots));
+        events.Remove(radio.BusId);
+        held.SetResult([radio with { Connection = LinkState.Online, SystemPercent = 44 }]);
+        await review;
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
     }
 
     [Theory]

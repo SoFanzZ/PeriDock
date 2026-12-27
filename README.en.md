@@ -71,7 +71,8 @@ The vendor catalog lists **308 models, series and receiver entries** across **35
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
-- Of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
+- In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
+- The local 1.2.1-preview.5 build adds 28 ASUS wired profiles to automatic trials. Of 456 rules, 2 read by default, 144 can listen, 37 can query automatically and 273 require approval. See [eligibility and limitations](docs/compatibility.md).
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
 - Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnect tests are on the [acceptance checklist](docs/acceptance.md).
 

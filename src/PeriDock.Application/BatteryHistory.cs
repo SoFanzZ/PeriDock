@@ -14,7 +14,7 @@ public sealed record HistorySnapshot(Dictionary<string, HistoryPoint[]> Series, 
 public readonly record struct RecordedPart(string Key, BatteryPosition Position);
 
 /// <summary>Optional history. Owned by the UI dispatcher and persisted as immutable copies by a worker.</summary>
-public sealed class BatteryHistory
+public sealed partial class BatteryHistory
 {
     public const int MaxSeries = 24;
     public const int DefaultDays = 7;
@@ -382,13 +382,33 @@ public sealed class BatteryHistory
     public static TimeSpan? Estimate(IReadOnlyList<HistoryPoint> points, Cell? current, DateTimeOffset now) =>
         Analyze(points, current, now).Remaining;
 
-    // Only the uninterrupted tail of a measured discharge can support a rate or
-    // estimate. Single measurements, changes of source and clock jumps stop it.
-    public static HistoryAnalysis Analyze(IReadOnlyList<HistoryPoint> points, Cell? current, DateTimeOffset now)
+    public static HistoryAnalysis Analyze(IReadOnlyList<HistoryPoint> points, Cell? current, DateTimeOffset now) =>
+        AnalyzeCore(points, current, now, points, 0);
+
+    // The card and the chart use the same physical series. Never copy an entire
+    // week's history into each card on every render. The chart's own range still
+    // determines its last charging timestamp and other historical statistics.
+    public HistoryAnalysis AnalyzeLive(string channel, RecordedCell? sample, DateTimeOffset now,
+        IReadOnlyList<HistoryPoint>? chart = null)
+    {
+        // A power-only update must not turn an older gauge into a fresh
+        // charging measurement or revive a discharge after interruption.
+        if (sample is not { AwaitingDischargeSample: false, EvidenceAt: { } at, Value: { } current } ||
+            at > now || holdSamples || !CanAnalyze(channel, current.SampledAt) ||
+            sample.PowerObservedAt.HasValue && current.Charge == ChargeState.Charging ||
+            !history.TryGetValue(Key(channel, current.Part), out var series) ||
+            series.Count == 0 || series[^1].Second > visibleThrough)
+            return Analyze(chart ?? [], null, now);
+        long after = Math.Max(recordAfter.ToUnixTimeSeconds(), cleared.GetValueOrDefault(channel).ToUnixTimeSeconds());
+        return AnalyzeCore(series, current, now, chart, Math.Max(visibleFrom, after + 1));
+    }
+
+    private static HistoryAnalysis AnalyzeCore(IReadOnlyList<HistoryPoint> points, Cell? current, DateTimeOffset now,
+        IReadOnlyList<HistoryPoint>? chart, long firstAllowed)
     {
         DateTimeOffset? charged = null;
-        for (int i = points.Count - 1; i >= 0; i--)
-            if (points[i] is { Phase: Phase.Charging } sample && sample.Second <= now.ToUnixTimeSeconds())
+        for (int i = (chart?.Count ?? 0) - 1; i >= 0; i--)
+            if (chart![i] is { Phase: Phase.Charging } sample && sample.Second <= now.ToUnixTimeSeconds())
             {
                 charged = DateTimeOffset.FromUnixTimeSeconds(sample.Second);
                 break;
@@ -397,21 +417,30 @@ public sealed class BatteryHistory
         HistoryAnalysis Result(EstimateStatus reason, double? rate = null, TimeSpan? remaining = null) =>
             new(reason, charged, span, rate, remaining);
 
-        if (points.Count == 0) return Result(EstimateStatus.Empty);
+        if (points.Count == 0 || chart is { Count: 0 }) return Result(EstimateStatus.Empty);
         if (current?.Percent is not > 0 || current.SampledAt is not { } time ||
             time > now || now - time > TimeSpan.FromMinutes(35) || current.Source == Origin.Windows ||
             !current.IsValid || current.ReadAt > now) return Result(EstimateStatus.NoReading);
-        if (StateOf(current) != Phase.Discharging) return Result(EstimateStatus.NotDischarging);
+        var phase = StateOf(current);
+        if (phase is not (Phase.Discharging or Phase.Charging)) return Result(EstimateStatus.NotDischarging);
         var last = points[^1];
-        if (last.Phase != Phase.Discharging || last.Source != current.Source || last.Percent != current.Percent ||
+        if (last.Second < firstAllowed || last.Phase != phase || last.Source != current.Source || last.Percent != current.Percent ||
             last.Second > time.ToUnixTimeSeconds() || time.ToUnixTimeSeconds() - last.Second >= Bucket)
             return Result(EstimateStatus.Mismatch);
+        if (phase == Phase.Charging)
+        {
+            if (current.Power != PowerSource.Battery && now.ToUnixTimeSeconds() - last.Second <= 15 * 60 &&
+                ChargeForecast(points, firstAllowed) is { } charge)
+                return Result(EstimateStatus.UntilFull) with { Range = charge };
+            return Result(EstimateStatus.NotDischarging);
+        }
+        long cutoff = Math.Max(firstAllowed, now.ToUnixTimeSeconds() - Day);
         int start = points.Count - 1, falls = 0, smallestFall = 101, largestFall = 0;
         while (start > 0)
         {
             var right = points[start];
             var left = points[start - 1];
-            if (!Connected(left, right) || left.Percent < right.Percent || last.Second - left.Second > Day) break;
+            if (left.Second < cutoff || !Connected(left, right) || left.Percent < right.Percent) break;
             if (left.Percent > right.Percent)
             {
                 int change = left.Percent - right.Percent;
@@ -427,10 +456,21 @@ public sealed class BatteryHistory
         span = TimeSpan.FromSeconds(elapsed);
         if (points.Count - start < 6) return Result(EstimateStatus.FewSamples);
         if (elapsed < 2 * 3600) return Result(EstimateStatus.ShortPeriod);
+        // A single coarse run cannot establish the gauge's precision. A range
+        // requires independent corroboration from this same source. A slow
+        // gauge with only two changes needs three complete change intervals.
+        if (falls >= 2 && smallestFall == 5 && largestFall == 5 && last.Percent >= 10 && last.Percent % 5 == 0)
+        {
+            var week = Math.Max(firstAllowed, now.ToUnixTimeSeconds() - DefaultDays * Day);
+            int runs = 0;
+            var range = falls >= 3 ? CoarseForecast(points, start, week, false, out runs) : null;
+            bool intervals = range == null && runs < 2;
+            if (intervals) range = CoarseForecast(points, start, week, true, out runs);
+            if (range != null)
+                return Result(EstimateStatus.DischargeRange) with
+                    { MinimumFall = smallestFall, Drops = falls, Range = range, Runs = runs, BetweenDrops = intervals };
+        }
         if (falls < 3 || drop < 5) return Result(EstimateStatus.SmallDrop);
-        // This describes the observed range only. A series of large jumps
-        // can reflect a sparse sample cadence as well as a coarse gauge.
-        // Neither case justifies a precise forecast or a claimed device step.
         if (smallestFall >= 5)
             return Result(EstimateStatus.Coarse) with { MinimumFall = smallestFall, Drops = falls };
         if (largestFall >= 10 && 2 * largestFall >= drop)
@@ -442,11 +482,20 @@ public sealed class BatteryHistory
     }
 }
 
-public enum EstimateStatus { Empty, NoReading, NotDischarging, Mismatch, FewSamples, ShortPeriod, SmallDrop, TooLong, Available, SparseRange, Coarse, Unsteady }
+public enum EstimateStatus
+{
+    Empty, NoReading, NotDischarging, Mismatch, FewSamples, ShortPeriod, SmallDrop, TooLong,
+    Available, SparseRange, Coarse, Unsteady, DischargeRange, UntilFull
+}
+
+public readonly record struct ForecastRange(TimeSpan Minimum, TimeSpan Maximum);
 
 public readonly record struct HistoryAnalysis(EstimateStatus Status, DateTimeOffset? LastCharging,
     TimeSpan ContinuousDischarge, double? PointsPerHour, TimeSpan? Remaining)
 {
     public int Drops { get; init; }
     public int MinimumFall { get; init; }
+    public ForecastRange? Range { get; init; }
+    public int Runs { get; init; }
+    public bool BetweenDrops { get; init; }
 }

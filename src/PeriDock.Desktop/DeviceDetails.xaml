@@ -544,6 +544,8 @@
               <Button x:Name="BindingShortcut" Click="OnBindingShortcut" Content="绑定其他连接" Padding="8,4"
                   Visibility="{Binding ShowBindShortcut,Converter={StaticResource Show}}"
                   ToolTip="前往显示与绑定，可选择已离线的连接"/>
+              <Button Click="OnBindingShortcut" Content="查看绑定建议" Padding="8,4"
+                  Visibility="{Binding HasSuggestion,Converter={StaticResource Show}}" ToolTip="{Binding AssociationHint}"/>
               <Button Command="{Binding Do}" CommandParameter="official" Content="{Binding Selected.ToolLabel}" Foreground="{DynamicResource Accent}"
                   Visibility="{Binding Selected.ShowOtherTool,Converter={StaticResource Show}}"/>
             </WrapPanel>
@@ -920,8 +922,19 @@
                        Foreground="{DynamicResource Accent}" Visibility="{Binding CheckingConnection,Converter={StaticResource Show}}"
                        AutomationProperties.LiveSetting="Polite"/>
             <StackPanel Visibility="{Binding CanMerge,Converter={StaticResource Show}}">
-              <TextBlock Text="{Binding AssociationHint}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
-                  Margin="0,6,0,0" Visibility="{Binding HasSuggestion,Converter={StaticResource Show}}"/>
+              <Border Padding="10,8" Margin="0,8,0,0" Background="{DynamicResource AccentSoft}" CornerRadius="8"
+                      Visibility="{Binding HasSuggestion,Converter={StaticResource Show}}">
+                <StackPanel>
+                  <TextBlock Text="{Binding AssociationHint}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
+                             AutomationProperties.LiveSetting="Polite"/>
+                  <WrapPanel Margin="0,6,0,0">
+                    <Button x:Name="UseSuggestion" Content="绑定" Click="OnUseSuggestion" Padding="10,4"
+                            ToolTip="选中建议的连接，核对共用设置后再确认"/>
+                    <Button Content="不再提示此组合" Command="{Binding Do}" CommandParameter="dismiss-association"
+                            Style="{StaticResource Quiet}" Padding="8,4" Margin="6,0,0,0"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
               <Grid Margin="0,8,0,0">
                 <ComboBox x:Name="MergeTarget" ItemsSource="{Binding Others}" SelectedValuePath="Id"
                     SelectedItem="{Binding Target,Mode=TwoWay}" MaxDropDownHeight="230"

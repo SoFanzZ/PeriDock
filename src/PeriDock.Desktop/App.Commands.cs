@@ -426,9 +426,19 @@ public partial class App
                     monitor.Configure(id, card.Options with { SnoozeUntil = null });
                     model.Message(card.Options.Muted ? "已取消延后。此设备仍处于静音状态。" : "已取消延后提醒。");
                     return;
+                case "dismiss-association":
+                    if (model.SuggestedPeer is not { } peer || !monitor.DismissAssociation(id, peer))
+                    {
+                        DisplayPanel(monitor.Capture());
+                        model.Message("连接已变化，请重新核对。");
+                        return;
+                    }
+                    model.ClearSuggestion();
+                    if (writer == null) model.Message("设置只读，本次运行不再提示此组合。");
+                    return;
                 case "merge":
                     if (model.PrepareBinding(card) is not { } binding) return;
-                    if (!monitor.TryMerge(binding.Primary, binding.Secondary, binding.Keep, binding.Confirmation))
+                    if (!monitor.TryMerge(binding.Primary, binding.Secondary, binding.Keep, binding.Confirmation, binding.RequireSuggestion))
                     {
                         DisplayPanel(monitor.Capture());
                         model.Message("连接已变化，请重新选择要绑定的设备。");

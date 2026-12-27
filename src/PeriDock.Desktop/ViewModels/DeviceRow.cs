@@ -43,7 +43,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     private DeviceCard card;
     private DateTimeOffset now;
     private RecordedCell? minimum;
-    private TimeSpan? remaining;
+    private CardEstimate? remaining;
     private string? driverHost;
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -145,6 +145,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         {
             Changed(nameof(Detail));
             Changed(nameof(CardDetail));
+            Changed(nameof(CardHelp));
         }
         bool detailsChanged = ageChanged || oldPercent != Percent;
         if (detailsChanged || card.Active.Current.Count > 1 && OtherAgesChanged(card.Active, previousTime, at))
@@ -198,13 +199,20 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public int? Percent => minimum?.Value.Percent;
     public IReadOnlyList<BatteryTile> Parts { get; private set; } = [];
     public string MinimumPart { get; private set; } = "";
-    public string RuntimeEstimate => remaining is { } time ? $"{MinimumPart}预计可用 {Trend.FormatDuration(time)}" : "";
+    public string RuntimeEstimate => remaining is { } time ? $"{MinimumPart}{time.Label}" : "";
+    public string EstimateHint => remaining switch
+    {
+        { UntilFull: true } => "根据本次充电的近期变化估算，临近充满时速度可能放慢。",
+        { } time when time.Minimum != time.Maximum => "根据近 7 天内多段独立放电记录估算，实际续航会随使用情况变化。",
+        _ => "根据近 24 小时内连续放电的实测数据估算，实际续航会随使用情况变化。"
+    };
     internal void RefreshEstimate(BatteryHistory? history, bool percentChanged = false)
     {
         var next = Trend.ForCard(history, card, now);
         if (remaining == next) return;
         remaining = next;
         PropertyChanged?.Invoke(this, new(nameof(RuntimeEstimate)));
+        PropertyChanged?.Invoke(this, new(nameof(EstimateHint)));
         if (!percentChanged) PropertyChanged?.Invoke(this, new(nameof(AccessibleName)));
     }
 
@@ -219,7 +227,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         (card.CanSplit || card.Active.Error != Failure.Unsupported);
     public string TaskbarHint => Current?.ChargeOnly == true && !Hidden ? "只显示充电标记，待设备重新报告电量。" :
         NonPercent != null && !Hidden ? "任务栏直接显示档位或电压，不换算百分比。" :
-        CanSelectTaskbar ? "勾选即生效。设备隐藏、暂停或无有效电量时暂不显示。" :
+        CanSelectTaskbar ? "勾选即生效。隐藏或暂停后收起，断联后清空电量。" :
         Hidden ? "取消隐藏后可选择在任务栏显示。" : "此连接无法提供电量。可先绑定同一设备能读取电量的连接。";
     internal Action<string, bool>? TaskbarRequested { get; init; }
     internal Action<string, int?>? TaskbarColorRequested { get; init; }
@@ -288,11 +296,13 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public bool SinglePreview => Preview && !MultiSlot;
     public PreviewIntent PreviewChange => PreviewIntent.From(card);
     public bool CanStartOrStopPreview => Preview && (CanStopReading || !Paused && !card.Active.BusReleased);
-    public bool CanRetry => !Paused && !card.Active.BusReleased && card.Active.Error != Failure.PreviewDisabled &&
+    public bool CanRetry => !Paused && card.Active.Discovered && !card.Active.BusReleased && card.Active.Error != Failure.PreviewDisabled &&
         !card.Device.ConflictingUsbIdentity &&
         (!card.Device.PreviewProtocol || card.Active.PreviewEnabled) &&
         !(card.Device.ListenOnly && card.Active.PreviewEnabled && card.Active.Error is Failure.None or Failure.Pending or Failure.Timeout) &&
-        !(card.Active.Error == Failure.Unsupported && card.Device.UsbMatch == UsbMatch.IdentificationOnly);
+        !(card.Active.Error == Failure.Unsupported && !card.Device.IsBluetooth && !card.Device.IsSystemGamepad &&
+            !card.Active.PreviewEnabled && card.Device.UsbMatch is UsbMatch.IdentificationOnly or UsbMatch.LayoutMismatch or
+                UsbMatch.Ambiguous or UsbMatch.Unknown);
     public IReadOnlyList<ReceiverSlotChoice> ReceiverChoices => !MultiSlot ? [] :
         Enumerable.Range(1, card.Device.ReceiverSlots).Select(slot =>
         {
@@ -489,7 +499,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
 
     internal static string FormatValue(Cell? cell) => cell?.ChargeOnly == true ? "充电中" :
         cell?.Steps?.ToString() ?? FormatValue(cell?.Percent, cell?.Tier, cell?.Volts);
-    internal static string FormatValue(TaskbarDevice item) => item.ChargeOnly ? "充电中" :
+    internal static string FormatValue(TaskbarDevice item) => item.WaitingForLink ? "等待" : item.ChargeOnly ? "充电中" :
         item.Steps?.ToString() ?? FormatValue(item.Percent, item.Tier, item.Volts);
     internal static string CompactTier(BatteryTier tier) => tier == BatteryTier.Empty ? "空" : FormatValue(null, tier, null);
     private static string FormatValue(int? percent, BatteryTier? tier, decimal? volts) =>
@@ -526,6 +536,37 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             ShowCharge ? $"，{Charge}" : "") + (Pinned ? "，已固定托盘提示" : "") + (Hidden ? "，已隐藏" : "");
 
     public string Detail => minimum is { } sample ? $"{Link} · {Age(sample.EvidenceAt)}" : LinkCaption;
+    // Keep the right-hand state short. The second line explains what the user
+    // can actually do on this connection, without exposing protocol names.
+    internal string? CardActionHint
+    {
+        get
+        {
+            var c = card.Active;
+            if (HasReading || Paused || !c.Discovered) return null;
+            if (c.BusReleased) return "关闭驱动后恢复";
+            if (c.ReceiverReportsOffline) return "接收器仍在";
+            if (c.State == LinkState.Offline || c.Error == Failure.Disconnected) return null;
+            return c.Error switch
+            {
+                Failure.Busy => "请关闭厂商工具",
+                Failure.AccessDenied => c.Device.IsBluetooth ? "请检查蓝牙权限" : "请检查访问权限",
+                Failure.PreviewDisabled when c.ReadingMode == ReadingMode.Protected => "请重新核对设备",
+                Failure.PreviewDisabled when c.ReadingMode == ReadingMode.Disabled => "可在详情恢复",
+                Failure.PreviewDisabled when c.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered => "等待系统就绪",
+                Failure.PreviewDisabled when MultiSlot => "请选择配对通道",
+                Failure.PreviewDisabled when Preview => "点开详情启用",
+                Failure.Timeout or Failure.Pending when c.Device.ListenOnly && c.PreviewEnabled => "唤醒后自动更新",
+                Failure.Cached => "等待系统更新",
+                Failure.Unsupported when c.Device.UsbMatch == UsbMatch.Ambiguous => "接口归属待确认",
+                Failure.Unsupported when c.Device.UsbMatch == UsbMatch.LayoutMismatch => "接口规格不符",
+                Failure.Unsupported when c.Device.UsbMatch == UsbMatch.IdentificationOnly &&
+                    IndicatorGuide != null && HidCatalog.MatchesNode75Sample(c.Device) => "此版本暂不报电量",
+                _ => null
+            };
+        }
+    }
+    public string CardHelp => CardActionHint == null ? CardDetail : $"{CardDetail}。{Check.Next}";
     public string CardDetail
     {
         get
@@ -534,6 +575,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             if (!Hidden && !Online && card.Active is { Discovered: true, Error: Failure.Unsupported,
                 State: LinkState.Unknown, Device.Link: LinkKind.Receiver, Device.UsbMatch: UsbMatch.IdentificationOnly })
                 return $"{Link} · {Kind}状态未知";
+            if (!Hidden && CardActionHint is { } hint) return $"{Link} · {hint}";
             return Hidden ? text + " · 已隐藏" : card.PanelGroup == PanelGroup.Hidden ? text + " · 自动收起" : text;
         }
     }
@@ -599,7 +641,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         }
     }
     public bool ShowReminderNote => ReminderNote.Length > 0;
-    internal const string ReceiverOfflineHint = "接收器仍在，鼠标可能已休眠、关机或超出范围。移动或开启鼠标后会自动检查。";
+    internal const string ReceiverOfflineHint = "接收器仍在，外设可能已休眠、关机或超出范围。唤醒或开启外设后会自动检查。";
     public string Explanation => TrialStopped + ExplainStatus();
 
     private string ExplainStatus() => !card.Options.Paused && card.Active.BusReleased ?

@@ -10,6 +10,9 @@ public enum TaskbarStyle { Bar, Ring }
 public sealed record TaskbarPreferences(string? Display = null, int Position = 1000,
     TaskbarDensity Density = TaskbarDensity.Auto, TaskbarStyle Style = TaskbarStyle.Bar, bool ShowPercentage = true)
 {
+    public bool HideDisconnectedImmediately { get; init; }
+    public bool KeepNumbers { get; init; }
+    public bool MirrorDisplays { get; init; }
     [JsonIgnore]
     public bool IsValid => Position is >= 0 and <= 1000 && Enum.IsDefined(Density) && Enum.IsDefined(Style) &&
         (Display == null || Display is { Length: > 11 and <= 32 } &&

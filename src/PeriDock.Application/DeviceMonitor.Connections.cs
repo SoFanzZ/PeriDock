@@ -216,6 +216,24 @@ public sealed partial class DeviceMonitor
         }
     }
 
+    public bool DismissAssociation(string current, string peer)
+    {
+        lock (sync)
+        {
+            if (disposed) return false;
+            var cards = Snapshot();
+            if (cards.FirstOrDefault(c => c.Id == current) is not { } owner ||
+                DeviceAssociations.Suggest(owner, cards)?.Id != peer) return false;
+            string key = DeviceAssociations.SuggestionKey(current, peer);
+            var list = preferences.DismissedAssociations;
+            if (list.Contains(key)) return true;
+            if (list.Count >= Preferences.SuggestionLimit) list.RemoveAt(0);
+            list.Add(key);
+            Save();
+            return true;
+        }
+    }
+
     private void ResetAfterBinding(Route route) =>
         Invalidate(route, route.Present ? LinkState.Unknown : LinkState.Offline,
             route.Present ? Failure.Unavailable : Failure.Disconnected);
@@ -267,7 +285,8 @@ public sealed partial class DeviceMonitor
         return true;
     }
 
-    public bool TryMerge(string primary, string secondary, DeviceSettings? keep = null, BindingConflict? confirmation = null)
+    public bool TryMerge(string primary, string secondary, DeviceSettings? keep = null, BindingConflict? confirmation = null,
+        bool requireSuggestion = false)
     {
         lock (sync)
         {
@@ -275,6 +294,8 @@ public sealed partial class DeviceMonitor
             var cards = Snapshot();
             var first = cards.FirstOrDefault(c => c.Id == primary);
             var second = cards.FirstOrDefault(c => c.Id == secondary);
+            if (requireSuggestion && (first == null || second == null ||
+                DeviceAssociations.Suggest(first, cards)?.Id != secondary)) return false;
             if (first == null && second == null) return false;
             first ??= RememberedConnections().FirstOrDefault(c => c.Id == primary);
             second ??= RememberedConnections().FirstOrDefault(c => c.Id == secondary);

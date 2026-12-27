@@ -140,6 +140,25 @@ internal static class TaskbarLayout
         return best;
     }
 
+    internal static TaskbarPlacement? FitAdaptive(PixelRect gap, uint dpi, int count, TaskbarPreferences options)
+    {
+        var normal = Fit(gap, dpi, count, options);
+        if (!options.ShowPercentage || options.KeepNumbers || options.Density != TaskbarDensity.Auto ||
+            normal?.VisibleCount == count) return normal;
+        var icons = Fit(gap, dpi, count, options with { ShowPercentage = false });
+        return icons?.VisibleCount > (normal?.VisibleCount ?? 0) ? icons : normal;
+    }
+
+    internal static bool HasRoomForWaiting(PixelRect gap, uint dpi, int count, int live, TaskbarPreferences options)
+    {
+        if (live == count || live == 0) return true;
+        var all = FitAdaptive(gap, dpi, count, options);
+        // Never take space or numbers away from a responding device just to
+        // keep a placeholder. If both layouts have collapsed, keep positions.
+        return all?.VisibleCount == count && (all.Value.ShowPercentage ||
+            FitAdaptive(gap, dpi, live, options)?.ShowPercentage == false);
+    }
+
     internal static TaskbarPlacement? Fit(PixelRect gap, uint dpi, int count, TaskbarPreferences? options = null)
     {
         if (dpi is < 48 or > 960 || count <= 0 || gap.Width <= 0 || gap.Height <= 0) return null;

@@ -60,7 +60,7 @@ const notes={
 '暂受阻':'先前的实物查询未能得到可用电量。本版保留连接识别，不重发已被拒绝的请求。',
 'A 默认读取':'只有名称、修订和接口布局都符合时才会走默认查询。',
 'B 自动监听':'只接收专用状态接口的电量上报，不发送查询。外设静止时可能要等一会儿。',
-'B 自动查询':'仅限有线 CompX 电量查询。要求输入和输出都只使用报告 ID 08。Windows 提供有效电量时优先显示系统读数。',
+'B 自动查询':'仅在核对有线接口后查询电量。Windows 提供有效电量时优先显示系统读数。',
 'C 需确认':'关闭厂商工具和网页后，在设备详情 → 诊断中确认。可按连接选择本次或始终允许，多槽位接收器仅限本次。',
 'D 仅识别':'可用于手动绑定。禁止通过该接收器查询键盘电量。'};
 function node(tag,text,cls){const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n}
@@ -89,6 +89,8 @@ function card(r){
  const box=node('details'),s=node('summary'),d=node('div','','detail');
  s.append(node('b',r.model),node('span',r.link),node('span',r.id||'无 USB 编号','id'),node('span',r.state,'tag'+(['曾读到','通过对照'].includes(r.state)?' ok':'')));
  d.append(node('div',notes[r.state]));
+ if(r.state==='B 自动查询'&&r.family?.startsWith('CompX'))d.append(node('div','输入和输出都须只使用报告 ID 08。'));
+ if(r.state==='B 自动查询'&&r.family?.startsWith('RogDirect'))d.append(node('div','输入和输出都须独占无编号报告（ID 00）。部分型号只提供电量档位。'));
  if(r.state.startsWith('B '))d.append(node('div','B 级可关闭。需匹配名称和接口，设备容器有效、连接唯一且热插拔监听正常。遇到异常会停止自动尝试。'));
  if(r.state.startsWith('B ')&&r.layout?.includes('允许并存'))d.append(node('div','同用途的两个接口并存时，只有核对长度并确认各自使用不同的报告编号，才会自动尝试。'));
  if(r.family)d.append(node('div','协议或系列　'+r.family+'　　产品名称　'+r.extra));

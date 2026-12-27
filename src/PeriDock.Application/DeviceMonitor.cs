@@ -31,6 +31,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     private sealed class Session
     {
         private static long nextPreviewId;
+        public long TransportId { get; } = Interlocked.Increment(ref nextPreviewId);
         public long PreviewId { get; private set; } = Interlocked.Increment(ref nextPreviewId);
         public void ExpirePreview() => PreviewId = Interlocked.Increment(ref nextPreviewId);
         public CancellationTokenSource Stop { get; } = new();
@@ -38,6 +39,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public bool ReadingDetails;
         public bool CheckedHeadsetService;
         public bool BluetoothWakeRequested;
+        public bool BluetoothReturning;
+        public PollDelay BluetoothReview;
         public Failure DirectReadError;
         public bool ResolvedPlaceholder;
         public IDeviceAdapter? Adapter;
@@ -56,6 +59,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public bool ActivityUsed;
         public ReceiverWakeTarget? WakeTarget;
         public PollDelay WakeDelay;
+        public SlotFeed? SlotFeed;
+        public bool TriedSlotFeed;
+        public bool SlotWakePending;
+        public bool SlotOffline;
+        public PollDelay SlotWakeCooldown;
     }
 
     private sealed class Route(Endpoint device, Telemetry telemetry)
@@ -83,6 +91,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public long UpdateNumber;
         public int? SessionOfflineLevel;
         public bool BluetoothWakeUsed;
+        public PollDelay BluetoothReviewCooldown;
     }
 
     private readonly object sync = new();
@@ -146,8 +155,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 return view with
                 {
                     Device = DisplayEndpoint(r), EnabledSlots = slots, PreviewSession = session,
+                    TransportSession = r.Session.TransportId,
                     Discovered = r.Present,
-                    ReceiverReportsOffline = r.Present && r.Session.Watch?.Link.Online == false &&
+                    ReceiverReportsOffline = r.Present && (r.Session.Watch?.Link.Online == false || r.Session.SlotOffline) &&
                         view is { State: LinkState.Offline, Error: Failure.Disconnected },
                     DirectReadError = r.Present && view.CanUseReadings && view.Current is [{ Value.Source: Origin.Windows }]
                         ? r.Session.DirectReadError : Failure.None,
@@ -521,6 +531,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     if (route.Session.Running) Invalidate(route, device.Connection, Failure.Unavailable);
                     route.Poll = default;
                 }
+                if (device.IsBluetooth && device.Connection == LinkState.Online &&
+                    (!route.Present || previous.Connection != LinkState.Online))
+                    route.Session.BluetoothReturning = true;
                 route.Device = device;
                 route.Present = true;
             }
@@ -570,24 +583,28 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         // A failed GATT read retires the session. Keep this limit on the route
         // until a regular read or fresh evidence re-arms the recovery path.
         route.BluetoothWakeUsed = route.Session.BluetoothWakeRequested;
+        bool returning = route.Session.BluetoothReturning || route.Session.BluetoothWakeRequested;
+        route.Session.BluetoothReturning = false;
+        route.Session.BluetoothReview = default;
         route.Session.BluetoothWakeRequested = false;
         // A regular read supersedes any outstanding hint. At most one activity
         // read is admitted until another normal read, even after failed I/O.
         route.Session.ActivityUsed = onActivity;
         route.Session.WakeTarget = null;
+        route.Session.SlotWakePending = false;
         route.Samples.StartingRead();
         route.Session.AwaitingBatteryRead = route.Device.Link == LinkKind.BluetoothLE && route.Session.Subscription != null;
         route.Session.ReadStarted = time.GetUtcNow();
         route.Session.Running = true;
         route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
-        var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh, prior);
+        var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh, prior, returning);
         Track(job);
         return job;
     }
 
     private async Task ReadAsync(Route route, Session active, Endpoint endpoint, IDeviceAdapter adapter, long start,
-        bool fresh, Task? prior)
+        bool fresh, Task? prior, bool returning)
     {
         var token = active.Stop.Token;
         try
@@ -598,11 +615,19 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 await SubscribeAsync(route, active, endpoint, adapter, token).ConfigureAwait(false);
                 return;
             }
-            var report = await runner.RunAsync(endpoint.BusId, ct =>
+            var report = await runner.RunAsync(endpoint.BusId, async ct =>
             {
                 CheckAdmission(route, active, token);
-                return fresh ? adapter.ReadFreshAsync(endpoint, ct) : adapter.ReadAsync(endpoint, ct);
+                // A sibling's query may have delayed this wake past another
+                // link-down notification or a change of active bound mode.
+                if (active.ActivityUsed && active.SlotFeed != null)
+                    lock (sync)
+                        if (route.UpdateNumber != start || !SlotReady(route, active) || OtherModeActive(route))
+                            return null;
+                return await (fresh ? adapter.ReadFreshAsync(endpoint, ct) : adapter.ReadAsync(endpoint, ct))
+                    .ConfigureAwait(false);
             }, token).ConfigureAwait(false);
+            if (report == null) return;
             lock (sync)
             {
                 if (!IsActive(route, active)) return;
@@ -628,9 +653,13 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     chargeReminders.EndInterruptedParts(route.Device.Id, route.Samples);
                 }
                 FinishPower(route, active, power);
+                if (returning) ScheduleBluetoothReview(route);
                 if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
             }
             Changed?.Invoke();
+            if (IsSlotted(endpoint) && !active.TriedSlotFeed && adapter is IReceiverSlotEvents events &&
+                report.Error is Failure.None or Failure.Disconnected or Failure.Timeout or Failure.Pending)
+                await AttachSlotFeedAsync(route, active, events, token).ConfigureAwait(false);
             if (report.State == LinkState.Online && report.Error is Failure.None or Failure.Unsupported &&
                 active.Capabilities.HasFlag(Capability.Notifications))
                 await SubscribeAsync(route, active, endpoint, adapter, token).ConfigureAwait(false);
@@ -648,6 +677,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     Accept(route, Observation.Fault(reason,
                         reason == Failure.Timeout ? LinkState.NoResponse : LinkState.Unknown));
                 FinishPower(route, active, power);
+                if (returning) ScheduleBluetoothReview(route);
                 if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
             }
             Fault?.Invoke(reason);
@@ -752,6 +782,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (changedOwner)
                 {
                     route.StopTrial(PreviewStop.Connection);
+                    Track(DetachSlotFeed(route.Session, route.Device.BusId));
                     report = Observation.Fault(Failure.PreviewDisabled);
                 }
                 rebound = true;
@@ -768,6 +799,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         {
             route.BluetoothWakeUsed = false;
             route.Session.ActivityUsed = false;
+            route.Session.SlotOffline = false;
             route.SessionOfflineLevel = null;
             changed |= preferences.OfflineLevels.Remove(route.Device.Id);
             // A level report can carry the only charging transition between UI renders.
@@ -836,6 +868,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             // Only QueryRunner and internal waits see this token. Native callbacks remain
             // isolated on QueryRunner's separate, asynchronously cancelled I/O token.
             previous.Stop.Cancel();
+            if (previous.SlotFeed != null) await DetachSlotFeed(previous, bus).ConfigureAwait(false);
             // Enqueue teardown before another session can subscribe. A late CCCD disable would silence it.
             if (previous.Subscription is { } lease)
                 await CloseSubscriptionAsync(bus, lease).ConfigureAwait(false);

@@ -240,6 +240,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                 if (value.Taskbar is not { IsValid: true }) value = value with { Taskbar = new() };
                 if (!ValidPositions(value.PanelPositions)) value = value with { PanelPositions = [] };
                 if (!ValidConnections(value.KnownConnections)) value = value with { KnownConnections = [] };
+                if (!ValidDismissals(value.DismissedAssociations)) value = value with { DismissedAssociations = [] };
                 // Discard only the invalid link, retaining aliases, history and other devices.
                 if (value.Devices is { Count: <= Preferences.DeviceLimit })
                     foreach (var (id, device) in value.Devices)
@@ -350,6 +351,11 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         positions is { Count: <= PanelPositions.Limit } &&
         positions.All(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Value is { IsValid: true });
 
+    private static bool ValidDismissals(List<string>? items) =>
+        items is { Count: <= Preferences.SuggestionLimit } &&
+        items.All(id => id is { Length: 64 } && id.All(char.IsAsciiHexDigitUpper)) &&
+        items.Distinct(StringComparer.Ordinal).Count() == items.Count;
+
     private static bool ValidConnections(Dictionary<string, ConnectionInfo>? items) =>
         items is { Count: <= Preferences.DeviceLimit } && items.Values.All(c => c is { IsValid: true });
 
@@ -364,6 +370,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         && settings.PreviouslySeparate.All(id => !string.IsNullOrWhiteSpace(id) && settings.Groups.ContainsKey(id))
         && settings.Bindings is { Count: <= Preferences.DeviceLimit } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
         && ValidConnections(settings.KnownConnections)
+        && ValidDismissals(settings.DismissedAssociations)
         && settings.ReadingChoices is { Count: <= Preferences.DeviceLimit }
         && settings.ReadingChoices.All(p => ReadingChoice.ValidChannel(p.Key) && p.Value is { IsValid: true })
         && settings.OfflineLevels is { Count: <= Preferences.DeviceLimit } && settings.OfflineLevels.Values.All(p => p is >= 0 and <= 100)

@@ -16,6 +16,70 @@ public sealed class ConnectionBindingTests
         ? clock.Cell(64, charge: ChargeState.Charging) : clock.Cell(59));
 
     [Fact]
+    public async Task DismissalIsBoundedPairScopedAndSurvivesRestartWithoutSavingTheIdentityHint()
+    {
+        string hint = new('C', 32);
+        var cable = Cable with { ContainerHint = hint };
+        var peer = new Endpoint(new("other", LinkKind.BluetoothLE), "Same alias", DeviceKind.Mouse,
+            LinkState.Online, Vendor.Atk) { ContainerHint = hint };
+        var directory = Directory.CreateTempSubdirectory("PeriDock-association-");
+        try
+        {
+            var store = new JsonSettings(directory.FullName);
+            var settings = new Preferences();
+            const int maxPairs = 128;
+            for (int i = 0; i < maxPairs; i++)
+                settings.DismissedAssociations.Add(DeviceAssociations.SuggestionKey("prior", $"other-{i}"));
+            await using var monitor = new DeviceMonitor(new Inventory(cable, peer), [], settings, clock);
+            monitor.SaveRequested += store.Save;
+            await monitor.RefreshAsync();
+            Assert.False(monitor.DismissAssociation(cable.Id, "missing"));
+            Assert.True(monitor.DismissAssociation(cable.Id, peer.Id));
+            Assert.True(monitor.DismissAssociation(peer.Id, cable.Id));
+            var after = store.Load().Value;
+            string key = DeviceAssociations.SuggestionKey(peer.Id, cable.Id);
+            Assert.Equal(maxPairs, after.DismissedAssociations.Count);
+            Assert.Equal(key, after.DismissedAssociations[^1]);
+            Assert.DoesNotContain(key, settings.DismissedAssociations);
+            Assert.DoesNotContain(settings.DismissedAssociations[0], after.DismissedAssociations);
+            Assert.DoesNotContain(hint, File.ReadAllText(store.FilePath), StringComparison.Ordinal);
+            Assert.Empty(after.Groups);
+            Assert.Throws<InvalidDataException>(() => store.Save(after with { DismissedAssociations = [key, key] }));
+            Assert.Throws<InvalidDataException>(() => store.Save(after with { DismissedAssociations = [cable.Id] }));
+            Assert.Throws<InvalidDataException>(() => store.Save(after with
+                { DismissedAssociations = [.. after.DismissedAssociations, settings.DismissedAssociations[0]] }));
+            await using var next = new DeviceMonitor(new Inventory(cable, peer), [], after, clock);
+            await next.RefreshAsync();
+            Assert.True(next.TryMerge(peer.Id, cable.Id));
+            Assert.True(next.TryUndoBinding(out _));
+            Assert.Contains(key, next.Settings.DismissedAssociations);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SuggestedMergeRechecksBothDirectionsAtConfirmation()
+    {
+        string hint = new('C', 32), radio = new('D', 32);
+        var cable = Cable with { ContainerHint = hint };
+        var ble = new Endpoint(new("ble", LinkKind.BluetoothLE), "First", DeviceKind.Mouse,
+            LinkState.Online, Vendor.Atk) { ContainerHint = hint, RadioHint = radio };
+        var classic = ble with { Key = new("classic", LinkKind.Bluetooth), ContainerHint = null };
+        var inventory = new Inventory(cable, ble);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        var cards = monitor.Snapshot();
+        Assert.Equal(ble.Id, DeviceAssociations.Suggest(cards.Single(c => c.Id == cable.Id), cards)?.Id);
+        inventory.Items = [cable, ble, classic];
+        await monitor.RefreshAsync();
+        Assert.False(monitor.TryMerge(cable.Id, ble.Id, requireSuggestion: true));
+        Assert.False(monitor.TryMerge(ble.Id, cable.Id, requireSuggestion: true));
+        Assert.False(monitor.DismissAssociation(cable.Id, ble.Id));
+        Assert.Empty(monitor.Settings.Groups);
+        Assert.True(monitor.TryMerge(cable.Id, ble.Id));
+    }
+
+    [Fact]
     public async Task ConfirmedMismatchIsLimitedToTheReviewedPairAndKindsRegardlessOfSettingsOwner()
     {
         var keyboard = Radio with { Kind = DeviceKind.Keyboard };

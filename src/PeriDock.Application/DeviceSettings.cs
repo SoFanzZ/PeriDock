@@ -95,6 +95,8 @@ public sealed record Preferences
     public HashSet<string> PreviouslySeparate { get; init; } = [];
     public Dictionary<string, string> Bindings { get; init; } = [];
     public Dictionary<string, ConnectionInfo> KnownConnections { get; init; } = [];
+    internal const int SuggestionLimit = 128;
+    public List<string> DismissedAssociations { get; init; } = [];
     public bool AutomaticReading { get; init; } = true;
     public Dictionary<string, ReadingChoice> ReadingChoices { get; init; } = [];
     public Dictionary<string, int> OfflineLevels { get; init; } = [];
@@ -120,6 +122,7 @@ public sealed record Preferences
     {
         Devices = new(Devices), PanelPositions = new(PanelPositions),
         Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
+        DismissedAssociations = [.. DismissedAssociations],
         Bindings = new(Bindings), KnownConnections = new(KnownConnections), ReadingChoices = new(ReadingChoices),
         OfflineLevels = new(OfflineLevels),
         Alerts = new(Alerts), BoundAlerts = new(BoundAlerts), Last = new(Last)
@@ -188,6 +191,8 @@ public static class DeviceLayout
             var ordered = group.OrderByDescending(x => x.DisplayReading != null)
                 .ThenByDescending(x => x.Discovered && !x.Paused && x.State == LinkState.Online)
                 .ThenByDescending(x => x.State != LinkState.Offline)
+                // A remembered unplugged cable must not mask a present receiver's offline state.
+                .ThenByDescending(x => x.Discovered && !x.Paused)
                 .ThenByDescending(x => !x.Paused && x.Device.IsWired)
                 .ThenByDescending(x => x.Current.Any(c => c.Value.SampledAt.HasValue))
                 .ThenByDescending(x => x.LastSuccess)

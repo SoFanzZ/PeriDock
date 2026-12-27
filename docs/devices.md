@@ -55,43 +55,43 @@ Bluetooth, Windows battery properties, standard HID fields and gamepad APIs can 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
 | ASUS MD200 | 鼠标 / Mouse | C | — |
-| ASUS ProArt Mouse MD301 | 鼠标 / Mouse | C | C |
-| ASUS TX Gaming Mini | 鼠标 / Mouse | C | C |
+| ASUS ProArt Mouse MD301 | 鼠标 / Mouse | C | B · 查询 / Query |
+| ASUS TX Gaming Mini | 鼠标 / Mouse | C | B · 查询 / Query |
 | ASUS TX Gaming Mouse | 鼠标 / Mouse | C | — |
-| ROG Azoth | 键盘 / Keyboard | C | C |
-| ROG Azoth Extreme | 键盘 / Keyboard | — | C |
-| ROG Azoth Extreme SE | 键盘 / Keyboard | — | C |
-| ROG Azoth X | 键盘 / Keyboard | C | C |
+| ROG Azoth | 键盘 / Keyboard | C | B · 查询 / Query |
+| ROG Azoth Extreme | 键盘 / Keyboard | — | B · 查询 / Query |
+| ROG Azoth Extreme SE | 键盘 / Keyboard | — | B · 查询 / Query |
+| ROG Azoth X | 键盘 / Keyboard | C | B · 查询 / Query |
 | ROG Cetra Open Wireless | 耳机 / Audio | C | — |
 | ROG Cetra SpeedNova | 耳机 / Audio | C | — |
-| ROG Chakram | 鼠标 / Mouse | C | C |
-| ROG Chakram X | 鼠标 / Mouse | C | C |
+| ROG Chakram | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Chakram X | 鼠标 / Mouse | C | B · 查询 / Query |
 | ROG Delta II | 耳机 / Audio | C | — |
-| ROG Falchion | 键盘 / Keyboard | C | C |
-| ROG Falchion RX Low Profile | 键盘 / Keyboard | — | C |
+| ROG Falchion | 键盘 / Keyboard | C | B · 查询 / Query |
+| ROG Falchion RX Low Profile | 键盘 / Keyboard | — | B · 查询 / Query |
 | ROG Gladius II Wireless | 鼠标 / Mouse | C | — |
-| ROG Gladius III Wireless | 鼠标 / Mouse | C | C |
-| ROG Gladius III Wireless AimPoint | 鼠标 / Mouse | C | C |
-| ROG Gladius III Wireless AimPoint EVA-02 Edition | 鼠标 / Mouse | C | C |
-| ROG Harpe Ace Aim Lab Edition | 鼠标 / Mouse | C | C |
-| ROG Harpe Ace Extreme | 鼠标 / Mouse | — | C |
-| ROG Harpe Ace Mini | 鼠标 / Mouse | — | C |
-| ROG Harpe II Ace | 鼠标 / Mouse | — | C |
-| ROG Keris II Ace | 鼠标 / Mouse | — | C |
-| ROG Keris II Origin | 鼠标 / Mouse | — | C |
-| ROG Keris II Origin KJP | 鼠标 / Mouse | — | C |
-| ROG Keris Wireless | 鼠标 / Mouse | C | C |
-| ROG Keris Wireless AimPoint | 鼠标 / Mouse | C | C |
-| ROG Keris Wireless EVA Edition | 鼠标 / Mouse | C | C |
+| ROG Gladius III Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Gladius III Wireless AimPoint | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Gladius III Wireless AimPoint EVA-02 Edition | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Harpe Ace Aim Lab Edition | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Harpe Ace Extreme | 鼠标 / Mouse | — | B · 查询 / Query |
+| ROG Harpe Ace Mini | 鼠标 / Mouse | — | B · 查询 / Query |
+| ROG Harpe II Ace | 鼠标 / Mouse | — | B · 查询 / Query |
+| ROG Keris II Ace | 鼠标 / Mouse | — | B · 查询 / Query |
+| ROG Keris II Origin | 鼠标 / Mouse | — | B · 查询 / Query |
+| ROG Keris II Origin KJP | 鼠标 / Mouse | — | B · 查询 / Query |
+| ROG Keris Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Keris Wireless AimPoint | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Keris Wireless EVA Edition | 鼠标 / Mouse | C | B · 查询 / Query |
 | ROG Omni | 通用接收器 / Receiver | C | — |
 | ROG Pelta | 耳机 / Audio | C | — |
-| ROG Pugio II | 鼠标 / Mouse | C | C |
-| ROG Spatha X | 鼠标 / Mouse | C | C |
+| ROG Pugio II | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Spatha X | 鼠标 / Mouse | C | B · 查询 / Query |
 | ROG SpeedNova 8K | 通用接收器 / Receiver | C | — |
 | ROG Strix Carry | 鼠标 / Mouse | C | — |
-| ROG Strix Impact II Wireless | 鼠标 / Mouse | C | C |
-| ROG Strix Scope II 96 RX Wireless | 键盘 / Keyboard | — | C |
-| ROG Strix Scope II 96 Wireless | 键盘 / Keyboard | — | C |
+| ROG Strix Impact II Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Strix Scope II 96 RX Wireless | 键盘 / Keyboard | — | B · 查询 / Query |
+| ROG Strix Scope II 96 Wireless | 键盘 / Keyboard | — | B · 查询 / Query |
 | TUF Gaming M4 Wireless | 鼠标 / Mouse | C | — |
 | TUF Gaming Mini Miku Edition | 鼠标 / Mouse | C | — |
 

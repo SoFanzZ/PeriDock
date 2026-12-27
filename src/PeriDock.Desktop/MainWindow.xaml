@@ -265,7 +265,9 @@
                     Command="{Binding DataContext.SelectDevice,RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding}" AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Detail}">
                   <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Border x:Name="DeviceBadge" Grid.RowSpan="2" Width="40" Height="40" Margin="0,0,12,0"
                         CornerRadius="12" VerticalAlignment="Center" Style="{StaticResource StatusBadge}" ToolTip="{Binding IconHint}">
@@ -296,14 +298,12 @@
                           </Button>
                         </Grid>
                       </DockPanel>
-                      <WrapPanel>
-                        <TextBlock x:Name="ReadingTime" Margin="0,4,10,0" FontSize="12" Foreground="{DynamicResource Secondary}"
-                                   Text="{Binding CardDetail}" ToolTip="{Binding CardDetail}"/>
-                        <TextBlock x:Name="RuntimeEstimate" Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Accent}"
-                                   Text="{Binding RuntimeEstimate}" TextWrapping="Wrap"
-                                   ToolTip="根据近 24 小时内连续放电的实测数据估算，实际续航会随使用情况变化。"/>
-                      </WrapPanel>
+                      <TextBlock x:Name="ReadingTime" Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Secondary}"
+                                 Text="{Binding CardDetail}" ToolTip="{Binding CardHelp}"/>
                     </StackPanel>
+                    <TextBlock x:Name="RuntimeEstimate" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                               Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Accent}"
+                               Text="{Binding RuntimeEstimate}" TextWrapping="Wrap" ToolTip="{Binding EstimateHint}"/>
                     <StackPanel x:Name="ReadingColumn" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
                       <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                           HorizontalAlignment="Right" Style="{StaticResource StatusText}" ToolTip="{Binding Value}"
@@ -315,10 +315,10 @@
                             ToolTip="{Binding Explanation}"/>
                       </StackPanel>
                     </StackPanel>
-                    <ItemsControl x:Name="PartTiles" Grid.Row="1" Grid.ColumnSpan="3" Margin="-3,11,-60,0"
+                    <ItemsControl x:Name="PartTiles" Grid.Row="2" Grid.ColumnSpan="3" Margin="-3,11,-60,0"
                         Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Parts}"
                         Visibility="{Binding HasParts,Converter={StaticResource Show}}"/>
-                    <ProgressBar Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,9,0,0"
+                    <ProgressBar Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,9,0,0"
                         Foreground="{Binding Foreground,ElementName=StateLabel}" Value="{Binding BarValue,Mode=OneWay}"
                         Visibility="{Binding ShowProgress,Converter={StaticResource Show}}"/>
                   </Grid>
@@ -369,7 +369,6 @@
                 <DataTemplate.Triggers>
                   <DataTrigger Binding="{Binding RuntimeEstimate}" Value="">
                     <Setter TargetName="RuntimeEstimate" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="ReadingTime" Property="Margin" Value="0,4,0,0"/>
                   </DataTrigger>
                   <MultiTrigger>
                     <MultiTrigger.Conditions>

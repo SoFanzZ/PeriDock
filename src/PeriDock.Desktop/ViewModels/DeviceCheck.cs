@@ -50,6 +50,9 @@ public sealed record DeviceCheck(string Link, string Access, string Result, stri
             return Check("多个候选接口", "未尝试查询", "用“查找 USB”逐个核对接收器。仍有冲突时可预览适配报告。");
         if (device.UsbMatch == UsbMatch.LayoutMismatch && !device.StandardBatteryPreview)
             return Check("接口规格不同", "未尝试查询", "核对型号与硬件修订。不要套用同编号设备的试读规则。");
+        if (device.UsbMatch == UsbMatch.IdentificationOnly && row.IndicatorGuide != null &&
+            PeriDock.Adapters.Hid.HidCatalog.MatchesNode75Sample(device))
+            return Check("仅识别接收器", "此修订未返回电量", "可切到已配对的蓝牙，或使用键盘点阵查看。反复刷新不会补出电量。");
         if (device.UsbMatch == UsbMatch.IdentificationOnly)
             return Check("只能识别连接", "电量暂不可读",
                 device.Vendor == Vendor.NuPhy ? "可用蓝牙查看电量。绑定后各模式分别读取。" : "可核对其他连接方式，或预览适配报告。");

@@ -19,6 +19,8 @@ internal sealed class TaskbarService : IDisposable
     private readonly Action<string> status;
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private IReadOnlyList<TaskbarDevice> devices = [];
+    private IReadOnlyList<TaskbarDevice> live = [];
+    private IReadOnlyList<TaskbarDevice>? shown;
     private ThemePalette? theme;
     private Window? window;
     private readonly TaskbarPointer pointer;
@@ -56,7 +58,7 @@ internal sealed class TaskbarService : IDisposable
         bool changedScreen = placement.Display != value.Display;
         bool lockChanged = adjustable != unlocked;
         bool layoutChanged = placement.Style != value.Style || placement.ShowPercentage != value.ShowPercentage ||
-            placement.Density != value.Density;
+            placement.Density != value.Density || placement.KeepNumbers != value.KeepNumbers;
         placement = value;
         adjustable = unlocked;
         if (!timer.IsEnabled) return;
@@ -144,21 +146,18 @@ internal sealed class TaskbarService : IDisposable
         }
     }
 
-    internal void Update(IReadOnlyList<DeviceCard> cards, bool paused, ThemePalette palette)
+    internal void Update(IReadOnlyList<TaskbarDevice> selection, ThemePalette palette)
     {
         if (disposed) return;
-        var selection = TaskbarDevices.Select(cards, paused);
         if (selection.Count == 0)
         {
             if (timer.IsEnabled) Stop();
-            status(paused ? "监控已暂停，任务栏电量已收起。" :
-                cards.Any(c => c.Options.ShowOnTaskbar && !c.Options.Hidden && c.Online)
-                    ? "已选设备暂无有效电量，收到后会自动显示。" : "等待已选设备上线并提供有效电量。");
             return;
         }
         if (selection.SequenceEqual(devices) && theme == palette) return;
         if (gap == null && selection.Count < devices.Count) nextScan = 0;
         devices = selection;
+        live = devices.Any(d => d.WaitingForLink) ? devices.Where(d => !d.WaitingForLink).ToArray() : devices;
         theme = palette;
         last = null;
         timer.Start();
@@ -170,7 +169,9 @@ internal sealed class TaskbarService : IDisposable
         if (disposed || devices.Count == 0) return;
         try
         {
-            var frame = TaskbarNative.Read(Target());
+            var target = Target();
+            var frame = placement.MirrorDisplays && placement.Display != null && target == null
+                ? null : TaskbarNative.Read(target);
             if (frame == null)
             {
                 if (current != null) generation++;
@@ -235,7 +236,10 @@ internal sealed class TaskbarService : IDisposable
 
     private void Present(TaskbarFrame frame)
     {
-        if (gap is not { } space || TaskbarLayout.Fit(space, frame.Dpi, devices.Count, placement) is not { } layout)
+        var selected = devices;
+        if (gap is { } area && !TaskbarLayout.HasRoomForWaiting(area, frame.Dpi, devices.Count, live.Count, placement))
+            selected = live;
+        if (gap is not { } space || TaskbarLayout.FitAdaptive(space, frame.Dpi, selected.Count, placement) is not { } layout)
         {
             Hide(NoSpace);
             return;
@@ -245,9 +249,10 @@ internal sealed class TaskbarService : IDisposable
         window.Background = adjustable ? AdjustmentSurface : Brushes.Transparent;
         var strip = (TaskbarStrip)window.Content;
         var ink = Ink;
-        if (last is not { } before || !before.SameTileLayout(layout))
-            strip.Display(devices, layout, theme!, ink);
+        if (shown != selected || last is not { } before || !before.SameTileLayout(layout))
+            strip.Display(selected, layout, theme!, ink);
         else if (currentInk != ink) strip.ApplyStyle(theme!, ink);
+        shown = selected;
         currentInk = ink;
         var handle = new WindowInteropHelper(window).EnsureHandle();
         if (!TaskbarNative.Place(handle, layout.Bounds, adjustable))
@@ -256,16 +261,18 @@ internal sealed class TaskbarService : IDisposable
             return;
         }
         if (!window.IsVisible) window.Show();
-        if (!adjustable) pointer.Attach(handle, frame, layout, devices, theme!);
+        if (!adjustable) pointer.Attach(handle, frame, layout, selected, theme!);
         last = layout;
         if (placement.Display != null && Target() == null)
         {
             status("所选屏幕已断开，暂时使用主屏。重新连接后自动恢复。");
             return;
         }
-        status(layout.InlineOverflow ? $"仅够显示一台。悬停可查看另 {devices.Count - 1} 台中的优先读数。" :
-            layout.VisibleCount == devices.Count ? $"正在任务栏显示 {devices.Count} 台，仅显示有效电量。" :
-            $"正在显示 {layout.VisibleCount} 台，另有 {devices.Count - layout.VisibleCount} 台因空间不足折叠。");
+        status(layout.InlineOverflow ? $"仅够显示一台。悬停可查看另 {selected.Count - 1} 台中的优先读数。" :
+            layout.VisibleCount < selected.Count ? $"正在显示 {layout.VisibleCount} 台，另有 {selected.Count - layout.VisibleCount} 台折叠。" :
+            !layout.ShowPercentage && placement.ShowPercentage ? $"空间有限，已显示 {selected.Count} 台图标。悬停查看数字。" :
+            selected.Count > live.Count ? $"正在显示 {live.Count} 台电量，另有 {selected.Count - live.Count} 台等待连接。" :
+            $"正在任务栏显示 {selected.Count} 台，仅显示有效电量。");
     }
 
     private void Hide(string message)
@@ -290,7 +297,8 @@ internal sealed class TaskbarService : IDisposable
         currentInk = null;
         gap = null;
         last = null;
-        devices = [];
+        shown = null;
+        devices = live = [];
         pointer.Detach();
         window?.Close();
         window = null;

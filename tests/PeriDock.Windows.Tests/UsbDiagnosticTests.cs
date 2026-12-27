@@ -214,7 +214,9 @@ public sealed partial class DesktopTests
         Assert.IsType<DeviceCheck>(details.SelfCheck.Content);
         details.DetailsScroll.ScrollToVerticalOffset(details.SelfCheck.TranslatePoint(default, details.DetailSections).Y - 10);
         layout("node75-selfcheck", 1.5, 345);
-        Assert.Contains(Descendants<TextBlock>(details.SelfCheck), t => t.Text == "电量暂不可读");
+        Assert.Contains(Descendants<TextBlock>(details.SelfCheck), t => t.Text == "此修订未返回电量");
+        Assert.Contains("键盘点阵", ((DeviceCheck)details.SelfCheck.Content).Next);
+        Assert.False(vm.Selected!.CanRetry);
         Assert.Equal(3, details.ConnectionChecks.Items.Count);
         details.DetailsScroll.ScrollToVerticalOffset(details.ConnectionChecks.TranslatePoint(default, details.DetailSections).Y - 8);
         layout("node75-connections", 1.5, 345);

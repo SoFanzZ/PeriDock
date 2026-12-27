@@ -39,11 +39,28 @@ public interface IGamepadDiscovery
     bool GamepadsEnabled { get; set; }
 }
 
+// The observer is shared by explicitly selected slots on one physical receiver.
+// A link hint is neither a battery reading nor evidence of the child's identity.
+public readonly record struct ReceiverSlotLink(int Slot, bool Online);
+
+public interface IReceiverSlotEvents
+{
+    IAsyncDisposable? ListenForSlotLinks(Endpoint receiver, Action<ReceiverSlotLink> publish,
+        CancellationToken cancellationToken);
+}
+
 // An explicit positive connection update, identified by the same opaque bus
 // key as DeviceRemoval. The following scan still has to confirm the route.
 public interface IBluetoothConnectionEvents
 {
     event Action<string>? BluetoothConnected;
+}
+
+// A one-off Windows property snapshot, never a GATT connection or a transport scan.
+public interface IBluetoothPropertySnapshot
+{
+    Task<IReadOnlyList<Endpoint>> ReadBluetoothPropertiesAsync(bool classic, bool lowEnergy,
+        CancellationToken cancellationToken);
 }
 
 // Adapter instances are stateless or keep state per channel. Subscriptions belong to the caller.

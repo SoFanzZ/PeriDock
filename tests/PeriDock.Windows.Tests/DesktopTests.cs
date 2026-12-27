@@ -383,6 +383,7 @@ public sealed partial class DesktopTests
     private static void CheckTaskbarStrip()
     {
         CheckNonPercentageTiles();
+        CheckWaitingTile();
         CheckGlanceRendering();
         TaskbarDevice[] devices =
         [
@@ -1296,6 +1297,21 @@ public sealed partial class DesktopTests
                 Assert.Equal(1000, vm.TaskbarEditor.Position);
                 preferences.SettingsScroll.ScrollToTop();
                 Layout("taskbar-locked", width: 345);
+                preferences.SampleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout("taskbar-sample", width: 345);
+                Assert.Equal(2, preferences.SampleStrip.Tiles.Items.Count);
+                vm.TaskbarEditor.KeepPosition = false;
+                Assert.Single(preferences.SampleStrip.Tiles.Items.Cast<object>());
+                vm.TaskbarEditor.KeepPosition = true;
+                preferences.EnlargeSample.IsChecked = true;
+                preferences.EnlargeSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                LayoutAt("taskbar-sample-zoom", 2, 345, 570);
+                Assert.InRange(preferences.SampleStrip.ActualWidth, 40, 160);
+                preferences.NarrowSample.IsChecked = true;
+                preferences.NarrowSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                LayoutAt("taskbar-sample-small", 1.25, 345, 570);
+                Assert.InRange(preferences.SampleStrip.ActualWidth, 40, 86);
+                preferences.SampleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckTaskbarPalette(preferences, vm, picked);
                 var choices = Descendants<CheckBox>(preferences.TaskbarOptions).Where(b => b.DataContext is DeviceRow).ToArray();
                 var modes = new List<bool>();

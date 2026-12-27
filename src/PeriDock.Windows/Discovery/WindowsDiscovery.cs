@@ -4,7 +4,7 @@ using Windows.Devices.Enumeration;
 
 namespace PeriDock.Windows.Discovery;
 
-public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery, IBluetoothConnectionEvents
+public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery, IBluetoothConnectionEvents, IBluetoothPropertySnapshot
 {
     private readonly InventorySources sources;
     private readonly QueryRunner scanRunner;
@@ -239,6 +239,23 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery, IBluetooth
             DeviceInformationKind.DeviceInterface when gone => new DeviceRemoval(DeviceNames.Key(id), IsHidCollection: true),
             _ => null
         };
+
+    async Task<IReadOnlyList<Endpoint>> IBluetoothPropertySnapshot.ReadBluetoothPropertiesAsync(
+        bool classic, bool lowEnergy, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        token.ThrowIfCancellationRequested();
+        if (!classic && !lowEnergy) return [];
+        var levels = ReadPropertiesAsync(token);
+        // Reuse the bounded discovery lanes. This partial snapshot must never
+        // publish paths, change presence, or enumerate unrelated USB devices.
+        var a = classic ? CollectAsync("classic", (paths, ct) => sources.Bluetooth(false, levels, paths, ct), token) : null;
+        var b = lowEnergy ? CollectAsync("ble", (paths, ct) => sources.Bluetooth(true, levels, paths, ct), token) : null;
+        var radios = a == null ? null : await a.ConfigureAwait(false);
+        var le = b == null ? null : await b.ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return [.. radios?.Items ?? [], .. le?.Items ?? []];
+    }
 
     public async Task<ScanResult> ScanAsync(CancellationToken cancellationToken)
     {
