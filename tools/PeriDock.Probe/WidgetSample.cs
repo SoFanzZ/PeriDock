@@ -31,6 +31,7 @@ internal static class WidgetSample
         subscription.Publish(1, new(now, [card], ListOrder.Custom, 7));
         if (!subscription.TryTake(out var first)) return 2;
         output.WriteLine(JsonSerializer.Serialize(first, Format));
+        subscription.DeliveryCompleted(first, true);
         subscription.Publish(2, new(now, [], ListOrder.Custom, 7));
         if (!subscription.TryTake(out var last)) return 2;
         output.WriteLine(JsonSerializer.Serialize(last, Format));

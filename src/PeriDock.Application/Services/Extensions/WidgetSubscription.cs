@@ -23,6 +23,7 @@ internal sealed class WidgetGrant
     private readonly string group, channel;
     private readonly long session, transport;
     private int consumed;
+    private readonly bool eligibleAtIssue;
     public WidgetIdentity Identity { get; }
     public WidgetFields Fields { get; }
     public TimeSpan Duration { get; }
@@ -37,13 +38,18 @@ internal sealed class WidgetGrant
         Duration = duration;
         Clock = clock;
         IssuedAt = clock.GetTimestamp();
+        eligibleAtIssue = Eligible(selected);
         group = selected.Id;
         channel = selected.Device.Id;
         session = selected.Active.PreviewSession;
         transport = selected.Active.TransportSession;
     }
 
-    public bool Consume(DeviceCard card) => card.Id == group && card.Device.Id == channel &&
+    private static bool Eligible(DeviceCard card) => card.Online && !card.Options.Hidden &&
+        !card.Active.BusReleased && card.Active.PreviewSession > 0 && card.Active.TransportSession > 0;
+
+    public bool Consume(DeviceCard card) => eligibleAtIssue && Eligible(card) &&
+        card.Id == group && card.Device.Id == channel &&
         card.Active.PreviewSession == session && card.Active.TransportSession == transport &&
         Clock.GetElapsedTime(IssuedAt) < Duration && Interlocked.CompareExchange(ref consumed, 1, 0) == 0;
 }
@@ -70,7 +76,7 @@ internal sealed class WidgetSubscription : IDisposable
     private readonly WidgetFields fields;
     private bool closed;
     private int failures;
-    private long received, sent, sentAt;
+    private long received, sent, sentAt, awaiting;
     private DateTimeOffset evidence;
     private TimeSpan maxAge;
     private EvidenceAge age;
@@ -94,8 +100,7 @@ internal sealed class WidgetSubscription : IDisposable
         if (permission is not { } grant || client is not { Valid: true } || client != grant.Identity ||
             grant.Fields is not (WidgetFields.Level or (WidgetFields.Level | WidgetFields.Charge)) ||
             grant.Duration <= TimeSpan.Zero || grant.Duration > TimeSpan.FromMinutes(30) ||
-            !selected.Online || selected.Options.Hidden || selected.Active.BusReleased ||
-            selected.Active.TransportSession <= 0 || selected.Active.PreviewSession <= 0 || !grant.Consume(selected))
+            !grant.Consume(selected))
             return null;
         return new(grant, selected);
     }
@@ -110,6 +115,12 @@ internal sealed class WidgetSubscription : IDisposable
             if (closed || requested != fields || !next.Valid || next.Version <= identity.Version ||
                 next with { Version = identity.Version } != identity) return false;
             identity = next;
+            // The replacement consumer needs an initial value. It must still pass
+            // the existing rate and age checks; no hardware poll is requested.
+            pending ??= last;
+            last = null;
+            failures = 0;
+            awaiting = 0;
             return true;
         }
     }
@@ -201,6 +212,7 @@ internal sealed class WidgetSubscription : IDisposable
             pending = null;
             last = closed ? null : value;
             sentAt = at;
+            awaiting = closed ? 0 : sent + 1;
             message = new(identity.Api, token, ++sent, value.State.ToString(),
                 value.Percent, value.Approximate, value.Charge?.ToString());
             return true;
@@ -208,11 +220,15 @@ internal sealed class WidgetSubscription : IDisposable
     }
 
     // Failed writers can only affect this mailbox. No external code executes under a lock.
-    public void DeliveryCompleted(bool success)
+    public void DeliveryCompleted(WidgetEvent delivery, bool success)
     {
         lock (sync)
         {
-            if (closed) return;
+            Expire();
+            // A delayed, duplicate or unrelated callback cannot acknowledge or
+            // retry a newer frame, including after a compatible client upgrade.
+            if (closed || awaiting == 0 || delivery.Device != token || delivery.Sequence != awaiting) return;
+            awaiting = 0;
             if (success) failures = 0;
             else if (++failures >= 3) Close(WidgetState.Failed);
             else
@@ -239,6 +255,7 @@ internal sealed class WidgetSubscription : IDisposable
     {
         if (closed) return;
         closed = true;
+        awaiting = 0;
         group = channel = null;
         last = null;
         pending = new(reason);

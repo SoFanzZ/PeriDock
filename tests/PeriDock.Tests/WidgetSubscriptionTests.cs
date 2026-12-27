@@ -52,6 +52,56 @@ public sealed class WidgetSubscriptionTests
     }
 
     [Fact]
+    public void AnIneligibleGrantCannotBecomeValidWhenThePanelChanges()
+    {
+        var shown = Card();
+        var denied = new[]
+        {
+            shown with { Options = new(Paused: true) },
+            shown with { Options = new(Hidden: true) },
+            shown with { Active = shown.Active with { State = LinkState.Offline } },
+            shown with { Active = shown.Active with { BusReleased = true } }
+        };
+        foreach (var item in denied)
+        {
+            var permission = new WidgetGrant(client, WidgetFields.Level, TimeSpan.FromMinutes(1), item, clock);
+            Assert.Null(WidgetSubscription.Open(client, permission, shown));
+        }
+    }
+
+    [Fact]
+    public void UpgradeReceivesTheLastLevelOnlyWhileTheOriginalEvidenceIsLive()
+    {
+        using var stream = Open();
+        stream.Publish(1, Frame(Card(40, approx: true)));
+        Assert.True(stream.TryTake(out _));
+        Assert.True(stream.TryUpdate(client with { Version = 2 }, WidgetFields.Level));
+        Assert.False(stream.TryTake(out _));
+        clock.AdvanceSeconds(1);
+        Assert.True(stream.TryTake(out var level));
+        Assert.Equal(40, level.Percent);
+        Assert.True(stream.TryUpdate(client with { Version = 3 }, WidgetFields.Level));
+        clock.Advance(5);
+        Assert.True(stream.TryTake(out var cleared));
+        Assert.Equal("Unavailable", cleared.State);
+        Assert.Null(cleared.Percent);
+    }
+
+    [Fact]
+    public void ConcurrentConsumersCannotShareOneGrant()
+    {
+        var card = Card();
+        var grant = Grant();
+        var subscriptions = new WidgetSubscription?[64];
+        Parallel.For(0, subscriptions.Length, i => subscriptions[i] = WidgetSubscription.Open(client, grant, card));
+        using var winner = Assert.Single(subscriptions.OfType<WidgetSubscription>());
+        winner.Revoke();
+        Assert.True(winner.TryTake(out var end));
+        Assert.Equal("Revoked", end.State);
+        Assert.Null(WidgetSubscription.Open(client, grant, card));
+    }
+
+    [Fact]
     public void OnlyApprovedFieldsAreSentWithIndependentTokensAndCorrectGranularity()
     {
         using var onlyLevel = Open();
@@ -117,7 +167,14 @@ public sealed class WidgetSubscriptionTests
             case "other-mode": stream.Publish(2, Frame(Card(id: "other"))); break;
             case "pause": stream.Publish(2, Frame(Card() with { Options = new(Paused: true) })); break;
             case "expire": clock.Advance(2); break;
-            case "failure": for (int i = 0; i < 3; i++) stream.DeliveryCompleted(false); break;
+            case "failure":
+                for (int i = 0; i < 3; i++)
+                {
+                    Assert.True(stream.TryTake(out var attempt));
+                    stream.DeliveryCompleted(attempt, false);
+                    clock.AdvanceSeconds(1);
+                }
+                break;
         }
         stream.Publish(3, Frame(Card()));
         Assert.True(stream.TryTake(out var value));
@@ -208,6 +265,59 @@ public sealed class WidgetSubscriptionTests
     }
 
     [Fact]
+    public void OnlyOneCompletionForTheLatestDeliveryCanChangeTheMailbox()
+    {
+        using var first = Open();
+        using var other = Open();
+        var frame = Frame(Card());
+        first.Publish(1, frame);
+        other.Publish(1, frame);
+        Assert.True(first.TryTake(out var original));
+        Assert.True(other.TryTake(out var unrelated));
+        first.DeliveryCompleted(unrelated, false);
+        first.DeliveryCompleted(original, true);
+        for (int i = 0; i < 5; i++) first.DeliveryCompleted(original, false);
+        clock.AdvanceSeconds(1);
+        Assert.False(first.TryTake(out _));
+        first.Publish(2, Frame(Card(40)));
+        Assert.True(first.TryTake(out var update));
+        first.DeliveryCompleted(original, false);
+        first.DeliveryCompleted(update, true);
+        clock.AdvanceSeconds(1);
+        Assert.False(first.TryTake(out _));
+        first.Publish(3, Frame(Card(20)));
+        Assert.True(first.TryTake(out var level));
+        Assert.True(first.TryUpdate(client with { Version = 2 }, WidgetFields.Level));
+        for (int i = 0; i < 5; i++) first.DeliveryCompleted(level, false);
+        clock.AdvanceSeconds(1);
+        Assert.True(first.TryTake(out var replay));
+        Assert.Equal(20, replay.Percent);
+        first.Revoke();
+        first.DeliveryCompleted(replay, false);
+        Assert.True(first.TryTake(out var end));
+        Assert.Equal("Revoked", end.State);
+    }
+
+    [Fact]
+    public void DelayedFailureDoesNotResurrectAWithdrawnOrNewerValue()
+    {
+        using var sub = Open();
+        sub.Publish(1, Frame(Card()));
+        Assert.True(sub.TryTake(out var old));
+        sub.Publish(2, Frame(Card(14)));
+        sub.DeliveryCompleted(old, false);
+        clock.AdvanceSeconds(1);
+        Assert.True(sub.TryTake(out var newer));
+        Assert.Equal(14, newer.Percent);
+        var card = Card();
+        sub.Publish(3, Frame(card with { Active = card.Active with { Current = [] } }));
+        sub.DeliveryCompleted(newer, false);
+        Assert.True(sub.TryTake(out var withdrawn));
+        Assert.Equal("Unavailable", withdrawn.State);
+        Assert.Null(withdrawn.Percent);
+    }
+
+    [Fact]
     public void ConsumerFailureRetriesAtMostThreeTimesWithoutBlockingAnotherReader()
     {
         using var faulty = Open();
@@ -220,7 +330,7 @@ public sealed class WidgetSubscriptionTests
             Assert.True(faulty.TryTake(out var update));
             Assert.Equal(attempt, update.Sequence);
             Assert.Equal(56, update.Percent);
-            faulty.DeliveryCompleted(false);
+            faulty.DeliveryCompleted(update, false);
             if (attempt < 3) Assert.False(faulty.TryTake(out _));
             clock.AdvanceSeconds(1);
         }
@@ -229,7 +339,7 @@ public sealed class WidgetSubscriptionTests
         Assert.Null(stopped.Percent);
         Assert.True(independent.TryTake(out var live));
         Assert.Equal(56, live.Percent);
-        independent.DeliveryCompleted(true);
+        independent.DeliveryCompleted(live, true);
     }
 
     [Fact]
