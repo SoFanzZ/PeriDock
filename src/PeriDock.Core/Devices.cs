@@ -115,7 +115,19 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public string? RadioHint { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ushort? AppleModel { get; init; }
-    public string Id => Key.Id;
+    // Cache the canonical string only alongside its immutable key. A record copy
+    // with a new transport or receiver child must also acquire the new identity.
+    public ChannelKey Key
+    {
+        get;
+        init
+        {
+            field = value;
+            Id = value.Id;
+        }
+    } = Key;
+
+    public string Id { get; private init; } = Key.Id;
     public string BusId => Key.Instance;
     // Compare the live interface, not battery state or a time of observation.
     // A slot's display name is transient and may be cleared when closing it.
