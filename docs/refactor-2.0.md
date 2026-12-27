@@ -62,3 +62,9 @@
 
 - [ConnectionBinding](../src/PeriDock.Application/DeviceEngine/ConnectionBinding.cs)传递用户确认时看到的两张卡片。保存前在同一把锁内核实硬件、连接会话、设置、分组和离线成员。绑定、解除单条连接和全部解绑都拒绝已变化的成员。仅电量变化仍可继续。保留历史记录绑定、沿用设置与原存储格式。
 - 业务测试 19 项通过，含两边分别同路径拔插和修改设置、正常新读数、旧组解绑、离线绑定和重启恢复。桌面定向 53 项通过，含使用实际面板模型和监控器，从有线和蓝牙两边分别选中另一条连接，模拟中途拔插后阻止旧请求，显示新快照后成功共用别名与阈值。均为合成端点。见 `artifacts/refactor-200/binding-capture/`、`bindings-wpf-live/`。
+
+## 二次复查 · 生产依赖与后台请求量
+
+- 桌面层已不直接引用 Adapters。型号与接口核对由协议目录提供，实物样本清单移到 [Application 服务](../src/PeriDock.Application/Services/HardwareSamples.cs)，Windows 组装两者。界面消费查询结果，实物样本不参与实时读数和权限判断。ATK 对照需匹配已确认布局。Node 75 仅名称近似、缺少接口或修订不同均不能引用已拒绝的结论。
+- [生产依赖检查](../tests/PeriDock.Windows.Tests/ArchitectureTests.cs)核对五个已编译程序集，防止 Application 与 Adapters 互相依赖、核心模块引入 Windows 桌面框架、桌面直接调用协议实现。106 项相关测试通过，见 `artifacts/refactor-200/reference-audit/`。
+- 给同一份合成 `--soak` 夹具增加读数调用计数，分别对 89943be 和新版的普通与 Windows 线程池运行。每次从第 0 分钟到第 480 分钟，按每分钟一步推进逻辑时钟，11 个检查点逐项一致。两条共享接收器连接为 161、131 次，忙碌连接 151 次，蓝牙键盘 40 次，经典蓝牙设备 161 次，共 644 次。含忙碌、失败和从系统属性读取的尝试。退出前关闭 20 个订阅，退出完成后全部 21 个关闭。对照见 `artifacts/refactor-200/comparison/reads-*-pool*.csv`。保留逐连接上限检查，防止总数持平掩盖个别设备多读。未测实体耗电。

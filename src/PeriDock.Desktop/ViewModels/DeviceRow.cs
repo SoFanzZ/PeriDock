@@ -1,9 +1,10 @@
 using System.ComponentModel;
 using System.Globalization;
-using PeriDock.Adapters.Hid;
 using PeriDock.Application;
+using PeriDock.Application.Services;
 using PeriDock.Core;
 using PeriDock.Desktop.Shell;
+using PeriDock.Windows;
 using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop.ViewModels;
@@ -350,10 +351,12 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public bool HasUsbMetadata => card.Channels.Any(c => c.Device.Interfaces is { Count: > 0 });
     public bool ShowUsbChecks => card.Device.Interfaces is { Count: > 0 };
     public DeviceCheck Check => DeviceCheck.For(this);
+    internal static bool KnownBlockedReceiver(Endpoint device) => device.Link == LinkKind.Receiver &&
+        WindowsPlatform.ReferenceSample(device) == SampleOutcome.Blocked;
     public Node75Guide? IndicatorGuide => Node75Guide.For(card);
     public string UsbCatalogCheck => card.Device.UsbMatch switch
     {
-        UsbMatch.IdentificationOnly when IndicatorGuide != null && HidCatalog.MatchesNode75Sample(card.Device) =>
+        UsbMatch.IdentificationOnly when IndicatorGuide != null && KnownBlockedReceiver(card.Device) =>
             "同修订接收器实测未返回电量",
         UsbMatch.IdentificationOnly => "仅识别连接，暂无电量协议",
         UsbMatch.LayoutMismatch => "名称、版本或接口规格不符",
@@ -364,17 +367,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         UsbMatch.VerifiedPath => "已匹配默认协议",
         _ => "未收录此设备的专用协议"
     };
-    // A VID:PID identifies a product, never an individual device. Don't pick an
-    // arbitrary collection if Windows reports different products on this channel.
-    internal static string? UsbModel(Endpoint endpoint)
-    {
-        if (endpoint.Link is not (LinkKind.Usb or LinkKind.Cable or LinkKind.Receiver or LinkKind.NearLink) ||
-            endpoint.Interfaces is not { Count: > 0 } ports || ports[0].Vid == 0) return null;
-        var first = ports[0];
-        for (int i = 1; i < ports.Count; i++)
-            if (ports[i].Vid != first.Vid || ports[i].Pid != first.Pid) return null;
-        return first.ProductId;
-    }
+    internal static string? UsbModel(Endpoint endpoint) => HardwareSamples.ProductOf(endpoint);
 
     public string UsbSystemCheck => card.Device.UsbProperty switch
     {
@@ -571,7 +564,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
                 Failure.Unsupported when c.Device.UsbMatch == UsbMatch.Ambiguous => "接口归属待确认",
                 Failure.Unsupported when c.Device.UsbMatch == UsbMatch.LayoutMismatch => "接口规格不符",
                 Failure.Unsupported when c.Device.UsbMatch == UsbMatch.IdentificationOnly &&
-                    IndicatorGuide != null && HidCatalog.MatchesNode75Sample(c.Device) => "此版本暂不报电量",
+                    IndicatorGuide != null && KnownBlockedReceiver(c.Device) => "此版本暂不报电量",
                 _ => null
             };
         }

@@ -3,5 +3,6 @@
     <InternalsVisibleTo Include="PeriDock.Tests" />
     <InternalsVisibleTo Include="PeriDock.Probe" />
     <ProjectReference Include="../PeriDock.Core/PeriDock.Core.csproj" />
+    <EmbeddedResource Include="../../docs/hardware-samples.csv" LogicalName="PeriDock.HardwareSamples" />
   </ItemGroup>
 </Project>

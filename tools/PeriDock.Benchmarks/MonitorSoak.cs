@@ -54,6 +54,7 @@ internal static class MonitorSoak
     private sealed class Adapter(Clock clock) : IDeviceAdapter
     {
         private int inFlight, overlaps, leases, opened, closed;
+        public int FirstReads, SecondReads, BusyReads, KeyboardReads, ClassicReads;
         public string Protocol => "synthetic-soak";
         public int Collisions => Volatile.Read(ref overlaps);
         public int Opened => Volatile.Read(ref opened);
@@ -65,6 +66,14 @@ internal static class MonitorSoak
 
         public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
         {
+            // Count attempts, including busy and disconnected results. Never
+            // infer device traffic from the number of rendered snapshots.
+            if (endpoint.Key == First.Key) Interlocked.Increment(ref FirstReads);
+            else if (endpoint.Key == Second.Key) Interlocked.Increment(ref SecondReads);
+            else if (endpoint.Key == Busy.Key) Interlocked.Increment(ref BusyReads);
+            else if (endpoint.Key == Keyboard.Key) Interlocked.Increment(ref KeyboardReads);
+            else if (endpoint.Key == Classic.Key) Interlocked.Increment(ref ClassicReads);
+            else throw new InvalidOperationException("Unexpected synthetic route.");
             bool shared = endpoint.BusId == First.BusId;
             if (shared && Interlocked.Increment(ref inFlight) != 1) Interlocked.Increment(ref overlaps);
             try
@@ -137,7 +146,7 @@ internal static class MonitorSoak
 
         try
         {
-            Console.WriteLine("mode,step,elapsedSeconds,cpuSeconds,logical,handles,privateBytes,workingSetBytes,managedBytes,gen0,gen2,opened,closed,collisions,alerts,osThreads,poolThreads");
+            Console.WriteLine("mode,step,elapsedSeconds,cpuSeconds,logical,handles,privateBytes,workingSetBytes,managedBytes,gen0,gen2,opened,closed,collisions,alerts,osThreads,poolThreads,firstReads,secondReads,busyReads,keyboardReads,classicReads");
             await using (var monitor = new DeviceMonitor(inventory, [adapter], new(), clock))
             {
                 for (int minute = 0; minute <= Steps; minute++)
@@ -180,12 +189,18 @@ internal static class MonitorSoak
                     {
                         process.Refresh();
                         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                            $"{(realTime ? "paced" : "quick")},{minute},{timer.Elapsed.TotalSeconds:F3},{process.TotalProcessorTime.TotalSeconds:F5},{Environment.ProcessorCount},{process.HandleCount},{process.PrivateMemorySize64},{process.WorkingSet64},{GC.GetTotalMemory(false)},{GC.CollectionCount(0)},{GC.CollectionCount(2)},{adapter.Opened},{adapter.Closed},{adapter.Collisions},{notifications.Count},{process.Threads.Count},{ThreadPool.ThreadCount}"));
+                            $"{(realTime ? "paced" : "quick")},{minute},{timer.Elapsed.TotalSeconds:F3},{process.TotalProcessorTime.TotalSeconds:F5},{Environment.ProcessorCount},{process.HandleCount},{process.PrivateMemorySize64},{process.WorkingSet64},{GC.GetTotalMemory(false)},{GC.CollectionCount(0)},{GC.CollectionCount(2)},{adapter.Opened},{adapter.Closed},{adapter.Collisions},{notifications.Count},{process.Threads.Count},{ThreadPool.ThreadCount},{adapter.FirstReads},{adapter.SecondReads},{adapter.BusyReads},{adapter.KeyboardReads},{adapter.ClassicReads}"));
                     }
                 }
             }
             Check(history.Snapshot().Series.Count == 4, "history includes measured cells only");
             Check(adapter.Opened == 21 && adapter.Closed == 21, "all leases closed");
+            // Per-route attempt ceilings measured with this fixture on 89943be.
+            // A gain on one route must not mask extra traffic on another.
+            if (!realTime)
+                Check(adapter.FirstReads is > 0 and <= 161 && adapter.SecondReads is > 0 and <= 131 &&
+                    adapter.BusyReads is > 0 and <= 151 && adapter.KeyboardReads is > 0 and <= 40 &&
+                    adapter.ClassicReads is > 0 and <= 161, "per-route read budget");
             Console.WriteLine("Synthetic checks complete. 10 reconnects, 10 resumes, 21 leases closed.");
         }
         finally { Console.CancelKeyPress -= Cancel; }

@@ -90,18 +90,39 @@ public static partial class HidCatalog
     // reference to the tested U1 layout requires the entire descriptor set.
     public static bool MatchesNode75Sample(Endpoint device) => Node75Check.Select(device) != null;
 
+    private static bool Node75Cable(Endpoint device) =>
+        device.Name.Equals("Node 75 LP", StringComparison.OrdinalIgnoreCase) &&
+        device.Interfaces is { Count: > 0 } node &&
+        node.All(i => i is { Vid: 0x19F5, Pid: 0x1030, Revision: 0x0028 }) &&
+        node.Any(i => i is { Interface: 0, Page: 1, Usage: 6, InputLength: 9, OutputLength: 2, FeatureLength: 0 }) &&
+        node.Count(i => i is { Page: 1, Usage: 0 }) == 1 &&
+        node.Any(i => i is { Interface: 3, Page: 1, Usage: 0, InputLength: 65, OutputLength: 65, FeatureLength: 0 });
+
+    // Sample attribution is display-only. A shared product id or a friendly
+    // name cannot identify a revision for which a status operation was refused.
+    internal static string? ReferenceModel(Endpoint device)
+    {
+        if (device.ConflictingUsbIdentity || device.DiscoveryError != Failure.None) return null;
+        if (device.UsbMatch == UsbMatch.IdentificationOnly)
+        {
+            if (device.Vendor != Vendor.NuPhy || device.Kind != DeviceKind.Keyboard ||
+                device.Label != NuPhyReceiver.Node75Model) return null;
+            if (device.Link == LinkKind.Receiver) return MatchesNode75Sample(device) ? device.Label : null;
+            return device.Link == LinkKind.Cable && Node75Cable(device) ? device.Label : null;
+        }
+        if (device.UsbMatch != UsbMatch.VerifiedPath || Match(device) is not { RequiresPreview: false } target ||
+            target.Vendor != device.Vendor || target.Kind != device.Kind || target.Link != device.Link) return null;
+        return target is { Vendor: Vendor.Atk, Link: LinkKind.Receiver,
+            Collection: { Vid: 0x373b, Pid: 0x1303, Revision: 0x0120 } } ? "ATK ARC 01 ULTIMATE+" : target.Model;
+    }
+
     public static Endpoint Classify(Endpoint device)
     {
         if (device.BatteryProtocol != null || device.AutoReadCandidate || device.Method != BatteryMethod.Unspecified)
             device = device with { BatteryProtocol = null, AutoReadCandidate = false, Method = BatteryMethod.Unspecified };
         // This revision acknowledges the WH80 battery query with FF and no value.
         // A present direct keyboard proves the wired connection only. Keep it out of Match.
-        if (device.Link == LinkKind.Usb && device.Name.Equals("Node 75 LP", StringComparison.OrdinalIgnoreCase) &&
-            device.Interfaces is { Count: > 0 } node &&
-            node.All(i => i is { Vid: 0x19F5, Pid: 0x1030, Revision: 0x0028 }) &&
-            node.Any(i => i is { Interface: 0, Page: 1, Usage: 6, InputLength: 9, OutputLength: 2, FeatureLength: 0 }) &&
-            node.Count(i => i is { Page: 1, Usage: 0 }) == 1 &&
-            node.Any(i => i is { Interface: 3, Page: 1, Usage: 0, InputLength: 65, OutputLength: 65, FeatureLength: 0 }))
+        if (device.Link == LinkKind.Usb && Node75Cable(device))
             return device with
             {
                 Key = new(device.BusId, LinkKind.Cable), Connection = LinkState.Online,
