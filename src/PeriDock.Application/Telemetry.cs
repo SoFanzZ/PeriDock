@@ -44,6 +44,7 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     // A remembered endpoint can outlive its USB connection. A present receiver
     // may in turn report an offline child, so this is independent of State.
     public bool Discovered { get; init; } = true;
+    public bool ReceiverReportsOffline { get; init; }
     public bool WaitingAfterCharge { get; init; }
     public bool WaitingForWindowsLevel { get; init; }
     // Only the monitor can vouch for first-owner continuity. Never infer it

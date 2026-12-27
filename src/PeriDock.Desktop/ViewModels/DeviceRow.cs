@@ -599,11 +599,15 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         }
     }
     public bool ShowReminderNote => ReminderNote.Length > 0;
+    internal const string ReceiverOfflineHint = "接收器仍在，鼠标可能已休眠、关机或超出范围。移动或开启鼠标后会自动检查。";
     public string Explanation => TrialStopped + ExplainStatus();
 
     private string ExplainStatus() => !card.Options.Paused && card.Active.BusReleased ?
         "这个接口已交给官方工具，监控暂时停止。" :
         Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
+        card.Active.ReceiverReportsOffline ? ReceiverOfflineHint :
+        card.Active is { Discovered: false, Device.Link: LinkKind.Receiver, State: LinkState.Offline } ?
+            "未检测到接收器。请检查 USB 连接。" :
         card.Active.State == LinkState.Offline || card.Active.Error == Failure.Disconnected ?
             "设备未连接。唤醒或重新连接后会自动检查。" :
         card.Active.WaitingAfterCharge ? "充电已结束，正在等待新的电量读数。旧值不会触发提醒。" :

@@ -2,7 +2,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
 
-public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider time) : IDeviceAdapter
+public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider time) : IDeviceAdapter, IReceiverLinkReader
 {
     public string Protocol => "hid-status";
     private static bool UsesWindows(Endpoint endpoint) => endpoint is
@@ -52,16 +52,8 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
                 await using var session = logitech.OpenHidPlus(endpoint);
                 return await HidPlus.ReadAsync(session, endpoint, target, time, cancellationToken).ConfigureAwait(false);
             }
-            string? binding = null;
             if (target.Protocol is HidProtocol.CompX or HidProtocol.CompXControl && target.Link == LinkKind.Receiver)
-            {
-                var link = await transport.QueryAsync(endpoint, StatusQuery.ReceiverLink, cancellationToken).ConfigureAwait(false);
-                var online = CompX.Connected(link.Span);
-                if (online is null) return Observation.Fault(Failure.InvalidReport);
-                if (!online.Value) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
-                // Other families sharing this frame do not necessarily provide a stable child identifier.
-                if (!target.RequiresPreview) binding = CompX.Binding(link.Span, endpoint.BusId);
-            }
+                return (await ReadReceiverAsync(endpoint, target, null, cancellationToken).ConfigureAwait(false))!;
             cancellationToken.ThrowIfCancellationRequested();
             var reply = await transport.QueryAsync(endpoint, StatusQuery.Battery, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -69,8 +61,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
             return target.Protocol switch
             {
                 HidProtocol.CompX or HidProtocol.CompXControl =>
-                    CompX.Decode(reply.Span, now, (target.Capabilities & Capability.Charging) != 0)
-                        with { BindingToken = binding },
+                    CompX.Decode(reply.Span, now, (target.Capabilities & Capability.Charging) != 0),
                 HidProtocol.HecateG5M => HecateMouse.Decode(reply.Span, now),
                 HidProtocol.CenturionF2 => CenturionF2.Decode(reply.Span, now),
                 HidProtocol.Slipstream => Slipstream.Decode(target.Collection.Pid, reply.Span, now),
@@ -110,13 +101,60 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            var error = DeviceErrors.From(ex);
-            return Observation.Fault(error, error switch
-            {
-                Failure.Timeout => LinkState.NoResponse,
-                Failure.Disconnected => LinkState.Offline,
-                _ => LinkState.Unknown
-            });
+            return ReadFailure(ex);
+        }
+    }
+
+    private static Observation ReadFailure(Exception ex)
+    {
+        var error = DeviceErrors.From(ex);
+        return Observation.Fault(error, error switch
+        {
+            Failure.Timeout => LinkState.NoResponse,
+            Failure.Disconnected => LinkState.Offline,
+            _ => LinkState.Unknown
+        });
+    }
+
+    private static bool SupportsLinkCheck(Endpoint endpoint, HidTarget target) =>
+        endpoint is { Link: LinkKind.Receiver, Kind: DeviceKind.Mouse, PreviewProtocol: false,
+            ListenOnly: false, PollSensitive: false, ReceiverSlots: 0 } &&
+        target is { Link: LinkKind.Receiver, Kind: DeviceKind.Mouse, Protocol: HidProtocol.CompX,
+            Vendor: Vendor.Atk, RequiresPreview: false, Collection: { Vid: 0x373B, Pid: 0x1303, Revision: 0x0120 } };
+
+    public async Task<Observation?> ReadLinkChangeAsync(Endpoint endpoint, ReceiverLink? previous, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (HidCatalog.Match(endpoint) is not { } target || !SupportsLinkCheck(endpoint, target))
+            throw new DeviceException(Failure.Unsupported);
+        using var ownership = transport.Claim(endpoint);
+        return await ReadReceiverAsync(endpoint, target, previous, token).ConfigureAwait(false);
+    }
+
+    // Share one claim and one validated link reply for both normal reads and wake-up.
+    // Never request the battery of a sleeping child or renew an unchanged reading's age.
+    private async Task<Observation?> ReadReceiverAsync(Endpoint endpoint, HidTarget target, ReceiverLink? previous,
+        CancellationToken token)
+    {
+        var link = await transport.QueryAsync(endpoint, StatusQuery.ReceiverLink, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (CompX.Connected(link.Span) is not { } online) throw new DeviceException(Failure.InvalidReport);
+        string? binding = online && !target.RequiresPreview ? CompX.Binding(link.Span, endpoint.BusId) : null;
+        ReceiverLink? current = SupportsLinkCheck(endpoint, target) ? new ReceiverLink(online, binding) : null;
+        if (previous.HasValue && previous == current) return null;
+        if (!online) return Observation.Fault(Failure.Disconnected, LinkState.Offline) with { RadioLink = current };
+        try
+        {
+            var reply = await transport.QueryAsync(endpoint, StatusQuery.Battery, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return CompX.Decode(reply.Span, time.GetUtcNow(), (target.Capabilities & Capability.Charging) != 0)
+                with { BindingToken = binding, RadioLink = current };
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            // The receiver already confirmed a different owner or a returning
+            // radio. A failed battery exchange must not leave the old level live.
+            return ReadFailure(ex) with { RadioLink = current };
         }
     }
 

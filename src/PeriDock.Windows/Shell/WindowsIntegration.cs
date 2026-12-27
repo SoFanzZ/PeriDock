@@ -17,6 +17,26 @@ public static partial class WindowsIntegration
     private const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Entry = "PeriDock";
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInputInfo
+    {
+        public uint Size;
+        public uint Tick;
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetLastInputInfo(ref LastInputInfo info);
+
+    // Session-wide idle hint only. No input hooks, raw reports, positions or keys.
+    // Both ticks use the same wrapping 32-bit millisecond counter.
+    public static bool SessionIdle()
+    {
+        var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+        return GetLastInputInfo(ref info) != 0 && IsIdle(unchecked((uint)Environment.TickCount), info.Tick);
+    }
+
+    internal static bool IsIdle(uint now, uint last) => unchecked(now - last) is >= 5000 and <= int.MaxValue;
+
     [LibraryImport("advapi32.dll")]
     private static partial int GetTokenInformation(SafeAccessTokenHandle handle, int informationClass,
         out uint elevated, int length, out int returned);

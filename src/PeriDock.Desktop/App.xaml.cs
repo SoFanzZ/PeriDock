@@ -18,6 +18,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer rescan = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private readonly DispatcherTimer confirmation = new(DispatcherPriority.Background);
+    private readonly DispatcherTimer receiverCheck = new(DispatcherPriority.Background);
+    private bool checkingReceivers;
     private readonly DispatcherTimer bindingExpiry = new() { Interval = DeviceMonitor.UndoInterval };
     private SingleInstance? instance;
     private LocalLog? log;
@@ -154,6 +156,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 if (!gate.Paused) _ = RefreshAsync();
             };
             confirmation.Tick += OnConfirmation;
+            receiverCheck.Tick += OnReceiverCheck;
             poll.Start();
             _ = RefreshAsync();
             // Only the owning desktop instance reaches this point, including login-to-tray starts.
@@ -315,6 +318,29 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             }, DispatcherPriority.Background);
     }
 
+    private void ScheduleReceiverCheck()
+    {
+        receiverCheck.Stop();
+        if (smoke || stopping || gate.Paused || checkingReceivers ||
+            monitor.NextReceiverCheckDelay() is not { } delay) return;
+        receiverCheck.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Math.Ceiling(delay.TotalMilliseconds)));
+        receiverCheck.Start();
+    }
+
+    private async void OnReceiverCheck(object? sender, EventArgs args)
+    {
+        receiverCheck.Stop();
+        if (stopping || gate.Paused || checkingReceivers) return;
+        checkingReceivers = true;
+        try { await monitor.CheckReceiverLinksAsync(WindowsIntegration.SessionIdle()); }
+        catch (Exception ex) { log?.Write(LogEvent.Scan, DeviceErrors.From(ex)); }
+        finally
+        {
+            checkingReceivers = false;
+            ScheduleReceiverCheck();
+        }
+    }
+
     private async void OnConfirmation(object? sender, EventArgs args)
     {
         confirmation.Stop();
@@ -333,6 +359,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         var state = !smoke && !gate.Paused && tray is not null
             ? monitor.ReviewReminders(tray.Notifications) : monitor.Capture();
         var (now, cards, _, days) = state;
+        ScheduleReceiverCheck();
         confirmation.Stop();
         if (!smoke && !gate.Paused && monitor.NextConfirmationDelay() is { } delay)
         {
@@ -419,8 +446,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void DeviceChanged() => Dispatcher.InvokeAsync(() =>
     {
         if (stopping || gate.Paused) return;
-        rescan.Stop();
-        rescan.Start();
+        // Keep the first deadline even during a stream of device notifications.
+        if (!rescan.IsEnabled) rescan.Start();
     });
 
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
@@ -462,6 +489,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         rescan.Stop();
         confirmation.Stop();
         confirmation.Tick -= OnConfirmation;
+        receiverCheck.Stop();
+        receiverCheck.Tick -= OnReceiverCheck;
         bindingExpiry.Stop();
         bindingExpiry.Tick -= ExpireBinding;
         if (!smoke)

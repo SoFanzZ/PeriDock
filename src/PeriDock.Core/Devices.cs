@@ -197,6 +197,8 @@ public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Fai
     string? BindingToken = null, DeviceFeatures? Features = null, bool IsSnapshot = false)
 {
     public const int MaxParts = 32;
+    // Present only after a verified receiver status reply, never inferred from USB presence.
+    public ReceiverLink? RadioLink { get; init; }
     // Diagnostics only. A valid fallback reading remains a successful observation.
     public Failure DirectReadError { get; init; }
     public DeviceKind? ReportedKind { get; init; }

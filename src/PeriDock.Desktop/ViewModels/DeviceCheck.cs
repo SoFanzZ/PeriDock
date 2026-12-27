@@ -19,6 +19,10 @@ public sealed record DeviceCheck(string Link, string Access, string Result, stri
         DeviceCheck Check(string via, string result, string next) => new(link, via, result, next);
         if (row.Paused) return Check("暂停监控", "未检查", "恢复监控后再核对电量。");
         if (c.BusReleased) return Check("已让出接口", "未检查", "关闭厂商工具和网页，再点上方的“恢复”。");
+        if (c.ReceiverReportsOffline)
+            return Check("接收器已连接", "无线连接已断开", DeviceRow.ReceiverOfflineHint);
+        if (receiver && !c.Discovered && c.State == LinkState.Offline)
+            return Check("未检测到接收器", "没有当前读数", "请检查 USB 连接。重新插入后会自动检查。");
         if (offline || !c.Discovered)
             return Check("等待连接", "没有当前读数", receiver ? "确认接收器仍在，再唤醒外设。" : "唤醒设备并检查系统连接，之后再刷新。");
         if (c.Error == Failure.Busy)

@@ -110,14 +110,14 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
         {
             NativeDevices.HidD_GetHidGuid(out var hid);
             return new NativeWatch(this, DeviceInformation.CreateWatcher($"System.Devices.InterfaceClassGuid:=\"{{{hid}}}\"",
-                [], DeviceInformationKind.DeviceInterface), notifyReady: true);
+                [], DeviceInformationKind.DeviceInterface));
         }
         return new NativeWatch(this, DeviceInformation.CreateWatcher(
             BluetoothInventory.Selector(source == WatchSource.LowEnergy),
             BluetoothInventory.Properties, DeviceInformationKind.AssociationEndpoint));
     }
 
-    private sealed class NativeWatch(WindowsDiscovery owner, DeviceWatcher watcher, bool notifyReady = false) : IDeviceWatch
+    private sealed class NativeWatch(WindowsDiscovery owner, DeviceWatcher watcher) : IDeviceWatch
     {
         private volatile bool stopped;
         public DeviceWatcherStatus Status => watcher.Status;
@@ -127,30 +127,31 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
             watcher.Added += Added;
             watcher.Removed += Removed;
             watcher.Updated += Updated;
-            if (notifyReady) watcher.EnumerationCompleted += Enumerated;
+            watcher.EnumerationCompleted += Enumerated;
             watcher.Start();
         }
 
-        // Initial Added events are intentionally ignored. Request one debounced inventory
-        // once removal events can protect the entire lifetime of a HID read.
+        // Initial Added events include already-paired devices. Reconcile once per
+        // source after enumeration, including Bluetooth retries that may finish
+        // well after the first desktop scan and the HID watcher.
         private void Enumerated(DeviceWatcher sender, object args)
         {
-            if (!stopped) owner.WatcherChanged(sender);
+            if (!stopped) owner.OnWatchEvent(this, update: false);
         }
 
         private void Added(DeviceWatcher sender, DeviceInformation item)
         {
-            if (!stopped) owner.WatcherChanged(sender);
+            if (!stopped) owner.OnWatchEvent(this, update: false);
         }
 
         private void Updated(DeviceWatcher sender, DeviceInformationUpdate update)
         {
-            if (!stopped) owner.OnChange(sender, update, false);
+            if (!stopped) owner.OnChange(this, update, false);
         }
 
         private void Removed(DeviceWatcher sender, DeviceInformationUpdate update)
         {
-            if (!stopped) owner.OnChange(sender, update, true);
+            if (!stopped) owner.OnChange(this, update, true);
         }
 
         public void Dispose()
@@ -160,7 +161,7 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
             TryDetach(() => watcher.Added -= Added);
             TryDetach(() => watcher.Removed -= Removed);
             TryDetach(() => watcher.Updated -= Updated);
-            if (notifyReady) TryDetach(() => watcher.EnumerationCompleted -= Enumerated);
+            TryDetach(() => watcher.EnumerationCompleted -= Enumerated);
             TryDetach(() =>
             {
                 if (Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
@@ -175,12 +176,28 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
         }
     }
 
-    private void WatcherChanged(DeviceWatcher watcher)
+    internal void OnWatchEvent(IDeviceWatch watcher, bool update, DeviceRemoval? removal = null)
     {
-        if (!disposed && Status(watcher) == DeviceWatcherStatus.EnumerationCompleted) Changed?.Invoke();
+        if (disposed || !watching) return;
+        var status = Status(watcher);
+        if (status != DeviceWatcherStatus.EnumerationCompleted && !(update && status == DeviceWatcherStatus.Started))
+            return;
+        // Reading WinRT properties can outlive a stop/restart or a single
+        // source retry. A retired watcher must not disconnect the new route.
+        if (disposed || !watching || !watchers.IsCurrent(watcher)) return;
+        if (removal is { } lost)
+        {
+            try { Removed?.Invoke(lost); }
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
+            {
+                // The affected transport may have closed concurrently. Reconcile below.
+            }
+            if (disposed || !watching || !watchers.IsCurrent(watcher)) return;
+        }
+        Changed?.Invoke();
     }
 
-    private static DeviceWatcherStatus Status(DeviceWatcher watcher)
+    private static DeviceWatcherStatus Status(IDeviceWatch watcher)
     {
         try { return watcher.Status; }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
@@ -189,22 +206,20 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
         }
     }
 
-    private void OnChange(DeviceWatcher watcher, DeviceInformationUpdate update, bool gone)
+    private void OnChange(IDeviceWatch watcher, DeviceInformationUpdate update, bool gone)
     {
-        if (disposed || Status(watcher) is not (DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted))
-            return;
+        DeviceRemoval? removal = null;
         try
         {
             bool? connected = !gone && update.Kind == DeviceInformationKind.AssociationEndpoint
                 ? update.Properties.GetValueOrDefault(BluetoothInventory.IsConnected) as bool? : null;
-            if (GetRemoval(update.Kind, update.Id, gone, connected) is { } removal)
-                Removed?.Invoke(removal);
+            removal = GetRemoval(update.Kind, update.Id, gone, connected);
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
         {
             // The radio may disappear before the change arrives. A new scan still reconciles every source.
         }
-        if (!disposed) Changed?.Invoke();
+        OnWatchEvent(watcher, update: true, removal);
     }
 
     internal static DeviceRemoval? GetRemoval(DeviceInformationKind kind, string id, bool gone, bool? connected) =>

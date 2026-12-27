@@ -493,6 +493,7 @@ public partial class App
             glance?.Dismiss();
             model.TaskbarEditor.Finish(false);
             rescan.Stop();
+            receiverCheck.Stop();
             confirmation.Stop();
             monitor.Suspend(cause);
             platform.Discovery.StopWatching();

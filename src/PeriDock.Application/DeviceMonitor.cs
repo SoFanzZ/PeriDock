@@ -51,6 +51,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public bool AwaitingBatteryRead;
         public DateTimeOffset ReadStarted;
         public PollDelay SnapshotDeadline;
+        public LinkWatch? Watch;
     }
 
     private sealed class Route(Endpoint device, Telemetry telemetry)
@@ -140,6 +141,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 {
                     Device = DisplayEndpoint(r), EnabledSlots = slots, PreviewSession = session,
                     Discovered = r.Present,
+                    ReceiverReportsOffline = r.Present && r.Session.Watch?.Link.Online == false &&
+                        view is { State: LinkState.Offline, Error: Failure.Disconnected },
                     DirectReadError = r.Present && view.CanUseReadings && view.Current is [{ Value.Source: Origin.Windows }]
                         ? r.Session.DirectReadError : Failure.None,
                     ResolvedPlaceholder = r.Session.ResolvedPlaceholder,
@@ -715,6 +718,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         }
         if (route.Device.ReceiverSlots > 0 && report.State == LinkState.Online && report.Error == Failure.None &&
             report.HasValidCells(now)) route.Session.ReportedKind = report.ReportedKind;
+        UpdateLinkWatch(route, report);
         bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent, OfflineLevel(route));
         // This describes only the latest read, never a persisted device failure.
         route.Session.DirectReadError = report.DirectReadError;

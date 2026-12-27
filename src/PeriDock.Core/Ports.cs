@@ -56,6 +56,15 @@ public interface IDeviceAdapter : IAsyncDisposable
         CancellationToken cancellationToken) => ValueTask.FromResult<IAsyncDisposable?>(null);
 }
 
+// A validated receiver may report a child link independently of battery status.
+// An unchanged link is not a new sample. No button or pointer input is involved.
+public readonly record struct ReceiverLink(bool Online, string? Binding = null);
+
+public interface IReceiverLinkReader
+{
+    Task<Observation?> ReadLinkChangeAsync(Endpoint endpoint, ReceiverLink? previous, CancellationToken token);
+}
+
 public interface IFirmwareReader
 {
     Task<string?> ReadFirmwareAsync(Endpoint endpoint, CancellationToken cancellationToken);
