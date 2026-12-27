@@ -11,7 +11,7 @@ internal delegate Task<Observation> StatusSequence(IStatusTransport transport, E
 internal sealed record StatusProtocol(HidProtocol Id, BatteryMethod Method,
     Func<HidTarget, StatusQuery, StatusRequest> Build,
     FrameDecoder? Decode = null, StatusSequence? Sequence = null,
-    Func<HidProfile, bool>? ReviewedCable = null, bool SingleOnCable = false)
+    Func<HidProfile, bool>? ReviewedCable = null, bool SingleOnCable = false, int ReplayBytes = 0)
 {
     public BatteryMethod MethodFor(LinkKind link) =>
         SingleOnCable && link == LinkKind.Cable ? BatteryMethod.StatusReport : Method;
@@ -45,6 +45,8 @@ internal static partial class BatteryProtocols
                 (plan.Sequence == null) == (plan.Decode == null) ||
                 plan.Sequence != null && plan.Method != BatteryMethod.StatusSequence ||
                 plan.SingleOnCable && plan.Method != BatteryMethod.StatusSequence ||
+                plan.ReplayBytes is < 0 or > 1024 ||
+                plan.ReplayBytes > 0 && (plan.Decode == null || plan.Method == BatteryMethod.StatusSequence) ||
                 plan.Method is not (BatteryMethod.StatusReport or BatteryMethod.StatusSequence or BatteryMethod.PassiveReport))
                 throw new InvalidOperationException($"Invalid protocol registration {plan.Id}.");
             slots[i] = plan;
@@ -62,22 +64,29 @@ internal static partial class BatteryProtocols
     {
         void Frames(HidProtocol[] ids, Func<HidTarget, StatusRequest> request, FrameDecoder decode,
             BatteryMethod method = BatteryMethod.StatusReport, bool singleOnCable = false,
-            Func<HidProfile, bool>? reviewedCable = null)
+            Func<HidProfile, bool>? reviewedCable = null, int replayBytes = 0)
         {
             StatusRequest Build(HidTarget target, StatusQuery query) => query == StatusQuery.Battery
                 ? request(target) : throw new DeviceException(Failure.Unsupported);
             foreach (var id in ids)
-                add(new(id, method, Build, Decode: decode, ReviewedCable: reviewedCable, SingleOnCable: singleOnCable));
+                add(new(id, method, Build, Decode: decode, ReviewedCable: reviewedCable, SingleOnCable: singleOnCable,
+                    ReplayBytes: replayBytes));
         }
 
+        // Opt into offline evidence review explicitly. The byte count describes a
+        // single incoming status frame, never a transport or an outbound command.
         Frames([HidProtocol.RapooVt], _ => Rapoo.Listen(),
-            (t, r, now) => Rapoo.Decode(t, r.Span, now), BatteryMethod.PassiveReport);
-        Frames([HidProtocol.RapooLegacy, HidProtocol.Incott, HidProtocol.AulaG9, HidProtocol.InphicKp],
+            (t, r, now) => Rapoo.Decode(t, r.Span, now), BatteryMethod.PassiveReport, replayBytes: 19);
+        void Listen(HidProtocol id, int replayBytes = 0) => Frames([id],
             t => PassiveStatus.Listen(t.Protocol), (t, r, now) => PassiveStatus.DecodeFrame(t, r.Span, now),
-            BatteryMethod.PassiveReport);
+            BatteryMethod.PassiveReport, replayBytes: replayBytes);
+        Listen(HidProtocol.RapooLegacy, 7);
+        Listen(HidProtocol.Incott);
+        Listen(HidProtocol.AulaG9, 64);
+        Listen(HidProtocol.InphicKp);
 
         Frames([HidProtocol.NinjaStatus], t => NinjaForce.Request(t, StatusQuery.Battery),
-            (t, r, now) => NinjaForce.DecodeStatus(t, r.Span, now), reviewedCable: NinjaForce.ReviewedCable);
+            (t, r, now) => NinjaForce.DecodeStatus(t, r.Span, now), reviewedCable: NinjaForce.ReviewedCable, replayBytes: 32);
         Frames([HidProtocol.RogDirect], RogDirect.Request,
             (t, r, now) => RogDirect.Decode(t, r.Span, now), reviewedCable: RogDirect.IsReviewedLayout);
         Frames([HidProtocol.CompXSingle], _ => CompX.Request(StatusQuery.Battery),
@@ -92,7 +101,7 @@ internal static partial class BatteryProtocols
             (t, r, now) => ByKeyboard.Decode(t.Protocol, r.Span, now));
         Frames([HidProtocol.ByShared], t => ByKeyboard.Request(t.Protocol),
             (t, r, now) => ByKeyboard.Decode(t.Protocol, r.Span, now), BatteryMethod.StatusSequence);
-        Frames([HidProtocol.ByV4], _ => ByV4.Request(), (_, r, now) => ByV4.Decode(r.Span, now));
+        Frames([HidProtocol.ByV4], _ => ByV4.Request(), (_, r, now) => ByV4.Decode(r.Span, now), replayBytes: 64);
         Frames([HidProtocol.Keychron8K], Keychron.Request, DecodeKeychron,
             BatteryMethod.StatusSequence, singleOnCable: true);
         Frames([HidProtocol.VgnKc2], _ => Keychron.Power(), DecodeKeychron);

@@ -4,16 +4,30 @@
 
 ## 1　提交设备资料
 
-用 [NinjaStatus 接收器样例](../samples/extensions/status.json) 或 [Rapoo VT 监听样例](../samples/extensions/listen.json) 作模板。两份样例的设备名、硬件编号、修订和回复均为虚构的测试数据，不能当成已适配的产品。不要提交序列号、MAC 地址、输入内容、配置、原始抓包或私人路径。只保留经过脱敏的专用电量状态报告。来源和许可证由维护者在合并前核实。
+按设备与报告类型选择样例。下表中的样本均为合成测试数据，只有模板编号和协议约束来自内置目录。通过回放不会新增硬件支持。
+
+| 样例 | 协议 | 单条输入长度 | 正反例检查 |
+| --- | --- | ---: | --- |
+| [鼠标接收器](../samples/extensions/status.json) | NinjaStatus | 32 | 电量、在线和充电标记 |
+| [鼠标被动监听](../samples/extensions/listen.json) | RapooVt | 19 | 机身标识与连接类型 |
+| [早期鼠标接收器](../samples/extensions/legacy.json) | RapooLegacy | 7 | 监听包头和充电状态 |
+| [耳机被动监听](../samples/extensions/headset.json) | AulaG9 | 64 | 连接标记和电量 |
+| [键盘状态](../samples/extensions/keyboard.json) | ByV4 | 64 | 报告格式和校验和 |
+
+不要提交序列号、MAC 地址、输入内容、配置、原始抓包或私人路径。只保留经过脱敏的专用电量状态报告。来源和许可证由维护者在合并前核实。
 
 在仓库根目录完成 Release 构建后运行以下命令。校验器只读标准输入，退出码 0 表示通过离线检查，2 表示拒绝。
 
 ```powershell
 $probe = (Get-ChildItem tools/PeriDock.Probe/bin/Release -Recurse -Filter PeriDock.Probe.exe | Select-Object -First 1).FullName
+$templates = & $probe --list-rule-templates | ConvertFrom-Json
+$templates | Group-Object protocol | Select-Object Name, Count
 Get-Content -Raw -Encoding utf8 samples/extensions/status.json | & $probe --validate-rule
 Get-Content -Raw -Encoding utf8 samples/extensions/listen.json | & $probe --validate-rule
 Get-Content -Raw -Encoding utf8 samples/extensions/rejected.json | & $probe --validate-rule
 ```
+
+列表会从已编译协议表中排除未明确允许回放的协议、多步握手、共享槽位和存在歧义的模板。输出中 collection 下的 null 表示模板未限定该字段，提交时须用实际描述符的具体数值填写，不能照抄 null。0 表示明确没有该方向的报告。frameBytes 是解码器接受的状态帧长度，可能小于接口缓冲区。列表字段用于选型，提交文件仍须遵循样例的严格结构。
 
 最后一条应返回 `Rejected`。该[反例](../samples/extensions/rejected.json)只多声明了自动授权。请勿删除权限检查来使反例通过。
 
@@ -21,7 +35,7 @@ Get-Content -Raw -Encoding utf8 samples/extensions/rejected.json | & $probe --va
 | --- | --- |
 | schema / behavior / version | JSON 格式及协议行为当前均为 1。贡献版本为正整数，行为升级需重新审查 |
 | publisher / id / evidence | 发布者、贡献和证据编号。每项 2–64 个 ASCII 字母、数字、横线或下划线，首字符为字母或数字。证据编号仅供人工对照，不解析路径或网址 |
-| protocol / templatePid / link | 引用同一厂商、连接类型、协议的单一内置模板。首批只开放 NinjaStatus 和 RapooVt。多步查询、握手、共享槽位须单独审查 |
+| protocol / templatePid / link | 引用同一厂商、连接类型、协议的单一内置模板。当前允许的五个协议见上表，以校验器输出为准。多步查询、握手、共享槽位须单独审查 |
 | vid / pid / revision / name | 三个四位十六进制值和确切的公开产品名。修订必须明确，拒绝保留标识、已覆盖的编号范围、已知拒绝修订和跨族覆盖 |
 | collection | 接口号、用途页、用途、输入/输出/特征长度。必须满足模板，资料可以收窄模板范围 |
 | positive / invalidReport | 一条入站状态报告及期望百分比、充电枚举，一条应当判为无效的入站报告。十六进制串长度必须符合既有解码器。工具不会发送或生成硬件指令 |

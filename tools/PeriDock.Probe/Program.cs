@@ -17,6 +17,12 @@ if (args.Contains("--widget-sample"))
     try { return WidgetSample.Run(Console.Out); }
     catch (IOException) { return 2; }
 }
+if (args.Contains("--list-rule-templates"))
+{
+    if (args.Length != 1) return 2;
+    Console.WriteLine(RuleReview.TemplateList());
+    return 0;
+}
 if (args.Contains("--validate-rule"))
 {
     if (args.Length != 1 || !Console.IsInputRedirected)
@@ -75,7 +81,7 @@ if (args is ["--version"])
 bool node75 = args is ["--node75-listen"];
 if (args.Contains("--help") || (!node75 && args is not ["--watch-check"] && args.Any(a => a is not "--names" and not "--interfaces" and not "--read" and not "--fresh" and not "--cable" and not "--gamepads")))
 {
-    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--cable] [--gamepads] [--read | --fresh] | --version | --platform | --watch-check | --catalog | --explain | --node75-listen");
+    Console.WriteLine("PeriDock.Probe [--names] [--interfaces] [--cable] [--gamepads] [--read | --fresh] | --version | --platform | --watch-check | --catalog | --explain | --list-rule-templates | --validate-rule | --widget-sample | --node75-listen");
     Console.WriteLine("--catalog prints built-in HID signatures and desktop activation grades offline.");
     Console.WriteLine("--interfaces lists descriptor matches. autoCandidate is eligibility only, not permission or a measurement.");
     Console.WriteLine("--read and --fresh skip preview HID paths, including automatic candidates and remembered desktop choices.");
@@ -86,6 +92,7 @@ if (args.Contains("--help") || (!node75 && args is not ["--watch-check"] && args
     Console.WriteLine("--node75-listen waits up to 15 s for one Node 75 LP U1 (0043) status report. No HID writes.");
     Console.WriteLine("Close NuPhyIO first. Diagnostic only. Do not combine with other options.");
     Console.WriteLine("--platform reports Windows, .NET, host/process architectures and elevation without scanning devices.");
+    Console.WriteLine("--list-rule-templates lists eligible offline review templates as JSON. No hardware access.");
     Console.WriteLine("--validate-rule reviews one UTF-8 JSON proposal on stdin offline. No installation or hardware access.");
     Console.WriteLine("--widget-sample writes two synthetic read-only v1 events as JSON lines. No device data.");
     Console.WriteLine("--fresh also asks already connected BLE devices for an uncached BAS measurement.");

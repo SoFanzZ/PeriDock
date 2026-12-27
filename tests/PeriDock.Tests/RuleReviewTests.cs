@@ -6,6 +6,8 @@ namespace PeriDock.Tests;
 
 public sealed class RuleReviewTests
 {
+    private static readonly string[] SampleNames = ["listen", "legacy", "headset", "keyboard", "status"];
+
     private static string Read(string sample)
     {
         using var input = typeof(RuleReviewTests).Assembly.GetManifestResourceStream($"RuleSamples.{sample}.json")!;
@@ -29,6 +31,9 @@ public sealed class RuleReviewTests
     [Theory]
     [InlineData("status")]
     [InlineData("listen")]
+    [InlineData("headset")]
+    [InlineData("legacy")]
+    [InlineData("keyboard")]
     public void CanReviewAnotherRevisionWithoutInstallingIt(string sample)
     {
         var initial = HidCatalog.Profiles.ToArray();
@@ -37,6 +42,53 @@ public sealed class RuleReviewTests
         Assert.Equal(RuleVerdict.Accepted, Modify(r => r["version"] = 2, sample));
         Assert.Equal(initial, HidCatalog.Profiles);
         Assert.DoesNotContain(initial, p => p.Model.StartsWith("Synthetic ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EveryAdvertisedTemplateCanReplayItsOwnFrameAndRejectsChanges()
+    {
+        var catalog = JsonNode.Parse(RuleReview.TemplateList())!.AsArray();
+        var keys = new HashSet<string>();
+        var samples = SampleNames
+            .Select(name => JsonNode.Parse(Read(name))!.AsObject())
+            .ToDictionary(r => r["protocol"]!.ToString(), StringComparer.Ordinal);
+        Assert.Equal(samples.Keys.Order(), catalog.Select(e => e!["protocol"]!.ToString()).Distinct().Order());
+        foreach (var item in catalog)
+        {
+            var entry = item!.AsObject();
+            string family = entry["protocol"]!.ToString();
+            var proposal = samples[family].DeepClone().AsObject();
+            foreach (string name in new[] { "vid", "templatePid", "link" }) proposal[name] = entry[name]!.DeepClone();
+            var key = string.Join("/", family, entry["vid"], entry["templatePid"], entry["link"]);
+            Assert.True(keys.Add(key), key);
+            var template = Assert.Single(HidCatalog.Profiles, p => p.Protocol.ToString() == family &&
+                p.Link.ToString() == entry["link"]!.ToString() && p.Vid.ToString("X4", System.Globalization.CultureInfo.InvariantCulture) == entry["vid"]!.ToString() &&
+                p.Pid.ToString("X4", System.Globalization.CultureInfo.InvariantCulture) == entry["templatePid"]!.ToString());
+            Assert.Null(template.Companion);
+            Assert.Null(template.SecondRole);
+            Assert.True(template.Preview);
+            Assert.Equal(0, template.Slots);
+            Assert.Equal(entry["frameBytes"]!.GetValue<int>() * 2, proposal["positive"]!["report"]!.ToString().Length);
+            foreach (var field in entry["collection"]!.AsObject())
+                if (field.Value != null) proposal["collection"]![field.Key] = field.Value.DeepClone();
+            if (family == "RapooVt")
+            {
+                // The wired identity inside a VT report is checked even for a receiver.
+                var bytes = Convert.FromHexString(proposal["positive"]!["report"]!.ToString());
+                bytes[1] = (byte)(template.Link == PeriDock.Core.LinkKind.Cable ? 2 : 0);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(13), template.StatusProduct!.Value);
+                proposal["positive"]!["report"] = Convert.ToHexString(bytes);
+                bytes[8] = 101;
+                proposal["invalidReport"] = Convert.ToHexString(bytes);
+            }
+            var result = Inspect(proposal.ToJsonString());
+            Assert.True(result == RuleVerdict.Accepted, $"{key} returned {result}");
+            proposal["positive"]!["percent"] = 101;
+            Assert.Equal(RuleVerdict.Replay, Inspect(proposal.ToJsonString()));
+            proposal["collection"]!["page"] = "0001";
+            Assert.Equal(RuleVerdict.Layout, Inspect(proposal.ToJsonString()));
+        }
+        Assert.Equal(HidCatalog.Profiles.Count(p => BatteryProtocols.Find(p.Protocol)?.ReplayBytes > 0), keys.Count);
     }
 
     [Fact]
@@ -84,6 +136,9 @@ public sealed class RuleReviewTests
     [Theory]
     [InlineData("status")]
     [InlineData("listen")]
+    [InlineData("headset")]
+    [InlineData("legacy")]
+    [InlineData("keyboard")]
     public void BothRepliesMustBeCheckedByTheExistingDecoder(string sample)
     {
         Assert.Equal(RuleVerdict.Replay, Modify(r => r["positive"]!["percent"] = 58, sample));

@@ -51,6 +51,33 @@ internal static class RuleReview
     private static ushort Hex(string value) => value.Length == 4 && value.All(char.IsAsciiHexDigit)
         ? ushort.Parse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture) : throw new FormatException();
 
+    // Shared by discovery of eligible templates and the validator. The opt-in
+    // belongs to the compiled decoder. A proposal cannot make itself eligible.
+    private static IEnumerable<HidProfile> Templates() => HidCatalog.Profiles
+        .Where(p => p.Preview && p.Companion == null && p.SecondRole == null && p.Slots == 0 &&
+            p.Reports == null && p.Channel.Page >= 0xff00 && p.Channel.DedicatedReport == null &&
+            p.Channel.AlternateInterface == null && p.Channel.SiblingFeature == null &&
+            BatteryProtocols.Find(p.Protocol) is { ReplayBytes: > 0, Decode: not null })
+        .GroupBy(p => (p.Vid, p.Pid, p.Protocol, p.Link))
+        .Where(g => g.Count() == 1).Select(g => g.Single());
+
+    internal static string TemplateList() => JsonSerializer.Serialize(Templates()
+        .OrderBy(p => p.Protocol.ToString(), StringComparer.Ordinal).ThenBy(p => p.Vid).ThenBy(p => p.Pid)
+        .Select(p => new
+        {
+            schema = 1, behavior = 1, protocol = p.Protocol.ToString(), link = p.Link.ToString(),
+            vid = p.Vid.ToString("X4", CultureInfo.InvariantCulture),
+            templatePid = p.Pid.ToString("X4", CultureInfo.InvariantCulture),
+            kind = p.Kind.ToString(), model = p.Model, frameBytes = BatteryProtocols.Find(p.Protocol)!.ReplayBytes,
+            collection = new
+            {
+                number = p.Channel.Interface,
+                page = p.Channel.Page.ToString("X4", CultureInfo.InvariantCulture),
+                usage = p.Channel.Usage.ToString("X4", CultureInfo.InvariantCulture),
+                input = p.Channel.Input, output = p.Channel.Output, feature = p.Channel.Feature
+            }
+        }));
+
     private static RuleVerdict Check(Proposal rule)
     {
         if (rule.Schema != 1 || rule.Behavior != 1 || rule.Version < 1) return RuleVerdict.Version;
@@ -63,14 +90,10 @@ internal static class RuleReview
         if (BatteryProtocols.RestrictedIdentity(vid, pid) || BatteryProtocols.RefusedRevision(vid, pid, rev))
             return RuleVerdict.Reserved;
 
-        // Version 1 accepts two audited, single-collection families. Capture evidence
-        // supplies an exact revision and may only narrow the template's shape.
-        if (rule.Protocol is not ("NinjaStatus" or "RapooVt")) return RuleVerdict.Template;
-        var templates = HidCatalog.Profiles.Where(p => p.Vid == vid && p.Pid == basis &&
-            p.Protocol.ToString() == rule.Protocol && p.Link.ToString() == rule.Link &&
-            p.Companion == null && p.SecondRole == null && p.Slots == 0 && p.Preview).Take(2).ToArray();
-        if (templates is not [var template] || BatteryProtocols.Find(template.Protocol)?.Decode is not { } decode)
-            return RuleVerdict.Template;
+        var template = Templates().SingleOrDefault(p => p.Vid == vid && p.Pid == basis &&
+            p.Protocol.ToString() == rule.Protocol && p.Link.ToString() == rule.Link);
+        if (template == null || BatteryProtocols.Find(template.Protocol) is not
+            { ReplayBytes: > 0, Decode: { } decode } protocol) return RuleVerdict.Template;
         if (HidCatalog.Profiles.Any(p => p.Vid == vid && p.Pid == pid &&
             (p.Protocol != template.Protocol || p.Revision == null || p.Revision == rev)))
             return RuleVerdict.Conflict;
@@ -85,19 +108,24 @@ internal static class RuleReview
         {
             Vid = vid, Pid = pid, Revision = rev, Model = rule.Name, Products = [rule.Name],
             Source = rule.Evidence, ReviewedForAutomatic = false, Preview = true,
-            Channel = new(port.Page, port.Usage, c.Input, c.Output, c.Feature, c.Number)
+            Channel = template.Channel with { Input = c.Input, Output = c.Output, Feature = c.Feature, Interface = c.Number }
         };
         var device = new Endpoint(new("offline", LinkKind.Usb), rule.Name, DeviceKind.Other,
             LinkState.Unknown, Interfaces: [port]);
         bool Matches(Endpoint candidate) => HidCatalog.ReviewProfile(candidate, proposed) == UsbMatch.Preview;
         if (!Matches(device) || proposed.AutoReadCandidate || HidCatalog.Match(device) != null ||
             Matches(device with { Name = rule.Name + " firmware" }) ||
+            Matches(device with { Interfaces = [port with { Page = 1 }] }) ||
+            Matches(device with { Interfaces = [port with { Usage = (ushort)(port.Usage ^ 1) }] }) ||
+            Matches(device with { Interfaces = [port with { InputLength = c.Input ^ 1 }] }) ||
+            Matches(device with { Interfaces = [port with { OutputLength = c.Output ^ 1 }] }) ||
+            Matches(device with { Interfaces = [port with { FeatureLength = c.Feature ^ 1 }] }) ||
             Matches(device with { Interfaces = [port with { Revision = (ushort)(rev ^ 1) }] }) ||
             Matches(device with { Interfaces = [port with { Interface = c.Number ^ 1 }] }) ||
             Matches(device with { Interfaces = [port, port with { HandleKey = "duplicate" }] }))
             return RuleVerdict.Descriptor;
 
-        int size = template.Protocol == HidProtocol.NinjaStatus ? 32 : 19;
+        int size = protocol.ReplayBytes;
         if (rule.Positive.Report.Length != size * 2 || rule.InvalidReport.Length != size * 2 ||
             rule.Positive.Percent is < 1 or > 100) return RuleVerdict.Replay;
         // Decode only supplied incoming status bytes. No request is constructed.
