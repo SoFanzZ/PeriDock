@@ -117,6 +117,18 @@ public sealed class EvidenceTests
             Observation.Report(time.Cell(1), time.Cell(5)),
             Observation.Report(time.Cell(3) with { ReadAt = time.GetUtcNow().AddSeconds(1) }),
             Observation.Report(time.Cell(9) with { Charge = (ChargeState)255 }),
+            Observation.Report(time.Cell(22) with { ReadAt = default, SampledAt = null }),
+            Observation.Report(time.Cell(31) with { SampledAt = DateTimeOffset.MinValue }),
+            Observation.Report(time.Cell(40) with { Source = Origin.Windows }),
+            Observation.Report(time.Cell(41, source: Origin.Windows)),
+            Observation.Report(time.Cell(42, source: Origin.Gatt)),
+            Observation.Report(time.Cell(43)) with { RadioLink = new(true, binding) },
+            Observation.Report(time.Cell(44)) with { RadioLink = new(false) },
+            Observation.Report(time.Cell(45)) with { ReportedKind = (DeviceKind)177 },
+            Observation.Report(time.Cell(46)) with { ConfirmAfterWake = true },
+            Observation.Report(time.Cell(33, "a"), time.Cell(28, "b", source: Origin.Gatt)),
+            Observation.Report(time.Cell(10)) with { Absent = null! },
+            Observation.Report() with { Cells = null! },
             Observation.Report()
         })
         {
@@ -162,6 +174,48 @@ public sealed class EvidenceTests
         Assert.Equal("b", Assert.Single(current).Value.Part);
         data.Apply(Observation.Report(time.Cell(0, "a")), time.GetUtcNow());
         Assert.Equal(0, data.View(Radio, false, time.GetUtcNow()).Percent);
+    }
+
+    [Fact]
+    public void ContradictoryReadingsCannotPublishACompositeOrChangeHistory()
+    {
+        var data = new Telemetry();
+        var original = time.Cell(54);
+        Assert.True(data.Apply(Observation.Report(original), time.GetUtcNow()));
+        time.Advance();
+        foreach (var invalid in new[]
+        {
+            Observation.Report(time.Cell(11) with { ReadAt = default, SampledAt = null }),
+            Observation.Report(time.Cell(12) with { SampledAt = DateTimeOffset.MinValue }),
+            Observation.Report(time.Cell(13) with { Source = Origin.Windows }),
+            Observation.Report(time.Cell(14, "left"), time.Cell(15, "right", source: Origin.Gatt)),
+            Observation.Report(time.Cell(16)) with { Absent = null! },
+            Observation.Report(time.Cell(17)) with { Cells = null! },
+            Observation.Report(time.Cell(18)) with { Absent = [null!] },
+            Observation.Report(time.Cell(19), null!)
+        })
+        {
+            Assert.False(invalid.IsValidUpdate(time.GetUtcNow()));
+            Assert.False(data.Apply(invalid, time.GetUtcNow()));
+            Assert.Equal(original, Assert.Single(data.Last).Value);
+            Assert.Empty(data.View(Radio, false, time.GetUtcNow()).Current);
+        }
+        Assert.True(data.Apply(Observation.Report(time.Cell(63)), time.GetUtcNow()));
+        Assert.Equal(63, data.View(Radio, false, time.GetUtcNow()).Percent);
+    }
+
+    [Fact]
+    public void FirstAndLastPartStillConflictAtTheLimit()
+    {
+        var all = Enumerable.Range(0, Observation.MaxParts).Select(i =>
+            time.Cell(i, "g" + i, source: Origin.Gatt)).ToArray();
+        Assert.True(Observation.Report(all).IsValidUpdate(time.GetUtcNow()));
+        Assert.False(Observation.Report([.. all[..^1], all[0]]).IsValidUpdate(time.GetUtcNow()));
+        var gaps = all.Select(c => new AbsentBattery(c.Part, time.GetUtcNow())).ToArray();
+        var snapshot = Observation.Report(all[..16]) with { Absent = gaps[16..] };
+        Assert.True(snapshot.IsValidUpdate(time.GetUtcNow()));
+        Assert.False((snapshot with { Absent = [.. gaps[16..^1], gaps[0]] }).IsValidUpdate(time.GetUtcNow()));
+        Assert.False((snapshot with { Absent = [.. gaps[16..^1], gaps[16]] }).IsValidUpdate(time.GetUtcNow()));
     }
 
     [Fact]

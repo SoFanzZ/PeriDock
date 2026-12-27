@@ -242,23 +242,47 @@ public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Fai
     public bool ConfirmAfterWake { get; init; }
     public IReadOnlyList<AbsentBattery> Absent { get; init; } = [];
     public BatteryStatusUpdate? Status { get; init; }
-    public bool HasValidCells(DateTimeOffset now) => Cells is { Count: > 0 and <= MaxParts }
-        && Cells.All(c => c is { IsValid: true } && c.ReadAt <= now)
-        && Cells.Select(c => c.Part).Distinct(StringComparer.Ordinal).Count() == Cells.Count;
+    // The wire contract is stricter than deserialization of old preferences.
+    // Check every part before a receiver can change owner. A standard Windows
+    // property has an observation time but never a sensor timestamp.
+    public bool HasValidCells(DateTimeOffset now)
+    {
+        if (Cells is not { Count: > 0 and <= MaxParts }) return false;
+        for (int i = 0; i < Cells.Count; i++)
+        {
+            var cell = Cells[i];
+            if (cell is not { IsValid: true } || cell.ReadAt == default || cell.ReadAt > now ||
+                cell.SampledAt == DateTimeOffset.MinValue || cell.Source == Origin.Windows && cell.SampledAt.HasValue ||
+                i != 0 && cell.Source != Cells[0].Source) return false;
+            // Single and dual batteries dominate, with a hard ceiling of 32.
+            // Avoid allocating a set for every measurement or queued replay.
+            for (int j = 0; j < i; j++)
+                if (Cells[j].Part == cell.Part) return false;
+        }
+        return true;
+    }
 
     public bool IsValidUpdate(DateTimeOffset now)
     {
+        if (State != LinkState.Online || Error != Failure.None || Cells == null || Absent == null) return false;
         if (Status is { } status)
-            return State == LinkState.Online && Error == Failure.None && !IsSnapshot &&
-                Cells.Count == 0 && Absent.Count == 0 && Cell.ValidPart(status.Part) &&
+            return !IsSnapshot && Cells.Count == 0 && Absent.Count == 0 && Cell.ValidPart(status.Part) &&
                 status.ObservedAt != default && status.ObservedAt <= now &&
                 Enum.IsDefined(status.Charge) && Enum.IsDefined(status.Power);
         if (Absent.Count == 0) return HasValidCells(now);
         if (Absent.Count > MaxParts || Cells.Count > MaxParts - Absent.Count ||
-            Cells.Count != 0 && (!HasValidCells(now) || Cells.Any(c => c.Source != Origin.Gatt))) return false;
-        var parts = Cells.Select(c => c.Part).ToHashSet(StringComparer.Ordinal);
-        return Absent.All(a => a != null && Cell.ValidPart(a.Part) &&
-            a.ObservedAt != default && a.ObservedAt <= now && parts.Add(a.Part));
+            Cells.Count != 0 && (!HasValidCells(now) || Cells[0].Source != Origin.Gatt)) return false;
+        for (int i = 0; i < Absent.Count; i++)
+        {
+            var item = Absent[i];
+            if (item == null || !Cell.ValidPart(item.Part) || item.ObservedAt == default || item.ObservedAt > now)
+                return false;
+            for (int j = 0; j < Cells.Count; j++)
+                if (Cells[j].Part == item.Part) return false;
+            for (int j = 0; j < i; j++)
+                if (Absent[j].Part == item.Part) return false;
+        }
+        return true;
     }
 
     public static Observation Fault(Failure error, LinkState state = LinkState.Unknown) => new(state, [], error);

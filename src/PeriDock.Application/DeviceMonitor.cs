@@ -333,8 +333,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (start == route.UpdateNumber || disconnected) Accept(route, report);
                 // A live BAS push wins over the entire fallback broadcast.
                 // Their component identifiers are not interchangeable.
-                else if (newer != null && report.IsSnapshot && !report.Cells.Any(c => c.Source == Origin.BluetoothAdvert) &&
-                    report.Error == Failure.None && report.State == LinkState.Online && report.IsValidUpdate(time.GetUtcNow()))
+                else if (newer != null && report.IsSnapshot && report.IsValidUpdate(time.GetUtcNow()) &&
+                    report.Cells is not [{ Source: Origin.BluetoothAdvert }, ..])
                 {
                     // A completed read isn't necessarily a newer sample. Keep ties with the
                     // pushed level, but an explicit withdrawal wins a same-time tie.
@@ -442,9 +442,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             return;
         }
         route.UpdateNumber++;
-        if (report.Absent.Count != 0 && route.Device.Link != LinkKind.BluetoothLE)
-            report = Observation.Fault(Failure.InvalidReport);
         var now = time.GetUtcNow();
+        report = ReportAdmission.Validate(route.Device, report, now);
         bool rebound = false;
         bool changed = false;
         if (route.Device.FixedReceiverRoles && report.State == LinkState.Online && report.Error == Failure.None)
@@ -453,7 +452,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             // useful for the current label but not for durable identity.
             if (report.ReportedModel is not { Length: > 0 and <= 80 } model ||
                 report.ReportedKind != (route.Device.Key.Slot == 1 ? DeviceKind.Keyboard : DeviceKind.Mouse) ||
-                report.BindingToken != null || !report.HasValidCells(now))
+                report.Cells is not [{ Source: Origin.VendorHid }, ..])
                 report = Observation.Fault(Failure.InvalidReport);
             else if (route.Session.SlotModel is { } previous && previous != model)
             {
@@ -468,7 +467,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         if (route.Device.Key.Slot.HasValue && report.State == LinkState.Online && report.Error == Failure.None &&
             report.BindingToken is { } child && route.Device.Key.Child != child)
         {
-            if (route.ReadingFingerprint != null || child.Length != 32 || !child.All(char.IsAsciiHexDigit) || !report.HasValidCells(now))
+            if (route.ReadingFingerprint != null)
                 report = Observation.Fault(Failure.InvalidReport);
             else
             {
@@ -499,7 +498,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             }
         }
         if (route.Device.ReceiverSlots > 0 && report.State == LinkState.Online && report.Error == Failure.None &&
-            report.HasValidCells(now)) route.Session.ReportedKind = report.ReportedKind;
+            report.Cells.Count != 0) route.Session.ReportedKind = report.ReportedKind;
         UpdateLinkWatch(route, report);
         bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent, OfflineLevel(route));
         // This describes only the latest read, never a persisted device failure.
