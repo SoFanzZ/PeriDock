@@ -50,6 +50,8 @@ public sealed class BatteryProtocolTests
         var collection = raw.Interfaces![0];
         Assert.False(profile.AutoReadCandidate);
         Assert.Equal(UsbMatch.Preview, HidCatalog.ReviewProfile(raw, profile));
+        Assert.Equal(UsbMatch.LayoutMismatch, HidCatalog.ReviewProfile(raw, profile with { Pid = 0xfffd }));
+        Assert.Equal(UsbMatch.LayoutMismatch, HidCatalog.ReviewProfile(raw, profile with { Vid = 0xfffd }));
         Assert.Equal(UsbMatch.LayoutMismatch, HidCatalog.ReviewProfile(raw with
             { Interfaces = [collection with { Revision = 96 }] }, profile));
         Assert.Equal(UsbMatch.LayoutMismatch, HidCatalog.ReviewProfile(raw with

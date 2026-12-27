@@ -19,8 +19,8 @@ internal readonly record struct AdapterSelection(MatchOutcome Outcome, IDeviceAd
             try
             {
                 var source = adapter.Source;
-                if (!Applicable(source, device) || !adapter.Matches(device)) continue;
-                var capabilities = adapter.Capabilities(device);
+                if (!Applicable(source, device)) continue;
+                var capabilities = adapter.Describe(device);
                 if (capabilities == Capability.None ||
                     (device.ListenOnly && !capabilities.HasFlag(Capability.Notifications))) continue;
                 if (source == AdapterSource.WindowsUsbProperty) cached = cached.Consider(adapter, capabilities);

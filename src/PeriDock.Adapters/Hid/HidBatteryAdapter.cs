@@ -14,6 +14,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
     private static bool UsesWindows(Endpoint endpoint) => endpoint is
         { Link: LinkKind.Cable, UsbProperty: UsbBatteryProperty.Available, SystemPercent: >= 0 and <= 100 };
     public bool Matches(Endpoint endpoint) => !UsesWindows(endpoint) && HidCatalog.Match(endpoint) is not null;
+    Capability IDeviceAdapter.Describe(Endpoint endpoint) => Capabilities(endpoint);
     public Capability Capabilities(Endpoint endpoint)
     {
         if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { } target) return Capability.None;

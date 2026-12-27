@@ -217,7 +217,16 @@ public static partial class HidCatalog
         }
         var first = all[0];
         if (BatteryProtocols.RefusedRevision(first.Vid, first.Pid, first.Revision)) return null;
-        if (subset == null && !ByProduct.TryGetValue((first.Vid, first.Pid), out subset)) return null;
+        if (subset == null)
+        {
+            if (!ByProduct.TryGetValue((first.Vid, first.Pid), out subset)) return null;
+        }
+        else if (subset.Length != 1 || subset[0].Vid != first.Vid || subset[0].Pid != first.Pid)
+        {
+            // Only the offline reviewer supplies a candidate outside the product index.
+            result = UsbMatch.LayoutMismatch;
+            return null;
+        }
         result = UsbMatch.LayoutMismatch;
         for (int i = 0; i < all.Count; i++)
         {
@@ -227,8 +236,7 @@ public static partial class HidCatalog
         HidTarget? target = null;
         foreach (var profile in subset)
         {
-            if (profile.Vid != first.Vid || profile.Pid != first.Pid ||
-                profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
+            if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
                 continue;
             var channel = profile.Channel.Select(all, out bool ambiguous);
             if (ambiguous) { result = UsbMatch.Ambiguous; return null; }

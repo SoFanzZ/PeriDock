@@ -33,6 +33,9 @@ public sealed class AdapterSelectionTests
         {
             // Freeze the 1.x registration order here only. No read, subscription or device open.
             var old = order.FirstOrDefault(x => x.Matches(endpoint));
+            foreach (var adapter in order)
+                Assert.Equal(adapter.Matches(endpoint) ? adapter.Capabilities(endpoint) : Capability.None,
+                    adapter.Describe(endpoint));
             var selected = AdapterSelection.Resolve(order, endpoint);
             Assert.Same(old, selected.Adapter);
             Assert.Equal(old?.Capabilities(endpoint) ?? Capability.None, selected.Capabilities);

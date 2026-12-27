@@ -63,6 +63,7 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
     public bool Matches(Endpoint endpoint) =>
         endpoint.PreviewProtocol && endpoint.StandardBatteryPreview && Select(endpoint) != null;
 
+    Capability IDeviceAdapter.Describe(Endpoint endpoint) => Capabilities(endpoint);
     public Capability Capabilities(Endpoint endpoint)
     {
         if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview ||

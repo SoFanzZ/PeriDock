@@ -75,6 +75,9 @@ public interface IDeviceAdapter : IAsyncDisposable
     // Descriptor-only, side-effect free. The monitor evaluates these outside its state lock.
     bool Matches(Endpoint endpoint);
     Capability Capabilities(Endpoint endpoint);
+    // Adapters which validate the full descriptor in Capabilities can do this
+    // in one pass. Never cache the hardware target across admission or I/O.
+    Capability Describe(Endpoint endpoint) => Matches(endpoint) ? Capabilities(endpoint) : Capability.None;
     Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken);
     Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken) =>
         ReadAsync(endpoint, cancellationToken);
