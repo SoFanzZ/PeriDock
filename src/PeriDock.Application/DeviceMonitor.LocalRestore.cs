@@ -44,7 +44,7 @@ public sealed partial class DeviceMonitor
                 ResetAfterBinding(route);
             }
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 }

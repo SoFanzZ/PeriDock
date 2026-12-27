@@ -38,7 +38,7 @@ public sealed partial class PanelViewModel
     }
 
     internal async Task InspectEarbudsAsync(DeviceCard card,
-        Func<Endpoint, CancellationToken, Task<IReadOnlyList<EarbudSignal>>> inspect)
+        Func<Endpoint, CancellationToken, Task<IReadOnlyList<EarbudSignal>>> inspect, Func<bool>? stillCurrent = null)
     {
         if (earbudPreview != null) { CloseEarbudPreview(); return; }
         if (Selected is not { CanInspectEarbuds: true } row || row.Id != card.Id || !card.Online ||
@@ -65,7 +65,7 @@ public sealed partial class PanelViewModel
                 };
             }
             CheckEarbudSelection();
-            if (!ReferenceEquals(earbudPreview, request)) return;
+            if (!ReferenceEquals(earbudPreview, request) || stillCurrent?.Invoke() == false) return;
             PublishEarbuds(result);
             await Task.Delay(TimeSpan.FromSeconds(20), stop.Token);
         }

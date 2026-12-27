@@ -118,7 +118,7 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { Reminders = value };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 
@@ -134,7 +134,7 @@ public sealed partial class DeviceMonitor
             preferences.SetDevice(id, card.Options with { QuietDischarge = quiet });
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 

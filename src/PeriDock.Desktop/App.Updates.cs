@@ -23,7 +23,7 @@ public partial class App
     {
         if (!Sources.MirrorAvailable || model.Updates.Busy) return;
         model.Updates.SelectSource(Sources.Select(!model.Updates.UseMirror));
-        monitor.SetUpdateSource(model.Updates.UseMirror);
+        monitor.DesktopSettings.SetUpdateSource(model.Updates.UseMirror);
     }
 
     internal static PackageKind IdentifyPackage(string directory)

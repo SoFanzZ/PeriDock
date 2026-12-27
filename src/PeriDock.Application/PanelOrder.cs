@@ -97,17 +97,6 @@ internal static class DeviceOrder
 
 public sealed partial class DeviceMonitor
 {
-    public void SetPanelExpansion(PanelExpansion expansion)
-    {
-        ArgumentNullException.ThrowIfNull(expansion);
-        lock (sync)
-        {
-            if (disposed || preferences.Expansion == expansion) return;
-            preferences = preferences with { Expansion = expansion };
-            Save();
-        }
-    }
-
     public bool TrySetPanelOrder(PanelGroup group, IReadOnlyList<string> ids)
     {
         if (!Enum.IsDefined(group) || ids.Count is < 2 or > PanelPositions.Limit) return false;
@@ -125,7 +114,7 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { Sort = ListOrder.Custom };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
         return true;
     }
 }

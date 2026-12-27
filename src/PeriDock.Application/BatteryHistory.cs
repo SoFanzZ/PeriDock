@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -287,19 +288,8 @@ public sealed partial class BatteryHistory
             var after = cleared.GetValueOrDefault(channelId);
             foreach (var sample in channel.Current)
             {
-                var cell = sample.Value;
-                // A later power notification overlays the gauge for display.
-                // Do not backdate the new phase to the older percentage.
-                if (sample.PowerObservedAt.HasValue)
-                {
-                    var measured = channel.Last.FirstOrDefault(c => c.Value.Part == cell.Part &&
-                        c.EvidenceAt == sample.EvidenceAt && c.Value.SampledAt == cell.SampledAt);
-                    if (measured == null) continue;
-                    cell = measured.Value;
-                }
-                if (sample.EvidenceAt is not { } evidence || evidence > now || cell.ReadAt > now ||
-                    cell.SampledAt is not { } at || cell.Percent is not int level || at > now || at <= recordAfter || at <= after ||
-                    at.ToUnixTimeSeconds() < cutoff || cell.Source == Origin.Windows || !cell.IsValid) continue;
+                if (ReadingPolicy.ForHistory(channel, sample, now) is not { SampledAt: { } at, Percent: int level } cell ||
+                    at <= recordAfter || at <= after || at.ToUnixTimeSeconds() < cutoff) continue;
                 long second = at.ToUnixTimeSeconds();
                 var key = Key(channelId, cell.Part);
                 if (!history.TryGetValue(key, out var list))
@@ -393,9 +383,8 @@ public sealed partial class BatteryHistory
     {
         // A power-only update must not turn an older gauge into a fresh
         // charging measurement or revive a discharge after interruption.
-        if (sample is not { AwaitingDischargeSample: false, EvidenceAt: { } at, Value: { } current } ||
-            at > now || holdSamples || !CanAnalyze(channel, current.SampledAt) ||
-            sample.PowerObservedAt.HasValue && current.Charge == ChargeState.Charging ||
+        if (sample is not { Value: { } current } || !ReadingPolicy.CanForecast(sample, now) ||
+            holdSamples || !CanAnalyze(channel, current.SampledAt) ||
             !history.TryGetValue(Key(channel, current.Part), out var series) ||
             series.Count == 0 || series[^1].Second > visibleThrough)
             return Analyze(chart ?? [], null, now);

@@ -116,6 +116,6 @@ public sealed partial class DeviceMonitor
                 active.WakeDelay = new(time, cooldown > settle ? cooldown : settle);
             }
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 }

@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -65,46 +66,9 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     {
         0 => null, 1 => Last[0].EvidenceAt, _ => Last.Select(x => x.EvidenceAt).Max()
     };
-    public bool CanUseReadings => Discovered && !Paused && !BusReleased &&
-        State == LinkState.Online && Error == Failure.None;
-
-    // Pick the same live cell for the card, shell, history and first detail.
-    // Equal percentages can arrive in different orders on consecutive BLE pushes.
-    // Prefer a discharging cell to a powered one in that tie, never borrowing
-    // a charge flag, timestamp or part name from another measurement.
-    public RecordedCell? DisplayReading
-    {
-        get
-        {
-            if (!CanUseReadings) return null;
-            RecordedCell? best = null;
-            for (int i = 0; i < Current.Count; i++)
-            {
-                var sample = Current[i];
-                if (sample.EvidenceAt == null || !sample.Value.IsValid) continue;
-                if (best == null || Prefer(sample.Value, best.Value)) best = sample;
-            }
-            return best;
-        }
-    }
+    public bool CanUseReadings => ReadingPolicy.IsLive(this);
+    public RecordedCell? DisplayReading => ReadingPolicy.Select(this);
     public int? Percent => DisplayReading?.Value.Percent;
-
-    private static bool Prefer(Cell candidate, Cell current)
-    {
-        if (candidate.Percent != current.Percent)
-            return (candidate.Percent ?? 101) < (current.Percent ?? 101);
-        if (candidate.Percent == null) return false;
-        static int PowerOrder(ChargeState state) => state switch
-        {
-            ChargeState.Discharging or ChargeState.NotCharging => 0,
-            ChargeState.Unknown => 1,
-            _ => 2
-        };
-        int power = PowerOrder(candidate.Charge).CompareTo(PowerOrder(current.Charge));
-        if (power != 0) return power < 0;
-        if (candidate.Position != current.Position) return candidate.Position < current.Position;
-        return string.CompareOrdinal(candidate.Part, current.Part) < 0;
-    }
 
     public bool Stale => !Paused && !WaitingAfterCharge && State == LinkState.Online && Error == Failure.None &&
         Last.Count > 0 && Current.Count == 0;
@@ -585,14 +549,13 @@ public sealed class Telemetry
     private IReadOnlyList<RecordedCell> Current(Endpoint endpoint, DateTimeOffset now)
     {
         if (state != LinkState.Online || error != Failure.None || live.Count == 0 || waitingWindows) return [];
-        var standardAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
         var timestamp = clock.GetTimestamp();
         var last = Last;
         List<RecordedCell>? subset = null;
         for (int i = 0; i < last.Count; i++)
         {
             var item = last[i];
-            var maxAge = item.Value.Source == Origin.BluetoothAdvert ? TimeSpan.FromMinutes(4) : standardAge;
+            var maxAge = ReadingPolicy.MaxAge(endpoint.Kind, item.Value.Source);
             if (live.Contains(item.Value.Part) && waitingAfterCharge?.ContainsKey(item.Value.Part) != true &&
                 item.IsFresh(now, maxAge) &&
                 ages.TryGetValue(item.Value.Part, out var age) &&

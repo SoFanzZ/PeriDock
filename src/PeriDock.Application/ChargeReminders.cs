@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -19,14 +20,10 @@ internal sealed class ChargeReminders
     internal bool StartedAtTarget(string group, ChannelView view, int level)
     {
         if (level == 0 || !view.CanUseReadings ||
-            view.Current is not [var sample] || !Eligible(sample)) return false;
+            view.Current is not [var sample] || !ReadingPolicy.CanTrackCharge(sample)) return false;
         var key = new Target(group, view.Device.Id, sample.Value.Part, level);
         return cycles.TryGetValue(key, out var phase) ? phase == Phase.InitiallyReached : Reached(sample.Value, level);
     }
-
-    private static bool Eligible(RecordedCell sample) => sample is
-        { EvidenceAt: not null, Value: { Charge: ChargeState.Charging or ChargeState.Full,
-            SampledAt: not null, Percent: not null, IsValid: true } };
 
     private static bool Reached(Cell cell, int level) => level == 100 ? cell.Charge == ChargeState.Full : cell.Percent >= level;
 
@@ -53,7 +50,7 @@ internal sealed class ChargeReminders
     {
         if (options.ChargeTarget == 0 || !view.CanUseReadings || options.Paused) return;
         foreach (var sample in view.Current)
-            if (Eligible(sample))
+            if (ReadingPolicy.CanTrackCharge(sample))
                 Advance(new(group, view.Device.Id, sample.Value.Part, options.ChargeTarget), sample.Value, options.Muted);
     }
 
@@ -78,6 +75,7 @@ internal sealed class ChargeReminders
             if (level == 0 || card.Paused || !card.Active.CanUseReadings) continue;
             foreach (var sample in card.Active.Current)
             {
+                if (!ReadingPolicy.AvailableAt(sample, now)) continue;
                 var cell = sample.Value;
                 var key = new Target(card.Id, card.Device.Id, cell.Part, level);
                 // A 2A19 level-only push does not announce a new charging cycle.
@@ -89,7 +87,7 @@ internal sealed class ChargeReminders
                     (seen ??= []).Add(key);
                     continue;
                 }
-                if (!Eligible(sample) || cell.Percent is not int percent) continue;
+                if (!ReadingPolicy.CanTrackCharge(sample) || cell.Percent is not int percent) continue;
                 (seen ??= []).Add(key);
                 if (Advance(key, cell, card.Options.Muted) != Phase.Reached) continue;
                 if (card.Options.SnoozeUntil > now || !sink.MayInterrupt) continue;

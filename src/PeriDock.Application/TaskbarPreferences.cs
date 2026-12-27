@@ -22,19 +22,6 @@ public sealed record TaskbarPreferences(string? Display = null, int Position = 1
 
 public sealed partial class DeviceMonitor
 {
-    public void SetTaskbar(TaskbarPreferences value)
-    {
-        ArgumentNullException.ThrowIfNull(value);
-        if (!value.IsValid) throw new ArgumentException("Invalid taskbar preferences.", nameof(value));
-        lock (sync)
-        {
-            if (disposed || preferences.Taskbar == value) return;
-            preferences = preferences with { Taskbar = value };
-            Save();
-        }
-        Changed?.Invoke();
-    }
-
     // Reorder the saved list including selected devices that just disconnected.
     // A missing target is a stale action and must not affect a different row.
     public bool MoveTaskbarDevice(string id, int direction)
@@ -56,7 +43,7 @@ public sealed partial class DeviceMonitor
             DeviceOrder.Assign(preferences, null, requested);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
         return true;
     }
 }

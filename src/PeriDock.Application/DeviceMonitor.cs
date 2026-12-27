@@ -114,6 +114,14 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     private int generation;
 
     public event Action? Changed;
+    public event Action<SnapshotReason>? SnapshotRequested;
+
+    private void PublishChange(SnapshotReason reason = SnapshotReason.Monitoring)
+    {
+        SnapshotRequested?.Invoke(reason);
+        Changed?.Invoke();
+    }
+
     public event Action<Preferences>? SaveRequested;
     public event Action<Failure>? Fault;
     public Failure BluetoothError { get; private set; }
@@ -126,6 +134,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         this.discovery = discovery;
         this.adapters = adapters.ToArray();
         this.preferences = preferences.Copy();
+        DesktopSettings = new(CommitDesktopChange);
         ClearHiddenPin();
         this.time = time;
         this.automaticReadReady = automaticReadReady;
@@ -394,7 +403,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             lock (sync) removedWhileScanning = null;
             scanning.Release();
         }
-        Changed?.Invoke();
+        PublishChange();
         await Task.WhenAll(jobs).ConfigureAwait(false);
         return new(!token.IsCancellationRequested, cooling, running) { Protection = protection };
     }
@@ -435,7 +444,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             }
             if (changed) RecordUsbRemovals();
         }
-        if (changed) Changed?.Invoke();
+        if (changed) PublishChange();
     }
 
     private void MarkAbsent(Route route, Failure error)
@@ -665,7 +674,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (returning) ScheduleBluetoothReview(route);
                 if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
             }
-            Changed?.Invoke();
+            PublishChange();
             if (IsSlotted(endpoint) && !active.TriedSlotFeed && adapter is IReceiverSlotEvents events &&
                 report.Error is Failure.None or Failure.Disconnected or Failure.Timeout or Failure.Pending)
                 await AttachSlotFeedAsync(route, active, events, token).ConfigureAwait(false);
@@ -692,7 +701,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
             }
             Fault?.Invoke(reason);
-            Changed?.Invoke();
+            PublishChange();
         }
         finally
         {

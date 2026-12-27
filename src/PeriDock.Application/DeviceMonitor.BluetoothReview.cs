@@ -74,6 +74,6 @@ public sealed partial class DeviceMonitor
                 changed = true;
             }
         }
-        if (changed) Changed?.Invoke();
+        if (changed) PublishChange();
     }
 }

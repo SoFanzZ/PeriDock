@@ -177,6 +177,6 @@ public sealed partial class DeviceMonitor
             Fault?.Invoke(DeviceErrors.From(ex));
         }
         finally { lock (sync) active.Running = false; }
-        if (changed) Changed?.Invoke();
+        if (changed) PublishChange();
     }
 }

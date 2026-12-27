@@ -102,7 +102,7 @@ public sealed partial class DeviceMonitor
             writer.SaveImport(next);
             preferences = next;
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 }

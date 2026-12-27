@@ -151,6 +151,37 @@ public sealed class BluetoothDiscoveryFallbackTests
     }
 
     [Fact]
+    public async Task TypedInspectionUsesTheSelectedConnectionAndDiscardsLateBroadcastsBeforeRepaint()
+    {
+        var card = Card();
+        var vm = new PanelViewModel();
+        vm.Display([card], DateTimeOffset.UtcNow, false);
+        vm.Open(card.Id);
+        var requests = new List<InspectionIntent>();
+        vm.InspectionRequested += requests.Add;
+        vm.Requested += (_, _) => Assert.Fail("An inspection must not fall through to text commands.");
+        vm.InspectNearby.Execute(null);
+        vm.ReadFirmware.Execute(vm.Selected);
+        Assert.Empty(requests);
+        vm.InspectNearby.Execute(vm.Selected);
+        var intent = Assert.Single(requests);
+        Assert.Equal(InspectionKind.NearbyEarbuds, intent.Kind);
+        Assert.True(intent.Matches(card));
+        Assert.False(intent.Matches(Card(model: 0x200e)));
+        Assert.False(intent.Matches(Card(true)));
+        bool shown = false;
+        vm.PropertyChanged += (_, _) => shown |= vm.EarbudResult.Contains("80%", StringComparison.Ordinal);
+        await vm.InspectEarbudsAsync(card, (_, _) => Task.FromResult(Nearby()), () => false)
+            .WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(shown);
+        Assert.False(vm.ShowingEarbuds);
+        var selected = vm.Selected;
+        vm.Navigate();
+        vm.InspectNearby.Execute(selected);
+        Assert.Single(requests);
+    }
+
+    [Fact]
     public async Task NearbyPreviewCannotPopulateTheCardAndCancelsOnNavigation()
     {
         var card = Card();

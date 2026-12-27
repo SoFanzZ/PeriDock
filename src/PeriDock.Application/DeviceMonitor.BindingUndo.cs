@@ -210,7 +210,7 @@ public sealed partial class DeviceMonitor
                 ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 }

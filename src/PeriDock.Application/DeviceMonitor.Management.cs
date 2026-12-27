@@ -82,9 +82,11 @@ public sealed partial class DeviceMonitor
     public void Configure(string id, DeviceSettings value)
     {
         if (!value.IsValid) throw new ArgumentException("Invalid device settings.", nameof(value));
+        bool presentationOnly;
         lock (sync)
         {
             var previous = preferences.For(id);
+            presentationOnly = Services.DesktopPreferences.PresentationOnly(previous, value);
             bool toggle = previous.Paused != value.Paused;
             preferences.SetDevice(id, value);
             if (toggle || previous.ChargeTarget != value.ChargeTarget)
@@ -95,7 +97,7 @@ public sealed partial class DeviceMonitor
                 }
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(presentationOnly ? SnapshotReason.Presentation : SnapshotReason.Monitoring);
     }
 
     // Hand a shared receiver to its vendor application only after its in-flight I/O is drained.
@@ -112,7 +114,7 @@ public sealed partial class DeviceMonitor
             selected = routes.Values.Where(r => r.Present && r.Device.BusId == busId)
                 .Select(r => (r, r.Session)).ToArray();
         }
-        Changed?.Invoke();
+        PublishChange();
         try
         {
             using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -131,7 +133,7 @@ public sealed partial class DeviceMonitor
             if (!releasedBuses.Remove(busId)) return;
             foreach (var route in routes.Values.Where(r => r.Device.BusId == busId)) route.Poll = default;
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     // A stale click must never toggle the new connection. Re-evaluate the active
@@ -176,7 +178,7 @@ public sealed partial class DeviceMonitor
             if (!ApplyReadingChoice(route, enabled, remember)) return null;
             group = Group(route);
         }
-        Changed?.Invoke();
+        PublishChange();
         return group;
     }
 
@@ -205,11 +207,19 @@ public sealed partial class DeviceMonitor
                 changed = true;
             }
         }
-        if (changed) Changed?.Invoke();
+        if (changed) PublishChange();
     }
 
     // Extra details are strictly on demand. An unsupported optional field cannot replace valid battery telemetry.
-    public Task<Failure> ReadFeaturesAsync(string channelId)
+    public Task<Failure> ReadFeaturesAsync(string channelId) => ReadFeaturesAsync(channelId, null);
+
+    public Task<Failure> ReadFeaturesAsync(ChannelView expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return ReadFeaturesAsync(expected.Device.Id, expected);
+    }
+
+    private Task<Failure> ReadFeaturesAsync(string channelId, ChannelView? expected)
     {
         lock (sync)
         {
@@ -218,6 +228,11 @@ public sealed partial class DeviceMonitor
                 route.Samples.View(route.Device, false, time.GetUtcNow()).State != LinkState.Online)
                 return Task.FromResult(Failure.Disconnected);
             var active = route.Session;
+            if (expected != null && (expected.TransportSession != active.TransportId ||
+                expected.PreviewSession != PreviewState(route).Session || !expected.Discovered ||
+                expected.Paused || expected.BusReleased || expected.State != LinkState.Online ||
+                !expected.Device.SameHardware(DisplayEndpoint(route))))
+                return Task.FromResult(Failure.Disconnected);
             if (active.Adapter is null || !active.Capabilities.HasFlag(Capability.Firmware))
                 return Task.FromResult(Failure.Unsupported);
             if (active.ReadingDetails) return Task.FromResult(Failure.Busy);
@@ -244,7 +259,7 @@ public sealed partial class DeviceMonitor
                 if (features == null) return Failure.Unsupported;
                 active.Extra = features;
             }
-            Changed?.Invoke();
+            PublishChange(SnapshotReason.Presentation);
             return Failure.None;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return Failure.Disconnected; }
@@ -272,7 +287,7 @@ public sealed partial class DeviceMonitor
         }
         // Native event removal can wait for an in-flight callback. Never hold the monitor lock here.
         if (discovery is IGamepadDiscovery optional) optional.GamepadsEnabled = enabled;
-        Changed?.Invoke();
+        PublishChange();
     }
 
     public void SetHistory(bool enabled, int days = BatteryHistory.DefaultDays, bool paused = false)
@@ -283,27 +298,7 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { HistoryEnabled = enabled, HistoryDays = days, HistoryPaused = enabled && paused };
             Save();
         }
-        Changed?.Invoke();
-    }
-
-    public void SetUpdateSource(bool preferGitee)
-    {
-        lock (sync)
-        {
-            if (preferences.PreferGitee == preferGitee) return;
-            preferences = preferences with { PreferGitee = preferGitee };
-            Save();
-        }
-    }
-
-    public void SetUpdateChecks(bool enabled)
-    {
-        lock (sync)
-        {
-            if (preferences.CheckUpdatesOnStartup == enabled) return;
-            preferences = preferences with { CheckUpdatesOnStartup = enabled };
-            Save();
-        }
+        PublishChange();
     }
 
     public SettingsRestore Preview(SettingsBackup backup)
@@ -321,39 +316,8 @@ public sealed partial class DeviceMonitor
             writer.SaveImport(candidate);
             preferences = candidate;
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
-    }
-
-    public void SetTheme(ColorTheme theme)
-    {
-        if (!Enum.IsDefined(theme)) throw new ArgumentOutOfRangeException(nameof(theme));
-        lock (sync)
-        {
-            if (preferences.Theme == theme) return;
-            preferences = preferences with { Theme = theme };
-            Save();
-        }
-    }
-
-    public void SetTaskbarTransparency(bool enabled)
-    {
-        lock (sync)
-        {
-            if (preferences.TransparentTaskbar == enabled) return;
-            preferences = preferences with { TransparentTaskbar = enabled };
-            Save();
-        }
-    }
-
-    public void SetOrder(ListOrder order)
-    {
-        lock (sync)
-        {
-            preferences = preferences with { Sort = order };
-            Save();
-        }
-        Changed?.Invoke();
     }
 
     public void Snooze(string id, TimeSpan duration)
@@ -367,7 +331,7 @@ public sealed partial class DeviceMonitor
                 preferences.Alerts.Remove(key);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     // Change the pin and visibility in the same saved snapshot. Undoing a hide
@@ -384,7 +348,7 @@ public sealed partial class DeviceMonitor
             else if (!hidden && restorePin && preferences.Pinned == null) preferences = preferences with { Pinned = id };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
         return true;
     }
 
@@ -396,7 +360,7 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { Pinned = id };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
     }
 
     public void Merge(string primary, string secondary) => TryMerge(primary, secondary);
@@ -423,7 +387,7 @@ public sealed partial class DeviceMonitor
                 ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     // The tray and the alert rule use one snapshot, including the same freshness boundary.
@@ -439,18 +403,7 @@ public sealed partial class DeviceMonitor
             if (changed) snapshot = Capture();
             Action<DeviceCard, Cell, AlertSeverity>? accepted =
                 lastBinding is { Expires.Due: false } change ? change.RecordAlert : null;
-            void Review(DeviceCard card, bool criticalOnly)
-            {
-                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt, criticalOnly, accepted); }
-                catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
-            }
-            // The shell can replace the previous balloon. Deliver urgent parts before any ordinary
-            // parts, independent of custom display order, including on multi-battery devices.
-            foreach (var card in snapshot.Cards)
-                if (card.IsCritical) Review(card, true);
-            foreach (var card in snapshot.Cards) Review(card, false);
-            try { chargeReminders.Review(snapshot.Cards, snapshot.CapturedAt, sink); }
-            catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
+            changed |= Services.ReminderReview.Apply(snapshot, preferences, chargeReminders, sink, accepted, Fault);
             if (!changed) return snapshot;
             PruneInactiveAlerts(snapshot.Cards);
             Save();
@@ -502,7 +455,7 @@ public sealed partial class DeviceMonitor
                 Invalidate(route, LinkState.Unknown, Failure.Unavailable);
             }
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     private static async Task CancelDiscoveryAsync(CancellationTokenSource epoch)

@@ -22,7 +22,7 @@ public partial class App
     private void ChangeGlanceSeconds(int seconds)
     {
         if (stopping) return;
-        monitor.SetGlanceSeconds(seconds);
+        monitor.DesktopSettings.SetGlanceSeconds(seconds);
         if (writer == null) model.Message("设置为只读，速览时长仅在本次运行有效。");
     }
 
@@ -33,7 +33,7 @@ public partial class App
         if (accepted)
         {
             if (choice == GlanceShortcut.Disabled) glance?.Dismiss();
-            monitor.SetGlanceKey(choice);
+            monitor.DesktopSettings.SetGlanceKey(choice);
             if (writer == null) model.Message("设置为只读，快捷键选择仅在本次运行有效。");
         }
         else model.Message("该快捷键已占用或无法注册。已保留原选择。");

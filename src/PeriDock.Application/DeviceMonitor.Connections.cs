@@ -281,7 +281,7 @@ public sealed partial class DeviceMonitor
             foreach (var route in affected) ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 
@@ -345,7 +345,7 @@ public sealed partial class DeviceMonitor
                 ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 }

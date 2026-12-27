@@ -75,7 +75,7 @@ public sealed partial class DeviceMonitor
                 }
                 // A failed setup must be undone before handing the bus to another connection.
                 if (!accepted) await ReleaseAsync(lease).ConfigureAwait(false);
-                if (changed) Changed?.Invoke();
+                if (changed) PublishChange();
                 return accepted;
             }, token).ConfigureAwait(false);
         }
@@ -123,7 +123,7 @@ public sealed partial class DeviceMonitor
                 route.ReadCooldown = route.Poll;
             Track(CloseSubscriptionAsync(route.Device.BusId, stream));
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     // A pipe can terminate before Windows reports a USB removal. Preserve the
@@ -169,7 +169,7 @@ public sealed partial class DeviceMonitor
             }
             Accept(route, update);
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     private Dictionary<string, DateTimeOffset>? FinishNotifications(Route route, Session active, bool disconnected,

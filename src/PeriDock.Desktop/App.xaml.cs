@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using PeriDock.Application;
+using PeriDock.Application.Services;
 using PeriDock.Application.Storage;
 using PeriDock.Core;
 using PeriDock.Desktop.Shell;
@@ -33,7 +34,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private TaskbarGroup? taskbar;
     private readonly MonitoringGate gate = new();
     private bool stopping, degradedWatch;
-    private int refreshes, renderPending;
+    private int refreshes;
+    private readonly PendingSnapshots pendingSnapshots = new();
     private PollDelay nextScan;
     private bool smoke;
     private Measurement? measurement;
@@ -103,9 +105,10 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             }
             if (!smoke && writer != null) InitializeHistory(loaded.Value);
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
-            monitor.Changed += ScheduleRender;
+            monitor.SnapshotRequested += ScheduleSnapshot;
             model.Requested += Handle;
             model.PreviewRequested += HandlePreview;
+            model.InspectionRequested += HandleInspection;
             tray = new TrayService(model.Theme, () => model.CanRefresh);
             if (!smoke)
             {
@@ -120,7 +123,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 model.TaskbarColorChanged += ApplyTaskbarColor;
                 model.IconChanged += ApplyDeviceIcon;
                 model.PanelOrderChanged += ApplyPanelOrder;
-                model.PanelExpansionChanged += monitor.SetPanelExpansion;
+                model.PanelExpansionChanged += monitor.DesktopSettings.SetPanelExpansion;
             }
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
@@ -150,7 +153,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 if (gate.Paused || stopping) return;
                 MaintainDiscovery(start: false);
                 if (refreshes == 0 && (nextScan.Due || monitor.HasDueReads())) _ = RefreshAsync();
-                else ScheduleRender();
+                else ScheduleSnapshot();
             };
             rescan.Tick += (_, _) =>
             {
@@ -213,20 +216,20 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
 
     private void ApplyPlacement(TaskbarPreferences value)
     {
-        monitor.SetTaskbar(value);
+        monitor.DesktopSettings.SetTaskbar(value);
         if (writer == null) model.Message("设置只读，本次任务栏调整仅在退出前有效。");
     }
 
     private void ApplyTaskbarStyle(bool transparent)
     {
         taskbar?.SetTransparent(transparent);
-        monitor.SetTaskbarTransparency(transparent);
+        monitor.DesktopSettings.SetTaskbarTransparency(transparent);
         if (writer == null) model.Message("设置文件只读，任务栏样式仅在本次运行有效。");
     }
 
     private void ApplyTheme(ThemePalette palette)
     {
-        monitor.SetTheme(palette.Id);
+        monitor.DesktopSettings.SetTheme(palette.Id);
         var cards = monitor.Snapshot();
         tray?.SetTheme(palette, cards, gate.Paused);
         taskbar?.Update(cards, gate.Paused, model.DisplayTheme);
@@ -275,7 +278,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             else
             {
                 await monitor.RefreshAsync();
-                Render();
+                ProcessSnapshot();
                 LayoutSmoke((FrameworkElement)panel.Content, 430);
                 if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None) code = 2;
             }
@@ -313,14 +316,13 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             throw new InvalidOperationException($"Could not lay out {element.GetType().Name} ({width}).");
     }
 
-    private void ScheduleRender()
+    private void ScheduleSnapshot(SnapshotReason reason = SnapshotReason.Monitoring)
     {
-        if (Interlocked.Exchange(ref renderPending, 1) == 0)
-            Dispatcher.InvokeAsync(() =>
-            {
-                Interlocked.Exchange(ref renderPending, 0);
-                if (!stopping) Render();
-            }, DispatcherPriority.Background);
+        if (!pendingSnapshots.Request(reason)) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (pendingSnapshots.Take() is { } next && !stopping) ProcessSnapshot(next);
+        }, DispatcherPriority.Background);
     }
 
     private void UpdateWakeWindow()
@@ -342,11 +344,12 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         wakeWindow?.Update(targets);
     }
 
-    private void ScheduleReceiverCheck()
+    private void ScheduleReceiverCheck() => ScheduleReceiverCheck(monitor.NextReceiverCheckDelay());
+
+    private void ScheduleReceiverCheck(TimeSpan? remaining)
     {
         receiverCheck.Stop();
-        if (smoke || stopping || gate.Paused || checkingReceivers ||
-            monitor.NextReceiverCheckDelay() is not { } delay) return;
+        if (smoke || stopping || gate.Paused || checkingReceivers || remaining is not { } delay) return;
         receiverCheck.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Math.Ceiling(delay.TotalMilliseconds)));
         receiverCheck.Start();
     }
@@ -376,25 +379,33 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             await monitor.ConfirmPendingAsync();
         }
         catch (Exception ex) { log?.Write(LogEvent.Scan, DeviceErrors.From(ex)); }
-        finally { if (!stopping) ScheduleRender(); }
+        finally { if (!stopping) ScheduleSnapshot(); }
     }
 
-    private void Render()
+    private void ProcessSnapshot(SnapshotReason reason = SnapshotReason.Monitoring)
     {
-        var state = !smoke && !gate.Paused && tray is not null
-            ? monitor.ReviewReminders(tray.Notifications) : monitor.Capture();
-        var (now, cards, _, days) = state;
+        var result = SnapshotProcessor.Process(monitor, reason, !smoke && !gate.Paused,
+            tray?.Notifications, model.HistoryIdle ? history : null);
+        if (result.Schedule is { } schedule) ApplySchedule(schedule);
+        if (result.HistoryWrite is { } archive) PublishHistory(archive);
+        Present(result.State);
+    }
+
+    private void ApplySchedule(MonitorSchedule schedule)
+    {
         UpdateWakeWindow();
-        ScheduleReceiverCheck();
+        ScheduleReceiverCheck(schedule.ReceiverCheck);
         confirmation.Stop();
-        if (!smoke && !gate.Paused && monitor.NextConfirmationDelay() is { } delay)
+        if (!smoke && !gate.Paused && schedule.Confirmation is { } delay)
         {
-            // Recompute remaining time on every snapshot so another device never
-            // pushes this deadline forward. WPF timers can fire a fraction early.
             confirmation.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Math.Ceiling(delay.TotalMilliseconds)));
             confirmation.Start();
         }
-        if (model.HistoryIdle && history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
+    }
+
+    private void Present(DeviceSnapshot state)
+    {
+        var cards = state.Cards;
         if (smoke || panel?.IsVisible == true) DisplayPanel(state);
         tray?.Update(cards, gate.Paused);
         taskbar?.Update(cards, gate.Paused, model.DisplayTheme);
@@ -443,7 +454,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         {
             refreshes--;
             model.Working(refreshes > 0);
-            if (!stopping) ScheduleRender();
+            if (!stopping) ScheduleSnapshot();
         }
     }
 
@@ -459,7 +470,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 panel.IsVisibleChanged += (_, e) =>
                 {
                     metrics.SetPanelVisible((bool)e.NewValue);
-                    ScheduleRender();
+                    ScheduleSnapshot(SnapshotReason.Presentation);
                 };
         }
         bool opening = !panel.IsVisible;
@@ -506,6 +517,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         model.CloseEarbudPreview();
         model.GlanceRequested -= ChangeGlance;
         model.PreviewRequested -= HandlePreview;
+        model.InspectionRequested -= HandleInspection;
+        model.Requested -= Handle;
         model.GlanceSecondsChanged -= ChangeGlanceSeconds;
         registration?.Dispose();
         glance?.Dispose();
@@ -532,8 +545,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
         if (monitor is not null)
         {
-            monitor.Changed -= ScheduleRender;
-            model.PanelExpansionChanged -= monitor.SetPanelExpansion;
+            monitor.SnapshotRequested -= ScheduleSnapshot;
+            model.PanelExpansionChanged -= monitor.DesktopSettings.SetPanelExpansion;
         }
         model.ThemeChanged -= ApplyTheme;
         if (taskbar != null)

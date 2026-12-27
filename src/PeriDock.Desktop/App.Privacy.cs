@@ -69,7 +69,7 @@ public partial class App
         finally
         {
             model.HistoryBusy = false;
-            if (!stopping) ScheduleRender();
+            if (!stopping) ScheduleSnapshot();
         }
     }
 

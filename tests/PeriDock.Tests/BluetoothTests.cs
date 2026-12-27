@@ -471,6 +471,31 @@ public sealed class BluetoothTests
     }
 
     [Fact]
+    public async Task FirmwareCommandCannotFollowAReplacementOnTheSameBluetoothPath()
+    {
+        var battery = new BatteryService(time);
+        var device = new Endpoint(new("test", LinkKind.BluetoothLE), "keyboard", DeviceKind.Keyboard,
+            LinkState.Online, SystemPercent: 67);
+        var inventory = new Inventory(device);
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, battery)], new(), time);
+        await monitor.RefreshAsync();
+        var original = Assert.Single(monitor.Snapshot()).Active;
+        inventory.Remove(new(device.BusId));
+        await monitor.RefreshAsync();
+        var current = Assert.Single(monitor.Snapshot()).Active;
+        Assert.False(current.SameConnection(original));
+        // A reconnect verifies the old Windows property against the live GATT service.
+        Assert.Equal(67, original.Percent);
+        Assert.Equal(battery.Level, current.Percent);
+        Assert.Equal(Origin.Gatt, current.DisplayReading?.Value.Source);
+        Assert.Equal(Failure.Disconnected, await monitor.ReadFeaturesAsync(original));
+        Assert.Equal(0, battery.Details);
+        Assert.Equal(Failure.None, await monitor.ReadFeaturesAsync(current));
+        Assert.Equal(1, battery.Details);
+        Assert.Equal(current.Percent, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
     public async Task FirmwareIsOptInAndNeverSurvivesSessionOrCorruptsBattery()
     {
         var battery = new BatteryService(time);

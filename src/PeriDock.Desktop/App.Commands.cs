@@ -2,6 +2,7 @@ using PeriDock.Application;
 using PeriDock.Application.Storage;
 using PeriDock.Application.Updates;
 using PeriDock.Core;
+using PeriDock.Desktop.ViewModels;
 using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop;
@@ -73,6 +74,41 @@ public partial class App
         {
             log?.Write(LogEvent.Shell, DeviceErrors.From(ex));
             model.Message("试读状态未能更新，请重新核对设备。");
+        }
+    }
+
+    private async void HandleInspection(InspectionIntent intent)
+    {
+        bool Visible() => !stopping && !smoke && !gate.Paused && panel?.IsVisible == true &&
+            model.Selected is { } row && intent.Matches(row.Card);
+        bool StillCurrent() => Visible() && monitor.Snapshot().Any(intent.Matches);
+        try
+        {
+            if (!Visible()) return;
+            var card = monitor.Snapshot().FirstOrDefault(intent.Matches);
+            if (card == null)
+            {
+                model.Message("连接已变化，请重新选择设备。");
+                return;
+            }
+            if (intent.Kind == InspectionKind.NearbyEarbuds)
+            {
+                await model.InspectEarbudsAsync(card, platform.Earbuds.InspectAsync, StillCurrent);
+                return;
+            }
+            if (intent.Kind != InspectionKind.Firmware) return;
+            var status = await monitor.ReadFeaturesAsync(intent.Channel);
+            if (StillCurrent()) model.Message(status switch
+            {
+                Failure.None => "已更新设备信息。",
+                Failure.Unsupported => "该通道没有公开可读的固件版本。",
+                _ => "固件信息读取失败，" + DeviceRow.FailureText(status) + "。"
+            });
+        }
+        catch (Exception ex)
+        {
+            log?.Write(LogEvent.Shell, DeviceErrors.From(ex));
+            if (!stopping) model.Message("未能读取设备信息，请稍后重试。");
         }
     }
 
@@ -174,7 +210,7 @@ public partial class App
                     await model.Updates.CheckAsync(Releases, manual: true);
                     return;
                 case "auto-updates":
-                    monitor.SetUpdateChecks(model.Updates.CheckOnStartup);
+                    monitor.DesktopSettings.SetUpdateChecks(model.Updates.CheckOnStartup);
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
                 case "download-update":
@@ -269,7 +305,7 @@ public partial class App
                         ? "" : "设备状态已变化，可在“管理设备”中查看。");
                     return;
                 case "sort":
-                    monitor.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
+                    monitor.DesktopSettings.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
                 case "notification-settings": WindowsIntegration.OpenNotificationSettings(); return;
@@ -366,19 +402,6 @@ public partial class App
                     monitor.Configure(id, changed);
                     model.Navigate();
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
-                    return;
-                case "earbuds":
-                    if (!gate.Paused && !smoke && panel?.IsVisible == true)
-                        await model.InspectEarbudsAsync(card, platform.Earbuds.InspectAsync);
-                    return;
-                case "firmware":
-                    var status = await monitor.ReadFeaturesAsync(card.Device.Id);
-                    if (model.Selected?.Id == id) model.Message(status switch
-                    {
-                        Failure.None => "已更新设备信息。",
-                        Failure.Unsupported => "该通道没有公开可读的固件版本。",
-                        _ => "固件信息读取失败，" + ViewModels.DeviceRow.FailureText(status) + "。"
-                    });
                     return;
                 case "retry":
                     if (card.Active.BusReleased) model.Message("请先关闭官方工具并恢复这个接口。");

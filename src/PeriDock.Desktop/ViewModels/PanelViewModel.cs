@@ -21,6 +21,8 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public event Action<string, string?>? Requested;
     internal event Action<PreviewIntent>? PreviewRequested;
     public ICommand ChangePreview { get; }
+    public ICommand InspectNearby { get; }
+    public ICommand ReadFirmware { get; }
     public ICommand DiscardTemplate { get; }
     public ICommand Do { get; }
     public TaskbarEditor TaskbarEditor { get; } = new();
@@ -41,6 +43,8 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         Updates = new(AppVersion.Current, updateClock);
         RestoreSections(new());
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
+        InspectNearby = new ActionCommand(row => Inspect(InspectionKind.NearbyEarbuds, row));
+        ReadFirmware = new ActionCommand(row => Inspect(InspectionKind.Firmware, row));
         DiscardTemplate = new ActionCommand(_ => SetReminderDefaults(defaults));
         ChangePreview = new ActionCommand(o =>
         {
