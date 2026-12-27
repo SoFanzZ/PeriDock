@@ -4,7 +4,7 @@
 
 <h1 align="center">PeriDock</h1>
 
-<p align="center"><strong>在任务栏查看鼠标、键盘和耳机电量</strong></p>
+<p align="center"><strong>在 Windows 任务栏查看鼠标、键盘、耳机和手柄的电量</strong></p>
 
 <p align="center">
   <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><strong>下载软件</strong></a> ·
   <a href="docs/portable.md">使用手册</a> ·
-  <a href="docs/compatibility.md">设备兼容性</a> ·
+  <a href="docs/devices.md">查询型号</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">反馈问题</a> ·
   <a href="README.en.md">English</a>
 </p>
@@ -26,7 +26,7 @@
   <sub>上方为圆环式，下方为横条式。两种样式都可以隐藏数字。图中为示例数据。</sub>
 </p>
 
-PeriDock 是一个 Windows 托盘工具，集中查看蓝牙、2.4G 和有线外设的电量。可读范围取决于设备和连接方式。任务栏可用**横条或圆环**显示剩余电量，百分比数字可单独开关。离线设备自动收起电量。
+把常用外设放在任务栏，用**圆环或横条**查看剩余电量，悬停即可查看详情。蓝牙、2.4G 和有线连接可以共用一张卡片。设备离线后自动收起电量，历史记录保存在本机。
 
 ## 下载与安装
 
@@ -39,6 +39,43 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙、2.4G 和有线外
 **本版未做代码签名。** 请从本仓库下载，并在运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
 
 **从旧版升级**时，如果便携版启用了登录启动，请先在旧版关闭。再从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种包共用此目录。安装版直接运行新版安装包。便携版换目录后按需重新开启登录启动。详见[版本说明](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/release.md)。
+
+## 设备兼容性
+
+**[按型号查找外设](docs/devices.md)** · [仅识别的接收器](docs/devices.md#nuphy-receivers) · [实机读数与已知限制](docs/compatibility.md)
+
+**蓝牙设备**只要通过 Windows 或标准蓝牙电池服务提供电量，就有机会直接显示。**有线和 2.4G 设备**还可通过标准 HID 字段、手柄接口或厂商协议读取。使用标准接口的设备无需出现在型号索引里。
+
+专用协议目录按 **35 个品牌**和其他设备分组，共收录 **308 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
+
+| 设备类型 | 目录条目 | 部分收录型号或系列 |
+| --- | ---: | --- |
+| 鼠标 | 201 | ATK ARC 01 ULTIMATE+、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2 |
+| 键盘 | 50 | ROG Azoth、VGN V98 PRO、NuPhy WH80、8BitDo Retro 87 X |
+| 耳机 | 45 | SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X |
+| 手柄 | 6 | 飞智 APEX 5、GameSir Tarantula Pro、GameSir Nova 系列 |
+| 通用接收器 | 6 | Logi Bolt、ROG Omni、ROG SpeedNova 8K |
+
+| 首字母 | 点击品牌查看型号与连接方式 |
+| --- | --- |
+| 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ASTRO](docs/devices.md#astro) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA 狼蛛](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) |
+| E–I | [EWEADN](docs/devices.md#eweadn) · [Flydigi 飞智](docs/devices.md#flydigi) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [HECATE](docs/devices.md#hecate) · [Hitscan](docs/devices.md#hitscan) · [HyperX](docs/devices.md#hyperx) · [Incott](docs/devices.md#incott) · [Inphic 英菲克](docs/devices.md#inphic) |
+| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech 罗技](docs/devices.md#logitech) · [MCHOSE 迈从](docs/devices.md#mchose) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
+| R–S | [Rapoo 雷柏](docs/devices.md#rapoo) · [Razer 雷蛇](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [SteelSeries 赛睿](docs/devices.md#steelseries) |
+| V–Z | [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [Zaopin](docs/devices.md#zaopin) |
+
+[其他型号](docs/devices.md#other) · [按 USB 标识查找](docs/hid-catalog.md)
+
+**怎么判断自己的设备能否读取？** 打开型号索引，对照 2.4G、有线或星闪一栏。**A** 默认读取，**B** 满足条件后自动尝试，**C** 需要先在设备详情中确认，**D** 仅识别接收器。收录表示已有对应规则，实际读数还取决于接口、固件和接收器版本。
+
+<details>
+<summary>自动读取范围、实机示例与测试平台</summary>
+
+- 456 条匹配规则中，2 条默认读取，144 条可自动监听，9 条可在核对有线接口后自动查询，301 条需要确认。可在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读。读取权限按连接保存。
+- Windows 10 实机曾读到 ATK ARC 01 ULTIMATE+ 的有线和 2.4G 电量、NuPhy Node 75 LP 的蓝牙电量及 HUAWEI FreeClip 2 的整体电量。Node 75 LP 的有线与 2.4G 仍无法确认电量。切换连接后不会沿用蓝牙旧读数。
+- 已有 Windows 10 实机、Windows 11 ARM64 下的 x64 仿真和 Windows Server 安装测试记录。原生 Windows 11 x64、双系统多设备长时间运行及实物重连见[验收清单](docs/acceptance.md)。
+
+</details>
 
 ## 界面预览
 
@@ -112,22 +149,6 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙、2.4G 和有线外
 | 查找设备 | “管理设备”沿用首页排序，按 `Ctrl+F` 可查找别名、已绑定的型号和连接方式。右键托盘打开设备诊断，查询离线目录 |
 | 备份与恢复 | 可导出偏好，恢复前预览匹配设备。在本机创建恢复点可保留更多设置 |
 
-## 哪些设备可用
-
-| 类型 | 已有证据和边界 |
-| --- | --- |
-| 蓝牙鼠标、键盘和耳机 | 支持 Windows 电量属性和标准 BLE 电池服务。本机曾核对蓝牙键盘的面板、任务栏与悬停读数 |
-| HUAWEI FreeClip 2 | Windows 10 曾提供在线总电量。未接入专有协议，尚无实机分耳、充电盒读数 |
-| ATK ARC 01 ULTIMATE+ | 曾从 2.4G 接收器和有线连接分别读到电量，充电标记按鼠标上报显示。跨系统与精度对照待测 |
-| NuPhy Node 75 LP | 蓝牙可读。有线 0028 仅确认连接，2.4G 0043 只能识别接收器。后两者均不显示蓝牙旧电量 |
-| USB 键鼠、耳机和手柄 | 可使用来源明确的 Windows 电量属性，部分设备另有标准 HID 电池字段、专用协议或系统手柄接口。只有档位或电压时不换算百分比 |
-
-**插上后会自动读取吗？** 常规读取和符合条件的自动试读默认开启。456 条匹配规则中有 2 条常规读取、144 条只监听、9 条符合条件时可自动查询，另外 301 条需要确认。自动候选仍需通过接口与设备检查。规则数量不能换算成实机覆盖率。
-
-在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读，不会影响常规读取或已选的“始终读取”“始终监听”。多模式设备的试读权限按连接保存。当前显示蓝牙电量时，也可在详情中单独管理同组的接收器。
-
-完整列表按[型号和连接方式](docs/compatibility.md)记录。目标为 Windows 10 22H2 与 Windows 11 25H2 原生 x64。目前有 Windows 10 实机、Windows 11 ARM64 下运行 x64 包，以及 Windows Server 安装回归记录。Windows 11 原生 x64、双系统多设备长稳及实物恢复等项目仍需[同包验收](docs/acceptance.md)。
-
 ## 常见问题
 
 **怎样判断能不能用轻量版？**
@@ -160,7 +181,7 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙、2.4G 和有线外
 
 [1.2.0 迭代与测试](docs/iteration-1.2.0.md) · [厂商规则目录](docs/hid-catalog.md) · [实机检查清单](docs/field-check.md)
 
-ROG 共享接收器、Logitech、HyperX、Corsair 和多部件耳机等仍需按型号与修订逐一核对。标准 HID 电池字段独立于厂商规则。
+提交适配反馈时，请附上设备完整型号、连接方式、固件版本和读数来源。请先检查诊断报告中的个人信息。
 
 在 Windows x64 安装 .NET 10 SDK，使用 PowerShell 7 从仓库根目录执行。
 

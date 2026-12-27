@@ -27,6 +27,30 @@ foreach ($summary in @(
         throw "Check the current HID rule count in $file (expected $ruleCount)."
     }
 }
+if (!$PortableDirectory) {
+    & "$PSScriptRoot/Update-DeviceList.ps1" -Check
+    $index = Get-Content -LiteralPath "$root/docs/devices.md" -Raw -Encoding utf8
+    $anchors = @([regex]::Matches($index, '(?m)^#{2,3} ([a-zA-Z0-9 -]+)\r?$') |
+        ForEach-Object { $_.Groups[1].Value.ToLowerInvariant().Replace(' ', '-') })
+    $categories = [ordered]@{ Mouse='鼠标|Mice'; Keyboard='键盘|Keyboards'; Audio='耳机|Headsets';
+        Gamepad='手柄|Gamepads'; Receiver='通用接收器|Receivers' }
+    foreach ($readme in 'README.md','README.en.md') {
+        $body = Get-Content -LiteralPath "$root/$readme" -Raw -Encoding utf8
+        $total = 0
+        foreach ($category in $categories.Keys) {
+            $count = [regex]::Matches($index, "(?m)^\| [^|]+ \| [^|]+ / $category \|").Count
+            if (!$count -or $body -cnotmatch "(?m)^\| ($($categories[$category])) \| $count \|") {
+                throw "Check $category count in $readme (expected $count)."
+            }
+            $total += $count
+        }
+        if ($body -cnotmatch "\*\*$total (个型号|models,)") { throw "Check model count in $readme (expected $total)." }
+        $links = @([regex]::Matches($body, '\(docs/devices\.md#([^)]+)\)') | ForEach-Object { $_.Groups[1].Value })
+        if (Compare-Object -ReferenceObject ($anchors | Sort-Object -Unique) -DifferenceObject ($links | Sort-Object -Unique) -CaseSensitive) {
+            throw "Check brand and receiver links in $readme."
+        }
+    }
+}
 if ($PortableDirectory) {
     # Check links in the actual flat package layout. Source-tree links can pass
     # in a checkout even when their target is not shipped.
@@ -83,7 +107,7 @@ if ($PortableDirectory) {
 }
 $zh = $references['README.md']
 $en = $references['README.en.md']
-foreach ($link in 'assets/logo/peridock.png','docs/portable.md','docs/compatibility.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md',
+foreach ($link in 'assets/logo/peridock.png','docs/portable.md','docs/devices.md','docs/compatibility.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md',
     'https://github.com/SoFanzZ/PeriDock/issues/new/choose') {
     if (!$zh.Contains($link) -or !$en.Contains($link)) { throw "Missing README entry $link" }
 }

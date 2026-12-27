@@ -4,7 +4,7 @@
 
 <h1 align="center">PeriDock</h1>
 
-<p align="center"><strong>Mouse, keyboard and headset batteries on your Windows taskbar.</strong></p>
+<p align="center"><strong>Mouse, keyboard, headset and gamepad batteries on your Windows taskbar</strong></p>
 
 <p align="center">
   <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
@@ -16,7 +16,7 @@
 <p align="center">
   <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><strong>Download</strong></a> ·
   <a href="docs/portable.md">User guide (中文)</a> ·
-  <a href="docs/compatibility.md">Device list</a> ·
+  <a href="docs/devices.md">Device index</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">Feedback</a> ·
   <a href="README.md">简体中文</a>
 </p>
@@ -26,11 +26,11 @@
   <sub>Rings above, bars below. Both styles work with or without percentages. Sample data.</sub>
 </p>
 
-PeriDock is a tray app for Windows 10 and 11 x64. It shows battery information for supported Bluetooth, 2.4 GHz and wired peripherals. Choose **bars or rings** on the taskbar, with or without percentages. Offline devices keep their names and hide old readings.
+Pin your peripherals to the taskbar, choose **bars or rings** and hover for details. Group Bluetooth, 2.4 GHz and wired connections on one card. Offline devices hide their readings. Optional battery history stays on your PC.
 
 ## Downloads
 
-[PeriDock 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) is the second stable release. Choose **one** Windows x64 package. All three have the same features. The UI and bundled guide are in Simplified Chinese.
+[PeriDock 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) for Windows 10 and 11 x64. Choose **one** package. All three have the same features. The UI and bundled guide are in Simplified Chinese.
 
 - **[Self-contained ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-self-contained.zip)** includes the runtime. Choose this if you're unsure whether .NET is installed.
 - **[Lite ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-desktop-runtime.zip)** requires the .NET 10 Desktop Runtime x64.
@@ -39,6 +39,43 @@ PeriDock is a tray app for Windows 10 and 11 x64. It shows battery information f
 **This release is unsigned.** Download it from this repository and check the [SHA-256 list](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt) before starting. For either ZIP, extract all files to a new folder, then launch <code>PeriDock.exe</code>.
 
 **Upgrading?** If your portable copy starts at sign-in, disable that option first. Exit the old copy from the tray and back up <code>%LOCALAPPDATA%\PeriDock</code>. All editions share this folder. Run the new installer for an installed copy. For a portable copy, re-enable launch at sign-in from the new folder as needed. See the [release notes](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/release.md).
+
+## Device compatibility
+
+**[Find your model](docs/devices.md)** · [Identification-only receivers](docs/devices.md#nuphy-receivers) · [Hardware observations and limitations](docs/compatibility.md)
+
+**Bluetooth** devices can report levels through Windows or the standard Bluetooth Battery Service. For **USB and 2.4 GHz**, PeriDock can also read standard HID battery fields, gamepad APIs and vendor reports. Devices that use a standard interface can work even if they are absent from the index.
+
+The vendor catalog lists **308 models, series and receiver entries** across **35 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
+
+| Type | Entries | Selected models and series |
+| --- | ---: | --- |
+| Mice | 201 | ATK ARC 01 ULTIMATE+, Razer Viper V3 Pro, Logitech PRO X SUPERLIGHT 2, Rapoo VT9 PRO V2 |
+| Keyboards | 50 | ROG Azoth, VGN V98 PRO, NuPhy WH80, 8BitDo Retro 87 X |
+| Headsets | 45 | SteelSeries Arctis Nova 7, HyperX Cloud III Wireless, Logitech G733, ASTRO A20 X |
+| Gamepads | 6 | Flydigi APEX 5, GameSir Tarantula Pro, GameSir Nova series |
+| Receivers | 6 | Logi Bolt, ROG Omni, ROG SpeedNova 8K |
+
+| Index | Brand and model lists |
+| --- | --- |
+| 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ASTRO](docs/devices.md#astro) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) |
+| E–I | [EWEADN](docs/devices.md#eweadn) · [Flydigi](docs/devices.md#flydigi) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [HECATE](docs/devices.md#hecate) · [Hitscan](docs/devices.md#hitscan) · [HyperX](docs/devices.md#hyperx) · [Incott](docs/devices.md#incott) · [Inphic](docs/devices.md#inphic) |
+| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech](docs/devices.md#logitech) · [MCHOSE](docs/devices.md#mchose) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
+| R–S | [Rapoo](docs/devices.md#rapoo) · [Razer](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [SteelSeries](docs/devices.md#steelseries) |
+| V–Z | [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [Zaopin](docs/devices.md#zaopin) |
+
+[Other models](docs/devices.md#other) · [Look up a USB ID](docs/hid-catalog.md)
+
+**How do I read the index?** Find your model and check the 2.4 GHz, USB or NearLink column. **A** means default reading, **B** automatic attempts after checks, **C** confirmation required and **D** receiver identification only. A listing describes a rule. Actual readings depend on the firmware, interface and receiver revision.
+
+<details>
+<summary>Automatic reads, hardware examples and test coverage</summary>
+
+- Of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
+- Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
+- Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnect tests are on the [acceptance checklist](docs/acceptance.md).
+
+</details>
 
 ## A closer look
 
@@ -111,22 +148,6 @@ The tray icon follows the app's theme. Hover over it to see the battery level an
 | Use a web driver | Save the vendor URL on a device card. Open it in the default browser, then close the site and choose **恢复** to resume monitoring. Restore multiple interfaces individually in device details. |
 | Organize connections | Review suggested matches before merging. Split connections again if needed. Preview matches when restoring exported preferences. |
 
-## Hardware evidence
-
-| Device or link | What has been checked |
-| --- | --- |
-| Bluetooth mice, keyboards and headsets | Windows battery properties and the standard BLE Battery Service. The panel, taskbar and hover card agreed on a real Bluetooth keyboard. |
-| HUAWEI FreeClip 2 | Windows 10 reported a combined level. Proprietary support and separate earbud or case readings remain unverified. |
-| ATK ARC 01 ULTIMATE+ | Readings observed on both the 2.4 GHz receiver and USB cable. Precision and cross-platform verification are pending. |
-| NuPhy Node 75 LP | BLE battery confirmed. Wired revision 0028 identifies the connection. Radio revision 0043 identifies the receiver. Neither USB mode reuses a Bluetooth level. |
-| USB mice, keyboards, headsets and gamepads | When available, PeriDock uses an attributable Windows property, standard HID battery fields, a supported vendor protocol or Windows gamepad readings. Tiers and volts stay in their original units. |
-
-**What runs automatically?** Of 456 matching rules, two use regular reads, 144 can listen for dedicated reports, nine can query a verified wired interface, and 301 require confirmation. Each candidate still has to pass runtime checks. The number of rules does not measure market coverage.
-
-Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Regular reads and choices you explicitly saved remain in effect. Permissions are separate for each connection. Even when Bluetooth supplies the current level, you can manage another connected member of the same group in device details.
-
-Check the [device and transport matrix](docs/compatibility.md). Targets are Windows 10 22H2 and Windows 11 25H2 on native x64. Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, multi-device stability and physical reconnect cycles on both systems remain on the [acceptance checklist](docs/acceptance.md).
-
 ## FAQ
 
 **Can I use the Lite ZIP?**
@@ -159,7 +180,7 @@ Choose **暂停记录** to pause. Retention still applies. Turning history off a
 
 [1.2.0 development and tests](docs/iteration-1.2.0.md) · [HID catalog](docs/hid-catalog.md) · [Hardware checklist](docs/field-check.md)
 
-ROG shared receivers, Logitech, HyperX, Corsair and multi-component headsets still need model-specific hardware checks. PeriDock evaluates standard HID battery fields separately from vendor rules.
+Include the model, connection, firmware version and reading source in compatibility reports. Check diagnostic exports for personal information before sharing.
 
 Use PowerShell 7 on Windows x64 with the .NET 10 SDK. Run these commands from the repository root.
 

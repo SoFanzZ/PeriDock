@@ -2,7 +2,7 @@
 
 目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。发布时单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
 
-## v1.2.0 第二个正式版
+## v1.2.0 自动读取与多模式连接
 
 [发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)包含 Windows x64 安装版、自包含便携版和依赖桌面运行时的轻量包。另有逐包校验文件、统一 SHA-256 清单、离线手册和发行说明。三种程序包采用同一份源代码。使用 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)核对公开文件。本版未签名，校验文件用于检查完整性，不能验证发布者身份。
 
@@ -51,7 +51,7 @@
 
 执行 `eng/Test-PackageChecks.ps1` 时会核对同一版本两个 ZIP 中的共用文件、程序依赖版本、目标架构与运行时类型。单独保留的本地试用版仍可执行单包核验。准备发行时，`eng/Test-ReleaseAssets.ps1` 再对两个变体执行相同检查。
 
-## v1.0.0 首个正式版
+## v1.0.0 任务栏电量与提醒
 
 项目维护者已确认以 1.0.0-preview.4 的功能发布 1.0.0。此次保留未签名状态，在[1.0.0 版本说明](https://github.com/SoFanzZ/PeriDock/blob/v1.0.0/docs/release.md)逐项列出实物和原生系统验收缺口。此前的预发布包和自动化记录各自保留，不据此上调设备适配等级。请从[正式版发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0)下载对应文件，并核对[正式版 SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-SHA256SUMS.txt)。
 
