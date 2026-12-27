@@ -13,10 +13,17 @@ internal static class ReadingPolicy
         !channel.BusReleased && channel.State == LinkState.Online && channel.Error == Failure.None;
 
     internal static bool HasEvidence(RecordedCell sample) =>
-        sample.EvidenceAt.HasValue && sample.Value.IsValid;
+        sample.EvidenceAt is { } at && at != default && at <= sample.Value.ReadAt && sample.Value.IsValid &&
+        (sample.PowerObservedAt == null || sample.PowerObservedAt >= at);
 
     internal static bool AvailableAt(RecordedCell sample, DateTimeOffset now) =>
-        HasEvidence(sample) && sample.EvidenceAt <= now && sample.Value.ReadAt <= now;
+        HasEvidence(sample) && sample.Value.ReadAt <= now && !(sample.PowerObservedAt > now);
+
+    // A legitimate frame can expire in a queue. Only the original measurement
+    // can satisfy this deadline. A later charger indication never extends it.
+    internal static bool FreshAt(ChannelView channel, RecordedCell sample, DateTimeOffset now) =>
+        IsLive(channel) && AvailableAt(sample, now) &&
+        sample.IsFresh(now, MaxAge(channel.Device.Kind, sample.Value.Source));
 
     internal static bool CanTrackCharge(RecordedCell sample) => HasEvidence(sample) &&
         sample.Value is { Charge: ChargeState.Charging or ChargeState.Full, SampledAt: not null, Percent: not null };
@@ -39,14 +46,14 @@ internal static class ReadingPolicy
     // phase for the same component and observation. Never manufacture a sample time.
     internal static Cell? ForHistory(ChannelView channel, RecordedCell sample, DateTimeOffset now)
     {
-        if (!IsLive(channel) || channel.Device.FixedReceiverRoles || !AvailableAt(sample, now)) return null;
+        if (channel.Device.FixedReceiverRoles || !FreshAt(channel, sample, now)) return null;
         var cell = sample.Value;
         if (sample.PowerObservedAt.HasValue)
         {
             var measured = channel.Last.FirstOrDefault(c => c.Value.Part == cell.Part &&
                 c.EvidenceAt == sample.EvidenceAt && c.Value.SampledAt == cell.SampledAt &&
                 c.Value.Source == cell.Source && c.Value.Percent == cell.Percent);
-            if (measured == null || !AvailableAt(measured, now)) return null;
+            if (measured == null || !FreshAt(channel, measured, now)) return null;
             cell = measured.Value;
         }
         return cell is { Source: not Origin.Windows, SampledAt: not null, Percent: not null } ? cell : null;

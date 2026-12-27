@@ -81,7 +81,7 @@ public static class Alerts
         bool? allowed = null;
         foreach (var record in card.Active.Current.OrderBy(x => x.Value.Percent))
         {
-            if (!ReadingPolicy.AvailableAt(record, now)) continue;
+            if (!ReadingPolicy.FreshAt(card.Active, record, now)) continue;
             var cell = record.Value;
             if (criticalOnly.HasValue && criticalOnly.Value != (cell.Percent <= card.Options.Critical)) continue;
             var key = card.Id + "/" + cell.Part;

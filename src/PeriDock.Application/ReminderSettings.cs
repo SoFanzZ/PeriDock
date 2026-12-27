@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -77,7 +78,7 @@ public sealed record DischargeQuiet(DateTimeOffset Since, int ResumeAt, string C
     {
         if (!CanBegin(card)) return null;
         var parts = card.Active.Current.Where(c => c.Value.Charge is not (ChargeState.Charging or ChargeState.Full)
-            && c.EvidenceAt <= now && c.Value.IsValid && c.Value.Percent != null).ToArray();
+            && ReadingPolicy.FreshAt(card.Active, c, now) && c.Value.Percent != null).ToArray();
         int? minimum = parts.Min(c => c.Value.Percent);
         return minimum.HasValue ? new(now, Math.Max(minimum.Value, card.Options.Low) + 5, Signature(parts)) : null;
     }
@@ -86,8 +87,7 @@ public sealed record DischargeQuiet(DateTimeOffset Since, int ResumeAt, string C
     {
         if (!Eligible(card)) return this;
         var parts = OriginalParts(card.Active.Current);
-        if (parts.Count == 0 || parts.Any(c => !c.Value.IsValid || c.Value.ReadAt > now ||
-            c.EvidenceAt is not { } t || t > now)) return this;
+        if (parts.Count == 0 || parts.Any(c => !ReadingPolicy.FreshAt(card.Active, c, now))) return this;
         // A live charging signal can replace the gauge entirely. A bare
         // cable, old Windows property or another component cannot do this.
         if (parts.All(c => c.EvidenceAt > Since && c.Value.Percent >= ResumeAt ||

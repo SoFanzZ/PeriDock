@@ -75,7 +75,7 @@ internal sealed class ChargeReminders
             if (level == 0 || card.Paused || !card.Active.CanUseReadings) continue;
             foreach (var sample in card.Active.Current)
             {
-                if (!ReadingPolicy.AvailableAt(sample, now)) continue;
+                if (!ReadingPolicy.FreshAt(card.Active, sample, now)) continue;
                 var cell = sample.Value;
                 var key = new Target(card.Id, card.Device.Id, cell.Part, level);
                 // A 2A19 level-only push does not announce a new charging cycle.

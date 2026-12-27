@@ -108,7 +108,7 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     internal static CardEstimate? ForCard(BatteryHistory? history, DeviceCard card, DateTimeOffset now)
     {
         if (history == null || !card.Online || card.Active.DisplayReading is not { } sample ||
-            !IsMeasured(sample, now) || sample.Value.Percent is not > 0 ||
+            !card.Active.IsMeasuredAt(sample, now) || sample.Value.Percent is not > 0 ||
             BatteryHistory.StateOf(sample.Value) is not (Phase.Discharging or Phase.Charging)) return null;
         var analysis = history.AnalyzeLive(card.Device.Id, sample, now);
         return analysis.Remaining is { } duration ? new(duration, duration, false) : RangeEstimate(analysis);
@@ -116,10 +116,6 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
 
     private static CardEstimate? RangeEstimate(HistoryAnalysis analysis) =>
         analysis.Range is { } range ? new(range.Minimum, range.Maximum, analysis.Status == EstimateStatus.UntilFull) : null;
-
-    private static bool IsMeasured(RecordedCell sample, DateTimeOffset now) =>
-        sample.EvidenceAt <= now && sample.Value is { IsValid: true, Percent: not null, Source: not Origin.Windows } cell &&
-        cell.SampledAt <= now && cell.ReadAt <= now;
 
     internal static Trend? ForHover(BatteryHistory? history, DeviceCard? card, TaskbarDevice tile, DateTimeOffset now)
     {
@@ -154,7 +150,7 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         var points = history.For(active.Device.Id, part, start, now);
         // Current is a live measurement for this part. Never substitute the last historical point.
         var live = card.Online && active.Error == Failure.None && !active.BusReleased
-            ? active.Current.FirstOrDefault(x => x.Value.Part == part && IsMeasured(x, now)) : null;
+            ? active.Current.FirstOrDefault(x => x.Value.Part == part && active.IsMeasuredAt(x, now)) : null;
         var current = live?.Value;
         var analysis = history.AnalyzeLive(active.Device.Id, live, now, points);
         // A few hours of data must not look like a week/month forecast. Keep

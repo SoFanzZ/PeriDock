@@ -70,6 +70,12 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     public RecordedCell? DisplayReading => ReadingPolicy.Select(this);
     public int? Percent => DisplayReading?.Value.Percent;
 
+    // History views may be built from a frame captured before a dispatcher delay.
+    // An OS property and a live but non-numeric reading cannot anchor a trend.
+    public bool IsMeasuredAt(RecordedCell sample, DateTimeOffset now) =>
+        sample.Value is { Source: not Origin.Windows, Percent: not null, SampledAt: not null } &&
+        ReadingPolicy.FreshAt(this, sample, now) && Current.Contains(sample);
+
     public bool Stale => !Paused && !WaitingAfterCharge && State == LinkState.Online && Error == Failure.None &&
         Last.Count > 0 && Current.Count == 0;
 }
