@@ -31,6 +31,31 @@ public sealed class HidTransactionTests
         }
     }
 
+    [Theory]
+    [InlineData(LinkKind.Cable, 0x108b, 0xffb2)]
+    [InlineData(LinkKind.NearLink, 0x108c, 0xffb3)]
+    public async Task X1SkipsLoopbackAndOldSequenceWithoutWritingAgain(LinkKind link, ushort pid, ushort page)
+    {
+        var port = new HidInterface("sim", 0x373b, pid, 1, 2, page, 1, 64, 64, 0);
+        var request = Evision.Request(link);
+        var stale = request.Payload.ToArray();
+        stale[1] ^= 1;
+        stale[8] = 20;
+        var current = request.Payload.ToArray();
+        current[8] = 73;
+        using var bus = new Transcript(request.Payload, stale, current);
+        var reply = await WindowsHid.TransferAsync(bus, port, request, () => { }, default);
+        Assert.Equal(current, reply.ToArray());
+        Assert.Equal(request.Payload, Assert.Single(bus.Writes));
+        Assert.Equal(73, Assert.Single(Evision.Decode(reply.Span, link, DateTimeOffset.UnixEpoch).Cells).Percent);
+
+        using var loopback = new Transcript(Enumerable.Repeat(request.Payload, 16).ToArray());
+        var error = await Assert.ThrowsAsync<DeviceException>(() =>
+            WindowsHid.TransferAsync(loopback, port, request, () => { }, default));
+        Assert.Equal(Failure.InvalidReport, error.Reason);
+        Assert.Single(loopback.Writes);
+    }
+
     [Fact]
     public async Task Retro87AsksForBatteryOnlyAfterThisReceiversPositiveLinkReply()
     {
