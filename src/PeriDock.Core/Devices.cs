@@ -176,6 +176,10 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
 {
     public const string Main = "main";
     public BatterySteps? Steps { get; init; }
+    // Keep the stable v11 settings format. Re-establish this comparison
+    // baseline from the current device rather than a previous process.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RawGauge? Gauge { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool TenPercentSteps { get; init; }
     // Some devices replace the gauge with a charging code. Only an explicit
@@ -199,7 +203,8 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
         && Enum.IsDefined(Source) && Enum.IsDefined(Charge) && Enum.IsDefined(Power) && Enum.IsDefined(Position)
         && (Tier is null || Enum.IsDefined(Tier.Value))
         && (!TenPercentSteps || Source == Origin.BluetoothAdvert && Percent % 10 == 0)
-        && HasMeasurement && (Steps is null || Steps is { IsValid: true } && Tier.HasValue && Percent == null)
+        && HasMeasurement && (Gauge == null || Gauge.Describes(this))
+        && (Steps is null || Steps is { IsValid: true } && Tier.HasValue && Percent == null)
         && (Volts is null or > 0) && (SampledAt is null || SampledAt <= ReadAt);
 }
 

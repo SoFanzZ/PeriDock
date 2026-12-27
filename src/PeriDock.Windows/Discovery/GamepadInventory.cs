@@ -55,7 +55,11 @@ internal sealed class GamepadInventory
             _ => (ChargeState.NotCharging, PowerSource.Unknown)
         };
         return Observation.Report(new Cell(Cell.Main, level.Percent, level.Tier,
-            Origin.Windows, now, null, charge, source) { Steps = level.Tier.HasValue ? new(left, full) : null });
+            Origin.Windows, now, null, charge, source)
+        {
+            Steps = level.Tier.HasValue ? new(left, full) : null,
+            Gauge = new(GaugeKind.WindowsCapacity, left, 0, full)
+        });
     }
 
     // Windows can expose one controller through several projections. Walk the

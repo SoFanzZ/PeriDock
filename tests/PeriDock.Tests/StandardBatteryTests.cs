@@ -67,6 +67,7 @@ public sealed class StandardBatteryTests
         var cell = Assert.Single((await adapter.ReadAsync(device, default)).Cells);
         Assert.Null(cell.Percent);
         Assert.Equal(tier, cell.Tier);
+        Assert.Equal(new RawGauge(GaugeKind.HidStrength, raw, minimum, maximum), cell.Gauge);
         Assert.Equal(new BatterySteps(raw - minimum, maximum - minimum), cell.Steps);
         Assert.True(cell.IsValid);
         Assert.Equal(1, reader.Calls);
@@ -89,6 +90,7 @@ public sealed class StandardBatteryTests
         await using var adapter = new StandardBatteryAdapter(reader, new Clock());
         var cell = Assert.Single((await adapter.ReadAsync(device, default)).Cells);
         Assert.Equal(61, cell.Percent);
+        Assert.Equal(new RawGauge(GaugeKind.RelativePercent, 61, 0, 100), cell.Gauge);
         Assert.Equal(ChargeState.Charging, cell.Charge);
         Assert.Equal(1, reader.Calls);
         await using var invalid = new StandardBatteryAdapter(new Reader(127), new Clock());

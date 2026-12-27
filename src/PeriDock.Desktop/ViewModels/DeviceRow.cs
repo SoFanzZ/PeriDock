@@ -694,9 +694,14 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             Failure.Unavailable when CanInspectEarbuds => "耳机已连接，暂未收到能确认归属的电量。",
             Failure.Unavailable => "尚未收到新的电量，连接恢复后将自动重试。",
             Failure.SystemError => "系统读取异常。请检查连接，稍后重试或查看诊断。",
-        _ when Current is { ChargeOnly: true } => "充电期间设备只报告充电状态，恢复上报后再显示电量。",
-        _ when Current is { Tier: not null, Percent: null } => "设备只提供电量档位，不参与百分比提醒和历史曲线。",
+            _ when Current is { ChargeOnly: true } => "充电期间设备只报告充电状态，恢复上报后再显示电量。",
+            _ when Current is { Tier: not null, Percent: null } => "设备只提供电量档位，不参与百分比提醒和历史曲线。",
             _ when Current is { Volts: not null, Percent: null } => "设备只提供电压，无法换算为可靠的电量百分比。",
+            _ when Current is { Percent: not null, Gauge: { Kind: GaugeKind.WindowsCapacity } capacity } =>
+                $"系统容量读数为 {capacity.Value}/{capacity.Maximum}，Windows 未提供测量时刻。",
+            _ when Current is { Percent: not null, Gauge: { Kind: GaugeKind.HidStrength } strength } &&
+                (strength.Minimum != 0 || strength.Maximum != 100) =>
+                $"原始电量为 {strength.Value}，量程 {strength.Minimum}–{strength.Maximum}。百分比按量程换算。",
             _ when Current?.Source == Origin.Windows => "Windows 未提供测量时刻。显示首次观察到这一读数的时间。",
             _ when Current?.Source == Origin.BluetoothAdvert => Current.TenPercentSteps
                 ? "来自已匹配的蓝牙广播，约每 10% 一档。未上报的耳机或充电盒不会补值。"

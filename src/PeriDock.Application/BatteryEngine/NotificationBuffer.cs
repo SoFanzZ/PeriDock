@@ -42,6 +42,6 @@ internal sealed class NotificationBuffer(int limit)
         current.SampledAt == incoming.SampledAt && current.Source == incoming.Source &&
         current.Part == incoming.Part && current.Percent == incoming.Percent && current.Charge == incoming.Charge &&
         current.Power == incoming.Power && current.Position == incoming.Position && current.Tier == incoming.Tier &&
-        current.Steps == incoming.Steps && current.Volts == incoming.Volts &&
+        current.Steps == incoming.Steps && current.Volts == incoming.Volts && current.Gauge == incoming.Gauge &&
         current.ChargeOnly == incoming.ChargeOnly && current.TenPercentSteps == incoming.TenPercentSteps;
 }

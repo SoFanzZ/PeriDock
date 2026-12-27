@@ -101,7 +101,9 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         };
         return Observation.Report(new Cell(Cell.Main, level.Percent, level.Tier, Origin.StandardHid, now, now, charge)
         {
-            Steps = level.Tier.HasValue ? new((int)raw - feature.Minimum, feature.Maximum - feature.Minimum) : null
+            Steps = level.Tier.HasValue ? new((int)raw - feature.Minimum, feature.Maximum - feature.Minimum) : null,
+            Gauge = new(feature.Field == BatteryField.Strength ? GaugeKind.HidStrength : GaugeKind.RelativePercent,
+                (int)raw, feature.Minimum, feature.Maximum)
         });
     }
 

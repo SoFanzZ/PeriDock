@@ -402,7 +402,8 @@ public sealed class Telemetry
             // timestamp. Preserve the original charging evidence across retries
             // and restarts. A different level or a direct sample can confirm it.
             // At the upper bound a completed charge cannot raise the gauge.
-            if (!switched && cell is { Source: Origin.Windows, Percent: < 100 } &&
+            bool capacityChanged = cell.Gauge?.ChangedCapacity(last?.Value.Gauge) == true;
+            if (!switched && !capacityChanged && cell is { Source: Origin.Windows, Percent: < 100 } &&
                 last is { Value: { Source: Origin.Windows, Charge: ChargeState.Charging }, EvidenceAt: { } seen } &&
                 cell.Percent == last.Value.Percent && cell.Charge != ChargeState.Charging)
             {
@@ -420,7 +421,7 @@ public sealed class Telemetry
                 continue;
             }
             waitingWindows = false;
-            if (!switched && cell.SampledAt is null && last?.Value.Source == cell.Source &&
+            if (!switched && !capacityChanged && cell.SampledAt is null && last?.Value.Source == cell.Source &&
                 cell.Percent == last.Value.Percent && cell.Tier == last.Value.Tier && cell.Volts == last.Value.Volts &&
                 cell.Steps == last.Value.Steps && cell.ChargeOnly == last.Value.ChargeOnly &&
                 last.EvidenceAt is { } firstSeen &&
@@ -428,13 +429,20 @@ public sealed class Telemetry
             {
                 // A charger state is independent of the age of an unchanged system
                 // percentage. Update the mark without extending the evidence clock.
-                if (cell.Charge != last.Value.Charge || cell.Power != last.Value.Power)
+                bool powerChanged = cell.Charge != last.Value.Charge || cell.Power != last.Value.Power;
+                if (powerChanged || cell.Gauge != last.Value.Gauge)
                 {
                     Remember(last with
                     {
-                        Value = last.Value with { Charge = cell.Charge, Power = cell.Power }
+                        Value = last.Value with
+                        {
+                            Charge = cell.Charge, Power = cell.Power, Gauge = cell.Gauge,
+                            ReadAt = cell.Gauge == last.Value.Gauge ? last.Value.ReadAt : cell.ReadAt
+                        }
                     });
-                    changed = true;
+                    // A new comparison baseline is session-only. Its presence
+                    // alone cannot justify a settings write or a new sample.
+                    changed |= powerChanged;
                 }
                 if (firstSeen > now) live.Remove(cell.Part);
                 else ages.TryAdd(cell.Part, new(clock.GetTimestamp(), now - firstSeen));
