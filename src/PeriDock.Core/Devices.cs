@@ -83,6 +83,10 @@ public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, usho
     ushort Page, ushort Usage, int InputLength, int OutputLength, int FeatureLength)
 {
     public string ProductId => $"{Vid:X4}:{Pid:X4}";
+    // Windows may append a class reference (e.g. \KBD) only to the HID path.
+    // Used for wake hints, never for opening an interface or granting access.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? InputSourceAlias { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public BatteryFeature? BatteryFeature { get; init; }
     // Only when the standard battery collection has a different USB product string

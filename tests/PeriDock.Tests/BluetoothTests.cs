@@ -8,6 +8,127 @@ public sealed class BluetoothTests
 {
     private readonly Clock time = new();
 
+    private sealed class RadioEvents(params Endpoint[] devices) : IDiscovery, IBluetoothConnectionEvents
+    {
+        public event Action? Changed;
+        public event Action<DeviceRemoval>? Removed;
+        public event Action<string>? BluetoothConnected;
+        public bool Subscribed => BluetoothConnected != null;
+        public Endpoint[] Items { get; set; } = devices;
+        public void Connect(string key)
+        {
+            BluetoothConnected?.Invoke(key);
+            Changed?.Invoke();
+        }
+        public void Remove(string key) => Removed?.Invoke(new(key));
+        public Task<ScanResult> ScanAsync(CancellationToken cancellationToken) => Task.FromResult(new ScanResult(Items));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(DeviceKind.Keyboard)]
+    [InlineData(DeviceKind.Mouse)]
+    [InlineData(DeviceKind.Headset)]
+    public async Task ExplicitConnectionCanRecoverOneGattPeerWhileWindowsStayedOnline(DeviceKind kind)
+    {
+        var first = new Endpoint(new("first", LinkKind.BluetoothLE), "fixture", kind, LinkState.Online, SystemPercent: 25);
+        var peer = first with { Key = new("second", LinkKind.BluetoothLE) };
+        var events = new RadioEvents(first, peer);
+        var service = new BatteryService(time) { Failure = Failure.Disconnected, Level = 25 };
+        await using (var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time, service)], new(), time))
+        {
+            await monitor.RefreshAsync(true);
+            Assert.True(events.Subscribed);
+            Assert.Equal(2, service.Reads);
+            service.Failure = Failure.None;
+            events.Connect("unknown");
+            await monitor.RefreshAsync();
+            Assert.False(monitor.HasDueReads());
+            for (int i = 0; i < 32; i++) events.Connect(first.BusId);
+            Assert.True(monitor.HasDueReads());
+            Assert.Equal(2, service.Reads);
+            Assert.All(monitor.Snapshot(), card => Assert.Null(card.Percent));
+            await monitor.RefreshAsync();
+            Assert.Equal(3, service.Reads);
+            var connected = monitor.Snapshot().Single(card => card.Active.Device.Id == first.Id);
+            Assert.Equal(25, connected.Percent);
+            Assert.Equal(Origin.Gatt, connected.ConfirmedBattery?.Source);
+            Assert.Null(monitor.Snapshot().Single(card => card.Active.Device.Id == peer.Id).Percent);
+            events.Connect(first.BusId);
+            await monitor.RefreshAsync();
+            Assert.Equal(3, service.Reads);
+        }
+        Assert.False(events.Subscribed);
+    }
+
+    [Theory]
+    [InlineData(Failure.Disconnected)]
+    [InlineData(Failure.AccessDenied)]
+    [InlineData(Failure.Unsupported)]
+    public async Task RepeatedPositiveEventsCannotReviveCachedValuesOrKeepTrying(Failure error)
+    {
+        var device = new Endpoint(new("fixture", LinkKind.BluetoothLE), "fixture", DeviceKind.Keyboard,
+            LinkState.Online, SystemPercent: 10);
+        var events = new RadioEvents(device);
+        var service = new BatteryService(time) { Failure = Failure.Disconnected };
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time, service)], new(), time);
+        await monitor.RefreshAsync(true);
+        service.Failure = error;
+        for (int i = 0; i < 20; i++)
+        {
+            events.Connect(device.BusId);
+            await monitor.RefreshAsync();
+            Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+            time.AdvanceSeconds(5);
+        }
+        Assert.Equal(2, service.Reads);
+        Assert.False(monitor.HasDueReads());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOfflineScanOrPauseWinsAgainstAPositiveHint(bool pause)
+    {
+        var device = new Endpoint(new("fixture", LinkKind.BluetoothLE), "fixture", DeviceKind.Mouse, LinkState.Online);
+        var events = new RadioEvents(device);
+        var service = new BatteryService(time) { Failure = Failure.Disconnected };
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time, service)], new(), time);
+        await monitor.RefreshAsync();
+        events.Connect(device.BusId);
+        if (pause) monitor.Configure(Assert.Single(monitor.Snapshot()).Id, new(Paused: true));
+        else
+        {
+            events.Remove(device.BusId);
+            events.Items = [device with { Connection = LinkState.Offline }];
+        }
+        events.Connect(device.BusId);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, service.Reads);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task CableArrivingOnTheSameScanCancelsTheHintAndKeepsBackoff()
+    {
+        var radio = new Endpoint(new("radio", LinkKind.BluetoothLE), "fixture", DeviceKind.Keyboard, LinkState.Online);
+        var cable = new Endpoint(new("usb", LinkKind.Cable), "fixture", DeviceKind.Keyboard, LinkState.Online);
+        var prefs = new Preferences();
+        prefs.Groups[radio.Id] = prefs.Groups[cable.Id] = "pair";
+        var events = new RadioEvents(radio);
+        var service = new BatteryService(time) { Failure = Failure.Disconnected };
+        await using var monitor = new DeviceMonitor(events, [new BluetoothAdapter(time, service)], prefs, time);
+        await monitor.RefreshAsync();
+        events.Connect(radio.BusId);
+        Assert.True(monitor.HasDueReads());
+        events.Items = [radio, cable];
+        await monitor.RefreshAsync();
+        events.Connect(radio.BusId);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, service.Reads);
+        Assert.False(monitor.HasDueReads());
+    }
+
     [Fact]
     public void HeadsetRolesNeedSpecificEvidenceAndNoConflictingDescriptions()
     {

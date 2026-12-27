@@ -28,9 +28,9 @@ public sealed class ReceiverStatusTests
     }
 
     [Theory]
-    [InlineData(5000u, 0u, true)]
-    [InlineData(5000u, 1u, false)]
-    [InlineData(5u, 4294962296u, true)]
+    [InlineData(60000u, 0u, true)]
+    [InlineData(60000u, 1u, false)]
+    [InlineData(5u, 4294907296u, true)]
     [InlineData(10u, 4294967290u, false)]
     [InlineData(100u, 105u, false)]
     public void SessionIdleHintHandlesTickRolloverAndFutureTicks(uint now, uint last, bool idle) =>

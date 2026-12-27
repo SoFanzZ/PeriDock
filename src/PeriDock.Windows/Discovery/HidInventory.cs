@@ -231,7 +231,10 @@ internal static class HidInventory
         string bus = DeviceNames.Key($"hid:{attr.Vid:x4}:{attr.Pid:x4}:{container?.ToString() ?? path}");
         var iface = new HidInterface(DeviceNames.Key(path), attr.Vid, attr.Pid, attr.Revision,
             mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature)
-            { BatteryFeature = feature, DedicatedReport = report };
+            {
+                BatteryFeature = feature, DedicatedReport = report,
+                InputSourceAlias = DeviceNames.InputSourceAlias(path, caps.Page, caps.Usage)
+            };
         int? level = ByteProperty(set, device, BatteryLife);
         var product = Product(file);
         bool useBusName = string.IsNullOrWhiteSpace(product);

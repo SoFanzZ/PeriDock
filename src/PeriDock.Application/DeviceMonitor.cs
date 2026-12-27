@@ -37,6 +37,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public bool Running;
         public bool ReadingDetails;
         public bool CheckedHeadsetService;
+        public bool BluetoothWakeRequested;
         public Failure DirectReadError;
         public bool ResolvedPlaceholder;
         public IDeviceAdapter? Adapter;
@@ -52,6 +53,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public DateTimeOffset ReadStarted;
         public PollDelay SnapshotDeadline;
         public LinkWatch? Watch;
+        public bool ActivityUsed;
+        public ReceiverWakeTarget? WakeTarget;
+        public PollDelay WakeDelay;
     }
 
     private sealed class Route(Endpoint device, Telemetry telemetry)
@@ -78,6 +82,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         public PollDelay Poll;
         public long UpdateNumber;
         public int? SessionOfflineLevel;
+        public bool BluetoothWakeUsed;
     }
 
     private readonly object sync = new();
@@ -116,6 +121,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         runner = new QueryRunner(timeout ?? TimeSpan.FromSeconds(6), time);
         if (discovery is IGamepadDiscovery optional) optional.GamepadsEnabled = preferences.GamepadsEnabled;
         discovery.Removed += OnRemoved;
+        if (discovery is IBluetoothConnectionEvents radio) radio.BluetoothConnected += OnBluetoothConnected;
     }
 
     public Preferences Settings { get { lock (sync) return preferences.Copy(); } }
@@ -186,7 +192,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     UsbError == Failure.None && automaticReadReady?.Invoke() == true));
     }
 
-    private static bool NeedsRead(Route route) => route.ReadCooldown.Due && (route.Poll.Due || route.Samples.NeedsPostChargeRead ||
+    private static bool NeedsRead(Route route) => route.ReadCooldown.Due && (route.Poll.Due ||
+        route.Session.BluetoothWakeRequested || route.Samples.NeedsPostChargeRead ||
         (route.Session.Subscription != null && route.Session.SnapshotDeadline.Scheduled &&
             (route.Samples.MultipleParts || route.Session.Subscription is IBatteryLevelSubscription { MultipleBatteries: true }) &&
             route.Session.SnapshotDeadline.Due));
@@ -267,6 +274,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                             route.Poll.Remaining > route.ReadCooldown.Remaining ? route.Poll : route.ReadCooldown;
                         continue;
                     }
+                    // A bound cable can arrive in the same scan as the hint.
+                    // Keep the original poll deadline if the hint no longer applies.
+                    if (route.Session.BluetoothWakeRequested && (route.Poll.Due || OtherModeActive(route)))
+                        route.Session.BluetoothWakeRequested = false;
                     if (!requested && !NeedsRead(route)) continue;
                     IDeviceAdapter? adapter;
                     try
@@ -303,7 +314,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     bool probe = !route.Session.CheckedHeadsetService && route.Device is
                         { Kind: DeviceKind.Headset, Link: LinkKind.BluetoothLE };
                     route.Session.CheckedHeadsetService |= probe;
-                    bool fresh = requested || probe || route.Samples.HasAbsentParts || MatchesOfflineCache(route) ||
+                    bool fresh = requested || probe || route.Session.BluetoothWakeRequested ||
+                        route.Samples.HasAbsentParts || MatchesOfflineCache(route) ||
                         route.Samples.NeedsDirectRead(route.Device, time.GetUtcNow());
                     // Give each explicitly selected slot its own bounded query interval.
                     // A batch of sleeping siblings must not spend a later slot's timeout
@@ -339,6 +351,26 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         return new(!token.IsCancellationRequested, cooling, running) { Protection = protection };
     }
 
+    // A GATT disconnect can precede an AEP update without Windows ever enumerating
+    // the intervening offline state. Bring one read forward on the existing scan.
+    // The hint cannot make a device online or clear its stale property guard.
+    private void OnBluetoothConnected(string key)
+    {
+        lock (sync)
+        {
+            if (disposed || suspended) return;
+            foreach (var route in routes.Values)
+            {
+                if (!route.Present || !route.Device.IsBluetooth || route.Device.BusId != key ||
+                    route.Device.Connection != LinkState.Online || route.Samples.Error != Failure.Disconnected ||
+                    route.BluetoothWakeUsed || route.Session.Running || route.Poll.Due ||
+                    !route.ReadCooldown.Due || route.Device.PollSensitive || Paused(route) || OtherModeActive(route))
+                    continue;
+                route.Session.BluetoothWakeRequested = true;
+            }
+        }
+    }
+
     // Never debounce a disconnection. Even if the same path returns immediately it is a new session.
     private void OnRemoved(DeviceRemoval removal)
     {
@@ -360,6 +392,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
 
     private void MarkAbsent(Route route, Failure error)
     {
+        RetireBrokenPipeDelay(route, error);
         route.Present = false;
         route.StopTrial(PreviewStop.Connection);
         Invalidate(route, error == Failure.None ? LinkState.Offline : LinkState.Unknown,
@@ -532,8 +565,16 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
 
     // Caller owns sync. Both the normal poll and the wake confirmation use the
     // same session, bus serialization, device cooldown and cancellation path.
-    private Task StartRead(Route route, IDeviceAdapter adapter, bool fresh, Task? prior)
+    private Task StartRead(Route route, IDeviceAdapter adapter, bool fresh, Task? prior, bool onActivity = false)
     {
+        // A failed GATT read retires the session. Keep this limit on the route
+        // until a regular read or fresh evidence re-arms the recovery path.
+        route.BluetoothWakeUsed = route.Session.BluetoothWakeRequested;
+        route.Session.BluetoothWakeRequested = false;
+        // A regular read supersedes any outstanding hint. At most one activity
+        // read is admitted until another normal read, even after failed I/O.
+        route.Session.ActivityUsed = onActivity;
+        route.Session.WakeTarget = null;
         route.Samples.StartingRead();
         route.Session.AwaitingBatteryRead = route.Device.Link == LinkKind.BluetoothLE && route.Session.Subscription != null;
         route.Session.ReadStarted = time.GetUtcNow();
@@ -725,6 +766,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         chargeReminders.EndInterruptedParts(route.Device.Id, route.Samples);
         if (stored)
         {
+            route.BluetoothWakeUsed = false;
+            route.Session.ActivityUsed = false;
             route.SessionOfflineLevel = null;
             changed |= preferences.OfflineLevels.Remove(route.Device.Id);
             // A level report can carry the only charging transition between UI renders.
@@ -788,11 +831,14 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
     {
         try
         {
-            var cancel = previous.Stop.CancelAsync();
+            // Propagate the session stop before returning from a removal. Otherwise a late
+            // link reply could start the battery command before the cancellation relay runs.
+            // Only QueryRunner and internal waits see this token. Native callbacks remain
+            // isolated on QueryRunner's separate, asynchronously cancelled I/O token.
+            previous.Stop.Cancel();
             // Enqueue teardown before another session can subscribe. A late CCCD disable would silence it.
             if (previous.Subscription is { } lease)
-                await Task.WhenAll(cancel, CloseSubscriptionAsync(bus, lease)).ConfigureAwait(false);
-            else await cancel.ConfigureAwait(false);
+                await CloseSubscriptionAsync(bus, lease).ConfigureAwait(false);
         }
         finally { previous.Stop.Dispose(); }
     }

@@ -20,6 +20,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private readonly DispatcherTimer confirmation = new(DispatcherPriority.Background);
     private readonly DispatcherTimer receiverCheck = new(DispatcherPriority.Background);
     private bool checkingReceivers;
+    private ReceiverWakeWindow? wakeWindow;
     private readonly DispatcherTimer bindingExpiry = new() { Interval = DeviceMonitor.UndoInterval };
     private SingleInstance? instance;
     private LocalLog? log;
@@ -318,6 +319,25 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             }, DispatcherPriority.Background);
     }
 
+    private void UpdateWakeWindow()
+    {
+        var targets = !smoke && !stopping && !gate.Paused && measurement == null
+            ? monitor.ReceiverActivityTargets() : [];
+        if (targets.Count == 0)
+        {
+            wakeWindow?.Dispose();
+            wakeWindow = null;
+            return;
+        }
+        wakeWindow ??= ReceiverWakeWindow.Create(target => Dispatcher.InvokeAsync(() =>
+        {
+            if (stopping || gate.Paused) return;
+            if (monitor.RequestReceiverWake(target)) ScheduleReceiverCheck();
+            UpdateWakeWindow();
+        }));
+        wakeWindow?.Update(targets);
+    }
+
     private void ScheduleReceiverCheck()
     {
         receiverCheck.Stop();
@@ -337,6 +357,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         finally
         {
             checkingReceivers = false;
+            UpdateWakeWindow();
             ScheduleReceiverCheck();
         }
     }
@@ -359,6 +380,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         var state = !smoke && !gate.Paused && tray is not null
             ? monitor.ReviewReminders(tray.Notifications) : monitor.Capture();
         var (now, cards, _, days) = state;
+        UpdateWakeWindow();
         ScheduleReceiverCheck();
         confirmation.Stop();
         if (!smoke && !gate.Paused && monitor.NextConfirmationDelay() is { } delay)
@@ -491,6 +513,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         confirmation.Tick -= OnConfirmation;
         receiverCheck.Stop();
         receiverCheck.Tick -= OnReceiverCheck;
+        wakeWindow?.Dispose();
+        wakeWindow = null;
         bindingExpiry.Stop();
         bindingExpiry.Tick -= ExpireBinding;
         if (!smoke)

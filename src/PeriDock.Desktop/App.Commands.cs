@@ -494,6 +494,7 @@ public partial class App
             model.TaskbarEditor.Finish(false);
             rescan.Stop();
             receiverCheck.Stop();
+            UpdateWakeWindow();
             confirmation.Stop();
             monitor.Suspend(cause);
             platform.Discovery.StopWatching();

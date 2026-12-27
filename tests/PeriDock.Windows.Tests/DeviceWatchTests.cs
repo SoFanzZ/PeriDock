@@ -42,6 +42,31 @@ public sealed class DeviceWatchTests
             source => active[source] = new Watch { State = DeviceWatcherStatus.Started });
 
     [Fact]
+    public async Task OnlyLiveConnectionUpdatesPrecedeTheExistingScan()
+    {
+        var active = new Dictionary<WatchSource, Watch>();
+        await using var discovery = Discovery(new Clock(), active);
+        var log = new List<string>();
+        discovery.Changed += () => log.Add("scan");
+        discovery.BluetoothConnected += key => log.Add(key);
+        Assert.True(discovery.StartWatching());
+        var old = active[WatchSource.Classic];
+        discovery.StopWatching();
+        Assert.True(discovery.StartWatching());
+        discovery.OnWatchEvent(old, update: true, connectedKey: "old");
+        foreach (var source in new[] { WatchSource.Classic, WatchSource.LowEnergy })
+        {
+            var sender = active[source];
+            sender.State = DeviceWatcherStatus.EnumerationCompleted;
+            discovery.OnWatchEvent(sender, update: false, connectedKey: "initial");
+            discovery.OnWatchEvent(sender, update: true);
+            discovery.OnWatchEvent(sender, update: true, connectedKey: "peer");
+            Assert.Equal(["scan", "scan", "peer", "scan"], log);
+            log.Clear();
+        }
+    }
+
+    [Fact]
     public async Task EachSourceReconcilesAfterInitialAddsAndForwardsLiveChanges()
     {
         var active = new Dictionary<WatchSource, Watch>();

@@ -13,6 +13,16 @@ internal static class DeviceNames
 
     // Do not persist raw instance paths, addresses, or serials.
     public static string Key(string value) => OpaqueKey(value.ToUpperInvariant());
+
+    internal static string? InputSourceAlias(string path, ushort page, ushort usage)
+    {
+        if (page != 1 || usage is not (2 or 6)) return null;
+        const string hid = "#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        var suffix = usage == 6 ? @"\KBD" : @"\MOUSE";
+        return path.EndsWith(hid + suffix, StringComparison.OrdinalIgnoreCase)
+            ? Key(path[..^suffix.Length]) : null;
+    }
+
     internal static string OpaqueKey(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value)))[..32];
 

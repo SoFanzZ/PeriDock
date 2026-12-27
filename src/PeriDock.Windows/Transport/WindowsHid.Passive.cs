@@ -68,56 +68,86 @@ internal sealed class PassiveInput : IStatusSubscription
     {
         var request = PassiveStatus.Listen(target.Protocol);
         var buffer = new byte[request.ReplyLength];
-        var start = time.GetTimestamp();
+        long start = time.GetTimestamp(), last = start, published = 0;
         int burst = 0;
         bool silent = false;
-        while (true)
+        Observation? previous = null;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        Task? timeout = Task.Delay(quiet, time, lifetime.Token);
+        Task<int>? pending = null;
+        try
         {
-            stop.ThrowIfCancellationRequested();
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            if (!silent) wait.CancelAfter(quiet);
-            Observation? previous = null;
-            long published = 0;
-            try
+            while (true)
             {
-                while (true)
-                {
-                    wait.Token.ThrowIfCancellationRequested();
-                    if (!watchReady()) return Failure.PreviewDisabled;
-                    int length = await input.ReadAsync(buffer, wait.Token).ConfigureAwait(false);
-                    wait.Token.ThrowIfCancellationRequested();
-                    if (!watchReady()) return Failure.PreviewDisabled;
-                    if (length == 0) return Failure.Disconnected;
-                    if (length != buffer.Length) return Failure.InvalidReport;
-                    long stamp = time.GetTimestamp();
-                    if (time.GetElapsedTime(start, stamp) >= TimeSpan.FromSeconds(1))
-                    {
-                        start = stamp;
-                        burst = 0;
-                    }
-                    // A high-rate channel is not the low-frequency status feed we expect.
-                    if (++burst > 256) return Failure.InvalidReport;
-                    if (!request.IsReply(buffer)) continue;
-                    var sample = PassiveStatus.Decode(target, buffer, time.GetUtcNow());
-                    if (sample.Error == Failure.InvalidReport) continue;
-                    // Only actual status frames refresh the silence deadline. A timeout
-                    // clears the presentation once and leaves one cancellable read pending.
-                    silent = sample.Error != Failure.None;
-                    // Explicit offline and pending states already hide the reading. Let
-                    // those states stand until a new status arrives instead of timing out.
-                    wait.CancelAfter(silent ? Timeout.InfiniteTimeSpan : quiet);
-                    if (previous != null && SameStatus(previous, sample) &&
-                        time.GetElapsedTime(published, stamp) < TimeSpan.FromMinutes(2)) continue;
-                    update(sample);
-                    previous = sample;
-                    published = stamp;
-                }
-            }
-            catch (OperationCanceledException) when (!stop.IsCancellationRequested && wait.IsCancellationRequested)
-            {
+                stop.ThrowIfCancellationRequested();
                 if (!watchReady()) return Failure.PreviewDisabled;
-                update(Observation.Fault(Failure.Timeout, LinkState.NoResponse));
-                silent = true;
+                // Silence is a UI deadline, not a transport failure. Never cancel
+                // the one outstanding read at the boundary: it may already contain
+                // the first (and only) status frame after the peripheral wakes.
+                pending ??= input.ReadAsync(buffer, lifetime.Token).AsTask();
+                if (timeout != null)
+                {
+                    if (!pending.IsCompleted && !timeout.IsCompleted)
+                        await Task.WhenAny(pending, timeout).ConfigureAwait(false);
+                    stop.ThrowIfCancellationRequested();
+                    if (timeout.IsCompleted)
+                    {
+                        if (!watchReady()) return Failure.PreviewDisabled;
+                        // Coalesce deadline resets. A burst of valid status reports
+                        // needs just one timer, and a quiet stream needs none.
+                        var remaining = quiet - time.GetElapsedTime(last);
+                        timeout = !silent && remaining > TimeSpan.Zero
+                            ? Task.Delay(remaining, time, lifetime.Token) : null;
+                        if (!silent && timeout == null)
+                        {
+                            silent = true;
+                            previous = null;
+                            update(Observation.Fault(Failure.Timeout, LinkState.NoResponse));
+                        }
+                        continue;
+                    }
+                }
+                int length = await pending.ConfigureAwait(false);
+                pending = null;
+                stop.ThrowIfCancellationRequested();
+                if (!watchReady()) return Failure.PreviewDisabled;
+                if (length == 0) return Failure.Disconnected;
+                if (length != buffer.Length) return Failure.InvalidReport;
+                long stamp = time.GetTimestamp();
+                if (time.GetElapsedTime(start, stamp) >= TimeSpan.FromSeconds(1))
+                {
+                    start = stamp;
+                    burst = 0;
+                }
+                // A high-rate channel is not the low-frequency status feed we expect.
+                if (++burst > 256) return Failure.InvalidReport;
+                if (!request.IsReply(buffer)) continue;
+                var sample = PassiveStatus.Decode(target, buffer, time.GetUtcNow());
+                if (sample.Error == Failure.InvalidReport) continue;
+                // An explicit offline/pending report already hides the level.
+                // Only a valid new frame can rearm the silence deadline.
+                silent = sample.Error != Failure.None;
+                if (!silent)
+                {
+                    last = stamp;
+                    timeout ??= Task.Delay(quiet, time, lifetime.Token);
+                }
+                if (previous != null && SameStatus(previous, sample) &&
+                    time.GetElapsedTime(published, stamp) < TimeSpan.FromMinutes(2)) continue;
+                update(sample);
+                previous = sample;
+                published = stamp;
+            }
+        }
+        finally
+        {
+            await lifetime.CancelAsync().ConfigureAwait(false);
+            // Losing the watcher at a deadline may leave real I/O in progress.
+            // Drain that read before returning its interface and ownership claim.
+            if (pending != null)
+            {
+                try { await pending.ConfigureAwait(false); }
+                catch (Exception) { /* Preserve the original terminal reason. */ }
             }
         }
     }

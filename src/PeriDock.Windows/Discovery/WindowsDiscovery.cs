@@ -4,7 +4,7 @@ using Windows.Devices.Enumeration;
 
 namespace PeriDock.Windows.Discovery;
 
-public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
+public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery, IBluetoothConnectionEvents
 {
     private readonly InventorySources sources;
     private readonly QueryRunner scanRunner;
@@ -20,6 +20,7 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
     private volatile bool disposed;
     public event Action? Changed;
     public event Action<DeviceRemoval>? Removed;
+    public event Action<string>? BluetoothConnected;
 
     public WindowsDiscovery() : this(TimeProvider.System) { }
     internal WindowsDiscovery(TimeProvider time) : this(new(), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3), time) { }
@@ -176,7 +177,8 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
         }
     }
 
-    internal void OnWatchEvent(IDeviceWatch watcher, bool update, DeviceRemoval? removal = null)
+    internal void OnWatchEvent(IDeviceWatch watcher, bool update, DeviceRemoval? removal = null,
+        string? connectedKey = null)
     {
         if (disposed || !watching) return;
         var status = Status(watcher);
@@ -194,6 +196,11 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
             }
             if (disposed || !watching || !watchers.IsCurrent(watcher)) return;
         }
+        else if (update && connectedKey != null)
+        {
+            BluetoothConnected?.Invoke(connectedKey);
+            if (disposed || !watching || !watchers.IsCurrent(watcher)) return;
+        }
         Changed?.Invoke();
     }
 
@@ -209,17 +216,19 @@ public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
     private void OnChange(IDeviceWatch watcher, DeviceInformationUpdate update, bool gone)
     {
         DeviceRemoval? removal = null;
+        string? connectedKey = null;
         try
         {
             bool? connected = !gone && update.Kind == DeviceInformationKind.AssociationEndpoint
                 ? update.Properties.GetValueOrDefault(BluetoothInventory.IsConnected) as bool? : null;
             removal = GetRemoval(update.Kind, update.Id, gone, connected);
+            if (connected == true) connectedKey = DeviceNames.Key("bt:" + update.Id);
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or ObjectDisposedException)
         {
             // The radio may disappear before the change arrives. A new scan still reconciles every source.
         }
-        OnWatchEvent(watcher, update: true, removal);
+        OnWatchEvent(watcher, update: true, removal, connectedKey);
     }
 
     internal static DeviceRemoval? GetRemoval(DeviceInformationKind kind, string id, bool gone, bool? connected) =>

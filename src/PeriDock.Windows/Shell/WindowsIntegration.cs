@@ -35,7 +35,7 @@ public static partial class WindowsIntegration
         return GetLastInputInfo(ref info) != 0 && IsIdle(unchecked((uint)Environment.TickCount), info.Tick);
     }
 
-    internal static bool IsIdle(uint now, uint last) => unchecked(now - last) is >= 5000 and <= int.MaxValue;
+    internal static bool IsIdle(uint now, uint last) => unchecked(now - last) is >= 60000 and <= int.MaxValue;
 
     [LibraryImport("advapi32.dll")]
     private static partial int GetTokenInformation(SafeAccessTokenHandle handle, int informationClass,

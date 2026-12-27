@@ -531,6 +531,7 @@ public sealed partial class DeviceMonitor
             disposed = true;
             originalUsb = null;
             discovery.Removed -= OnRemoved;
+            if (discovery is IBluetoothConnectionEvents radio) radio.BluetoothConnected -= OnBluetoothConnected;
             generation++;
             foreach (var route in routes.Values) Track(EndSessionAsync(route.Session, route.Device.BusId));
             work = pending.ToArray();

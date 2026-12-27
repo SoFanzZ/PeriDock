@@ -11,10 +11,13 @@ public sealed class PassiveInputTests
     private sealed class Pipe : MemoryStream
     {
         public readonly Channel<byte[]> Input = Channel.CreateUnbounded<byte[]>();
+        public readonly Channel<int> Reads = Channel.CreateUnbounded<int>();
+        public int ReadCount;
         public int Outstanding;
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Outstanding);
+            Reads.Writer.TryWrite(Interlocked.Increment(ref ReadCount));
             try
             {
                 var p = await Input.Reader.ReadAsync(cancellationToken);
@@ -36,6 +39,56 @@ public sealed class PassiveInputTests
         p[0] = 9;
         p[1] = level;
         return p;
+    }
+
+    [Fact]
+    public async Task SilenceKeepsExactlyOnePendingReadAndTheFirstWakeFrameRestoresTheSamePercent()
+    {
+        using var port = new Pipe();
+        using var claim = new MemoryStream();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var updates = Channel.CreateUnbounded<Observation>();
+        var time = new FakeTimeProvider();
+        var quiet = TimeSpan.FromSeconds(30);
+        port.Input.Writer.TryWrite(Frame(63));
+        await using var pump = new PassiveInput(port, claim, Target, o => updates.Writer.TryWrite(o),
+            () => true, time, quiet);
+        async Task<Observation> Next() => await updates.Reader.ReadAsync(deadline.Token);
+        Assert.Equal(63, Assert.Single((await Next()).Cells).Percent);
+        Assert.Equal(1, await port.Reads.Reader.ReadAsync(deadline.Token));
+        Assert.Equal(2, await port.Reads.Reader.ReadAsync(deadline.Token));
+        time.Advance(TimeSpan.FromSeconds(24));
+        port.Input.Writer.TryWrite(Frame(63));
+        Assert.Equal(3, await port.Reads.Reader.ReadAsync(deadline.Token));
+        time.Advance(quiet);
+        Assert.Equal(Failure.Timeout, (await Next()).Error);
+        Assert.Equal(1, port.Outstanding);
+        time.Advance(TimeSpan.FromMinutes(10));
+        Assert.False(updates.Reader.TryRead(out _));
+        Assert.Equal(3, port.ReadCount);
+        port.Input.Writer.TryWrite(Frame(63));
+        Assert.Equal(63, Assert.Single((await Next()).Cells).Percent);
+        Assert.Equal(4, await port.Reads.Reader.ReadAsync(deadline.Token));
+        await pump.DisposeAsync();
+        Assert.Equal(0, port.Outstanding);
+    }
+
+    [Fact]
+    public async Task WatcherLossAtTheSilenceDeadlineDrainsThePendingRead()
+    {
+        using var port = new Pipe();
+        using var claim = new MemoryStream();
+        var time = new FakeTimeProvider();
+        int messages = 0, ready = 1;
+        await using var pump = new PassiveInput(port, claim, Target, _ => messages++,
+            () => Volatile.Read(ref ready) == 1, time, TimeSpan.FromSeconds(30));
+        await port.Reads.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Volatile.Write(ref ready, 0);
+        time.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal(Failure.PreviewDisabled, await pump.Completion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, port.Outstanding);
+        Assert.Equal(0, messages);
+        Assert.False(port.CanRead || claim.CanRead);
     }
 
     [Fact]

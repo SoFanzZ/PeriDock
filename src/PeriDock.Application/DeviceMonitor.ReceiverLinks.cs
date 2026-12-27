@@ -10,8 +10,6 @@ public sealed partial class DeviceMonitor
     {
         public ReceiverLink Link { get; } = link;
         public PollDelay Next;
-        public PollDelay IdleDeadline;
-        public int Errors;
         public bool RetryBattery;
     }
 
@@ -34,28 +32,30 @@ public sealed partial class DeviceMonitor
             session.Watch = null;
             return;
         }
-        session.Watch = new(link) { RetryBattery = retry };
-        ScheduleLink(session.Watch);
-    }
-
-    private void ScheduleLink(LinkWatch watch)
-    {
-        watch.Errors = 0;
-        watch.Next = new(time, TimeSpan.FromSeconds(watch.Link.Online && !watch.RetryBattery ? 10 : 2));
-        watch.IdleDeadline = new(time, TimeSpan.FromSeconds(20));
+        // At most one idle link check per regular battery interval. Leave
+        // room for a two-minute sleep timer before consulting the receiver.
+        session.Watch = new(link)
+        {
+            RetryBattery = retry,
+            Next = link.Online ? new(time, TimeSpan.FromSeconds(retry ? 2 : 125)) : PollDelay.Disabled
+        };
     }
 
     private bool Watchable(Route route)
     {
-        if (!route.Present || route.Session.Watch == null || route.Session.Subscription != null ||
-            route.Samples.NeedsWakeConfirmation || Paused(route)) return false;
+        return route.Present && route.Session.Watch is { Link.Online: true } && route.Session.Subscription == null &&
+            !route.Samples.NeedsWakeConfirmation && !Paused(route) && !OtherModeActive(route);
+    }
+
+    private bool OtherModeActive(Route route)
+    {
         // A cable or another active bound mode already supplies this device.
         // Its removal triggers the normal immediate recheck of wireless peers.
         var group = Group(route);
         foreach (var other in routes.Values)
             if (other != route && other.Present && (other.Device.IsWired || other.Samples.HasLiveEvidence) &&
-                other.Session.Watch == null && Group(other) == group) return false;
-        return true;
+                Group(other) == group) return true;
+        return false;
     }
 
     public TimeSpan? NextReceiverCheckDelay()
@@ -66,8 +66,9 @@ public sealed partial class DeviceMonitor
             TimeSpan? next = null;
             foreach (var route in routes.Values)
             {
-                if (!Watchable(route)) continue;
-                var delay = route.Session.Watch!.Next.Remaining;
+                var active = route.Session;
+                if (active.WakeTarget == null && !Watchable(route)) continue;
+                var delay = active.WakeTarget != null ? active.WakeDelay.Remaining : active.Watch!.Next.Remaining;
                 if (route.ReadCooldown.Remaining > delay) delay = route.ReadCooldown.Remaining;
                 if ((route.Session.Running || removedWhileScanning != null) && delay < TimeSpan.FromMilliseconds(250))
                     delay = TimeSpan.FromMilliseconds(250);
@@ -86,13 +87,21 @@ public sealed partial class DeviceMonitor
             foreach (var route in routes.Values)
             {
                 var active = route.Session;
+                if (active.WakeTarget is { } target)
+                {
+                    if (!active.WakeDelay.Due || active.Running) continue;
+                    active.WakeTarget = null;
+                    if (ActivityTarget(route) == target && active.Adapter is { } adapter)
+                        (checks ??= []).Add(StartRead(route, adapter, fresh: true, prior: null, onActivity: true));
+                    continue;
+                }
                 if (active.Watch is not { } watch || !watch.Next.Due || active.Running ||
                     !route.ReadCooldown.Due || active.Adapter is not IReceiverLinkReader reader || !Watchable(route)) continue;
-                // The Windows session's idle flag is only a power-saving hint.
-                // Never treat user activity as evidence that *this* mouse is online.
-                if (!watch.Link.Online && sessionIdle && !watch.IdleDeadline.Due)
+                // Only the verified ATK receiver has an independent idle-link
+                // check. Ordinary activity never causes cross-device reads.
+                if (!watch.RetryBattery && (!sessionIdle || route.Poll.Due))
                 {
-                    watch.Next = new(time, TimeSpan.FromSeconds(2));
+                    active.Watch = null;
                     continue;
                 }
                 active.Running = true;
@@ -119,7 +128,7 @@ public sealed partial class DeviceMonitor
             lock (sync)
             {
                 if (!IsActive(route, active) || watch != active.Watch || !Watchable(route)) return;
-                if (update == null) ScheduleLink(watch);
+                if (update == null) active.Watch = null;
                 else
                 {
                     Accept(route, update);
@@ -135,8 +144,7 @@ public sealed partial class DeviceMonitor
                 if (!IsActive(route, active) || watch != active.Watch) return;
                 // Busy, timeout and malformed packets do not say the child went to sleep.
                 // Leave battery freshness and its independent polling deadline intact.
-                watch.Next = new(time, TimeSpan.FromSeconds(30 << Math.Min(watch.Errors, 2)));
-                watch.Errors = Math.Min(3, watch.Errors + 1);
+                active.Watch = null;
             }
             Fault?.Invoke(DeviceErrors.From(ex));
         }

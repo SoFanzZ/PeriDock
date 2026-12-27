@@ -39,6 +39,13 @@ public interface IGamepadDiscovery
     bool GamepadsEnabled { get; set; }
 }
 
+// An explicit positive connection update, identified by the same opaque bus
+// key as DeviceRemoval. The following scan still has to confirm the route.
+public interface IBluetoothConnectionEvents
+{
+    event Action<string>? BluetoothConnected;
+}
+
 // Adapter instances are stateless or keep state per channel. Subscriptions belong to the caller.
 public interface IDeviceAdapter : IAsyncDisposable
 {
