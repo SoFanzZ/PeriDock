@@ -3,6 +3,56 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
+// Capture the displayed action, including its direction, before the UI hands it to the monitor.
+// A device ID alone cannot distinguish two connections at the same USB path.
+public readonly record struct PreviewIntent(string Group, string Channel, long Session, bool Enable, int Slot)
+{
+    public bool Remember { get; init; }
+    internal bool Other { get; init; }
+
+    public static IEnumerable<PreviewIntent> OtherStops(DeviceCard card)
+    {
+        foreach (var channel in card.Channels)
+        {
+            var device = channel.Device;
+            if (device.Id == card.Device.Id || !channel.Discovered || !device.PreviewProtocol ||
+                !channel.PreviewEnabled && channel.ReadingMode is not (ReadingMode.Remembered or ReadingMode.Automatic))
+                continue;
+            int slot = device.ReceiverSlots >= 2 ? device.Key.Slot ?? 0 : 0;
+            yield return new(card.Id, device.Id, channel.PreviewSession, false, slot) { Other = true };
+        }
+    }
+
+    // The displayed reading may come from Bluetooth even while a USB
+    // interface is still present. Expose only explicitly addressable members.
+    // Multi-slot trials, ambiguous layouts and unidentified children must go
+    // through the existing dedicated selector.
+    public static IEnumerable<PreviewIntent> OtherStarts(DeviceCard card)
+    {
+        if (card.Options.Paused) yield break;
+        foreach (var channel in card.Channels)
+        {
+            var device = channel.Device;
+            if (device.Id == card.Device.Id || !channel.Discovered || channel.Paused || channel.BusReleased ||
+                channel.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered ||
+                device is not { PreviewProtocol: true, ReceiverSlots: 0, FixedReceiverRoles: false,
+                    DiscoveryError: Failure.None, Connection: LinkState.Online or LinkState.Unknown } ||
+                device.UsbMatch != UsbMatch.Preview && !(device.StandardBatteryPreview && device.UsbMatch == UsbMatch.Unknown))
+                continue;
+            var action = new PreviewIntent(card.Id, device.Id, channel.PreviewSession, true, 0) { Other = true };
+            if (!channel.PreviewEnabled) yield return action;
+            if (channel.CanRememberReading) yield return action with { Remember = true };
+        }
+    }
+
+    public static PreviewIntent From(DeviceCard card, int slot = 0)
+    {
+        bool enabled = slot == 0 ? card.Active.PreviewEnabled || card.Active.ReadingMode is ReadingMode.Remembered or ReadingMode.Automatic
+            : (card.Active.EnabledSlots & 1 << (slot - 1)) != 0;
+        return new(card.Id, card.Device.Id, card.Active.PreviewSession, !enabled, slot);
+    }
+}
+
 public sealed partial class DeviceMonitor
 {
     // A user opening the panel may have just woken a sleeping mouse. Keep normal idle backoff,
@@ -34,11 +84,15 @@ public sealed partial class DeviceMonitor
         if (!value.IsValid) throw new ArgumentException("Invalid device settings.", nameof(value));
         lock (sync)
         {
-            bool toggle = preferences.For(id).Paused != value.Paused;
-            preferences.Devices[id] = value;
-            if (toggle)
+            var previous = preferences.For(id);
+            bool toggle = previous.Paused != value.Paused;
+            preferences.SetDevice(id, value);
+            if (toggle || previous.ChargeTarget != value.ChargeTarget)
                 foreach (var route in routes.Values.Where(r => Group(r) == id))
-                    Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+                {
+                    if (toggle) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+                    else chargeReminders.EndChannel(route.Device.Id);
+                }
             Save();
         }
         Changed?.Invoke();
@@ -48,12 +102,15 @@ public sealed partial class DeviceMonitor
     public async Task<bool> ReleaseBusAsync(string busId)
     {
         Task[] closing;
+        (Route Route, Session Session)[] selected;
         lock (sync)
         {
-            if (disposed) return false;
+            if (disposed || !routes.Values.Any(r => r.Present && r.Device.BusId == busId)) return false;
             releasedBuses.Add(busId);
             closing = routes.Values.Where(r => r.Device.BusId == busId)
                 .Select(r => Invalidate(r, LinkState.Unknown, Failure.Unavailable)).ToArray();
+            selected = routes.Values.Where(r => r.Present && r.Device.BusId == busId)
+                .Select(r => (r, r.Session)).ToArray();
         }
         Changed?.Invoke();
         try
@@ -61,7 +118,8 @@ public sealed partial class DeviceMonitor
             using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             await Task.WhenAll(closing).WaitAsync(wait.Token).ConfigureAwait(false);
             await runner.RunAsync(busId, _ => Task.FromResult(true), wait.Token).ConfigureAwait(false);
-            lock (sync) return !disposed && releasedBuses.Contains(busId);
+            lock (sync) return !disposed && releasedBuses.Contains(busId) &&
+                selected.All(item => item.Route.Present && item.Route.Session == item.Session);
         }
         catch (Exception) { return false; }
     }
@@ -76,18 +134,50 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
-    // Approval is scoped to one connected channel, not the merged card or other devices of that model.
-    public void SetPreview(string deviceId, bool enabled)
+    // A stale click must never toggle the new connection. Re-evaluate the active
+    // member using the same rules as the UI, under the same lock as the mutation.
+    public string? ApplyPreview(PreviewIntent intent) => intent.Slot == 0
+        ? SetPreview(intent.Channel, intent.Enable, intent)
+        : SetReceiverSlot(intent.Channel, intent.Slot, intent.Enable, intent);
+
+    private bool IsCurrentPreview(PreviewIntent intent)
     {
+        if (intent.Session == 0) return false;
+        foreach (var card in Capture().Cards)
+        {
+            if (card.Id != intent.Group) continue;
+            if (intent.Other)
+                return (intent.Enable ? PreviewIntent.OtherStarts(card) : PreviewIntent.OtherStops(card)).Contains(intent);
+            if (!card.Active.Discovered || !card.Device.PreviewProtocol) return false;
+            if (intent.Remember)
+                return intent.Slot == 0 && card.Active.CanRememberReading &&
+                    (PreviewIntent.From(card) with { Enable = true, Remember = true }) == intent;
+            bool multi = card.Device.ReceiverSlots is >= 2 and <= 6;
+            return multi == (intent.Slot != 0) && intent.Slot <= card.Device.ReceiverSlots &&
+                PreviewIntent.From(card, intent.Slot) == intent;
+        }
+        return false;
+    }
+
+    public void SetPreview(string deviceId, bool enabled) => SetPreview(deviceId, enabled, null);
+
+    private string? SetPreview(string deviceId, bool enabled, PreviewIntent? expected)
+    {
+        string group;
         lock (sync)
         {
             var route = routes.Values.FirstOrDefault(r => r.Present && r.Device.Id == deviceId);
-            if (disposed || route?.Device.PreviewProtocol != true || route.PreviewEnabled == enabled ||
-                (enabled && (suspended || Paused(route)))) return;
-            route.PreviewEnabled = enabled;
-            Invalidate(route, LinkState.Unknown, enabled ? Failure.Unavailable : Failure.PreviewDisabled);
+            bool remember = expected is { Remember: true };
+            if (disposed || route?.Device.PreviewProtocol != true ||
+                route.PreviewEnabled == enabled && !remember &&
+                    (enabled || route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic)) ||
+                (enabled && (suspended || Paused(route))) ||
+                expected is { } intent && !IsCurrentPreview(intent)) return null;
+            if (!ApplyReadingChoice(route, enabled, remember)) return null;
+            group = Group(route);
         }
         Changed?.Invoke();
+        return group;
     }
 
     // A failed HID watcher leaves a gap in which a same-path replacement cannot be ruled out.
@@ -97,10 +187,20 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             if (disposed) return;
+            readingInventoryReady = false;
+            watchGeneration++;
             foreach (var route in routes.Values)
             {
-                if (!route.PreviewEnabled) continue;
-                route.PreviewEnabled = false;
+                if (!route.PreviewEnabled)
+                {
+                    if (!route.Present || !route.Device.PreviewProtocol) continue;
+                    // An unapproved same-path replacement is just as ambiguous.
+                    // Expire stale start buttons without touching the hardware.
+                    route.Session.ExpirePreview();
+                    changed = true;
+                    continue;
+                }
+                route.StopTrial(PreviewStop.Watcher);
                 Invalidate(route, LinkState.Unknown, Failure.PreviewDisabled);
                 changed = true;
             }
@@ -152,6 +252,29 @@ public sealed partial class DeviceMonitor
         finally { lock (sync) active.ReadingDetails = false; }
     }
 
+    public void SetGamepadsEnabled(bool enabled)
+    {
+        lock (sync)
+        {
+            if (disposed || preferences.GamepadsEnabled == enabled) return;
+            preferences = preferences with { GamepadsEnabled = enabled };
+            inventoryReady = false;
+            GamepadError = Failure.None;
+            if (!enabled)
+                foreach (var route in routes.Values.Where(r => r.Device.IsSystemGamepad).ToArray())
+                {
+                    routes.Remove(route.DiscoveryId);
+                    route.Present = false;
+                    chargeReminders.EndChannel(route.Device.Id);
+                    Track(EndSessionAsync(route.Session, route.Device.BusId));
+                }
+            Save();
+        }
+        // Native event removal can wait for an in-flight callback. Never hold the monitor lock here.
+        if (discovery is IGamepadDiscovery optional) optional.GamepadsEnabled = enabled;
+        Changed?.Invoke();
+    }
+
     public void SetHistory(bool enabled, int days = BatteryHistory.DefaultDays, bool paused = false)
     {
         if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
@@ -185,7 +308,7 @@ public sealed partial class DeviceMonitor
 
     public SettingsRestore Preview(SettingsBackup backup)
     {
-        lock (sync) return backup.Preview(preferences, routes.Values.Select(Group));
+        lock (sync) return backup.Preview(preferences, Snapshot().Where(c => c.AllowsBinding).Select(c => c.Id));
     }
 
     public bool Restore(SettingsRestore preview, SettingsWriter writer)
@@ -238,7 +361,7 @@ public sealed partial class DeviceMonitor
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
         lock (sync)
         {
-            preferences.Devices[id] = preferences.For(id) with { SnoozeUntil = time.GetUtcNow() + duration };
+            preferences.SetDevice(id, preferences.For(id) with { SnoozeUntil = time.GetUtcNow() + duration });
             foreach (var key in preferences.Alerts.Keys.Where(k => k.StartsWith(id + "/", StringComparison.Ordinal)).ToList())
                 preferences.Alerts.Remove(key);
             Save();
@@ -246,33 +369,36 @@ public sealed partial class DeviceMonitor
         Changed?.Invoke();
     }
 
+    // Change the pin and visibility in the same saved snapshot. Undoing a hide
+    // must not displace a pin the user selected more recently.
+    public bool TrySetHidden(string id, bool hidden, bool restorePin = false)
+    {
+        lock (sync)
+        {
+            if (disposed || !routes.Values.Any(r => Group(r) == id)) return false;
+            var options = preferences.For(id);
+            if (options.Hidden == hidden || !Preferences.HasRoom(preferences.Devices, id)) return false;
+            preferences.SetDevice(id, options with { Hidden = hidden });
+            if (hidden && preferences.Pinned == id) preferences = preferences with { Pinned = null };
+            else if (!hidden && restorePin && preferences.Pinned == null) preferences = preferences with { Pinned = id };
+            Save();
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
     public void Pin(string? id)
     {
         lock (sync)
         {
+            if (id != null && preferences.For(id).Hidden) return;
             preferences = preferences with { Pinned = id };
             Save();
         }
         Changed?.Invoke();
     }
 
-    public void Merge(string primary, string secondary)
-    {
-        lock (sync)
-        {
-            if (primary == secondary) return;
-            var cards = Snapshot();
-            var keep = cards.FirstOrDefault(x => x.Id == primary);
-            var move = cards.FirstOrDefault(x => x.Id == secondary);
-            if (keep is null || move is null) return;
-            DeviceLayout.Merge(preferences, keep, move);
-            if (preferences.Pinned == secondary) preferences = preferences with { Pinned = primary };
-            foreach (var route in routes.Values.Where(r => Group(r) == primary))
-                Invalidate(route, LinkState.Unknown, Failure.Unavailable);
-            Save();
-        }
-        Changed?.Invoke();
-    }
+    public void Merge(string primary, string secondary) => TryMerge(primary, secondary);
 
     public void Split(string id)
     {
@@ -280,10 +406,18 @@ public sealed partial class DeviceMonitor
         {
             var card = Snapshot().FirstOrDefault(x => x.Id == id);
             if (card is null || !card.CanSplit) return;
-            DeviceLayout.Split(preferences, card);
+            // A confirmed group may need new independent settings for the split.
+            // Stage it so a full table cannot leave a half-split association.
+            var candidate = preferences.Copy();
+            DeviceLayout.Split(candidate, card);
+            if (candidate.Groups.Count > Preferences.DeviceLimit || candidate.Devices.Count > Preferences.DeviceLimit)
+                throw new DeviceCapacityException();
+            lastBinding = null;
+            preferences = candidate;
+            RetireGroup(id, DeviceLayout.GroupOf(card.Device, preferences));
             var ids = card.Channels.Select(channel => channel.Device.Id).ToHashSet();
             foreach (var route in routes.Values.Where(r => ids.Contains(r.Device.Id)))
-                Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+                ResetAfterBinding(route);
             Save();
         }
         Changed?.Invoke();
@@ -298,10 +432,13 @@ public sealed partial class DeviceMonitor
         {
             var snapshot = Capture();
             if (suspended || disposed) return snapshot;
-            bool changed = false;
+            bool changed = ReviewDischargeQuiet(snapshot);
+            if (changed) snapshot = Capture();
+            Action<DeviceCard, Cell, AlertSeverity>? accepted =
+                lastBinding is { Expires.Due: false } change ? change.RecordAlert : null;
             void Review(DeviceCard card, bool criticalOnly)
             {
-                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt, criticalOnly); }
+                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt, criticalOnly, accepted); }
                 catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
             }
             // The shell can replace the previous balloon. Deliver urgent parts before any ordinary
@@ -312,18 +449,36 @@ public sealed partial class DeviceMonitor
             try { chargeReminders.Review(snapshot.Cards, snapshot.CapturedAt, sink); }
             catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
             if (!changed) return snapshot;
+            PruneInactiveAlerts(snapshot.Cards);
             Save();
             return Capture();
         }
     }
 
-    public void Suspend()
+    private void PruneInactiveAlerts(IReadOnlyList<DeviceCard> cards)
+    {
+        var alerts = preferences.Alerts;
+        if (alerts.Count <= Preferences.AlertLimit) return;
+        var active = cards.Where(c => c.Online).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var (key, severity) in alerts)
+        {
+            int separator = key.IndexOf('/', StringComparison.Ordinal);
+            if (severity != AlertSeverity.None && separator > 0 && active.Contains(key[..separator])) continue;
+            alerts.Remove(key);
+            if (alerts.Count <= Preferences.AlertLimit) return;
+        }
+    }
+
+    public void Suspend(PauseCause cause = PauseCause.User)
     {
         lock (sync)
         {
             chargeReminders.Reset();
             if (disposed || suspended) return;
             suspended = true;
+            readingInventoryReady = false;
+            inventoryReady = false;
+            originalUsb = null;
             generation++;
             var previous = discoveryEpoch;
             discoveryEpoch = new();
@@ -331,7 +486,12 @@ public sealed partial class DeviceMonitor
             foreach (var route in routes.Values)
             {
                 // Watching stops during suspension, so a same-path replacement cannot be ruled out.
-                route.PreviewEnabled = false;
+                route.StopTrial(cause switch
+                {
+                    PauseCause.Sleep => PreviewStop.Sleep,
+                    PauseCause.ScreenLock => PreviewStop.ScreenLock,
+                    _ => PreviewStop.Pause
+                });
                 Invalidate(route, LinkState.Unknown, Failure.Unavailable);
             }
         }
@@ -362,6 +522,7 @@ public sealed partial class DeviceMonitor
         {
             if (disposed) return;
             disposed = true;
+            originalUsb = null;
             discovery.Removed -= OnRemoved;
             generation++;
             foreach (var route in routes.Values) Track(EndSessionAsync(route.Session, route.Device.BusId));

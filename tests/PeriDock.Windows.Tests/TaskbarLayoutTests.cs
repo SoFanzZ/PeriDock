@@ -11,6 +11,40 @@ public sealed class TaskbarLayoutTests
     private static readonly TaskbarFrame Frame = new(1, new(0, 1040, 1920, 40), new(1600, 1040, 320, 40), 96, 2);
     private static readonly TaskbarElement TaskList = new(new(200, 1040, 1400, 40), "MSTaskListWClass", false);
 
+    [Theory]
+    [InlineData(96)]
+    [InlineData(120)]
+    [InlineData(144)]
+    [InlineData(168)]
+    [InlineData(192)]
+    public void ExtraCounterTextNeverRemovesADeviceOrSpillsOutsideTheGap(int dpi)
+    {
+        foreach (int width in Enumerable.Range(78, 820))
+        foreach (TaskbarStyle style in Enum.GetValues<TaskbarStyle>())
+        foreach (bool numbers in new[] { true, false })
+        {
+            var options = new TaskbarPreferences { Style = style, ShowPercentage = numbers };
+            var gap = new PixelRect(-1250, 12, width, 82);
+            if (TaskbarLayout.Fit(gap, (uint)dpi, 9, options) is not { } fit) continue;
+            Assert.InRange(fit.Bounds.Width, 1, width);
+            int capacity = (int)Math.Floor(width * 96d / dpi);
+            int expected = capacity / fit.ItemWidth >= 9 ? 9 :
+                (capacity - TaskbarLayout.CounterWidth) / fit.ItemWidth;
+            if (expected == 0)
+            {
+                Assert.True(fit.InlineOverflow);
+                Assert.Equal(1, fit.VisibleCount);
+                Assert.Equal(0, TaskbarLayout.HoverTarget(fit, (uint)dpi, fit.Bounds.Width - 1, 9));
+                continue;
+            }
+            Assert.Equal(expected, fit.VisibleCount);
+            if (expected == 9) continue;
+            if (!numbers) Assert.Equal(TaskbarLayout.CounterWidth, fit.CounterSize);
+            Assert.Equal(expected, TaskbarLayout.HoverTarget(fit, (uint)dpi, fit.Bounds.Width - 1, 9));
+            Assert.Null(TaskbarLayout.HoverTarget(fit, (uint)dpi, fit.Bounds.Width, 9));
+        }
+    }
+
     [Fact]
     public void Windows10UsesTheLastButtonInsideTheTaskListInsteadOfTheContainerEdge()
     {
@@ -157,14 +191,14 @@ public sealed class TaskbarLayoutTests
     }
 
     [Fact]
-    public void HidingPercentagesMakesAnOtherwiseHiddenStripFit()
+    public void HidingPercentagesMakesTwoTilesFitWhereOnlyOneFitBefore()
     {
         var settings = new TaskbarPreferences { Style = TaskbarStyle.Ring };
         var gap = new PixelRect(0, 0, 92, 40);
-        Assert.Null(TaskbarLayout.Fit(gap, 96, 2, settings));
+        Assert.True(TaskbarLayout.Fit(gap, 96, 2, settings)!.Value.InlineOverflow);
         settings = settings with { ShowPercentage = false };
         Assert.Equal(2, TaskbarLayout.Fit(gap, 96, 2, settings)!.Value.VisibleCount);
-        Assert.Null(TaskbarLayout.Fit(new(0, 0, 77, 40), 96, 2, settings));
+        Assert.True(TaskbarLayout.Fit(new(0, 0, 77, 40), 96, 2, settings)!.Value.InlineOverflow);
     }
 
     [Theory]
@@ -177,6 +211,29 @@ public sealed class TaskbarLayoutTests
         var frame = Frame with { AtTop = top };
         Assert.Equal(new PixelRect(0, y, 284, 120), TaskbarLayout.Detail(frame, left, 0));
         Assert.Equal(new PixelRect(1636, y, 284, 120), TaskbarLayout.Detail(frame, right, 0));
+        Assert.Equal(-109, TaskbarLayout.ArrowShift(frame, left, 0));
+        Assert.Equal(109, TaskbarLayout.ArrowShift(frame, right, 0));
+    }
+
+    [Theory]
+    [InlineData(120, true)]
+    [InlineData(144, false)]
+    [InlineData(192, true)]
+    public void DetailArrowTracksSecondTileAndOverflowOnNegativeMonitor(int dpi, bool top)
+    {
+        double scale = dpi / 96d;
+        var frame = Frame with { Bounds = new(-1920, 0, 1920, 80), AtTop = top, Dpi = (uint)dpi };
+        int width = (int)Math.Ceiling((2 * TaskbarLayout.TileWidth + TaskbarLayout.CounterWidth) * scale);
+        var strip = new TaskbarPlacement(new(-1920, 0, width, 80), 2, false);
+        foreach (int index in new[] { 0, 1, 2 })
+        {
+            var detail = TaskbarLayout.Detail(frame, strip, index);
+            double center = detail.X + detail.Width / 2d + TaskbarLayout.ArrowShift(frame, strip, index) * scale;
+            double expected = -1920 + (66 * index + (index == 2 ? 19 : 33)) * scale;
+            Assert.Equal(expected, center, 6);
+        }
+        var edge = strip with { Bounds = new(-width, 0, width, 80) };
+        Assert.InRange(TaskbarLayout.ArrowShift(frame, edge, 2), 111d, 112.5);
     }
 
     [Theory]
@@ -298,12 +355,42 @@ public sealed class TaskbarLayoutTests
     [InlineData(96, 200, 40, 0)]
     [InlineData(96, 200, 25, 1)]
     [InlineData(96, 57, 40, 1)]
-    [InlineData(96, 95, 40, 2)]
-    [InlineData(192, 191, 80, 2)]
+    [InlineData(96, 57, 40, 2)]
+    [InlineData(192, 115, 80, 2)]
     [InlineData(192, 300, 51, 1)]
-    public void FitRequiresEnoughRoomForOneDeviceAndAnyNecessaryOverflowLabel(uint dpi, int width,
+    public void FitRequiresEnoughRoomForOneDevice(uint dpi, int width,
         int height, int count)
     {
         Assert.Null(TaskbarLayout.Fit(new(0, 0, width, height), dpi, count));
+    }
+
+    [Theory]
+    [InlineData(96)]
+    [InlineData(120)]
+    [InlineData(144)]
+    [InlineData(168)]
+    [InlineData(192)]
+    public void SecondDeviceCannotHideOrDisplaceTheFirstInANarrowGap(int dpi)
+    {
+        foreach (var style in Enum.GetValues<TaskbarStyle>())
+        foreach (var density in Enum.GetValues<TaskbarDensity>())
+        foreach (bool digits in new[] { true, false })
+        foreach (var width in Enumerable.Range(1, dpi * 2))
+        {
+            var gap = new PixelRect(-750, 77, width, dpi / 2);
+            var options = new TaskbarPreferences(Style: style, Density: density, ShowPercentage: digits);
+            var single = TaskbarLayout.Fit(gap, (uint)dpi, 1, options);
+            var pair = TaskbarLayout.Fit(gap, (uint)dpi, 2, options);
+            if (single == null) { Assert.Null(pair); continue; }
+            Assert.NotNull(pair);
+            var strip = pair.Value;
+            Assert.InRange(strip.VisibleCount, 1, 2);
+            Assert.InRange(strip.Bounds.Width, 1, gap.Width);
+            if (!strip.InlineOverflow) continue;
+            Assert.Equal(single.Value.Bounds, strip.Bounds);
+            Assert.Equal(0, TaskbarLayout.HitTest(strip, (uint)dpi, 0));
+            Assert.Equal(0, TaskbarLayout.HoverTarget(strip, (uint)dpi, strip.Bounds.Width - 1, 2));
+            Assert.Null(TaskbarLayout.HoverTarget(strip, (uint)dpi, strip.Bounds.Width, 2));
+        }
     }
 }

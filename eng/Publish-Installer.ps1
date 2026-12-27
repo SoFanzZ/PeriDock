@@ -1,10 +1,14 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$CompilerArchive)
+param(
+    [string]$CompilerArchive,
+    [ValidatePattern('\A[0-9A-Fa-f]{40}\z')][string]$SigningThumbprint
+)
 
 # Use the exact self-contained release ZIP. Never republish the desktop application here.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/Publisher.ps1"
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 $artifacts = Join-Path $root 'artifacts'
 $output = Join-Path $artifacts 'distribution'
@@ -14,14 +18,32 @@ $revision = if ($Matches[2]) { [int]$Matches[2] } else { 65535 }
 if ($Matches[2] -and $revision -ge 65535) { throw 'Out of range preview number.' }
 $build = "$($Matches[1]).$revision"
 $base = "PeriDock-$version-win-x64"
-$package = Get-Item -LiteralPath "$output/$base-self-contained.zip"
-$checksum = (Get-Content -LiteralPath "$package.sha256" -Raw).Trim()
-$hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash
-if ($checksum -cne "$hash  $($package.Name)") { throw 'Self-contained ZIP checksum or filename mismatch.' }
-
+$certificate = $null
 $stage = Join-Path $artifacts ('setup-' + [guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path $stage
 try {
+    if ($PSBoundParameters.ContainsKey('SigningThumbprint')) {
+        $certificate = Get-PeriDockSigningCertificate $SigningThumbprint
+    }
+    $package = Get-Item -LiteralPath "$output/$base-self-contained.zip"
+    $checksum = (Get-Content -LiteralPath "$package.sha256" -Raw).Trim()
+    $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash
+    if ($checksum -cne "$hash  $($package.Name)") { throw 'Self-contained ZIP checksum or filename mismatch.' }
+
+    $null = New-Item -ItemType Directory -Path $stage
+    $payload = Join-Path $stage 'payload'
+    [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $payload)
+    $app = Join-Path $payload 'PeriDock'
+    if ($certificate) {
+        foreach ($binary in Get-PeriDockProjectBinaries $app) {
+            Assert-PeriDockPublisher $binary.FullName $SigningThumbprint
+        }
+    }
+    $product = (Get-Item -LiteralPath "$app/PeriDock.exe").VersionInfo.ProductVersion
+    if ($product.Split('+')[0] -cne $version) { throw 'Installer and application versions differ.' }
+    foreach ($file in 'coreclr.dll','guide.html','compatibility.html','PeriDock.dll','notices/dotnet-LICENSE.txt') {
+        if (!(Test-Path -LiteralPath "$app/$file" -PathType Leaf)) { throw "Missing $file in the self-contained package." }
+    }
+
     # Pin the full portable compiler archive. Do not install it or use machine-local configuration.
     $tools = Join-Path $stage 'nsis.zip'
     $compilerHash = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
@@ -52,14 +74,6 @@ try {
         throw 'Unexpected NSIS archive. Compiler not executed.'
     }
     [IO.Compression.ZipFile]::ExtractToDirectory($tools, $stage)
-    $payload = Join-Path $stage 'payload'
-    [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $payload)
-    $app = Join-Path $payload 'PeriDock'
-    $product = (Get-Item -LiteralPath "$app/PeriDock.exe").VersionInfo.ProductVersion
-    if ($product.Split('+')[0] -cne $version) { throw 'Installer and application versions differ.' }
-    foreach ($file in 'coreclr.dll','guide.html','PeriDock.dll','notices/dotnet-LICENSE.txt') {
-        if (!(Test-Path -LiteralPath "$app/$file" -PathType Leaf)) { throw "Missing $file in the self-contained package." }
-    }
     Copy-Item -LiteralPath "$stage/nsis-3.13/COPYING" -Destination "$app/notices/NSIS-COPYING.txt"
     Copy-Item -LiteralPath "$root/src/PeriDock.Desktop/PeriDock.ico", "$PSScriptRoot/PeriDock.nsi" -Destination $stage
 
@@ -88,6 +102,7 @@ try {
         & "$stage/nsis-3.13/Bin/makensis.exe" /NOCONFIG /INPUTCHARSET UTF8 /WX /V2 "/DVERSION=$version" "/DBUILD=$build" "/DOUTPUT=$name" "/DZIPHASH=$hash" 'PeriDock.nsi'
         if ($LASTEXITCODE) { throw "NSIS failed ($LASTEXITCODE)" }
     } finally { Pop-Location }
+    if ($certificate) { Set-PeriDockSignature (Join-Path $stage $name) $certificate }
     $exe = Join-Path $output $name
     Copy-Item -LiteralPath "$stage/$name" -Destination $exe -Force
     $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
@@ -95,9 +110,12 @@ try {
     Write-Output "$exe ($([math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 2)) MiB)"
     Write-Output "SHA256 $sha"
 } finally {
-    $folder = Get-Item -LiteralPath $stage -Force
-    if ($folder.Parent.FullName -eq (Resolve-Path -LiteralPath $artifacts).Path -and
-        $folder.Name -match '^setup-[a-f0-9]{32}$' -and !($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+    if ($certificate) { $certificate.Dispose() }
+    if (Test-Path -LiteralPath $stage) {
+        $folder = Get-Item -LiteralPath $stage -Force
+        if ($folder.Parent.FullName -eq (Resolve-Path -LiteralPath $artifacts).Path -and
+            $folder.Name -match '^setup-[a-f0-9]{32}$' -and !($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+        }
     }
 }

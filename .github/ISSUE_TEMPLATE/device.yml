@@ -18,7 +18,8 @@ body:
     id: transport
     attributes:
       label: 本次测试的连接方式
-      multiple: true
+      multiple: false
+      description: 每条反馈只选择本次核对的一种连接方式。其他模式可在下方补充说明。
       options:
         - 蓝牙
         - 2.4G 接收器
@@ -33,15 +34,34 @@ body:
       label: Windows 和 PeriDock 版本
     validations:
       required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: 本次连接的结果
+      options:
+        - 未发现设备
+        - 能识别，无电量
+        - 首次接入自动读到
+        - 手动开启试读后读到
+        - 有读数，但与对照不符或过期
+        - 其他或尚未测试
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: USB 型号编号、硬件修订和固件版本（可选）
+      description: 只填写 VID、PID、REV 等产品级编号。不要提供设备实例路径和序列号。
   - type: textarea
     id: observations
     attributes:
       label: 实际读数与对照
-      description: Windows、PeriDock 和厂商工具分别能读到什么？请注明连接状态、充电状态及观察时间。未测试的项目可以留空。
+      description: Windows、PeriDock 和厂商工具分别能读到什么？请分时对照，注明充电、充满、休眠和唤醒后的表现。有两个不同电量点时请分别记录。未测试的项目留空即可。
     validations:
       required: true
   - type: textarea
     id: diagnostic
     attributes:
       label: 可选的脱敏诊断摘要
-      description: 请先在设备详情的“诊断”中预览。仅摘录有关信息，勿上传完整数据目录或个人设备标识。
+      description: 在设备详情的“诊断”中点“预览适配报告”，确认只包含要分享的内容，再手动复制。蓝牙设备可使用常规诊断。公开反馈不会自动传给 PeriDock。
+      render: json

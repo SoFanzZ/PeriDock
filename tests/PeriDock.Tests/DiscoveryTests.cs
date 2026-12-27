@@ -5,7 +5,7 @@ namespace PeriDock.Tests;
 
 public sealed class DiscoveryTests
 {
-    private sealed class SlowDiscovery : IDiscovery
+    internal sealed class SlowDiscovery : IDiscovery
     {
         public int Calls;
         public Endpoint[] Items { get; init; } = [];

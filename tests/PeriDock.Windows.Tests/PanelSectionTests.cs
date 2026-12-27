@@ -20,6 +20,137 @@ public sealed partial class DesktopTests
     }
 
     [Fact]
+    public void OnlyExplicitTogglesChangeRememberedGroupsEvenAfterSearchOrManagement()
+    {
+        var vm = new PanelViewModel();
+        var changes = new List<PanelExpansion>();
+        vm.PanelExpansionChanged += changes.Add;
+        vm.RestoreSections(new(false, true, true));
+        vm.Display(Fixture(), Now, false);
+        Assert.True(vm.BeginSearch());
+        vm.SearchText = "键盘";
+        vm.EndSearch();
+        vm.Navigate(manage: true);
+        vm.Navigate(manage: false);
+        vm.Display(Fixture(), Now.AddMinutes(1), true);
+        Assert.Equal([false, true, true], vm.Sections.Select(s => s.Expanded));
+        Assert.Empty(changes);
+        vm.Sections[1].Expanded = false;
+        vm.Sections[1].Expanded = false;
+        Assert.Equal(new(false, false, true), Assert.Single(changes));
+    }
+
+    [Fact]
+    public void UncertainSectionTracksChangesWithoutLosingCollapseOrCallingTheDongleOffline()
+    {
+        var vm = new PanelViewModel();
+        var receiver = KeyboardModes.Node75Radio(Now);
+        vm.Display([receiver], Now, false);
+        var section = vm.Sections[1];
+        Assert.Equal("待确认", section.Name);
+        var row = Assert.Single(section.Rows);
+        Assert.Contains("键盘状态未知", row.CardDetail);
+        Assert.Empty(row.Value);
+        section.Expanded = false;
+        var changes = new List<string?>();
+        section.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var absent = receiver.Active with { State = LinkState.Offline, Error = Failure.Disconnected, Discovered = false };
+        vm.Display([receiver with { Active = absent, Channels = [absent] }], Now, false);
+        Assert.Equal("未连接", section.Name);
+        Assert.Contains(nameof(DeviceSection.Header), changes);
+        Assert.Empty(section.Rows);
+        Assert.Same(row, Assert.Single(section.Members));
+        var second = absent with { Device = KeyboardModes.Cable };
+        var other = new DeviceCard(second.Device.Id, "另一个设备", new(), second, [second], false);
+        vm.Display([other, receiver], Now, false);
+        Assert.Equal("未连接与待确认", section.Name);
+        Assert.DoesNotContain("另一个设备", section.Header);
+        Assert.False(section.Expanded);
+    }
+
+    [Fact]
+    public void HiddenSummaryFollowsCapabilityChangesEvenWhenRowsAreReused()
+    {
+        var vm = new PanelViewModel();
+        var original = Fixture()[0] with { Options = new(Hidden: true) };
+        vm.Working(false);
+        var unsupported = Unsupported(original);
+        vm.Display([unsupported], Now, false);
+        Assert.Equal("已发现 1 台设备  ·  均在“隐藏”分组", vm.Summary);
+        var group = vm.Sections[2];
+        var row = Assert.Single(group.Members);
+        Assert.Equal("1 台暂未适配", group.SupportHint);
+        Assert.Contains("1 台暂未适配", group.Header);
+        Assert.DoesNotContain(original.Title, group.Header);
+        Assert.DoesNotContain("%", group.Header);
+        var changes = new List<string?>();
+        group.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.Display([original], Now.AddSeconds(10), false);
+        Assert.Same(row, Assert.Single(group.Members));
+        Assert.Empty(group.SupportHint);
+        Assert.Contains(nameof(DeviceSection.SupportHint), changes);
+        Assert.Contains(nameof(DeviceSection.Header), changes);
+        Assert.False(vm.HasLowest);
+        vm.SetPaused(true);
+        Assert.Contains("已发现 1 台", vm.Summary);
+        vm.SetPaused(false);
+        vm.Display([], Now.AddMinutes(1), false);
+        Assert.True(vm.ShowPlaceholder);
+        Assert.DoesNotContain("隐藏", vm.Summary);
+    }
+
+    [Fact]
+    public void PassiveUsbAccessoriesDoNotInflateSupportCountsOrOfferAnEmptyTaskbarSlot()
+    {
+        var endpoint = new Endpoint(new("usb", LinkKind.Usb), "附件", DeviceKind.Other, LinkState.Online);
+        var channel = new ChannelView(endpoint, LinkState.Online, Failure.Unsupported, [], [], false);
+        var accessory = new DeviceCard(endpoint.Id, endpoint.Name, new(), channel, [channel], false);
+        var receiver = Unsupported(Fixture()[3]);
+        var vm = new PanelViewModel();
+        vm.Display([accessory, receiver], Now, false);
+        var group = vm.Sections[2];
+        Assert.Equal("1 台暂未适配", group.SupportHint);
+        Assert.All(group.Members, r =>
+        {
+            Assert.False(r.CanChangeVisibility);
+            Assert.Equal("已自动收起", r.HideText);
+            Assert.False(r.CanSelectTaskbar);
+        });
+        vm.Navigate(settings: true);
+        Assert.Empty(vm.TaskbarChoices);
+        vm.Display([accessory, receiver with { Options = new(ShowOnTaskbar: true) }], Now, false);
+        var chosen = Assert.Single(vm.TaskbarChoices);
+        Assert.True(chosen.CanSelectTaskbar);
+        Assert.True(chosen.ShowOnTaskbar);
+        Assert.Equal(receiver.Id, chosen.Id);
+    }
+
+    [Fact]
+    public void AutomaticOnlyGuideDoesNotRevealANameOrChangeExpansion()
+    {
+        var vm = new PanelViewModel();
+        var cards = Fixture();
+        var unsupported = Unsupported(cards[3]);
+        vm.Display([unsupported], Now, false);
+        Assert.True(vm.ShowHiddenGuide);
+        Assert.Equal("all", vm.EmptyCommand);
+        Assert.DoesNotContain(unsupported.Title, vm.HiddenGuide);
+        vm.Navigate(manage: true);
+        Assert.False(vm.ShowHiddenGuide);
+        vm.Navigate(manage: false);
+        Assert.True(vm.ShowHiddenGuide);
+        vm.SetPaused(true);
+        Assert.Equal("pause-all", vm.EmptyCommand);
+        vm.SetPaused(false);
+        vm.Display([cards[0], unsupported], Now, false);
+        Assert.False(vm.ShowHiddenGuide);
+        Assert.False(vm.Sections[2].Expanded);
+        vm.Display([], Now, false);
+        Assert.True(vm.ShowPlaceholder);
+        Assert.False(vm.ShowHiddenGuide);
+    }
+
+    [Fact]
     public void HiddenSectionRemainsAccessibleWithoutContributingToTheLowestBattery()
     {
         var vm = new PanelViewModel();
@@ -28,13 +159,17 @@ public sealed partial class DesktopTests
         var unsupported = Unsupported(cards[3]);
         vm.Display([hidden, unsupported], Now, false);
         Assert.False(vm.ShowPlaceholder);
+        Assert.True(vm.ShowHiddenGuide);
+        Assert.DoesNotContain(hidden.Title, vm.HiddenGuide);
+        Assert.Equal("all", vm.EmptyCommand);
         Assert.False(vm.HasLowest);
-        Assert.True(vm.Sections[0].ShowEmpty);
-        Assert.True(vm.Sections[1].ShowEmpty);
+        Assert.Equal("已连接，0 台设备", vm.Sections[0].Header);
+        Assert.Equal("未连接，0 台设备", vm.Sections[1].Header);
         var group = vm.Sections[2];
         Assert.Equal(2, group.Count);
         Assert.Empty(group.Rows);
         group.Expanded = true;
+        Assert.False(vm.ShowHiddenGuide);
         Assert.True(group.Rows[0].Hidden);
         Assert.False(group.Rows[1].Hidden);
         Assert.Equal("暂未适配", group.Rows[1].Status);
@@ -55,7 +190,7 @@ public sealed partial class DesktopTests
         Assert.Equal(2, vm.Sections[0].Count);
         Assert.Equal(1, vm.Sections[1].Count);
         Assert.Empty(group.Rows);
-        Assert.True(group.ShowEmpty);
+        Assert.Equal("隐藏，0 台设备", group.Header);
     }
 
     [Fact]
@@ -74,6 +209,72 @@ public sealed partial class DesktopTests
         Assert.Equal(source[0].Id, vm.Lowest!.Id);
         vm.Display(snapshot, Now, false);
         Assert.Equal(source[0].Id, vm.Sections[0].Rows[0].Id);
+    }
+
+    [Theory]
+    [InlineData(ListOrder.Battery)]
+    [InlineData(ListOrder.Custom)]
+    public void ManagementFlattensTheHomeOrderIncludingFoldedGroupsAndFilteredResults(ListOrder sort)
+    {
+        var vm = new PanelViewModel { UsbSearch = new UsbSearchStub() };
+        vm.Working(false);
+        vm.RestoreSections(new(false, false, false));
+        var source = Fixture();
+        var hidden = source[0].Active with { Device = source[0].Device with { Key = new("hidden", LinkKind.Receiver) } };
+        var unsupported = Unsupported(source[3]).Active with
+        {
+            Device = source[3].Device with { Key = new("unsupported", LinkKind.Receiver) }
+        };
+        var prefs = new Preferences { Sort = sort };
+        prefs.Devices[hidden.Device.Id] = new(Order: 0, Hidden: true);
+        prefs.PanelPositions[source[1].Id] = new(Connected: 0);
+        prefs.PanelPositions[source[3].Id] = new(Disconnected: 0);
+        prefs.PanelPositions[unsupported.Device.Id] = new(Hidden: 0);
+        var cards = DeviceLayout.Cards([hidden, unsupported, .. source.Select(c => c.Active)], prefs);
+        bool custom = sort == ListOrder.Custom;
+        vm.Display(cards, Now, custom);
+        var home = vm.Sections.SelectMany(s => s.Members).ToArray();
+        Assert.Equal(6, home.Length);
+        Assert.Equal(source[custom ? 1 : 0].Id, home[0].Id);
+        Assert.Equal(custom ? unsupported.Device.Id : hidden.Device.Id, home[4].Id);
+        vm.Navigate(manage: true);
+        Assert.Equal(home, vm.Rows);
+        Assert.Equal(home, Assert.Single(vm.Sections).Rows);
+        Assert.True(vm.BeginSearch());
+        vm.SearchText = "隐藏";
+        Assert.Equal(home.Skip(4), vm.Rows);
+        vm.EndSearch();
+        vm.ToggleUsbSearch();
+        var matches = new HashSet<string> { source[0].Id, hidden.Device.Id, unsupported.Device.Id };
+        vm.Display(cards, Now, custom, usbMatches: matches);
+        Assert.Equal(home.Where(r => matches.Contains(r.Id)), vm.Rows);
+        vm.EndUsbSearch();
+        Assert.Equal(home, vm.Rows);
+        vm.Navigate(manage: false);
+        Assert.All(vm.Sections, s => Assert.False(s.Expanded));
+    }
+
+    [Fact]
+    public void ManagementUpdatesLiveWithoutOpeningHomeAndKeepsTheRenameEditorStable()
+    {
+        var vm = new PanelViewModel();
+        vm.Navigate(manage: true);
+        var source = Fixture();
+        vm.Display(source, Now, false);
+        var first = vm.Rows[0];
+        vm.BeginRename.Execute(first.Id);
+        var editor = Assert.IsType<DeviceRename>(first.Rename);
+        var prefs = new Preferences { Sort = ListOrder.Custom };
+        prefs.PanelPositions[source[1].Id] = new(Connected: 0);
+        var cards = DeviceLayout.Cards(source.Select(c => c.Active), prefs);
+        vm.Display(cards, Now, true);
+        Assert.Same(editor, vm.Rows[0].Rename);
+        vm.CancelRename();
+        Assert.Equal(source[1].Id, vm.Rows[0].Id);
+        Assert.Same(first, vm.Rows[1]);
+        vm.Display([Unsupported(source[1]), first.Card, source[2]], Now, true);
+        Assert.Equal([first.Id, source[2].Id, source[1].Id], vm.Rows.Select(r => r.Id));
+        Assert.Equal(vm.Rows, Assert.Single(vm.Sections).Rows);
     }
 
     [Fact]
@@ -118,6 +319,27 @@ public sealed partial class DesktopTests
         vm.Display(cards, Now, false);
         Assert.Empty(connected.Rows);
         Assert.Equal(2, connected.Count);
+    }
+
+    private static void CheckHiddenLayout(MainWindow window, PanelViewModel vm, Action layout)
+    {
+        var cards = Fixture();
+        var list = window.DeviceList;
+        var hidden = cards[2] with { Id = "hidden-item", Title = "备用键盘", Options = new(Hidden: true) };
+        vm.Display([hidden, Unsupported(cards[3])], Now, false);
+        layout();
+        var headers = Descendants<ToggleButton>(list).Where(t => t.DataContext is DeviceSection).ToArray();
+        Assert.Equal(3, headers.Length);
+        Assert.InRange(headers[2].TranslatePoint(default, list).Y - headers[0].TranslatePoint(default, list).Y, 52, 64);
+        Assert.DoesNotContain(Descendants<TextBlock>(list), t => t.Text is "暂无已连接的设备" or "暂无未连接的设备");
+        Assert.Contains(Descendants<TextBlock>(list), t => t.Text == "1 台暂未适配" && t.ActualWidth > 55);
+        Assert.DoesNotContain(Descendants<Button>(list), b => b.Command == vm.SelectDevice);
+        Assert.Equal(Visibility.Visible, window.HiddenGuideCard.Visibility);
+        Assert.Contains(Descendants<Button>(window.HiddenGuideCard), b => b.CommandParameter is "compatibility-guide");
+        Assert.DoesNotContain(Descendants<TextBlock>(window.HiddenGuideCard), t => t.Text.Contains(hidden.Title, StringComparison.Ordinal));
+        vm.Sections[2].Expanded = true;
+        Assert.Equal(Visibility.Collapsed, window.HiddenGuideCard.Visibility);
+        vm.Sections[2].Expanded = false;
     }
 
     private static void CheckPanelSections(MainWindow window, PanelViewModel vm, DeviceCard[] cards,
@@ -180,8 +402,12 @@ public sealed partial class DesktopTests
         Assert.True(window.TryHandleShortcut(ModifierKeys.Alt, Key.Down, source: firstButton));
         Assert.Equal([cards[1].Id, cards[0].Id], order);
         vm.PanelOrderChanged -= Save;
+        var expansion = new List<PanelExpansion>();
+        vm.PanelExpansionChanged += expansion.Add;
         Toggle(headers[0]);
         Toggle(headers[2]);
+        vm.PanelExpansionChanged -= expansion.Add;
+        Assert.Equal([new(false, true, false), new(false, true, true)], expansion);
         vm.Display(grouped, Now.AddMinutes(1), false);
         layout("groups-hidden", 2, 430);
         Assert.False(headers[0].IsChecked);

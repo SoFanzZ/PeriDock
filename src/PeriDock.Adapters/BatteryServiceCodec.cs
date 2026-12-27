@@ -3,6 +3,20 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters;
 
+// A Battery Level Status value can report presence without a percentage.
+// In particular, absence is a state change and cannot be converted to 0%.
+public readonly record struct BatteryLevelStatus(bool Present, int? Percent, ChargeState Charge, PowerSource Power)
+{
+    public Cell? Apply(Cell? cell) =>
+        Present && cell != null && (Percent == null || Percent == cell.Percent)
+            ? cell with { Charge = Charge, Power = Power } : null;
+
+    public Cell? Measurement(string part, DateTimeOffset readAt, BatteryPosition position) =>
+        Present && Percent is >= 0 and <= 100 && !string.IsNullOrWhiteSpace(part)
+            ? new Cell(part, Percent, null, Origin.Gatt, readAt, readAt, Charge, Power) { Position = position }
+            : null;
+}
+
 public static class BatteryServiceCodec
 {
     // BAS 1.1 §3.1.2.1. A presentation label is not a stable component identity.
@@ -51,11 +65,11 @@ public static class BatteryServiceCodec
             var named = label is { Length: > 0 and <= 64 } ? label.Trim().ToUpperInvariant() switch
             {
                 "LEFT" or "LEFT EARBUD" or "LEFT EAR" or "LEFT BUD" or "LEFT EARBUD BATTERY" or
-                    "LEFT BATTERY" or "左耳" or "左耳机" or "左耳电量" => BatteryPosition.Left,
+                    "LEFT EARPHONE" or "LEFT BATTERY" or "左耳" or "左耳机" or "左耳电量" or "左耳电池" => BatteryPosition.Left,
                 "RIGHT" or "RIGHT EARBUD" or "RIGHT EAR" or "RIGHT BUD" or "RIGHT EARBUD BATTERY" or
-                    "RIGHT BATTERY" or "右耳" or "右耳机" or "右耳电量" => BatteryPosition.Right,
+                    "RIGHT EARPHONE" or "RIGHT BATTERY" or "右耳" or "右耳机" or "右耳电量" or "右耳电池" => BatteryPosition.Right,
                 "CASE" or "CHARGING CASE" or "CHARGING CASE BATTERY" or "CASE BATTERY" or
-                    "充电盒" or "充电仓" or "耳机盒" or "充电盒电量" => BatteryPosition.Case,
+                    "充电盒" or "充电仓" or "充电舱" or "耳机盒" or "充电盒电量" or "充电盒电池" => BatteryPosition.Case,
                 _ => BatteryPosition.Unspecified
             } : BatteryPosition.Unspecified;
             if (assigned != BatteryPosition.Unspecified && named != BatteryPosition.Unspecified && assigned != named)
@@ -69,25 +83,30 @@ public static class BatteryServiceCodec
     }
 
     // GATT Specification Supplement §3.31.2. External power and actual charging are separate fields.
-    public static Cell? WithStatus(Cell cell, ReadOnlySpan<byte> status, ushort? description = null)
+    public static BatteryLevelStatus? ReadStatus(ReadOnlySpan<byte> status,
+        BatteryPosition position = BatteryPosition.Unspecified, ushort? description = null)
     {
         if (status.Length < 3 || (status[0] & 0xf8) != 0) return null;
         int flags = status[0];
         int offset = 3 + ((flags & 1) != 0 ? 2 : 0);
         bool hasLevel = (flags & 2) != 0;
         int expected = offset + (hasLevel ? 1 : 0) + ((flags & 4) != 0 ? 1 : 0);
-        if (status.Length != expected || (hasLevel && status[offset] != cell.Percent)) return null;
+        if (status.Length != expected || (hasLevel && status[offset] > 100)) return null;
         if ((flags & 1) != 0)
         {
             ushort identifier = BinaryPrimitives.ReadUInt16LittleEndian(status[3..]);
             if (description.HasValue && description != identifier) return null;
-            if (cell.Position != BatteryPosition.Unspecified && description == null &&
-                Position(identifier) != cell.Position) return null;
+            if (position != BatteryPosition.Unspecified && description == null &&
+                Position(identifier) != position) return null;
         }
         int power = BinaryPrimitives.ReadUInt16LittleEndian(status[1..]);
         int wired = (power >> 1) & 3, wireless = (power >> 3) & 3;
         if ((flags & 4) != 0 && ((status[^1] & 0xf8) != 0 || (status[^1] & 3) == 3)) return null;
-        if ((power & 0x8001) != 1 || wired == 3 || wireless == 3 || ((power >> 9) & 7) > 4) return null;
+        if ((power & 0x8000) != 0 || wired == 3 || wireless == 3 || ((power >> 9) & 7) > 4) return null;
+        bool present = (power & 1) != 0;
+        // BAS 1.1 §§3.2.1.2.4–6 and 3.2.1.4. An absent battery cannot
+        // specify a percentage, charge state, low/critical band or charging type.
+        if (!present && (hasLevel || (power & 0x0fe0) != 0)) return null;
         var source = wired == 1 || wireless == 1 ? PowerSource.External :
             wired == 0 && wireless == 0 ? PowerSource.Battery : PowerSource.Unknown;
         var charging = ((power >> 5) & 3) switch
@@ -95,18 +114,28 @@ public static class BatteryServiceCodec
             1 => ChargeState.Charging, 2 => ChargeState.Discharging,
             3 => ChargeState.NotCharging, _ => ChargeState.Unknown
         };
-        return cell with { Charge = charging, Power = source };
+        return new BatteryLevelStatus(present, hasLevel ? status[offset] : null, charging, source);
     }
+
+    public static Cell? WithStatus(Cell cell, ReadOnlySpan<byte> status, ushort? description = null) =>
+        ReadStatus(status, cell.Position, description)?.Apply(cell);
 
     // BAS 1.1 §3.2: a status indication can omit Battery Level entirely. Never
     // give an older percentage a new timestamp just because power changed.
     public static Cell? ParseStatus(ReadOnlySpan<byte> payload, string part, DateTimeOffset readAt,
-        BatteryPosition position = BatteryPosition.Unspecified, ushort? description = null)
+        BatteryPosition position = BatteryPosition.Unspecified, ushort? description = null) =>
+        ReadStatus(payload, position, description)?.Measurement(part, readAt, position);
+
+    public static Observation? StatusNotification(ReadOnlySpan<byte> payload, string part, DateTimeOffset timestamp,
+        DateTimeOffset now, BatteryPosition position = BatteryPosition.Unspecified, ushort? description = null)
     {
-        if (payload.Length is < 4 or > 7 || (payload[0] & 2) == 0) return null;
-        int offset = (payload[0] & 1) == 0 ? 3 : 5;
-        if (payload.Length <= offset || Parse(payload.Slice(offset, 1), part, readAt) is not { } level) return null;
-        return WithStatus(level with { Position = position }, payload, description);
+        if (timestamp > now || timestamp == default || string.IsNullOrWhiteSpace(part) ||
+            ReadStatus(payload, position, description) is not { } update) return null;
+        if (!update.Present)
+            return new Observation(LinkState.Online, []) { Absent = [new(part, timestamp)] };
+        if (update.Measurement(part, now, position) is { } cell)
+            return Observation.Report(cell with { SampledAt = timestamp });
+        return new Observation(LinkState.Online, []) { Status = new(part, timestamp, update.Charge, update.Power) };
     }
 
     public static Cell? Parse(ReadOnlySpan<byte> payload, string part, DateTimeOffset readAt)

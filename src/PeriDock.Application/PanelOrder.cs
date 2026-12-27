@@ -2,10 +2,13 @@ namespace PeriDock.Application;
 
 public enum PanelGroup { Connected, Disconnected, Hidden }
 
+// A local view preference, independent from sort positions or which devices are visible.
+public sealed record PanelExpansion(bool Connected = true, bool Disconnected = true, bool Hidden = false);
+
 // One immutable value per device, independent from DeviceSettings.Order (used by the taskbar).
 public sealed record PanelPositions(int? Connected = null, int? Disconnected = null, int? Hidden = null)
 {
-    internal const int Limit = 500;
+    internal const int Limit = Preferences.DeviceLimit;
     internal bool IsValid => Valid(Connected) && Valid(Disconnected) && Valid(Hidden);
     private static bool Valid(int? position) => position == null || position is >= 0 and < Limit;
 
@@ -28,6 +31,17 @@ public sealed record PanelPositions(int? Connected = null, int? Disconnected = n
 
 public sealed partial class DeviceMonitor
 {
+    public void SetPanelExpansion(PanelExpansion expansion)
+    {
+        ArgumentNullException.ThrowIfNull(expansion);
+        lock (sync)
+        {
+            if (disposed || preferences.Expansion == expansion) return;
+            preferences = preferences with { Expansion = expansion };
+            Save();
+        }
+    }
+
     public bool TrySetPanelOrder(PanelGroup group, IReadOnlyList<string> ids)
     {
         if (!Enum.IsDefined(group) || ids.Count is < 2 or > PanelPositions.Limit) return false;

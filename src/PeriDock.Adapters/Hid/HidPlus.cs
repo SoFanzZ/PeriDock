@@ -1,0 +1,267 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+internal interface IHidPlusTransport
+{
+    IHidPlusSession OpenHidPlus(Endpoint endpoint);
+}
+
+internal interface IHidPlusSession : IAsyncDisposable
+{
+    Task<ReadOnlyMemory<byte>> ExchangeAsync(HidPlus.Request request, CancellationToken token);
+}
+
+// HID++ 2.x. One session is scoped to a single, explicitly selected physical path and slot.
+// Only root discovery, type, identity and advertised battery getters are sent. No writes
+// to pairing registers, feature configuration, device modes or event masks.
+internal static class HidPlus
+{
+    internal const Capability BatteryCapabilities =
+        Capability.Percent | Capability.Tier | Capability.Voltage | Capability.Charging;
+    internal const ushort Unified = 0x1004;
+    internal const ushort Standard = 0x1000;
+    internal const ushort Voltage = 0x1001;
+    internal const ushort Adc = 0x1f20;
+    private const ushort Info = 0x0003;
+    private const ushort Type = 0x0005;
+    private static int sequence;
+
+    internal sealed class Request
+    {
+        internal ReadOnlyMemory<byte> Data { get; }
+        internal bool IsPing => Data.Span[2] == 0 && (Data.Span[3] >> 4) == 1;
+
+        private Request(int length, byte address, byte feature, int function, ushort value, byte nonce)
+        {
+            if (length is not (7 or 20) || feature > 0x7f ||
+                address is not (>= 1 and <= 6 or 0xff))
+                throw new DeviceException(Failure.Unsupported);
+            var packet = new byte[length];
+            packet[0] = (byte)(length == 20 ? 0x11 : 0x10);
+            packet[1] = address;
+            packet[2] = feature;
+            var next = unchecked((uint)Interlocked.Increment(ref sequence));
+            packet[3] = (byte)((function << 4) | (int)(1 + next % 15));
+            BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(4), value);
+            packet[6] = nonce;
+            Data = packet;
+        }
+
+        internal static Request Ping(int size, byte address) =>
+            new(size, address, 0, 1, 0, (byte)Random.Shared.Next(1, 256));
+
+        internal static Request Discover(int size, byte address, ushort id) =>
+            id is Unified or Standard or Voltage or Adc or Info or Type
+                ? new(size, address, 0, 0, id, 0) : throw new DeviceException(Failure.Unsupported);
+
+        internal static Request Get(int size, byte address, byte index, ushort id, bool capabilities = false)
+        {
+            if (index == 0 || capabilities && id is not (Unified or Standard))
+                throw new DeviceException(Failure.Unsupported);
+            int function = id switch
+            {
+                Type => 2,
+                Unified => capabilities ? 0 : 1,
+                Standard => capabilities ? 1 : 0,
+                Voltage or Adc or Info => 0,
+                _ => throw new DeviceException(Failure.Unsupported)
+            };
+            return new(size, address, index, function, 0, 0);
+        }
+
+        internal bool Matches(ReadOnlySpan<byte> frame)
+        {
+            if (frame.Length != 7 && frame.Length != 20 || frame[0] != (frame.Length == 7 ? 0x10 : 0x11))
+                return false;
+            var sent = Data.Span;
+            if (frame[1] != sent[1]) return false;
+            if (frame[2] is 0xff or 0x8f) return frame[3] == sent[2] && frame[4] == sent[3];
+            if (frame[2] != sent[2] || frame[3] != sent[3]) return false;
+            // A looped-back root query must never be mistaken for a discovered
+            // feature index. A coincidentally identical root reply is ambiguous.
+            if (sent[2] == 0 && frame[4..7].SequenceEqual(sent[4..7])) return false;
+            // Zero is the notification software ID. Each solicited response must echo
+            // our nonzero software ID, and the ping must also echo its challenge byte.
+            return !IsPing || frame[6] == sent[6];
+        }
+
+        internal void Check(ReadOnlySpan<byte> frame)
+        {
+            if (!Matches(frame)) throw new DeviceException(Failure.InvalidReport);
+            if (frame[2] == 0x8f)
+                throw new DeviceException(frame[5] is 0x08 or 0x09 ? Failure.Disconnected : Failure.Unsupported);
+            if (frame[2] == 0xff)
+                throw new DeviceException(frame[5] == 0x08 ? Failure.Busy : Failure.Unsupported);
+            if (IsPing && frame[4] < 2) throw new DeviceException(Failure.Unsupported);
+        }
+    }
+
+    internal static async Task<Observation> ReadAsync(IHidPlusSession session, Endpoint endpoint, HidTarget target,
+        TimeProvider time, CancellationToken token)
+    {
+        bool audio = target.Protocol == HidProtocol.HidPlusAudio;
+        if (target.Protocol != HidProtocol.HidPlus && !audio || target.Link != endpoint.Link ||
+            audio && (target.Kind != DeviceKind.Headset || endpoint.Link != LinkKind.Receiver ||
+                endpoint.Key.Slot != 1 || endpoint.Key.Child != null) ||
+            !audio && endpoint.Link == LinkKind.Receiver && (endpoint.Key.Slot is not (>= 1 and <= 6) ||
+                endpoint.Key.Slot > target.Slots) ||
+            endpoint.Link == LinkKind.Cable && endpoint.Key.Slot != null)
+            throw new DeviceException(Failure.Unsupported);
+        byte address = audio ? (byte)0xff : (byte)(endpoint.Key.Slot ?? 0xff);
+        int size = target.Collection.OutputLength;
+        async Task<ReadOnlyMemory<byte>> Send(Request request)
+        {
+            token.ThrowIfCancellationRequested();
+            var data = await session.ExchangeAsync(request, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            request.Check(data.Span);
+            return data;
+        }
+        async Task<byte> Find(ushort id)
+        {
+            var data = await Send(Request.Discover(size, address, id)).ConfigureAwait(false);
+            byte index = data.Span[4];
+            if (index > 0x7f) throw new DeviceException(Failure.InvalidReport);
+            return index;
+        }
+
+        await Send(Request.Ping(size, address)).ConfigureAwait(false);
+        byte info = 0;
+        byte type = 0;
+        string? child = null;
+        DeviceKind? kind = null;
+        if (!audio && endpoint.Link == LinkKind.Receiver)
+        {
+            info = await Find(Info).ConfigureAwait(false);
+            if (info != 0)
+            {
+                var identity = await Send(Request.Get(size, address, info, Info)).ConfigureAwait(false);
+                child = Binding(endpoint.BusId, identity.Span);
+            }
+            if (child == null && (target.Slots > 1 || endpoint.Key.Child != null))
+                return Observation.Fault(Failure.Unavailable);
+
+            type = await Find(Type).ConfigureAwait(false);
+            if (type != 0)
+            {
+                if (type == info) throw new DeviceException(Failure.InvalidReport);
+                var description = await Send(Request.Get(size, address, type, Type)).ConfigureAwait(false);
+                kind = description.Span[4] switch
+                {
+                    0 or 2 => DeviceKind.Keyboard, 3 or 5 => DeviceKind.Mouse, 8 => DeviceKind.Headset,
+                    10 or 11 or 12 => DeviceKind.Gamepad, _ => null
+                };
+            }
+        }
+
+        // A missing feature (index zero) is the only reason to try the next one.
+        // A busy or sleeping device never triggers a sweep across other commands.
+        ushort selected = Unified;
+        byte index = await Find(selected).ConfigureAwait(false);
+        if (index == 0) { selected = Standard; index = await Find(selected).ConfigureAwait(false); }
+        if (index == 0) { selected = Voltage; index = await Find(selected).ConfigureAwait(false); }
+        if (index == 0 && audio) { selected = Adc; index = await Find(selected).ConfigureAwait(false); }
+        if (index == 0) return Observation.Fault(Failure.Unsupported);
+        if (index == info || index == type) throw new DeviceException(Failure.InvalidReport);
+        bool percent = false;
+        byte levels = 0;
+        if (selected is Unified or Standard)
+        {
+            var caps = await Send(Request.Get(size, address, index, selected, capabilities: true)).ConfigureAwait(false);
+            // 1000 declares a count, 1004 a mask. Both carry a precision flag.
+            // A coarse preset such as 30 must not start a percentage trend.
+            levels = caps.Span[4];
+            percent = (caps.Span[5] & 2) != 0 && (selected == Unified || levels >= 10);
+        }
+        var status = await Send(Request.Get(size, address, index, selected)).ConfigureAwait(false);
+        var reading = Decode(selected, status.Span[4..], percent, time.GetUtcNow(), levels);
+        if (reading.Error != Failure.None) return reading;
+        if (child != null)
+        {
+            var check = await Send(Request.Get(size, address, info, Info)).ConfigureAwait(false);
+            if (child != Binding(endpoint.BusId, check.Span)) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+        }
+        return reading with { BindingToken = child, ReportedKind = kind };
+    }
+
+    private static string? Binding(string bus, ReadOnlySpan<byte> frame)
+    {
+        // DeviceInfo: entity count, four-byte unit ID, transports, six-byte model ID.
+        // A model number alone cannot distinguish two identical mice. Never log the unit ID.
+        if (frame.Length != 20 || frame[4] == 0) return null;
+        var unit = frame[5..9];
+        var model = frame[11..17];
+        if (!unit.ContainsAnyExcept((byte)0) || !unit.ContainsAnyExcept((byte)0xff) ||
+            !model.ContainsAnyExcept((byte)0) || !model.ContainsAnyExcept((byte)0xff)) return null;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes("PeriDock/HidPlus/" + bus));
+        hash.AppendData(unit);
+        hash.AppendData(model);
+        return Convert.ToHexString(hash.GetHashAndReset())[..32];
+    }
+
+    internal static Observation Decode(ushort feature, ReadOnlySpan<byte> data, bool supportsPercent, DateTimeOffset now,
+        byte levels = 0)
+    {
+        if (data.Length < 3) return Observation.Fault(Failure.InvalidReport);
+        if (feature is Voltage or Adc)
+        {
+            int mv = BinaryPrimitives.ReadUInt16BigEndian(data);
+            if (feature == Adc && data[2] == 0)
+                return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+            if (mv is < 2000 or > 5500) return Observation.Fault(Failure.InvalidReport);
+            if (feature == Adc)
+            {
+                if (data[2] is not (1 or 3 or 7)) return Observation.Fault(Failure.InvalidReport);
+                var chargeState = data[2] == 1 ? ChargeState.Discharging :
+                    data[2] == 3 ? ChargeState.Charging : ChargeState.Full;
+                return Observation.Report(new Cell(Cell.Main, null, null, Origin.VendorHid, now, now,
+                    chargeState, Volts: mv / 1000m));
+            }
+            var status = (data[2] & 0x80) == 0 ? ChargeState.Discharging :
+                (data[2] & 7) switch { 0 => ChargeState.Charging, 1 => ChargeState.Full, _ => ChargeState.Unknown };
+            return Observation.Report(new Cell(Cell.Main, null, null, Origin.VendorHid, now, now, status, Volts: mv / 1000m));
+        }
+        if (feature is not (Unified or Standard) || data[0] > 100) return Observation.Fault(Failure.InvalidReport);
+        var charge = data[2] switch
+        {
+            0 => ChargeState.Discharging, 1 or 2 => ChargeState.Charging, 3 => ChargeState.Full,
+            4 when feature == Standard => ChargeState.Charging, _ => ChargeState.Unknown
+        };
+        if (charge == ChargeState.Unknown) return Observation.Fault(Failure.InvalidReport);
+        if (feature == Unified && data[1] != 0 && (!supportsPercent || data[0] == 0))
+        {
+            // A report cannot advertise a level not present in the feature mask.
+            if ((levels & data[1]) != data[1]) return Observation.Fault(Failure.InvalidReport);
+            BatteryTier? tier = data[1] switch
+            {
+                1 or 2 => BatteryTier.Low, 4 => BatteryTier.High, 8 => BatteryTier.Full, _ => null
+            };
+            if (tier == null) return Observation.Fault(Failure.InvalidReport);
+            return Observation.Report(new Cell(Cell.Main, null, tier, Origin.VendorHid, now, now, charge));
+        }
+        if (data[0] == 0 || feature == Unified && !supportsPercent)
+        {
+            // When the gauge is unavailable, accept only an explicit charge
+            // indication. 0 means unknown, even for a full battery.
+            if (charge == ChargeState.Charging)
+                return Observation.Report(new Cell(Cell.Main, null, null, Origin.VendorHid, now, now, charge)
+                    { ChargeOnly = true });
+            if (charge == ChargeState.Full)
+                return Observation.Report(new Cell(Cell.Main, null, BatteryTier.Full, Origin.VendorHid, now, now, charge));
+            return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        }
+        if (feature == Standard && !supportsPercent)
+        {
+            // Approximate bands used by HID++ hosts. Treat 30 as normal.
+            var tier = charge == ChargeState.Full ? BatteryTier.Full :
+                data[0] < 30 ? BatteryTier.Low : data[0] <= 80 ? BatteryTier.Medium : BatteryTier.High;
+            return Observation.Report(new Cell(Cell.Main, null, tier, Origin.VendorHid, now, now, charge));
+        }
+        return Observation.Report(new Cell(Cell.Main, data[0], null, Origin.VendorHid, now, now, charge));
+    }
+}

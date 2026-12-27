@@ -1,0 +1,116 @@
+// Dev/CI only. Run the packaged guide's own script against its generated catalog.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const version = read('Directory.Build.props').match(/<Version>([^<]+)<\/Version>/)[1];
+const html = read('artifacts/PeriDock-' + version + '-compatibility.html');
+assert.match(html, /default-src 'none'/);
+assert.doesNotMatch(html, /<script[^>]*\ssrc=/i);
+class Element {
+  value = '';
+  children = [];
+  text = '';
+  set textContent(value) { this.text = value; this.children = []; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
+  append(...entries) { this.children.push(...entries); }
+  replaceChildren() { this.children = []; }
+  focus() {}
+}
+const elements = new Map([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => [id, new Element()]));
+const element = id => elements.get(id);
+element('index').textContent = html.match(/id="index"[^>]*>([\s\S]+?)<\/script>/)[1];
+const document = { createElement: () => new Element(), getElementById: element, querySelectorAll: () => [] };
+const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+runInNewContext(script, { document }, { timeout: 3000 });
+
+const results = () => element('results').textContent;
+const search = query => { element('q').value = query; element('q').oninput(); };
+assert.equal(element('more').hidden, false);
+const first = results();
+element('more').onclick();
+assert.ok(results().length > first.length);
+search('Node 75 lp');
+assert.match(results(), /19F5:2620/);
+assert.match(results(), /19F5:1030/);
+element('scope').value = 'D 仅识别';
+element('scope').onchange();
+assert.doesNotMatch(results(), /暂受阻/);
+assert.match(results(), /D 仅识别/);
+element('reset').onclick();
+assert.equal(results(), first);
+const ledger = JSON.parse(element('index').textContent).rows;
+const grades=['A 默认读取','B 自动监听','B 自动查询','C 需确认','D 仅识别'];
+for (const state of ['read','通过对照','暂受阻','B',...grades]){
+  element('scope').value = state;
+  element('scope').onchange();
+  const count = ledger.filter(r => state === 'read' ? ['曾读到','通过对照'].includes(r.state) :
+      state==='B' ? r.state.startsWith('B ') : r.state===state).length;
+  if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
+  else assert.equal(results(),'');
+}
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,144,9,301,18]);
+assert.match(element('about').textContent,/B 级自动尝试 153 条/);
+element('scope').value='B';
+search('373B:1015');
+assert.match(results(),/B 自动查询.*报告 ID 08/);
+element('link').value='2.4G';
+search('373B:1015');
+assert.equal(results(),'');
+search('雷柏');
+assert.match(results(),/B 自动监听.*不发送查询/);
+assert.doesNotMatch(results(),/B 自动查询/);
+element('link').value='';
+for(const id of ['3554:F50F','3554:F5F6','373B:10C7']){
+ search(id);
+ assert.match(results(),/B 自动查询.*报告 ID 08/);
+}
+search('373B:10C7');
+assert.match(results(),/不同的报告编号/);
+search('24AE:1244');
+assert.match(results(),/B 自动监听.*不同的报告编号/);
+search('373B:10C9');
+assert.equal(results(),'');
+element('scope').value='C 需确认';
+search('373B:10C9');
+assert.match(results(),/C 需确认/);
+element('scope').value='B';
+search('Node 75 LP');
+assert.equal(results(),'');
+element('scope').value='暂受阻';
+element('link').value='2.4G';
+search('Node 75 LP');
+assert.match(results(), /19F5:2620/);
+assert.doesNotMatch(results(), /19F5:1030|仅识别|曾读到/);
+element('reset').onclick();
+assert.equal(results(), first);
+
+let prevented = false;
+element('q').onpaste({
+  clipboardData: { getData: () => 'HID\\VID_19f5&PID_2620&REV_0043&MI_01&Col01\\private\r\nUSB\\VID_0001&PID_0002' },
+  preventDefault() { prevented = true; }
+});
+assert.equal(prevented, true);
+assert.equal(element('q').value, '19F5:2620 · 0043');
+assert.match(results(), /暂受阻/);
+assert.match(results(), /D 仅识别/);
+assert.doesNotMatch(results(), /private|19F5:1030/);
+
+search('USB\\VID_373B&PID_1303&REV_FFF0');
+assert.doesNotMatch(results(), /曾读到|默认/);
+assert.match(element('usb').textContent, /匹配 0 条/);
+element('usb').children[0].onclick();
+assert.match(results(), /曾读到/);
+assert.match(results(), /默认/);
+search('373b:1303-0120');
+assert.match(results(), /曾读到/);
+search('黑爵');
+assert.match(results(), /AK820/i);
+search('罗技');
+assert.match(results(), /Logitech/);
+search('HID++');
+assert.match(results(), /HidPlus/);
+search('<img onerror>');
+assert.equal(results(), '');
+console.log('Offline compatibility guide passed search, filters, reset, paging, ID paste and revision checks.');

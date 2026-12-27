@@ -13,16 +13,58 @@ public sealed class JsonHistory(string directory)
     };
     public string FilePath { get; } = Path.Combine(directory, "history-v1.json");
 
-    public BatteryHistory Load(DateTimeOffset now, int days = BatteryHistory.DefaultDays)
+    // File.Exists also returns false for some access errors. Only treat a
+    // missing file/directory as proof that there is no previous archive.
+    public bool MayHaveArchive
     {
-        if (!File.Exists(FilePath)) return new(null, now, days);
+        get
+        {
+            try
+            {
+                try { _ = File.GetAttributes(FilePath); return true; }
+                catch (FileNotFoundException) { return StagingFiles().Any(); }
+            }
+            catch (DirectoryNotFoundException) { return false; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return true; }
+        }
+    }
+
+    // A power loss may leave an unfinished private staging file. It is never
+    // trusted as a committed snapshot, even if its contents look complete.
+    private IEnumerable<string> StagingFiles()
+    {
+        var prefix = Path.GetFileName(FilePath) + ".";
+        foreach (string path in Directory.EnumerateFiles(Path.GetDirectoryName(FilePath)!, prefix + "*.tmp"))
+        {
+            string name = Path.GetFileName(path);
+            if (name.Length == prefix.Length + 36 && name.StartsWith(prefix, StringComparison.Ordinal) &&
+                name.EndsWith(".tmp", StringComparison.Ordinal) &&
+                Guid.TryParseExact(name.AsSpan(prefix.Length, 32), "N", out var id) &&
+                string.Equals(name, prefix + id.ToString("N") + ".tmp", StringComparison.Ordinal) &&
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                yield return path;
+        }
+    }
+
+    public BatteryHistory Load(DateTimeOffset now, int days = BatteryHistory.DefaultDays, TimeProvider? clock = null)
+    {
+        clock ??= TimeProvider.System;
+        try { return Read(now, days, clock); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new(null, now, days, clock);
+        }
+    }
+
+    private BatteryHistory Read(DateTimeOffset now, int days, TimeProvider clock)
+    {
         using var stream = File.OpenRead(FilePath);
         if (stream.Length > Limit) throw new InvalidDataException();
         var data = new byte[stream.Length];
         stream.ReadExactly(data);
         CheckSize(data);
         var snapshot = JsonSerializer.Deserialize<HistorySnapshot>(data, Format) ?? throw new InvalidDataException();
-        return new(snapshot, now, days);
+        return new(snapshot, now, days, clock);
     }
 
     // A small corrupt file can still contain millions of empty objects. Bound the v1 dictionary and
@@ -56,7 +98,13 @@ public sealed class JsonHistory(string directory)
     {
         if (snapshot is null)
         {
-            if (File.Exists(FilePath)) File.Delete(FilePath);
+            try
+            {
+                // Only the explicit history purge gets to remove interrupted writes.
+                foreach (string path in StagingFiles()) File.Delete(path);
+                File.Delete(FilePath);
+            }
+            catch (DirectoryNotFoundException) { }
         }
         else
         {

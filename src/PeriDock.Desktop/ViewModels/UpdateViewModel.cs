@@ -13,6 +13,7 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     private readonly TimeProvider clock;
     private readonly string localVersion;
     private bool startupHandled;
+    private CancellationTokenSource? networkWait;
     private CancellationTokenSource? operation;
     private ReleaseMatch? match;
     private enum Activity { Startup, Manual, Download, Verify }
@@ -27,12 +28,21 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-    public bool CheckOnStartup { get; set; } = true;
+    public bool CheckOnStartup
+    {
+        get;
+        set
+        {
+            field = value;
+            if (!value) CancelStartupCheck();
+        }
+    } = true;
     public bool MirrorAvailable { get; internal set; }
     public bool UseMirror => SourceName == "Gitee";
     internal void SelectSource(IReleaseSource source)
     {
         if (Busy || source.Name == SourceName) return;
+        StopWaiting();
         SourceName = source.Name;
         match = null;
         verified = null;
@@ -59,7 +69,7 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     internal string? Tag => match?.Release.Tag;
     internal Task Pending { get; private set; } = Task.CompletedTask;
 
-    internal Task CheckAsync(IReleaseSource source, bool manual)
+    internal Task CheckAsync(IReleaseSource source, bool manual, Func<CancellationToken, Task<bool>>? waitForNetwork = null)
     {
         if (!manual)
         {
@@ -68,11 +78,52 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
             if (!CheckOnStartup) return Task.CompletedTask;
         }
         if (Busy) return Task.CompletedTask;
+        if (manual) StopWaiting();
         SelectSource(source);
+        return Pending = !manual && waitForNetwork != null
+            ? CheckWhenOnlineAsync(source, waitForNetwork) : CheckNowAsync(source, manual);
+    }
+
+    private async Task CheckWhenOnlineAsync(IReleaseSource source, Func<CancellationToken, Task<bool>> waitForNetwork)
+    {
+        using var wait = new CancellationTokenSource();
+        networkWait = wait;
+        status = "正在等待网络连接…";
+        Refresh();
+        try
+        {
+            bool ready = await waitForNetwork(wait.Token).WaitAsync(wait.Token);
+            if (networkWait != wait || wait.IsCancellationRequested || !CheckOnStartup) return;
+            networkWait = null;
+            if (ready) await CheckNowAsync(source, manual: false);
+            else
+            {
+                status = "启动时网络不可用，联网后可点“检查更新”。";
+                Refresh();
+            }
+        }
+        catch (OperationCanceledException) when (wait.IsCancellationRequested) { }
+        finally
+        {
+            if (networkWait == wait) networkWait = null;
+        }
+    }
+
+    private void StopWaiting()
+    {
+        if (networkWait is not { } wait) return;
+        networkWait = null;
+        wait.Cancel();
+        status = "已取消";
+        Refresh();
+    }
+
+    private Task CheckNowAsync(IReleaseSource source, bool manual)
+    {
         match = null;
         LastCheck = "";
         status = "正在检查更新…";
-        return Pending = RunAsync(manual ? Activity.Manual : Activity.Startup, async token =>
+        return RunAsync(manual ? Activity.Manual : Activity.Startup, async token =>
         {
             var releases = await source.GetReleasesAsync(token);
             token.ThrowIfCancellationRequested();
@@ -142,7 +193,11 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
         return intact && Ready;
     }
 
-    internal void Cancel() => operation?.Cancel();
+    internal void Cancel()
+    {
+        StopWaiting();
+        operation?.Cancel();
+    }
 
     internal void CancelManualCheck()
     {
@@ -151,7 +206,8 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
 
     internal void CancelStartupCheck()
     {
-        if (activity == Activity.Startup) Cancel();
+        StopWaiting();
+        if (activity == Activity.Startup) operation?.Cancel();
     }
 
     private async Task RunAsync(Activity action, Func<CancellationToken, Task> run)

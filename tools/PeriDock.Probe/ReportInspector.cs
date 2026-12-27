@@ -1,0 +1,118 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using PeriDock.Adapters.Hid;
+using PeriDock.Core;
+
+// The report intentionally has no product string. This tool can explain interface candidates,
+// never authenticate a device or produce a route for a transport.
+internal static class ReportInspector
+{
+    internal const int Limit = 128 * 1024;
+    private static readonly JsonDocumentOptions Options = new() { MaxDepth = 16, AllowDuplicateProperties = false };
+
+    internal static string? Inspect(Stream input)
+    {
+        try
+        {
+            var buffer = new byte[Limit + 1];
+            int length = input.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+            if (length == 0 || length > Limit) return null;
+            int offset = buffer.AsSpan(0, length).StartsWith(Encoding.UTF8.Preamble) ? 3 : 0;
+            using var document = JsonDocument.Parse(buffer.AsMemory(offset, length - offset), Options);
+            var root = document.RootElement;
+            if (root.GetProperty("schema").GetInt32() != 1) return null;
+            var link = Only(Only(root, "devices"), "connections");
+            var hardware = Only(link, "hardware");
+            if (hardware.TryGetProperty("truncated", out var cut) && cut.GetBoolean()) return null;
+            var product = hardware.GetProperty("usb").GetString();
+            if (product is not { Length: 9 } || product[4] != ':') return null;
+            ushort vid = Hex(product[..4]), pid = Hex(product[5..]);
+            ushort revision = Hex(hardware.GetProperty("revision").GetString());
+            var ports = hardware.GetProperty("collections");
+            if (ports.GetArrayLength() is < 1 or > 32) return null;
+            var all = new List<HidInterface>(ports.GetArrayLength());
+            bool standard = false;
+            foreach (var item in ports.EnumerateArray())
+            {
+                int number = item.TryGetProperty("number", out var mi) ? mi.GetByte() : -1;
+                all.Add(new(all.Count.ToString(CultureInfo.InvariantCulture), vid, pid, revision, number,
+                    Hex(item.GetProperty("page").GetString()), Hex(item.GetProperty("usage").GetString()),
+                    item.GetProperty("inputBytes").GetUInt16(), item.GetProperty("outputBytes").GetUInt16(),
+                    item.GetProperty("featureBytes").GetUInt16())
+                    { DedicatedReport = item.TryGetProperty("reportId", out var id) ? id.GetByte() : null });
+                standard |= item.GetProperty("batteryField").GetBoolean();
+            }
+            var output = new StringBuilder();
+            output.AppendLine(CultureInfo.InvariantCulture, $"USB {vid:X4}:{pid:X4} · REV {revision:X4} · {all.Count} 个集合");
+            output.AppendLine(Describe(all));
+            if (standard) output.AppendLine("报告含标准电池字段。仍需检查集合限制、字段范围及实际读数。");
+            if (link.TryGetProperty("usbProperty", out var property))
+                switch (property.GetString())
+                {
+                    case "Available": output.AppendLine("报告中 Windows 电池属性可用，请先核对系统读数。"); break;
+                    case "Conflicting": output.AppendLine("报告中 Windows 电池属性冲突，不能合并数值。"); break;
+                    case "Invalid": output.AppendLine("报告中 Windows 电池属性无效。"); break;
+                }
+            if (link.TryGetProperty("usbMatch", out var match))
+                switch (match.GetString())
+                {
+                    case "LayoutMismatch": output.AppendLine("导出时未匹配。请另外核对公开的 USB 产品名称和软件版本。"); break;
+                    case "Ambiguous": output.AppendLine("导出时存在冲突，请勿尝试其他接口。"); break;
+                    case "Preview": output.AppendLine("导出时属于预览适配，请在设备诊断页核对试读权限和结果。"); break;
+                }
+            return output.Append("离线分析仅比对规格，报告不含产品名称，不能确认真实型号或电量。").ToString();
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or
+            FormatException or IOException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static JsonElement Only(JsonElement element, string name)
+    {
+        var array = element.GetProperty(name);
+        return array.GetArrayLength() == 1 ? array[0] : throw new InvalidDataException();
+    }
+
+    private static ushort Hex(string? value) =>
+        value?.Length == 4 && ushort.TryParse(value, NumberStyles.AllowHexSpecifier,
+            CultureInfo.InvariantCulture, out ushort number) && value.All(char.IsAsciiHexDigit)
+            ? number : throw new InvalidDataException();
+
+    private static string Describe(List<HidInterface> ports)
+    {
+        var first = ports[0];
+        if (first is { Vid: 0x19f5, Pid: 0x2620 })
+            return first.Revision == 0x0043 && NuPhyReceiver.CompleteLayout(ports)
+                ? "NuPhy U1 多款键盘共用此布局。若产品名为 Node 75 LP Dongle，同修订实物查询返回 FF，仅识别接收器。可用蓝牙查看电量。"
+                : "NuPhy U1 共享编号。部分型号仅识别接收器。请另行核对产品名及蓝牙读数。";
+        if (first is { Vid: 0x19f5, Pid: 0x3247 })
+            return "NuPhy 多款接收器共用此编号。已知布局和产品名称可用于识别和手动绑定，不能直接读取键盘电量。请核对蓝牙模式。";
+        if (first is { Vid: 0x19f5, Pid: 0x1030 })
+            return first.Revision == 0x0028
+                ? "若产品名为 Node 75 LP，同修订有线实物未返回电量。请另行核对系统属性和蓝牙读数。"
+                : "请核对 NuPhy 有线键盘的型号与修订。不能用接收器的测试结果推断有线电量。";
+        var candidates = HidCatalog.Profiles.Where(p => p.Vid == first.Vid && p.Pid == first.Pid).ToArray();
+        if (candidates.Length == 0) return "厂商协议目录未收录此编号。请补充品牌、型号及连接方式。";
+        var revisions = candidates.Where(p => p.Revision == null || p.Revision == first.Revision).ToArray();
+        if (revisions.Length == 0) return "编号已收录，硬件修订不同。需独立核对固件和接口。";
+
+        // Reuse the exact matcher with compiled public names, not with text from the report.
+        var labels = new SortedSet<string>(StringComparer.Ordinal);
+        bool conflict = false;
+        foreach (var profile in revisions)
+        {
+            var example = new Endpoint(new("offline", LinkKind.Usb), profile.Products[0],
+                DeviceKind.Other, LinkState.Unknown, Interfaces: ports);
+            var target = HidCatalog.Match(example, out var match);
+            conflict |= match == UsbMatch.Ambiguous;
+            if (target != null) labels.Add($"{target.Model} ({target.Protocol})");
+        }
+        if (labels.Count == 0)
+            return conflict ? "接口冲突，无法唯一定位厂商集合。" : "编号存在，接口布局或报告长度不匹配。";
+        return "布局候选（仍需核对产品名） · " + string.Join(" / ", labels) +
+            (conflict ? "。部分规则存在接口冲突。" : "");
+    }
+}

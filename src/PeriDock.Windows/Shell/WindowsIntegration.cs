@@ -44,6 +44,25 @@ public static partial class WindowsIntegration
         return string.Equals(key?.GetValue(Entry) as string, StartupCommand(Environment.ProcessPath!), StringComparison.OrdinalIgnoreCase);
     }
 
+    public static string? OtherStartupPath()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(StartupKey);
+        return OtherStartupPath(key?.GetValue(Entry) as string, Environment.ProcessPath);
+    }
+
+    // The registry is descriptive only. Never run, open or inspect the referenced binary.
+    internal static string? OtherStartupPath(string? command, string? current)
+    {
+        const string suffix = "\" --background";
+        if (string.IsNullOrWhiteSpace(command) || command.Length > 1040 || command[0] != '"' ||
+            !command.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return null;
+        var path = command[1..^suffix.Length];
+        return path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\' &&
+            !path.Any(c => c == '"' || char.IsControl(c)) &&
+            Path.GetFileName(path).Equals("PeriDock.exe", StringComparison.OrdinalIgnoreCase) &&
+            !path.Equals(current, StringComparison.OrdinalIgnoreCase) ? path : null;
+    }
+
     public static void SetAutoStart(bool enabled)
     {
         var path = Environment.ProcessPath ?? throw new InvalidOperationException();

@@ -7,6 +7,17 @@ $ErrorActionPreference = 'Stop'
 $archives = @(Get-ChildItem -LiteralPath $Folder -File -Filter 'PeriDock-*-win-x64-*.zip')
 if (!$archives.Count) { throw 'No packages found.' }
 
+# Older local previews may have only the compact variant.
+$pairs = @(foreach ($archive in $archives) {
+    if ($archive.Name -cnotmatch '^PeriDock-(?<version>.+)-win-x64-desktop-runtime\.zip$') { continue }
+    $version = $Matches.version
+    $peer = Join-Path $Folder "PeriDock-$version-win-x64-self-contained.zip"
+    if (Test-Path -LiteralPath $peer -PathType Leaf) {
+        @{ Version = $version; DesktopRuntime = $archive.FullName; SelfContained = $peer }
+    }
+})
+$pairCheck = Join-Path $PSScriptRoot 'Test-PortablePair.ps1'
+
 # Exercise cleanup in a throwaway checkout. Never change the actual package set.
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
 $testRoot = [IO.Directory]::CreateTempSubdirectory('peridock-retention-').FullName
@@ -61,7 +72,93 @@ try {
         Set-Content -LiteralPath (Join-Path $session $file) -Value 'fixture'
     }
     $checked = & $verify @inputs -Directory $program
-    if (!$checked.DirectoryCompared -or $checked.SmokeRequested) { throw 'Expected a static directory check.' }
+    if (!$checked.DirectoryCompared -or $checked.SmokeRequested -or $checked.UiSmokeRequested -or
+        $null -ne $checked.SmokeExitCode -or $null -ne $checked.UiSmokeExitCode) {
+        throw 'Expected a static directory check.'
+    }
+    $parsedVersion = $null
+    $expectedUi = [semver]::TryParse($checked.ProductVersion, [ref]$parsedVersion) -and
+        $parsedVersion -ge [semver]'1.2.0-preview.4'
+    if ($checked.UiSmokeSupported -ne $expectedUi) { throw 'Unexpected UI-only capability.' }
+    foreach ($option in @(@{LaunchUiSmoke=$true}, @{LaunchSmoke=$true}, @{LaunchSmoke=$true; LaunchUiSmoke=$true})) {
+        $message = if ($option.Count -eq 2) { 'Choose either UI-only or discovery smoke.' }
+                   else { 'Smoke requires a separately extracted directory.' }
+        try {
+            $null = & $verify @inputs @option
+            throw 'Expected smoke option guard.'
+        } catch {
+            if ($_.Exception.Message -ne $message) { throw }
+        }
+    }
+
+    # Exercise pair failures once on a scratch copy. Leave original archives untouched.
+    if ($pairs.Count) {
+        $fixture = $pairs[0].Clone()
+        $scratch = Join-Path $testRoot 'fixture.zip'
+        Copy-Item -LiteralPath $fixture.DesktopRuntime -Destination $scratch
+        (Get-Item -LiteralPath $scratch).IsReadOnly = $false
+        $fixture.DesktopRuntime = $scratch
+        $fixture.Version = if ($fixture.Version -eq '0.0.0') { '0.0.1' } else { '0.0.0' }
+        try {
+            & $pairCheck @fixture
+            throw 'Accepted a version mismatch.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Unexpected version of PeriDock in PeriDock *') { throw }
+        }
+        $fixture.Version = $pairs[0].Version
+        # Keep the length the same so the content check has to run.
+        $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
+        try {
+            $stream = $edit.GetEntry('PeriDock/README.md').Open()
+            try {
+                $byte = $stream.ReadByte()
+                $stream.Position = 0
+                $stream.WriteByte($byte -bxor 1)
+            } finally { $stream.Dispose() }
+        } finally { $edit.Dispose() }
+        try {
+            & $pairCheck @fixture
+            throw 'Accepted different shared files.'
+        } catch {
+            if ($_.Exception.Message -ne 'Different shared file PeriDock/README.md') { throw }
+        }
+        $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
+        try { $edit.GetEntry('PeriDock/README.md').Delete() } finally { $edit.Dispose() }
+        try {
+            & $pairCheck @fixture
+            throw 'Accepted missing shared documentation.'
+        } catch {
+            if ($_.Exception.Message -ne 'Missing shared file PeriDock/README.md') { throw }
+        }
+        Copy-Item -LiteralPath $pairs[0].DesktopRuntime -Destination $scratch -Force
+        (Get-Item -LiteralPath $scratch).IsReadOnly = $false
+        $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
+        # An offline publish can have the correct launcher version but stale project references.
+        $manifest = 'PeriDock/PeriDock.Probe.deps.json'
+        try {
+            $entry = $edit.GetEntry($manifest)
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            $entry.Delete()
+            $writer = [IO.StreamWriter]::new($edit.CreateEntry($manifest).Open())
+            try { $writer.Write($json.Replace("PeriDock.Adapters/$($fixture.Version)", 'PeriDock.Adapters/0.0.0-stale')) }
+            finally { $writer.Dispose() }
+        } finally { $edit.Dispose() }
+        try {
+            & $pairCheck @fixture
+            throw 'Accepted stale probe references.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Unexpected version of PeriDock.Adapters in PeriDock.Probe *') { throw }
+        }
+        $edit = [IO.Compression.ZipFile]::Open($scratch, [IO.Compression.ZipArchiveMode]::Update)
+        try { $edit.GetEntry($manifest).Delete() } finally { $edit.Dispose() }
+        try {
+            $null = & $verify -Package $scratch -ExpectedSha256 (Get-FileHash -LiteralPath $scratch -Algorithm SHA256).Hash
+            throw 'Accepted missing probe dependencies.'
+        } catch {
+            if ($_.Exception.Message -ne 'Missing file PeriDock.Probe.deps.json') { throw }
+        }
+    }
     foreach ($invalid in 'monitor.json.tmp-', "monitor.json.tmp-$($token.Substring(1))", "monitor.json.tmp-${token}0",
                          "monitor.json.tmp-$($token.Substring(1))z", "monitor.json.tmp-$token.exe",
                          "monitor.json-$token", "summary.json.tmp-$token", 'monitor.json.tmp.bak') {
@@ -125,7 +222,8 @@ foreach ($archive in $archives) {
         ExpectedSha256 = $expected[0]
     }
     $result = & "$PSScriptRoot/Test-WindowsPackage.ps1" @verification
-    if ($result.SmokeRequested -or $null -ne $result.SmokeExitCode -or
+    if ($result.SmokeRequested -or $null -ne $result.SmokeExitCode -or $result.UiSmokeRequested -or
+        $null -ne $result.UiSmokeExitCode -or $null -ne $result.UiSmokeSupported -or
         $result.SelfContained -ne $archive.Name.EndsWith('-self-contained.zip') -or
         !$result.AsInvokerManifest -or $result.EmulatedTarget -or $result.HostArchitecture -ne 'X64') {
         throw 'Unexpected package metadata.'
@@ -144,10 +242,6 @@ foreach ($archive in $archives) {
     } catch {
         if ($_.Exception.Message -ne 'ZIP checksum mismatch.') { throw }
     }
-    try {
-        $null = & "$PSScriptRoot/Test-WindowsPackage.ps1" @verification -LaunchSmoke
-        throw 'Expected explicit directory guard.'
-    } catch {
-        if ($_.Exception.Message -ne 'Smoke requires a separately extracted directory.') { throw }
-    }
 }
+
+foreach ($pair in $pairs) { & $pairCheck @pair }

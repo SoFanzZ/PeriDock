@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using PeriDock.Desktop;
 using PeriDock.Desktop.Shell;
 
 namespace PeriDock.Windows.Tests;
@@ -15,8 +16,8 @@ public sealed class TaskbarInkTests
             var surface = TaskbarInk.FromRgb(background);
             double Ratio(Color color)
             {
-                var a = TaskbarInk.Luminance(color) + 0.05;
-                var b = TaskbarInk.Luminance(surface) + 0.05;
+                var a = ColorContrast.Luminance(color) + 0.05;
+                var b = ColorContrast.Luminance(surface) + 0.05;
                 return Math.Max(a, b) / Math.Min(a, b);
             }
             var exact = TaskbarInk.FromRgb(rgb);
@@ -42,10 +43,10 @@ public sealed class TaskbarInkTests
         static void Check(byte r, byte g, byte b)
         {
             var ink = TaskbarInk.ForBackground((r << 16) | (g << 8) | b);
-            double surface = TaskbarInk.Luminance(Color.FromRgb(r, g, b)) + 0.05;
+            double surface = ColorContrast.Luminance(Color.FromRgb(r, g, b)) + 0.05;
             double Ratio(Color color)
             {
-                double text = TaskbarInk.Luminance(color) + 0.05;
+                double text = ColorContrast.Luminance(color) + 0.05;
                 return Math.Max(surface, text) / Math.Min(surface, text);
             }
             Assert.True(Ratio(ink.Text) >= 4.5);

@@ -10,6 +10,127 @@ public sealed class PanelPolishTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
+    [Fact]
+    public void EndOfChargingHidesThePreviousLevelUntilTheNewGaugeArrives()
+    {
+        var device = new Endpoint(new("headset", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset, LinkState.Online);
+        var data = new Telemetry();
+        void Level(int percent, int seconds, ChargeState state)
+        {
+            var at = Now.AddSeconds(seconds);
+            data.Apply(Observation.Report(new Cell(Cell.Main, percent, null, Origin.Gatt, at, at, state)), at);
+        }
+        Level(6, 0, ChargeState.Charging);
+        var stopped = Now.AddSeconds(1);
+        data.Apply(new Observation(LinkState.Online, [])
+            { Status = new(Cell.Main, stopped, ChargeState.Discharging, PowerSource.Battery) }, stopped);
+        DeviceCard CardAt(DateTimeOffset at) => Assert.Single(DeviceLayout.Cards([data.View(device, false, at)],
+            new Preferences { Devices = { [device.Id] = new(ShowOnTaskbar: true) } }));
+        var pending = CardAt(stopped);
+        var row = new DeviceRow(pending, stopped);
+        Assert.Equal("等待新电量", row.Status);
+        Assert.Contains("充电已结束", row.Explanation);
+        Assert.False(row.HasReading);
+        Assert.Equal("--", row.Value);
+        Assert.Empty(row.ReminderNote);
+        Assert.Empty(TaskbarDevices.Select([pending], false));
+        Assert.False(row.IsCritical);
+        Level(73, 2, ChargeState.Discharging);
+        var after = CardAt(Now.AddSeconds(2));
+        row.Update(after, Now.AddSeconds(2));
+        Assert.Equal("73%", row.Value);
+        Assert.False(after.Active.WaitingAfterCharge);
+        Assert.Equal(73, Assert.Single(TaskbarDevices.Select([after], false)).Percent);
+    }
+
+    [Theory]
+    [InlineData(ChargeState.Charging, "1 台充电中", false)]
+    [InlineData(ChargeState.Discharging, "1 台低电量", true)]
+    [InlineData(ChargeState.Unknown, "1 台低电量", true)]
+    public void SummaryAndSearchSeparateLowFromAlreadyCharging(ChargeState state, string label, bool warning)
+    {
+        var source = Card("工作键盘", 8);
+        var first = source.Active.Current[0];
+        var cell = first with { Value = first.Value with { Charge = state } };
+        var view = source.Active with { Last = [cell], Current = [cell] };
+        var vm = new PanelViewModel();
+        vm.Working(false);
+        vm.Display([source with { Active = view, Channels = [view] }, Card("备用", 4, hidden: true)], Now, false);
+        Assert.Equal("1 台常用设备  ·  1 台已连接  ·  " + label, vm.Summary);
+        Assert.Equal(8, vm.Lowest?.Percent);
+        Assert.Equal(warning, vm.Lowest?.IsLow);
+        Assert.Equal(warning, vm.Lowest?.IsCritical);
+        Assert.True(vm.BeginSearch());
+        vm.SearchText = "工作键盘 低电量";
+        Assert.Equal(warning ? 1 : 0, vm.Rows.Count);
+        vm.SearchText = "工作键盘 充电中";
+        Assert.Equal(state == ChargeState.Charging ? 1 : 0, vm.Rows.Count);
+    }
+
+    [Fact]
+    public void PickerKeepsFreshCardsWithoutRerankingAndInvalidatesForAllBindingChanges()
+    {
+        var vm = new PanelViewModel();
+        var owner = Card("主设备", 38);
+        var peer = Card("目标", 90);
+        var saved = Card("已移除", 30);
+        var other = Card("候选", 31);
+        vm.Display([owner, peer, other], Now, false, [saved]);
+        vm.Open(owner.Id);
+        vm.MergeId = peer.Id;
+        var choice = vm.Target;
+        var events = new List<string?>();
+        vm.PropertyChanged += (_, e) => events.Add(e.PropertyName);
+        var newer = Card("目标", 22);
+        vm.Display([newer, other, Card("主设备", 39)], Now.AddSeconds(1), false, [saved]);
+        Assert.Same(choice, vm.Target);
+        Assert.Same(newer, vm.Target?.Card);
+        Assert.DoesNotContain(nameof(vm.HasSuggestion), events);
+        Assert.DoesNotContain(nameof(vm.Target), events);
+        var named = newer with { Title = "更名", Options = new(Hidden: true, Low: 35) };
+        vm.Display([owner, named, other], Now.AddSeconds(2), false, [saved]);
+        Assert.Same(choice, vm.Target);
+        Assert.Equal("更名", vm.Target?.Title);
+        Assert.Contains("已隐藏", vm.Target?.Status);
+        Assert.Equal(35, vm.Target?.Options.Low);
+        Assert.Same(choice, vm.Others[^1]);
+        Assert.True(vm.CanChooseSettings);
+        vm.Alias = "未保存";
+        vm.Display([owner, named, other], Now.AddSeconds(3), false, [saved with { Title = "历史新名称" }]);
+        Assert.False(vm.CanChooseSettings);
+        Assert.Contains(vm.Others, x => x.Title == "历史新名称");
+        var off = named.Active with { State = LinkState.Offline, Error = Failure.Disconnected, Current = [] };
+        vm.Display([owner, named with { Active = off, Channels = [off] }, other], Now.AddSeconds(4), false);
+        Assert.Contains("未连接", vm.Target?.Status);
+        Assert.DoesNotContain(vm.Others, x => x.Id == saved.Id);
+        vm.Display([owner, other], Now.AddSeconds(5), false);
+        Assert.Null(vm.MergeId);
+        Assert.Equal("未保存", vm.Alias);
+    }
+
+    [Fact]
+    public void RepeatedBatteryTicksDoNotClearManualSelectionOrBypassIdentityConfirmation()
+    {
+        var vm = new PanelViewModel();
+        var a = Card("主设备", 72);
+        var b = Card("原设备", 41);
+        vm.Display([a, b], Now, false);
+        vm.Open(a.Id);
+        vm.MergeId = b.Id;
+        var events = new List<string?>();
+        vm.Selected!.PropertyChanged += (_, e) => events.Add(e.PropertyName);
+        vm.Display([a, b], Now, false);
+        Assert.Empty(events);
+        var changed = b.Active with { Device = b.Device with { Kind = DeviceKind.Keyboard } };
+        vm.Display([a, b with { Active = changed, Channels = [changed] }], Now.AddSeconds(1), false);
+        Assert.True(vm.HasKindConflict);
+        Assert.Null(vm.PrepareBinding(a));
+        var empty = changed with { Device = changed.Device with { ReceiverSlots = 2 }, Current = [], Last = [] };
+        vm.Display([a, b with { Active = empty, Channels = [empty] }], Now.AddSeconds(2), false);
+        Assert.Empty(vm.Others);
+        Assert.Null(vm.Target);
+    }
+
     private static DeviceCard Card(string name, int? percent, bool hidden = false, bool pinned = false,
         bool paused = false, bool stale = false)
     {
@@ -95,9 +216,11 @@ public sealed class PanelPolishTests
     }
 
     [Theory]
-    [InlineData(BatteryPosition.Unspecified)]
-    [InlineData(BatteryPosition.Left)]
-    public void SingleBatteryChangesNotifyEveryChangedScalarWithoutResettingTheCard(BatteryPosition position)
+    [InlineData(BatteryPosition.Unspecified, false)]
+    [InlineData(BatteryPosition.Left, false)]
+    [InlineData(BatteryPosition.Unspecified, true)]
+    [InlineData(BatteryPosition.Left, true)]
+    public void SingleBatteryChangesNotifyEveryChangedScalarWithoutResettingTheCard(BatteryPosition position, bool bound)
     {
         var options = new Preferences();
         var original = Card("耳机", 75);
@@ -107,7 +230,12 @@ public sealed class PanelPolishTests
             var time = Now.AddMinutes(minute);
             var sample = new RecordedCell(new("battery", level, null, Origin.Gatt, time, time, charge, Position: position), time);
             var active = original.Active with { Current = [sample], Last = [sample] };
-            return Assert.Single(DeviceLayout.Cards([active], options));
+            if (!bound) return Assert.Single(DeviceLayout.Cards([active], options));
+            var receiver = new Endpoint(new("receiver", LinkKind.Receiver), "接收器", DeviceKind.Headset, LinkState.Offline);
+            options.Groups[active.Device.Id] = options.Groups[receiver.Id] =
+                options.Groups[new ChannelKey("cable", LinkKind.Cable).Id] = original.Id;
+            return Assert.Single(DeviceLayout.Cards([active,
+                new(receiver, LinkState.Offline, Failure.Disconnected, [], [], false)], options));
         }
 
         var row = new DeviceRow(Frame(75, 0), Now);
@@ -158,6 +286,141 @@ public sealed class PanelPolishTests
         row.Update(row.Card with { Active = offline, Channels = [offline] }, Now.AddMinutes(10));
         Assert.Equal("未连接", row.Status);
         Assert.Empty(row.Value);
+    }
+
+    [Fact]
+    public void RememberedDevicesAreRequestedOnlyWhileViewingDetailsAndRefreshOnOpen()
+    {
+        int reads = 0;
+        var current = Card("current", 70);
+        var saved = Card("saved", 40);
+        var vm = new PanelViewModel { ReadRememberedConnections = () => { reads++; return [saved]; } };
+        vm.Display([current], Now, false);
+        vm.Navigate(manage: true);
+        vm.Display([current], Now.AddMinutes(1), false);
+        Assert.Equal(0, reads);
+        vm.Open(current.Id);
+        Assert.Equal(1, reads);
+        Assert.Equal(saved.Id, Assert.Single(vm.Others).Id);
+        saved = Card("second", 50);
+        vm.Display([current], Now.AddMinutes(2), false);
+        Assert.Equal(saved.Id, Assert.Single(vm.Others).Id);
+        vm.Navigate();
+        vm.Display([current], Now.AddMinutes(3), false);
+        Assert.Equal(2, reads);
+        Assert.Empty(vm.Others);
+    }
+
+    [Fact]
+    public void EqualUsbDescriptorsSkipRebuildButReplacementAndChangedCapabilitiesDoNot()
+    {
+        var profile = new HidInterface("a", 0xeeee, 1, 2, 3, 0xff60, 0x61, 33, 33, 0);
+        DeviceCard Frame(HidInterface port, string product = "USB")
+        {
+            var ep = new Endpoint(new("same", LinkKind.Receiver, 1), product, DeviceKind.Keyboard,
+                LinkState.Unknown, Interfaces: [port]);
+            var sample = new RecordedCell(new(Cell.Main, 42, null, Origin.VendorHid, Now, Now), Now);
+            var channel = new ChannelView(ep, LinkState.Online, Failure.None, [sample], [sample], false);
+            return Assert.Single(DeviceLayout.Cards([channel], new()));
+        }
+        var row = new DeviceRow(Frame(profile), Now);
+        HashSet<string> changed = [];
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName ?? "");
+        var next = Frame(profile with { });
+        row.Update(next, Now.AddSeconds(5));
+        Assert.Same(next, row.Card);
+        Assert.DoesNotContain("", changed);
+        Assert.DoesNotContain(nameof(row.CardDetail), changed);
+        row.Update(Frame(profile), Now.AddMinutes(1));
+        Assert.Contains(nameof(row.CardDetail), changed);
+        Assert.Contains("1 分钟前", row.CardDetail);
+        foreach (var update in new[] { Frame(profile with { Revision = 9 }), Frame(profile with { HandleKey = "other" }),
+            Frame(profile with { DedicatedReport = 9 }), Frame(profile, "replacement") })
+        {
+            row.Update(Frame(profile), Now);
+            changed.Clear();
+            row.Update(update, Now);
+            Assert.Contains("", changed);
+        }
+    }
+
+    [Fact]
+    public void MinimumHintAndSummaryChangeEvenWhenTheLowestCardIsReused()
+    {
+        var vm = new PanelViewModel();
+        vm.Working(false);
+        vm.Display([Card("甲", 72), Card("乙", 84)], Now, false);
+        var lowest = vm.Lowest;
+        HashSet<string> changed = [];
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName ?? "");
+        vm.Display([Card("甲", 72), Card("乙", 84)], Now.AddSeconds(3), false);
+        Assert.DoesNotContain(nameof(vm.Summary), changed);
+        Assert.DoesNotContain(nameof(vm.Lowest), changed);
+        Assert.DoesNotContain(nameof(vm.LowestHint), changed);
+        vm.Display([Card("甲", 10), Card("乙", 84)], Now.AddSeconds(5), false);
+        Assert.Same(lowest, vm.Lowest);
+        Assert.Contains(nameof(vm.LowestHint), changed);
+        Assert.Contains(nameof(vm.Summary), changed);
+        Assert.Contains("10%", vm.LowestHint);
+        Assert.Contains("1 台低电量", vm.Summary);
+        changed.Clear();
+        vm.Display([Card("甲", 10), Card("乙", 4)], Now.AddSeconds(6), false);
+        Assert.Contains(nameof(vm.Lowest), changed);
+        Assert.Equal("乙", vm.Lowest?.Title);
+        vm.Display([Card("档位", null)], Now.AddSeconds(7), false);
+        Assert.Null(vm.Lowest);
+        Assert.Contains("1 台低电量", vm.Summary);
+        vm.Display([], Now.AddSeconds(8), false);
+        Assert.Contains(nameof(vm.ShowPlaceholder), changed);
+        Assert.True(vm.Empty && vm.ShowPlaceholder);
+    }
+
+    [Fact]
+    public void HomeTickDoesNotRaiseHiddenEditorsAndStillNotifiesSortAndModeChanges()
+    {
+        var vm = new PanelViewModel();
+        var card = Card("headset", 80);
+        vm.Display([card], Now, false);
+        HashSet<string> changed = [];
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName ?? "");
+        vm.Display([card], Now.AddSeconds(4), false);
+        Assert.DoesNotContain(nameof(vm.Chart), changed);
+        Assert.DoesNotContain(nameof(vm.Selected), changed);
+        Assert.DoesNotContain(nameof(vm.SortLabel), changed);
+        vm.Display([card], Now.AddSeconds(5), true);
+        Assert.Contains(nameof(vm.SortLabel), changed);
+        vm.Open(card.Id);
+        changed.Clear();
+        vm.Display([], Now.AddSeconds(6), true);
+        Assert.Contains(nameof(vm.Home), changed);
+        Assert.Contains(nameof(vm.Selected), changed);
+        Assert.True(vm.Home);
+    }
+
+    [Fact]
+    public void BoundRowsRebuildForPeerChangesEvenWhenPrimarySamplesAreEqual()
+    {
+        var primary = Card("A", 80).Active;
+        var peer = Card("B", 55, stale: true).Active;
+        var settings = new Preferences();
+        settings.Groups[peer.Device.Id] = primary.Device.Id;
+        DeviceCard Group(ChannelView other) => Assert.Single(DeviceLayout.Cards([primary, other], settings));
+        var row = new DeviceRow(Group(peer), Now);
+        var raised = new List<string>();
+        row.PropertyChanged += (_, e) => raised.Add(e.PropertyName ?? "");
+        row.Update(Group(peer with { Last = peer.Last.ToArray() }), Now.AddSeconds(1));
+        Assert.DoesNotContain("", raised);
+        row.Update(Group(peer with { Error = Failure.Busy }), Now.AddSeconds(2));
+        Assert.Contains("", raised);
+        Assert.Contains("接口被占用", row.ChannelDetails);
+        raised.Clear();
+        row.Update(Group(peer with { State = LinkState.Offline }), Now.AddSeconds(3));
+        Assert.Contains("", raised);
+        Assert.Contains("未连接", row.ChannelDetails);
+        raised.Clear();
+        row.Update(Group(peer) with { MissingLinks = [LinkKind.Cable], UndiscoveredChannels = 1 }, Now.AddSeconds(4));
+        Assert.Contains("", raised);
+        Assert.Contains("有线", row.ChannelDetails);
     }
 
     [Fact]

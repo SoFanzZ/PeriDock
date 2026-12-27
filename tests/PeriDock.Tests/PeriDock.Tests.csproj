@@ -2,6 +2,7 @@
   <Import Project="../../eng/Tests.props" />
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/*.json" />
+    <Compile Include="../../tools/PeriDock.Probe/ReportInspector.cs" Link="Probe/ReportInspector.cs" />
     <ProjectReference Include="../../src/PeriDock.Application/PeriDock.Application.csproj" />
     <ProjectReference Include="../../src/PeriDock.Adapters/PeriDock.Adapters.csproj" />
   </ItemGroup>

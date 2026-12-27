@@ -20,6 +20,39 @@ public sealed class TrayAlertTests
     private static readonly Alert Next = new("two", "模拟键盘", Cell.Main, 15, AlertSeverity.Low);
 
     [Fact]
+    public void TestBalloonCannotConsumeOrMisdirectARealReminder()
+    {
+        bool allowed = false;
+        int attempts = 0;
+        var clock = new Clock();
+        var tray = new TrayAlerts(clock, () => allowed, _ => { });
+        Assert.False(tray.TryTest(() => attempts++));
+        allowed = true;
+        Assert.False(tray.TryTest(() => throw new InvalidOperationException()));
+        Assert.True(tray.TryTest(() => attempts++));
+        Assert.False(tray.TryTest(() => attempts++));
+        Assert.True(tray.TryNotify(First));
+        Assert.False(tray.TryTest(() => attempts++));
+        Assert.Equal(1, attempts);
+        Assert.Null(tray.Finish());
+        clock.Advance(121);
+        Assert.True(tray.TryNotify(Next));
+        Assert.Equal(Next.DeviceId, tray.Finish());
+    }
+
+    [Fact]
+    public void CloseFollowedByAnotherDeviceRoutesDelayedClicksToOverview()
+    {
+        var clock = new Clock();
+        var tray = new TrayAlerts(clock, () => true, _ => { });
+        Assert.True(tray.TryNotify(First));
+        Assert.Null(tray.Finish(closed: true));
+        clock.Advance(11);
+        Assert.True(tray.TryNotify(Next));
+        Assert.Null(tray.Finish());
+    }
+
+    [Fact]
     public void LateClickCannotOpenAnExpiredTarget()
     {
         var clock = new Clock();
@@ -117,7 +150,8 @@ public sealed class TrayAlertTests
         Assert.False(tray.TryNotify(Next));
         allowed = true;
         Assert.True(tray.TryNotify(Next));
-        Assert.Equal(Next.DeviceId, tray.Finish());
+        // There was no close or click event for the previous device.
+        Assert.Null(tray.Finish());
     }
 
     [Fact]

@@ -4,11 +4,13 @@ public sealed record ScanResult(IReadOnlyList<Endpoint> Endpoints, Failure Bluet
     Failure UsbError = Failure.None, Failure? LowEnergyError = null)
 {
     public Failure CombinedBluetoothError => BluetoothError != Failure.None ? BluetoothError : LowEnergyError ?? Failure.None;
-    public bool Complete => CombinedBluetoothError == Failure.None && UsbError == Failure.None;
+    public Failure GamepadError { get; init; }
+    public bool Complete => CombinedBluetoothError == Failure.None && UsbError == Failure.None && GamepadError == Failure.None;
     public Failure ErrorFor(LinkKind kind) => kind switch
     {
         LinkKind.Bluetooth => BluetoothError,
         LinkKind.BluetoothLE => LowEnergyError ?? BluetoothError,
+        LinkKind.GamepadWired or LinkKind.GamepadWireless => GamepadError,
         _ => UsbError
     };
 }
@@ -32,6 +34,11 @@ public interface IDiscovery : IAsyncDisposable
     Task<ScanResult> ScanAsync(CancellationToken cancellationToken);
 }
 
+public interface IGamepadDiscovery
+{
+    bool GamepadsEnabled { get; set; }
+}
+
 // Adapter instances are stateless or keep state per channel. Subscriptions belong to the caller.
 public interface IDeviceAdapter : IAsyncDisposable
 {
@@ -52,6 +59,21 @@ public interface IDeviceAdapter : IAsyncDisposable
 public interface IFirmwareReader
 {
     Task<string?> ReadFirmwareAsync(Endpoint endpoint, CancellationToken cancellationToken);
+}
+
+// A passive HID input pipe can end independently of plug-and-play discovery.
+// Completion reports terminal I/O failures, distinct from a sleeping accessory.
+public interface IStatusSubscription : IAsyncDisposable
+{
+    Task<Failure> Completion { get; }
+}
+
+// Coverage is known from the discovered BAS characteristics even before
+// every component has delivered its first valid measurement.
+public interface IBatteryLevelSubscription : IAsyncDisposable
+{
+    bool MultipleBatteries { get; }
+    bool CoversAllLevels { get; }
 }
 
 public interface IBatteryService

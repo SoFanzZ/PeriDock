@@ -49,6 +49,14 @@ public sealed partial class HistoryChart : FrameworkElement
         drawingContext.DrawLine(guide, new(left, top + height / 2), new(left + width, top + height / 2));
         drawingContext.DrawLine(CreatePen(Guide, 1), new(left, bottom), new(left + width, bottom));
         if (data.Points.Count == 0) return;
+        if (data.Days > 1)
+        {
+            for (int i = 1; i <= 2; i++)
+            {
+                double x = left + i * width / 3;
+                drawingContext.DrawLine(guide, new(x, top), new(x, bottom));
+            }
+        }
         // A single streamed path per visual style keeps long ranges compact. Never bridge
         // a disconnect, a change of source or two different power states.
         var discharge = new StreamGeometry();
@@ -113,5 +121,5 @@ public sealed partial class HistoryChart : FrameworkElement
     }
 
     private static bool Connected(HistoryPoint left, HistoryPoint right) =>
-        !right.BreakBefore && right.Second > left.Second && right.Phase == left.Phase && right.Source == left.Source;
+        BatteryHistory.Connected(left, right);
 }

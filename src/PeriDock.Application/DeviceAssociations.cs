@@ -2,14 +2,14 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
-public static class DeviceAssociations
+public static partial class DeviceAssociations
 {
     // Suggestions deliberately do not participate in GroupOf or battery lookup.
     // At most one independent peer may share the physical hint, in either direction.
     public static DeviceCard? Suggest(DeviceCard selected, IEnumerable<DeviceCard> cards)
     {
         var device = selected.Device;
-        if (selected.CanSplit || !Eligible(device)) return null;
+        if (selected.CanSplit || !selected.AllowsBinding || !Eligible(device)) return null;
         DeviceCard? other = null;
         foreach (var card in cards)
         {
@@ -17,7 +17,7 @@ public static class DeviceAssociations
             if (other != null || card.CanSplit) return null;
             other = card;
         }
-        if (other == null || !Eligible(other.Device) || other.Device.Link == device.Link ||
+        if (other == null || !other.AllowsBinding || !Eligible(other.Device) || other.Device.Link == device.Link ||
             other.Device.Kind != device.Kind || device.Vendor != Vendor.Other && other.Device.Vendor != Vendor.Other &&
             device.Vendor != other.Device.Vendor) return null;
         if (device.IsBluetooth && other.Device.IsBluetooth && device.RadioHint != null &&
@@ -26,7 +26,7 @@ public static class DeviceAssociations
     }
 
     private static bool Eligible(Endpoint device) =>
-        device.Kind is DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Headset &&
+        device.Kind is DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Headset or DeviceKind.Gamepad &&
         device.Link != LinkKind.Usb && device.ConfirmedIdentity == null &&
         (device.Key.Slot == null || device.Key.Child != null) &&
         (device.ContainerHint != null || device.RadioHint != null);

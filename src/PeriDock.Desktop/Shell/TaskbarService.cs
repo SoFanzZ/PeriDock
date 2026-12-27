@@ -15,33 +15,40 @@ internal sealed class TaskbarService : IDisposable
     private const string Unavailable = "所选屏幕的任务栏暂不可用。需要可见的横向任务栏，恢复后自动显示。";
     private static readonly SolidColorBrush AdjustmentSurface = new(Color.FromArgb(38, 128, 128, 128));
     private const string NoSpace = "暂未找到安全空位，任务栏有空间后会自动显示。";
+    private const string SlowExplorer = "系统任务栏响应较慢，已暂停显示并自动重试。";
     private readonly Action<string> status;
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private IReadOnlyList<TaskbarDevice> devices = [];
     private ThemePalette? theme;
     private Window? window;
-    private readonly TaskbarPointer pointer = new();
+    private readonly TaskbarPointer pointer;
     private TaskbarFrame? current;
     private PixelRect? gap;
     private TaskbarPlacement? last;
     private bool transparent;
     private int? background;
     private TaskbarInk? currentInk;
-    private long nextScan, scanStarted;
+    private readonly TaskbarScan scan = new(TimeProvider.System, static (frame, sample) =>
+        Task.Run(() => Locate(frame, sample)));
+    private long nextScan;
     private int generation;
-    private bool scanning, disposed;
+    private bool disposed;
 
     private readonly Action<int>? moved;
     private TaskbarPreferences placement = new();
     private bool adjustable;
     private int? dragOffset;
 
-    internal TaskbarService(Action<string> status, Action<int>? moved = null)
+    internal TaskbarService(Action<string> status, Action<int>? moved = null,
+        Func<TaskbarDevice, ViewModels.Trend?>? readHistory = null)
     {
         this.status = status;
         this.moved = moved;
+        pointer = new TaskbarPointer(readHistory);
         timer.Tick += Tick;
     }
+
+    internal void HistoryChanged(bool clear = false) => pointer.HistoryChanged(clear);
 
     internal void SetPlacement(TaskbarPreferences value, bool unlocked)
     {
@@ -119,15 +126,23 @@ internal sealed class TaskbarService : IDisposable
         Tick(null, EventArgs.Empty);
     }
 
-    private static (PixelRect? Gap, int? Background) Locate(TaskbarFrame frame, bool sample)
+    internal static TaskbarGap Locate(TaskbarFrame frame, bool sample)
     {
         var area = TaskbarLocator.FindGap(frame);
-        if (!sample || area is not { } space) return (area, null);
-        return (area, TaskbarNative.SampleBackground(frame, space) ?? TaskbarInk.FallbackBackground());
+        if (!sample || area is not { } space) return new(area, null);
+        return new(area, TaskbarNative.SampleBackground(frame, space) ?? TaskbarInk.FallbackBackground());
     }
 
-    private TaskbarInk? Ink => transparent && background is int rgb
-        ? TaskbarInk.ForBackground(rgb, SystemParameters.HighContrast) : null;
+    private TaskbarInk? Ink
+    {
+        get
+        {
+            if (!transparent || background is not int rgb) return null;
+            bool highContrast = SystemParameters.HighContrast;
+            if (!highContrast && currentInk?.Background == rgb) return currentInk;
+            return TaskbarInk.ForBackground(rgb, highContrast);
+        }
+    }
 
     internal void Update(IReadOnlyList<DeviceCard> cards, bool paused, ThemePalette palette)
     {
@@ -136,7 +151,9 @@ internal sealed class TaskbarService : IDisposable
         if (selection.Count == 0)
         {
             if (timer.IsEnabled) Stop();
-            status(paused ? "监控已暂停，任务栏电量已收起。" : "等待已选设备上线并提供有效电量。");
+            status(paused ? "监控已暂停，任务栏电量已收起。" :
+                cards.Any(c => c.Options.ShowOnTaskbar && !c.Options.Hidden && c.Online)
+                    ? "已选设备暂无有效电量，收到后会自动显示。" : "等待已选设备上线并提供有效电量。");
             return;
         }
         if (selection.SequenceEqual(devices) && theme == palette) return;
@@ -156,6 +173,7 @@ internal sealed class TaskbarService : IDisposable
             var frame = TaskbarNative.Read(Target());
             if (frame == null)
             {
+                if (current != null) generation++;
                 current = null;
                 Hide(Unavailable);
                 return;
@@ -163,31 +181,46 @@ internal sealed class TaskbarService : IDisposable
             long now = Environment.TickCount64;
             if (current != frame)
             {
-                if (current is not { } previous || previous with { Foreground = frame.Value.Foreground } != frame)
+                if (!TaskbarScan.SameGeometry(current, frame.Value))
+                {
+                    generation++;
                     Hide("正在定位任务栏…");
+                    nextScan = 0;
+                }
+                else
+                {
+                    // Reassert z-order on taskbar clicks without rebuilding device tiles.
+                    if (gap != null && last != null) Present(frame.Value);
+                    nextScan = scan.CanRescanOnFocus ? 0 : Math.Min(nextScan, now + 2000);
+                }
                 current = frame;
-                nextScan = 0;
             }
             // On a change of selection, remove invalid readings before waiting on Explorer.
-            if (scanning && now - scanStarted > 3000) Hide(NoSpace);
-            else if (gap.HasValue && last == null) Present(frame.Value);
-            else if (window?.Content is TaskbarStrip strip && currentInk != Ink)
+            if (gap.HasValue && last == null) Present(frame.Value);
+            else if (window?.Content is TaskbarStrip strip)
             {
-                currentInk = Ink;
-                strip.ApplyStyle(theme!, currentInk);
+                var ink = Ink;
+                if (currentInk != ink)
+                {
+                    strip.ApplyStyle(theme!, ink);
+                    currentInk = ink;
+                }
             }
-            if (scanning || now < nextScan) return;
-            // Keep at most one UIA call in flight, even if Explorer stops responding.
+            if (now < nextScan || !scan.CanRetry) return;
             int epoch = generation;
-            scanning = true;
-            scanStarted = now;
             bool sample = transparent;
-            (PixelRect? Gap, int? Background) found;
-            try { found = await Task.Run(() => Locate(frame.Value, sample)); }
-            finally { scanning = false; }
-            if (disposed || generation != epoch || frame != current || frame != TaskbarNative.Read(Target())) return;
+            TaskbarGap? result;
+            try { result = await scan.ReadAsync(frame.Value, sample); }
+            catch (Exception) when (disposed || generation != epoch) { return; }
+            if (disposed || generation != epoch) return;
+            if (result is not { } found)
+            {
+                Hide(SlowExplorer);
+                return;
+            }
+            if (!TaskbarScan.SameGeometry(TaskbarNative.Read(Target()), frame.Value)) return;
             nextScan = transparent && !sample ? 0 : now + 10000;
-            gap = Environment.TickCount64 - now > 3000 ? null : found.Gap;
+            gap = found.Area;
             if (found.Background.HasValue) background = found.Background;
             Present(frame.Value);
         }
@@ -230,7 +263,8 @@ internal sealed class TaskbarService : IDisposable
             status("所选屏幕已断开，暂时使用主屏。重新连接后自动恢复。");
             return;
         }
-        status(layout.VisibleCount == devices.Count ? $"正在任务栏显示 {devices.Count} 台，仅显示有效电量。" :
+        status(layout.InlineOverflow ? $"仅够显示一台。悬停可查看另 {devices.Count - 1} 台中的优先读数。" :
+            layout.VisibleCount == devices.Count ? $"正在任务栏显示 {devices.Count} 台，仅显示有效电量。" :
             $"正在显示 {layout.VisibleCount} 台，另有 {devices.Count - layout.VisibleCount} 台因空间不足折叠。");
     }
 

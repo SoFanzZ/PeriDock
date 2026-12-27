@@ -1,0 +1,184 @@
+using PeriDock.Adapters.Hid;
+using PeriDock.Core;
+
+namespace PeriDock.Tests;
+
+// Synthetic, descriptor-only tests. Never enumerate or open HID devices here.
+public sealed class CatalogTests
+{
+    private static HidInterface Make(HidProfile profile, HidShape shape, string key) =>
+        new(key, profile.Vid, profile.Pid, profile.Revision ?? 1, shape.Interface ?? 1,
+            shape.Page, shape.Usage, shape.Input ?? 0, shape.Output ?? 0, shape.Feature ?? 0)
+            { DedicatedReport = shape.DedicatedReport };
+
+    internal static Endpoint Fixture(HidProfile profile, string? name = null)
+    {
+        var ports = new List<HidInterface> { Make(profile, profile.Channel, "channel") };
+        if (profile.Companion is { } companion) ports.Add(Make(profile, companion, "second"));
+        if (profile.SecondRole is { } second) ports.Add(Make(profile, second, "third"));
+        return new(new("usb", LinkKind.Usb), name ?? profile.Products[0], DeviceKind.Other,
+            LinkState.Unknown, Interfaces: ports);
+    }
+
+    [Fact]
+    public void OnlyTwoPreviouslyValidatedAtksBypassThePreviewGate()
+    {
+        var defaults = HidCatalog.Profiles.Where(p => !p.Preview).ToArray();
+        Assert.Equal(2, defaults.Length);
+        Assert.All(defaults, p =>
+        {
+            Assert.Equal(0x373b, p.Vid);
+            Assert.Equal(HidProtocol.CompX, p.Protocol);
+            Assert.True((p.Pid, p.Revision) is (0x1303, 0x0120) or (0x12f7, 0x0200));
+        });
+    }
+
+    [Fact]
+    public void AutomaticCandidatesRequireAnExplicitReviewAndASingleSafeStatusPath()
+    {
+        int listeners = 0, manual = 0;
+        var cables = new List<string>();
+        foreach (var profile in HidCatalog.Profiles)
+        {
+            var raw = Fixture(profile);
+            var ports = raw.Interfaces!;
+            var first = ports[0];
+            if (profile.Reports is { Input: 8, Output: 8 })
+                raw = raw with { Interfaces = [first with { DedicatedReport = 8 }, .. ports.Skip(1)] };
+            var endpoint = HidCatalog.Classify(raw);
+            Assert.Equal(profile.Protocol.ToString(), endpoint.BatteryProtocol);
+            Assert.Equal(profile.AutoReadCandidate, endpoint.AutoReadCandidate);
+            Assert.Equal(profile.Preview, endpoint.PreviewProtocol);
+            if (!endpoint.AutoReadCandidate)
+            {
+                if (endpoint.PreviewProtocol) manual++;
+                continue;
+            }
+            Assert.False((profile with { ReviewedForAutomatic = false }).AutoReadCandidate);
+            Assert.True(endpoint.PreviewProtocol);
+            Assert.False(endpoint.PollSensitive);
+            Assert.False(endpoint.FixedReceiverRoles);
+            Assert.Equal(0, endpoint.ReceiverSlots);
+            Assert.True(first.Page >= 0xff00);
+            var target = HidCatalog.Match(endpoint)!;
+            var request = HidCatalog.Request(target, StatusQuery.Battery);
+            Assert.True(target.RequiresPreview);
+            Assert.Null(request.FollowUp);
+            Assert.Throws<DeviceException>(() => HidCatalog.Request(target, StatusQuery.ReceiverLink));
+            Assert.Throws<DeviceException>(() => HidCatalog.Request(target, StatusQuery.Charging));
+            Assert.False(HidCatalog.Classify(raw with { Name = "Unknown" }).AutoReadCandidate);
+            Assert.False(HidCatalog.Classify(raw with { SystemPercent = 80 }).AutoReadCandidate);
+            Assert.False(HidCatalog.Classify(raw with { Interfaces = [.. raw.Interfaces!, first with { HandleKey = "alias" }] }).AutoReadCandidate);
+            if (endpoint.ListenOnly)
+            {
+                listeners++;
+                Assert.Equal(HidExchange.Listen, request.Exchange);
+                Assert.Empty(request.Payload);
+                continue;
+            }
+            cables.Add(first.ProductId);
+            Assert.Equal((byte)8, request.ExpectedReport);
+            Assert.Equal(HidProtocol.CompX, target.Protocol);
+            Assert.Equal(LinkKind.Cable, target.Link);
+            Assert.Equal(HidExchange.Output, request.Exchange);
+            Assert.Equal(17, request.Payload.Length);
+            Assert.Equal(8, request.Payload[0]);
+            Assert.Equal(4, request.Payload[1]);
+            Assert.False(request.Payload.AsSpan(2, 14).ContainsAnyExcept((byte)0));
+            Assert.Equal(0x49, request.Payload[16]);
+            Assert.True(HidCatalog.NeedsReportMetadata(first.Vid, first.Pid));
+            foreach (byte? report in new byte?[] { null, 0, 7, 9 })
+            {
+                var missing = HidCatalog.Classify(raw with { Interfaces = [first with { DedicatedReport = report }, .. ports.Skip(1)] });
+                Assert.True(missing.PreviewProtocol);
+                Assert.False(missing.AutoReadCandidate);
+            }
+        }
+        Assert.Equal(144, listeners);
+        Assert.Equal(301, manual);
+        Assert.Equal(["3554:F50F", "3554:F511", "3554:F5F6", "373B:1015", "373B:10C7", "373B:11E4",
+            "373B:1293", "373B:12A9", "3770:0100"],
+            cables.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ADisambiguatedStatusSiblingStaysManualAndDiscoveryMetadataIsTransient()
+    {
+        var raw = Fixture(HidCatalog.Profiles.Single(p => p.Protocol == HidProtocol.RapooLegacy && p.Pid == 0x1205));
+        var first = raw.Interfaces![0];
+        var candidate = HidCatalog.Classify(raw);
+        Assert.True(candidate.AutoReadCandidate);
+        var shared = HidCatalog.Classify(raw with { Interfaces = [first,
+            first with { HandleKey = "also", InputLength = 10, OutputLength = 10 }] });
+        Assert.True(shared.ListenOnly);
+        Assert.True(shared.PreviewProtocol);
+        Assert.False(shared.AutoReadCandidate);
+        var json = System.Text.Json.JsonSerializer.Serialize(candidate);
+        Assert.DoesNotContain(nameof(Endpoint.AutoReadCandidate), json, StringComparison.Ordinal);
+        Assert.DoesNotContain(nameof(Endpoint.BatteryProtocol), json, StringComparison.Ordinal);
+        var changed = HidCatalog.Classify(candidate with { Name = "New product" });
+        Assert.Null(changed.BatteryProtocol);
+        Assert.False(changed.AutoReadCandidate);
+    }
+
+    [Fact]
+    public void CatalogueCannotShadowAnotherProfileOrAuthorizeOrdinaryInputReads()
+    {
+        var signatures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in HidCatalog.Profiles)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(profile.Source));
+            Assert.NotEmpty(profile.Products);
+            Assert.True(profile.Channel.Page >= 0xff00 || profile.Protocol == HidProtocol.NuPhy &&
+                profile.Channel is { Page: 1, Usage: 0, Interface: 1 } && profile.Pid == 0xa011 ||
+                profile.Protocol == HidProtocol.MchoseGlw && profile is { Vid: 0x3837, Pid: 0x2015, Link: LinkKind.Cable }
+                && profile.Channel is { Page: 1, Usage: 0, Interface: 1, Input: 65, Output: 65, Feature: 0 } ||
+                profile.Protocol == HidProtocol.RazerFeature && profile.Vid == 0x1532 && profile.Preview &&
+                profile.Channel is { Feature: 91, Output: 0 } &&
+                profile.Channel is { Page: 1, Usage: 2, Interface: 0 } or { Page: 0x0c, Usage: 1, Interface: 3 });
+            Assert.NotEqual(Capability.None, profile.Capabilities);
+            foreach (var product in profile.Products)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(product));
+                Assert.True(signatures.Add($"{profile.Vid}:{profile.Pid}:{profile.Revision}:{product}"));
+                var raw = Fixture(profile, product.ToLowerInvariant());
+                var target = Assert.IsType<HidTarget>(HidCatalog.Match(raw));
+                Assert.Equal(profile.Protocol, target.Protocol);
+                Assert.Equal(profile.Model, target.Model);
+                Assert.Equal(profile.Preview, target.RequiresPreview);
+                Assert.Equal(profile.Capabilities, target.Capabilities);
+                Assert.Equal("channel", target.Collection.HandleKey);
+                Assert.Equal(profile.Link, target.Link);
+                var endpoint = HidCatalog.Classify(raw);
+                Assert.Equal(profile.Preview, endpoint.PreviewProtocol);
+                Assert.Equal(profile.Preview ? UsbMatch.Preview : UsbMatch.VerifiedPath, endpoint.UsbMatch);
+                Assert.Equal(target, HidCatalog.Match(endpoint));
+                Assert.Null(endpoint.ConfirmedIdentity);
+            }
+        }
+    }
+
+    [Fact]
+    public void NearMatchesNeverAuthorizeFallbackOrFirstDuplicate()
+    {
+        foreach (var profile in HidCatalog.Profiles)
+        {
+            var raw = Fixture(profile);
+            Assert.Null(HidCatalog.Match(raw with { Name = "Unknown Upgrader" }));
+            Assert.Null(HidCatalog.Match(raw with { Name = raw.Name + " firmware" }));
+            Assert.Null(HidCatalog.Match(raw with { Key = new("ble", LinkKind.BluetoothLE) }));
+            var ports = raw.Interfaces!;
+            var wrongUsage = raw with { Interfaces = [ports[0] with { Page = 1, Usage = 6 }, .. ports.Skip(1)] };
+            Assert.Null(HidCatalog.Match(wrongUsage, out var reason));
+            Assert.Equal(UsbMatch.LayoutMismatch, reason);
+            Assert.Null(HidCatalog.Match(raw with { Interfaces = [.. ports, ports[0] with { Revision = 0xffff }] }));
+            foreach (var pipe in ports)
+            {
+                var ambiguous = raw with { Interfaces = [.. ports, pipe with { HandleKey = "ambiguous" }] };
+                Assert.Null(HidCatalog.Match(ambiguous, out var conflict));
+                Assert.Equal(UsbMatch.Ambiguous, conflict);
+                Assert.Null(HidCatalog.Match(raw with { Interfaces = ports.Except([pipe]).ToArray() }));
+            }
+        }
+    }
+}

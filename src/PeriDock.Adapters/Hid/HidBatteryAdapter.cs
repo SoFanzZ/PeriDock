@@ -5,34 +5,104 @@ namespace PeriDock.Adapters.Hid;
 public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider time) : IDeviceAdapter
 {
     public string Protocol => "hid-status";
-    public bool Matches(Endpoint endpoint) => HidCatalog.Match(endpoint) is not null;
-    public Capability Capabilities(Endpoint endpoint) => Matches(endpoint)
-        ? Capability.Percent | Capability.Charging : Capability.None;
+    private static bool UsesWindows(Endpoint endpoint) => endpoint is
+        { Link: LinkKind.Cable, UsbProperty: UsbBatteryProperty.Available, SystemPercent: >= 0 and <= 100 };
+    public bool Matches(Endpoint endpoint) => !UsesWindows(endpoint) && HidCatalog.Match(endpoint) is not null;
+    public Capability Capabilities(Endpoint endpoint)
+    {
+        if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { } target) return Capability.None;
+        return endpoint.ListenOnly && transport is IPassiveHidTransport && HidCatalog.IsListenOnly(target.Protocol)
+            ? target.Capabilities | Capability.Notifications : target.Capabilities;
+    }
+
+    public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!endpoint.ListenOnly || !endpoint.PreviewProtocol || UsesWindows(endpoint) ||
+            transport is not IPassiveHidTransport listener || HidCatalog.Match(endpoint) is not { } target ||
+            !HidCatalog.IsListenOnly(target.Protocol)) return ValueTask.FromResult<IAsyncDisposable?>(null);
+        return ValueTask.FromResult<IAsyncDisposable?>(listener.Listen(endpoint, update, time, cancellationToken));
+    }
 
     public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (HidCatalog.Match(endpoint) is not { } target)
+        if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { } target)
             return Observation.Fault(Failure.Unsupported);
         try
         {
             using var ownership = transport.Claim(endpoint);
+            if (target.Protocol == HidProtocol.CloudClassic)
+                return await HyperX.ReadClassicAsync(transport, endpoint, time, cancellationToken).ConfigureAwait(false);
+            if (target.Protocol == HidProtocol.RogReceiver)
+                return await RogReceiver.ReadAsync(transport, endpoint, target, time, cancellationToken).ConfigureAwait(false);
+            if (target.Protocol == HidProtocol.RogAudio)
+                return await RogAudio.ReadAsync(transport, endpoint, target, time, cancellationToken).ConfigureAwait(false);
+            if (target.Protocol == HidProtocol.RazerAudio)
+                return await RazerAudio.ReadAsync(transport, endpoint, target, time, cancellationToken).ConfigureAwait(false);
+            if (target.Protocol == HidProtocol.RazerFeature)
+            {
+                if (transport is not IRazerTransport razer) return Observation.Fault(Failure.Unsupported);
+                using var box = razer.OpenRazer(endpoint);
+                return await RazerStatus.ReadAsync(box, target, time, cancellationToken).ConfigureAwait(false);
+            }
+            if (target.Protocol is HidProtocol.HidPlus or HidProtocol.HidPlusAudio)
+            {
+                if (transport is not IHidPlusTransport logitech) return Observation.Fault(Failure.Unsupported);
+                await using var session = logitech.OpenHidPlus(endpoint);
+                return await HidPlus.ReadAsync(session, endpoint, target, time, cancellationToken).ConfigureAwait(false);
+            }
             string? binding = null;
-            if (target.Protocol == HidProtocol.CompX && target.Link == LinkKind.Receiver)
+            if (target.Protocol is HidProtocol.CompX or HidProtocol.CompXControl && target.Link == LinkKind.Receiver)
             {
                 var link = await transport.QueryAsync(endpoint, StatusQuery.ReceiverLink, cancellationToken).ConfigureAwait(false);
                 var online = CompX.Connected(link.Span);
                 if (online is null) return Observation.Fault(Failure.InvalidReport);
                 if (!online.Value) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
-                binding = CompX.Binding(link.Span, endpoint.BusId);
+                // Other families sharing this frame do not necessarily provide a stable child identifier.
+                if (!target.RequiresPreview) binding = CompX.Binding(link.Span, endpoint.BusId);
             }
             cancellationToken.ThrowIfCancellationRequested();
             var reply = await transport.QueryAsync(endpoint, StatusQuery.Battery, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var now = time.GetUtcNow();
             return target.Protocol switch
             {
-                HidProtocol.CompX => CompX.Decode(reply.Span, now) with { BindingToken = binding },
-                HidProtocol.Aurora => Aurora.Decode(reply.Span, now),
+                HidProtocol.CompX or HidProtocol.CompXControl =>
+                    CompX.Decode(reply.Span, now, (target.Capabilities & Capability.Charging) != 0)
+                        with { BindingToken = binding },
+                HidProtocol.HecateG5M => HecateMouse.Decode(reply.Span, now),
+                HidProtocol.CenturionF2 => CenturionF2.Decode(reply.Span, now),
+                HidProtocol.Slipstream => Slipstream.Decode(target.Collection.Pid, reply.Span, now),
+                HidProtocol.Centurion => Centurion.Decode(target.Collection.Pid, reply.Span, now),
+                HidProtocol.Flydigi => Flydigi.Decode(target.Collection.Pid, reply.Span, now),
+                HidProtocol.Retro87 => Retro87.Decode(reply.Span, now),
+                HidProtocol.GameSirInfo or HidProtocol.GameSirNova => GameSir.Decode(target.Protocol, reply.Span, now),
+                HidProtocol.CompXSingle => CompX.Decode(reply.Span, now),
+                HidProtocol.SonixLevel or HidProtocol.SonixInfo or HidProtocol.SonixPage or HidProtocol.SonixWide =>
+                    Sonix.Decode(target.Protocol, reply.Span, now, target.StatusProduct),
+                HidProtocol.MchoseGlw or HidProtocol.SemicoKeyboard =>
+                    KeyboardStatus.Decode(target.Protocol, reply.Span, now),
+                HidProtocol.MchoseInfo => MchoseInfo.Decode(target, reply.Span, now),
+                HidProtocol.RogDirect => RogDirect.Decode(target, reply.Span, now),
+                HidProtocol.ByShared or HidProtocol.ByKeyboard or HidProtocol.ByControl =>
+                    ByKeyboard.Decode(target.Protocol, reply.Span, now),
+                HidProtocol.ByV4 => ByV4.Decode(reply.Span, now),
+                HidProtocol.Keychron8K or HidProtocol.VgnKc2 =>
+                    Keychron.Decode(reply.Span, now, (target.Capabilities & Capability.Charging) != 0),
+                HidProtocol.Aerox or HidProtocol.Aerox2 or HidProtocol.Nova5 or HidProtocol.Nova7 or
+                    HidProtocol.NovaHub or HidProtocol.GameBuds or HidProtocol.Arctis7Plus =>
+                    SteelSeries.Decode(target, reply.Span, now),
+                _ when HidCatalog.IsListenOnly(target.Protocol) => PassiveStatus.Decode(target, reply.Span, now),
+                HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.CherryBoard or HidProtocol.CherryBoard2
+                    or HidProtocol.Aula8K => BoardStatus.Decode(target, reply.Span, now),
+                HidProtocol.AtkN9 or HidProtocol.NovaStation or HidProtocol.MHub or HidProtocol.MchoseV9 or
+                    HidProtocol.MchoseMc or HidProtocol.BragiAudio or HidProtocol.Hecate =>
+                    HeadsetStatus.Decode(target.Protocol, reply.Span, now),
+                HidProtocol.Haste2 or HidProtocol.Pulsefire or HidProtocol.CloudIII or HidProtocol.CloudAlpha or
+                HidProtocol.CloudFlight2 =>
+                    HyperX.Decode(target.Protocol, reply, now),
+                HidProtocol.Aurora => Aurora.Decode(reply.Span, now, target.Link),
                 HidProtocol.NuPhy => NuPhyWh80.Decode(reply.Span, now),
                 HidProtocol.Evision => Evision.Decode(reply.Span, target.Link, now),
                 _ => Observation.Fault(Failure.Unsupported)
@@ -41,7 +111,12 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             var error = DeviceErrors.From(ex);
-            return Observation.Fault(error, error == Failure.Timeout ? LinkState.NoResponse : LinkState.Unknown);
+            return Observation.Fault(error, error switch
+            {
+                Failure.Timeout => LinkState.NoResponse,
+                Failure.Disconnected => LinkState.Offline,
+                _ => LinkState.Unknown
+            });
         }
     }
 

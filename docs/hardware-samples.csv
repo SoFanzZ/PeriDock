@@ -1,0 +1,8 @@
+model,kind,link,revision,result,firstRead,source
+ATK ARC 01 ULTIMATE+,Mouse,Receiver,373B:1303-0120,Observed,Unrecorded,compatibility.md@1.1.0-preview.1
+ATK ARC 01 ULTIMATE+,Mouse,Cable,373B:12F7-0200,Observed,Unrecorded,compatibility.md@1.1.0-preview.1
+NuPhy Node 75 LP,Keyboard,BluetoothLE,Unknown,Observed,Unrecorded,compatibility.md@1.1.0-preview.3
+NuPhy Node 75 LP,Keyboard,Cable,19F5:1030-0028,Blocked,None,compatibility.md@1.1.0-preview.3
+NuPhy Node 75 LP,Keyboard,Receiver,19F5:2620-0043,Blocked,None,compatibility.md@1.2.0-preview.3
+HUAWEI FreeClip 2,Headset,Bluetooth,Unknown,Observed,Unrecorded,compatibility.md@2026-12-22
+Rainy 75 RT,Keyboard,Usb,36B0:352F-Unknown,Unclassified,None,compatibility.md@2026-12-22

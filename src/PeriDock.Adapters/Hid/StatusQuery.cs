@@ -3,16 +3,46 @@ using PeriDock.Core;
 namespace PeriDock.Adapters.Hid;
 
 // The platform accepts only named, catalogued status queries; there is no "send arbitrary bytes" API.
-public enum StatusQuery { ReceiverLink, Battery }
-public enum HidExchange { Output, Feature }
-public enum HidProtocol { CompX, Aurora, NuPhy, Evision }
+public enum StatusQuery { ReceiverLink, Battery, Charging }
+public enum HidExchange { Output, Feature, SetOutput, Listen }
+public enum HidProtocol
+{
+    CompX, Aurora, NuPhy, Evision, CompXControl, SonixLevel, SonixInfo, SonixPage,
+    ByShared, ByKeyboard, ByControl, RapooVt, HidPlus,
+    CounterBoard, VgnBoard, CherryBoard, CherryBoard2, Aula8K, AtkN9, NovaStation,
+    RapooLegacy, Incott, AulaG9, RazerFeature, Haste2, Pulsefire, CloudIII, CloudAlpha, ByV4,
+    Aerox, Aerox2, Nova5, Nova7, NovaHub, GameBuds, Arctis7Plus, MHub, MchoseV9, MchoseMc, BragiAudio,
+    HidPlusAudio, Centurion, Keychron8K, SonixWide, MchoseGlw, MchoseInfo, SemicoKeyboard, Hecate, RazerAudio,
+    RogAudio, VgnKc2, RogReceiver, RogDirect, CompXSingle, CloudFlight2, CloudClassic, InphicKp, HecateG5M, Flydigi,
+    Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream
+}
+internal readonly record struct StatusReportPair(byte Output, byte Input);
+
 public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, string Model,
     Vendor Vendor, DeviceKind Kind, LinkKind Link)
 {
-    public bool RequiresPreview => Protocol != HidProtocol.CompX;
+    public bool RequiresPreview { get; init; } = true;
+    internal bool AutoReadCandidate { get; init; }
+    internal bool PollSensitive { get; init; }
+    public Capability Capabilities { get; init; }
+    public HidInterface? Companion { get; init; }
+    internal HidInterface PortFor(StatusQuery query) => Protocol == HidProtocol.RogReceiver &&
+        query == StatusQuery.Battery ? Companion ?? throw new DeviceException(Failure.Unsupported) : Collection;
+    internal ushort? StatusProduct { get; init; }
+    internal StatusReportPair? Reports { get; init; }
+    internal int Slots { get; init; }
 }
 public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int ReplyLength,
-    Func<ReadOnlyMemory<byte>, bool> IsReply);
+    Func<ReadOnlyMemory<byte>, bool> IsReply)
+{
+    // A second operation can only be selected by a compiled protocol after validating this
+    // exchange's reply. No session or device-supplied buffer becomes an outgoing request.
+    internal Func<ReadOnlyMemory<byte>, StatusRequest>? FollowUp { get; init; }
+    internal byte? ExpectedReport { get; init; }
+    // Only bridge discovery or verifying a paired model adds a third exchange, under the
+    // same deadline, ownership and watch. Later frames cannot raise it.
+    internal int ExchangeLimit { get; init; } = 2;
+}
 
 public interface IStatusTransport
 {
@@ -20,64 +50,138 @@ public interface IStatusTransport
     Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token);
 }
 
-public static class HidCatalog
+public static partial class HidCatalog
 {
-    public static HidTarget? Match(Endpoint device)
-    {
-        var all = device.Interfaces;
-        if (device.IsBluetooth || all is null || all.Count == 0) return null;
-        var first = all[0];
-        if (all.Any(i => i.Vid != first.Vid || i.Pid != first.Pid || i.Revision != first.Revision)) return null;
+    internal static bool IsListenOnly(HidProtocol protocol) => protocol is
+        HidProtocol.RapooVt or HidProtocol.RapooLegacy or HidProtocol.Incott or HidProtocol.AulaG9 or HidProtocol.InphicKp;
 
-        // A second matching collection is ambiguous. Never fall back to another endpoint.
-        HidInterface? Unique(int page, int usage)
-        {
-            var matches = all.Where(c => c.Page == page && c.Usage == usage).ToArray();
-            return matches.Length == 1 ? matches[0] : null;
-        }
+    public static bool NamedReceiver(string name) =>
+        name.Contains("dongle", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("receiver", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("接收器", StringComparison.Ordinal);
 
-        if (first is { Vid: 0x373B, Pid: 0x1303, Revision: 0x0120 }
-            && device.Name.Equals("Wireless mouse 8k dongle-M", StringComparison.OrdinalIgnoreCase)
-            && Unique(0xff04, 2) is { Interface: 1, FeatureLength: 8 }
-            && Unique(0xff02, 2) is { Interface: 1, InputLength: 17, OutputLength: 17, FeatureLength: 0 } channel)
-            return new(HidProtocol.CompX, channel, "无线鼠标 · ATK 接收器 M", Vendor.Atk, DeviceKind.Mouse, LinkKind.Receiver);
-
-        // A family substring can also match a different model, e.g. X10 or MAYA M.
-        var model = device.Name.ToUpperInvariant();
-        if (first is { Vid: 0x373E, Pid: 0x001E or 0x001C } &&
-            model is "LAMZU MAYA X" or "LAMZU MAYA X 8K DONGLE" &&
-            Unique(0xffff, 0) is { Interface: 2, FeatureLength: 65 } aurora)
-            return new(HidProtocol.Aurora, aurora, "LAMZU Maya X", Vendor.Lamzu, DeviceKind.Mouse,
-                first.Pid == 0x001E ? LinkKind.Receiver : LinkKind.Cable);
-
-        if (first is { Vid: 0x19F5, Pid: 0xA011, Revision: 0x0116 } &&
-            model is "NUPHY WH80" or "WH80" &&
-            Unique(1, 0) is { Interface: 1, InputLength: 65, OutputLength: 65 } wh80)
-            return new(HidProtocol.NuPhy, wh80, "NuPhy WH80", Vendor.NuPhy, DeviceKind.Keyboard, LinkKind.Cable);
-
-        if (first is { Vid: 0x373B, Pid: 0x108B or 0x108C } &&
-            model is "ATK X1 ULTIMATE" or "X1 ULTIMATE" or "ATK X1" or "X1" &&
-            Unique(first.Pid == 0x108C ? 0xffb3 : 0xffb2, 1) is { InputLength: 64, OutputLength: 64 } x1)
-            return new(HidProtocol.Evision, x1, "ATK X1 Ultimate", Vendor.Atk, DeviceKind.Mouse,
-                first.Pid == 0x108C ? LinkKind.NearLink : LinkKind.Cable);
-
-        return null;
-    }
+    // Identity-only matches can use incomplete enumeration for binding. A
+    // reference to the tested U1 layout requires the entire descriptor set.
+    public static bool MatchesNode75Sample(Endpoint device) => Node75Check.Select(device) != null;
 
     public static Endpoint Classify(Endpoint device)
     {
-        if (Match(device) is not { } target) return device;
+        if (device.BatteryProtocol != null || device.AutoReadCandidate)
+            device = device with { BatteryProtocol = null, AutoReadCandidate = false };
+        // This revision acknowledges the WH80 battery query with FF and no value.
+        // A present direct keyboard proves the wired connection only. Keep it out of Match.
+        if (device.Link == LinkKind.Usb && device.Name.Equals("Node 75 LP", StringComparison.OrdinalIgnoreCase) &&
+            device.Interfaces is { Count: > 0 } node &&
+            node.All(i => i is { Vid: 0x19F5, Pid: 0x1030, Revision: 0x0028 }) &&
+            node.Any(i => i is { Interface: 0, Page: 1, Usage: 6, InputLength: 9, OutputLength: 2, FeatureLength: 0 }) &&
+            node.Count(i => i is { Page: 1, Usage: 0 }) == 1 &&
+            node.Any(i => i is { Interface: 3, Page: 1, Usage: 0, InputLength: 65, OutputLength: 65, FeatureLength: 0 }))
+            return device with
+            {
+                Key = new(device.BusId, LinkKind.Cable), Connection = LinkState.Online,
+                Vendor = Vendor.NuPhy, Kind = DeviceKind.Keyboard, Label = NuPhyReceiver.Node75Model,
+                PreviewProtocol = false, UsbMatch = UsbMatch.IdentificationOnly
+            };
+
+        // NuPhy U1 is shared by several keyboards. A known product string identifies the
+        // connection for the picker only. It does not prove the keyboard is awake or
+        // enable polling of the receiver, upgrade interface or USB siblings.
+        if (NuPhyReceiver.Model(device) is { } model)
+            return device with
+            {
+                Key = new(device.BusId, LinkKind.Receiver, 1),
+                Vendor = Vendor.NuPhy, Kind = DeviceKind.Keyboard, Label = model,
+                Connection = LinkState.Unknown, SystemPercent = null, SystemCharging = null,
+                PreviewProtocol = false, UsbMatch = UsbMatch.IdentificationOnly
+            };
+        if (Match(device, out var result) is not { } target)
+            return ClassifyUsage(result == UsbMatch.Unknown ? device : device with { UsbMatch = result });
         return device with
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
             Vendor = target.Vendor, Kind = target.Kind, Label = target.Model,
-            PreviewProtocol = target.RequiresPreview
+            PreviewProtocol = target.RequiresPreview, UsbMatch = result,
+            FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
+            PollSensitive = target.PollSensitive,
+            BatteryProtocol = target.Protocol.ToString(),
+            AutoReadCandidate = target.AutoReadCandidate && device is
+                { SystemPercent: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing,
+                    Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None },
+            ReceiverSlots = target.Slots, ListenOnly = IsListenOnly(target.Protocol)
         };
     }
 
+    private static Endpoint ClassifyUsage(Endpoint device)
+    {
+        // A USB HID usage identifies a function, not its radio, battery or physical identity.
+        if (device is not { Link: LinkKind.Usb, Kind: DeviceKind.Other, Interfaces: { Count: > 0 } all })
+            return device;
+        var kind = DeviceKind.Other;
+        foreach (var item in all)
+        {
+            // Some direct devices expose the battery on a Feature-only collection.
+            if (item.InputLength <= 0 && !StandardBatteryAdapter.SupportsFeature(item)) continue;
+            var function = FunctionOf(item);
+            if (function == DeviceKind.Other) continue;
+            if (kind != DeviceKind.Other && kind != function) return device;
+            kind = function;
+        }
+        return kind == DeviceKind.Other ? device : device with { Kind = kind };
+    }
+
+    internal static DeviceKind FunctionOf(HidInterface port) => (port.Page, port.Usage) switch
+    {
+        (1, 2) => DeviceKind.Mouse,
+        (1, 4 or 5) => DeviceKind.Gamepad,
+        (1, 6) => DeviceKind.Keyboard,
+        (0x0b, 5) => DeviceKind.Headset,
+        _ => DeviceKind.Other
+    };
+
     public static StatusRequest Request(HidTarget target, StatusQuery query) => target.Protocol switch
     {
-        HidProtocol.CompX => CompX.Request(query),
+        // Revalidate the single-report requirement on the handle that will actually
+        // send the query, even when an interface was replaced after enumeration.
+        HidProtocol.CompX when target.AutoReadCandidate && target.Link == LinkKind.Cable &&
+            query == StatusQuery.Battery => CompX.Request(query) with { ExpectedReport = 8 },
+        HidProtocol.CompX when target.Link == LinkKind.Receiver || query == StatusQuery.Battery => CompX.Request(query),
+        HidProtocol.CompXSingle when query == StatusQuery.Battery => CompX.Request(query),
+        HidProtocol.CompXControl when target.Link == LinkKind.Receiver =>
+            CompX.Request(query) with { Exchange = HidExchange.SetOutput },
+        HidProtocol.SonixLevel or HidProtocol.SonixInfo or HidProtocol.SonixPage or HidProtocol.SonixWide
+            when query == StatusQuery.Battery => Sonix.Request(target.Protocol),
+        HidProtocol.MchoseGlw or HidProtocol.SemicoKeyboard
+            when query == StatusQuery.Battery => KeyboardStatus.Request(target.Protocol),
+        HidProtocol.MchoseInfo when query == StatusQuery.Battery => MchoseInfo.Request(),
+        HidProtocol.ByShared or HidProtocol.ByKeyboard or HidProtocol.ByControl
+            when query == StatusQuery.Battery => ByKeyboard.Request(target.Protocol),
+        HidProtocol.ByV4 when query == StatusQuery.Battery => ByV4.Request(),
+        HidProtocol.Keychron8K when query == StatusQuery.Battery => Keychron.Request(target),
+        HidProtocol.Aerox or HidProtocol.Aerox2 or HidProtocol.Nova5 or HidProtocol.Nova7 or
+            HidProtocol.NovaHub or HidProtocol.GameBuds or HidProtocol.Arctis7Plus
+            when query == StatusQuery.Battery => SteelSeries.Request(target),
+        _ when IsListenOnly(target.Protocol) && query == StatusQuery.Battery => PassiveStatus.Listen(target.Protocol),
+        HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.CherryBoard or HidProtocol.CherryBoard2 or
+            HidProtocol.Aula8K when query == StatusQuery.Battery => BoardStatus.Request(target.Protocol),
+        HidProtocol.AtkN9 or HidProtocol.NovaStation or HidProtocol.MHub or HidProtocol.MchoseV9 or
+            HidProtocol.MchoseMc or HidProtocol.BragiAudio or HidProtocol.Hecate
+            when query == StatusQuery.Battery =>
+            HeadsetStatus.Request(target.Protocol),
+        HidProtocol.RazerAudio => RazerAudio.Request(target, query),
+        HidProtocol.RogAudio => RogAudio.Request(target, query),
+        HidProtocol.RogReceiver => RogReceiver.Request(target, query),
+        HidProtocol.RogDirect when query == StatusQuery.Battery => RogDirect.Request(target),
+        HidProtocol.VgnKc2 when query == StatusQuery.Battery => Keychron.Power(),
+        HidProtocol.HecateG5M when query == StatusQuery.Battery => HecateMouse.Request(),
+        HidProtocol.CenturionF2 when query == StatusQuery.Battery => CenturionF2.Request(),
+        HidProtocol.Slipstream when query == StatusQuery.Battery => Slipstream.Request(target.Collection.Pid),
+        HidProtocol.Centurion when query == StatusQuery.Battery => Centurion.Request(target.Collection.Pid),
+        HidProtocol.Flydigi when query == StatusQuery.Battery => Flydigi.Request(target.Collection.Pid),
+        HidProtocol.Retro87 when query == StatusQuery.Battery => Retro87.Request(target.Link == LinkKind.Receiver),
+        HidProtocol.GameSirInfo or HidProtocol.GameSirNova when query == StatusQuery.Battery => GameSir.Request(target.Protocol),
+        HidProtocol.CloudClassic => HyperX.Classic(query),
+        HidProtocol.Haste2 or HidProtocol.Pulsefire or HidProtocol.CloudIII or HidProtocol.CloudAlpha or
+        HidProtocol.CloudFlight2 when query == StatusQuery.Battery => HyperX.Request(target),
         HidProtocol.Aurora when query == StatusQuery.Battery => Aurora.Request(),
         HidProtocol.NuPhy when query == StatusQuery.Battery => NuPhyWh80.Request(),
         HidProtocol.Evision when query == StatusQuery.Battery => Evision.Request(target.Link),

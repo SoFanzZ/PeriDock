@@ -39,7 +39,12 @@ try {
         $app.Refresh()
         $seconds = $timer.Elapsed.TotalSeconds
         $lastCpu = $app.TotalProcessorTime.TotalSeconds
-        if (!$samples) { $firstCpu = $lastCpu; $firstSecond = $seconds }
+        if (!$samples) {
+            $firstCpu = $lastCpu
+            $firstSecond = $seconds
+            $nextSample = $seconds
+            $deadline = $seconds + $DurationSeconds
+        }
         $health = $null
         if (Test-Path -LiteralPath $state) {
             try { $health = Get-Content -LiteralPath $state -Raw -Encoding utf8 | ConvertFrom-Json } catch { $health = $null }
@@ -77,9 +82,16 @@ try {
         }
         $row | Export-Csv @csvArgs
         $samples++
-        if ($seconds - $firstSecond -ge $DurationSeconds) { break }
-        $remaining = [math]::Min($IntervalSeconds, $DurationSeconds - ($seconds - $firstSecond))
-        if ($app.WaitForExit([int][math]::Ceiling(1000 * $remaining))) { throw 'Desktop was closed during sampling.' }
+        if ($seconds -ge $deadline) { break }
+        # Anchor to the first sample instead of adding CSV/heartbeat overhead every
+        # interval. Skip missed ticks and wait for fractional seconds at the end.
+        do { $nextSample += $IntervalSeconds } while ($nextSample -le $seconds)
+        $due = [math]::Min([double]$nextSample, [double]$deadline)
+        while ($true) {
+            $milliseconds = [math]::Ceiling(1000.0 * ($due - $timer.Elapsed.TotalSeconds))
+            if ($milliseconds -le 0) { break }
+            if ($app.WaitForExit([int]$milliseconds)) { throw 'Desktop was closed during sampling.' }
+        }
     }
 } finally {
     if (!$app.HasExited) {

@@ -29,7 +29,7 @@ public sealed class DevicePresentationTests
         typeof(PanelViewModel).GetProperty(field)!.SetValue(vm, value);
         Assert.True(vm.HasDraft);
         Assert.False(vm.CanLeaveDetails());
-        Assert.Contains("放弃修改", vm.Notice);
+        Assert.Contains("放弃未保存项", vm.Notice);
         Assert.False(vm.TryEdit(out var result));
         Assert.Equal(card.Options, result);
         Assert.Equal(field, vm.RejectedField);
@@ -83,6 +83,32 @@ public sealed class DevicePresentationTests
         vm.Muted = false;
         vm.ChargeTargetIndex = 0;
         Assert.True(vm.CanLeaveDetails());
+    }
+
+    [Fact]
+    public void DiscardPreservesAppliedSwitchesWhileResettingUncommittedThresholds()
+    {
+        var vm = new PanelViewModel();
+        var card = Card();
+        vm.Display([card], Now, false);
+        vm.Open(card.Id);
+        vm.Low = "45";
+        vm.Muted = true;
+        var applied = card with { Options = card.Options with
+            { ShowOnTaskbar = true, TaskbarColor = 0x654321, SnoozeUntil = Now.AddHours(1) } };
+        vm.Display([applied], Now, false);
+        Assert.True(vm.HasDraft);
+        Assert.Equal("45", vm.Low);
+        Assert.False(vm.CanLeaveDetails());
+        Assert.Contains("已生效的操作会保留", vm.Notice);
+        vm.Navigate();
+        vm.Open(card.Id);
+        Assert.False(vm.HasDraft);
+        Assert.False(vm.Muted);
+        Assert.Equal("20", vm.Low);
+        Assert.True(vm.Selected!.ShowOnTaskbar);
+        Assert.True(vm.Selected.Snoozed);
+        Assert.Equal(0x654321, vm.Selected.TaskbarColor);
     }
 
     [Fact]
@@ -405,6 +431,89 @@ public sealed class DevicePresentationTests
         var previous = card with { Active = card.Active with { BusReleased = true } };
         await launcher.OpenAsync(previous, Address, () => true);
         Assert.Equal(Address, Assert.Single(actions));
+    }
+
+    [Fact]
+    public async Task WebDriverFindsTheLiveListenerEvenWhenBluetoothIsSupplyingBattery()
+    {
+        var actions = new List<string>();
+        var bt = Card(LinkKind.BluetoothLE, Vendor.NuPhy);
+        var radio = new ChannelView(KeyboardModes.Radio with { PreviewProtocol = true, ListenOnly = true },
+            LinkState.Unknown, Failure.Pending, [], [], false, true);
+        var card = bt with { Channels = [bt.Active, radio] };
+        var launcher = new DriverLauncher(bus => { actions.Add("release:" + bus); return Task.FromResult(true); },
+            bus => actions.Add("restore:" + bus), actions.Add);
+        Assert.Contains("已让出", await launcher.OpenAsync(card, Address, () => true));
+        Assert.Equal(["release:radio", Address], actions);
+        actions.Clear();
+        Assert.Contains("连接已变化", await launcher.OpenAsync(card, Address, () => true, stillHeld: _ => false));
+        Assert.Equal(["release:radio", "restore:radio"], actions);
+        foreach (var skip in new[] { radio with { Discovered = false }, radio with { PreviewEnabled = false },
+            radio with { BusReleased = true }, radio with { Paused = true },
+            radio with { Device = radio.Device with { Vendor = Vendor.Atk } },
+            radio with { Device = radio.Device with { DiscoveryError = Failure.Timeout } } })
+        {
+            actions.Clear();
+            var without = card with { Channels = [bt.Active, skip] };
+            Assert.Empty(await launcher.OpenAsync(without, Address, () => true));
+            Assert.Equal(Address, Assert.Single(actions));
+        }
+    }
+
+    [Fact]
+    public async Task AmbiguousHandoffRequiresOneCurrentBusAndOnlyRestoresThatBusOnFailure()
+    {
+        var actions = new List<string>();
+        var bt = Card(LinkKind.BluetoothLE, Vendor.NuPhy);
+        var radio = new ChannelView(KeyboardModes.Radio, LinkState.Unknown, Failure.Pending, [], [], false, true);
+        var second = radio with { Device = radio.Device with { Key = new("radio", LinkKind.Receiver, 2) } };
+        var wired = radio with { Device = KeyboardModes.Cable with { UsbMatch = UsbMatch.VerifiedPath }, PreviewEnabled = false };
+        var card = bt with { Channels = [bt.Active, radio, second, wired] };
+        var launcher = new DriverLauncher(bus => { actions.Add("release:" + bus); return Task.FromResult(true); },
+            bus => actions.Add("restore:" + bus), _ => throw new System.IO.IOException());
+        Assert.Equal(2, DriverLauncher.Targets(card).Length);
+        Assert.Contains("选择", await launcher.OpenAsync(card, Address, () => true));
+        Assert.Contains("连接已变化", await launcher.OpenAsync(card, Address, () => true, bt.Device.Id));
+        Assert.Empty(actions);
+        Assert.Contains("默认浏览器", await launcher.OpenAsync(card, Address, () => true, radio.Device.Id));
+        Assert.Equal(["release:radio", "restore:radio"], actions);
+        actions.Clear();
+        var changed = card with { Channels = [bt.Active, wired] };
+        Assert.Contains("连接已变化", await launcher.OpenAsync(changed, Address, () => true, radio.Device.Id));
+        Assert.Empty(actions);
+    }
+
+    [Fact]
+    public void ReleaseCanDropASlotDisplayLabelButCannotChangeTheAddressOrUsbHardware()
+    {
+        var shown = Card();
+        var device = shown.Device with { ReceiverSlots = 2, FixedReceiverRoles = true,
+            Label = "模拟键盘 K", Kind = DeviceKind.Keyboard, ContainerHint = "same" };
+        var held = shown.Active with { BusReleased = true, Paused = true,
+            Device = device with { Label = "共享接收器 · 键盘" } };
+        Assert.True(DriverLauncher.StillHeld(held, device));
+        Assert.False(DriverLauncher.StillHeld(held with { Discovered = false }, device));
+        Assert.False(DriverLauncher.StillHeld(held, device with { Key = new("other", LinkKind.Receiver) }));
+        Assert.False(DriverLauncher.StillHeld(held, device with { ContainerHint = "other" }));
+        Assert.False(DriverLauncher.StillHeld(held, device with { BatteryProtocol = "other" }));
+        Assert.False(DriverLauncher.StillHeld(held with { BusReleased = false }, device));
+        Assert.False(DriverLauncher.StillHeld(held with { Device = shown.Device }, shown.Device with { Label = "other" }));
+    }
+
+    [Fact]
+    public void AQueuedDriverActionFollowsBatteryReordersButRejectsReplacementsAndEditedUrls()
+    {
+        var card = Card(LinkKind.BluetoothLE);
+        var rx = new ChannelView(KeyboardModes.Radio, LinkState.Unknown, Failure.Pending, [], [], false, true);
+        var shown = card with { Channels = [card.Active, rx] };
+        var vm = new PanelViewModel();
+        vm.Display([shown], Now, false);
+        Assert.True(vm.DriverCommandCurrent(shown with { Channels = [rx, card.Active] }));
+        Assert.False(vm.DriverCommandCurrent(shown with { Options = new(DriverUrl: Address) }));
+        Assert.False(vm.DriverCommandCurrent(shown with { Channels = [card.Active, rx with { BusReleased = true }] }));
+        Assert.False(vm.DriverCommandCurrent(shown with { Channels = [card.Active, rx with
+            { Device = rx.Device with { ContainerHint = "other" } }] }));
+        Assert.False(vm.DriverCommandCurrent(shown with { Id = "changed" }));
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using PeriDock.Adapters.Hid;
+using PeriDock.Core;
 
 namespace PeriDock.Windows.Discovery;
 
@@ -10,6 +12,9 @@ internal static partial class NativeDevices
     internal const int NoMoreItems = 259;
     internal static readonly PropertyKey Container = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2);
     internal static readonly PropertyKey Battery = new(new Guid("104EA319-6EE2-4701-BD47-8DDBF425BBE5"), 2);
+    // PKEY_Devices_BatteryLife (System.Devices.BatteryLife), distinct from the Bluetooth property.
+    internal static readonly PropertyKey BatteryLife = new(new Guid("49CD1F76-5626-4B17-A4E8-18B4AA1A2213"), 10);
+    internal static readonly PropertyKey ChargingState = new(BatteryLife.Type, 11);
     internal static readonly PropertyKey BusName = new(new Guid("540B947E-8B40-45BC-A8A2-6A0B894CBDA2"), 4);
     internal static readonly PropertyKey FriendlyName = new(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14);
 
@@ -39,7 +44,16 @@ internal static partial class NativeDevices
         public ushort Input;
         public ushort Output;
         public ushort Feature;
-        private fixed ushort reserved[17 + 10];
+        private fixed ushort reserved[17 + 1];
+        public ushort InputButtons;
+        public ushort InputValues;
+        public ushort InputIndices;
+        public ushort OutputButtons;
+        public ushort OutputValues;
+        public ushort OutputIndices;
+        public ushort FeatureButtons;
+        public ushort FeatureValues;
+        public ushort FeatureIndices;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -66,6 +80,12 @@ internal static partial class NativeDevices
     [LibraryImport("setupapi.dll")]
     private static partial int SetupDiDestroyDeviceInfoList(nint set);
 
+    [LibraryImport("setupapi.dll")]
+    private static partial DeviceSet SetupDiCreateDeviceInfoList(nint deviceClass, nint window);
+
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiOpenDeviceInterfaceW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int OpenInterface(DeviceSet set, string path, uint flags, ref DeviceData data);
+
     [LibraryImport("setupapi.dll", SetLastError = true)]
     internal static partial int SetupDiEnumDeviceInfo(DeviceSet set, uint index, ref DeviceData data);
 
@@ -74,6 +94,30 @@ internal static partial class NativeDevices
 
     [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInterfaceDetailW", SetLastError = true)]
     internal static unsafe partial int Detail(DeviceSet set, ref DeviceData iface, byte* detail, uint size, out uint needed, ref DeviceData device);
+
+    internal static unsafe string? InterfacePath(DeviceSet set, DeviceData data, out DeviceData device)
+    {
+        device = DeviceData.New();
+        const int capacity = 8192;
+        byte* buffer = stackalloc byte[capacity];
+        *(int*)buffer = IntPtr.Size == 8 ? 8 : 6;
+        if (Detail(set, ref data, buffer, capacity, out var needed, ref device) == 0 ||
+            needed is < 8 or > capacity || (needed & 1) != 0) return null;
+        return new string((char*)(buffer + 4), 0, ((int)needed - 4) / 2).TrimEnd('\0');
+    }
+
+    // Only used when the HID product string was absent at enumeration and open.
+    // Query this interface's live devnode without a second global enumeration.
+    internal static (string? Name, string? Container) CurrentBusProduct(string path)
+    {
+        const uint active = 1, removed = 4;
+        using var set = SetupDiCreateDeviceInfoList(0, 0);
+        var data = DeviceData.New();
+        if (set.IsInvalid || OpenInterface(set, path, 0, ref data) == 0 || (data.Value & (active | removed)) != active ||
+            !string.Equals(InterfacePath(set, data, out var device), path, StringComparison.OrdinalIgnoreCase))
+            return default;
+        return (Name(set, device, BusName), DeviceNames.ContainerHint(ContainerId(set, device)));
+    }
 
     [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInstanceIdW", SetLastError = true)]
     internal static unsafe partial int InstanceId(DeviceSet set, ref DeviceData device, char* buffer, uint size, out uint needed);
@@ -103,11 +147,31 @@ internal static partial class NativeDevices
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial SafeFileHandle Open(string path, uint access, uint share, nint security, uint creation, uint flags, nint template);
 
-    internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps)
+    internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps, out BatteryFeature? battery,
+        byte? expectedStatusReport = null, StatusReportPair? reports = null) =>
+        TryCaps(handle, out caps, out battery, out _, false, expectedStatusReport, reports);
+
+    internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps, out BatteryFeature? battery,
+        out byte? dedicatedReport, bool inspectReports, byte? expectedStatusReport = null, StatusReportPair? reports = null)
     {
         caps = default;
+        battery = null;
+        dedicatedReport = null;
         if (HidD_GetPreparsedData(handle, out var data) == 0) return false;
-        try { return HidP_GetCaps(data, out caps) == 0x110000; }
+        try
+        {
+            if (HidP_GetCaps(data, out caps) != HidSuccess) return false;
+            if (inspectReports || expectedStatusReport.HasValue)
+                dedicatedReport = DedicatedReport(data, caps);
+            if (expectedStatusReport is byte report && dedicatedReport != report)
+                throw new DeviceException(Failure.Unsupported);
+            if (reports is { } pair && (!MayHaveStatusReports(caps) ||
+                !HasStatusReport(data, 0, caps.InputValues, pair.Input, caps.Input) ||
+                !HasStatusReport(data, 1, caps.OutputValues, pair.Output, caps.Output)))
+                throw new DeviceException(Failure.Unsupported);
+            battery = DescribeFeature(data, caps);
+            return true;
+        }
         finally { HidD_FreePreparsedData(data); }
     }
 
@@ -133,11 +197,14 @@ internal static partial class NativeDevices
             ? value : null;
     }
 
-    internal static unsafe int? Level(DeviceSet set, DeviceData device)
+    internal static int? Level(DeviceSet set, DeviceData device) =>
+        ByteProperty(set, device, Battery) is int percent and <= 100 ? percent : null;
+
+    internal static unsafe int? ByteProperty(DeviceSet set, DeviceData device, PropertyKey key)
     {
         byte level;
-        return Property(set, ref device, Battery, out var type, &level, 1, out var size, 0) != 0
-            && type == 3 && size == 1 && level <= 100 ? level : null;
+        return Property(set, ref device, key, out var type, &level, 1, out var size, 0) != 0
+            && type == 3 && size == 1 ? level : null;
     }
 
     internal static unsafe string? Product(SafeFileHandle handle)

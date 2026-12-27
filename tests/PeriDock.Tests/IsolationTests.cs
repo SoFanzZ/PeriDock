@@ -218,6 +218,41 @@ public sealed class IsolationTests
     }
 
     [Fact]
+    public async Task ARemovalDuringDriverHandoffRetiresTheExactSessionEvenOnAnIdenticalPort()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var inv = new Inventory(Receiver);
+        var brand = new TestBrand(async (_, _) =>
+        {
+            entered.TrySetResult();
+            await finish.Task;
+            return Observation.Report(clock.Cell(44));
+        });
+        await using var monitor = new DeviceMonitor(inv, [brand], new(), clock);
+        var poll = monitor.RefreshAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var before = Assert.Single(monitor.Snapshot()).Active;
+        Assert.False(await monitor.ReleaseBusAsync("not-present"));
+        var handoff = monitor.ReleaseBusAsync(Receiver.BusId);
+        try
+        {
+            Assert.False(handoff.IsCompleted);
+            inv.Remove(new(Receiver.BusId));
+        }
+        finally { finish.TrySetResult(); }
+        Assert.False(await handoff);
+        await poll;
+        monitor.RestoreBus(Receiver.BusId);
+        await monitor.RefreshAsync(true);
+        var now = Assert.Single(monitor.Snapshot());
+        Assert.Equal(44, now.Percent);
+        Assert.Equal(before.Device.Key, now.Device.Key);
+        Assert.False(before.SameConnection(now.Active));
+        Assert.True(now.Active.SameConnection(Assert.Single(monitor.Snapshot()).Active));
+    }
+
+    [Fact]
     public async Task VendorHandoffWaitsForIoAndStopsOnlySharedBus()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

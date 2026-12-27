@@ -11,14 +11,24 @@ public partial class App
     private BatteryHistory? history;
     private LatestWriter<HistorySnapshot?>? historyWriter;
 
+    private ViewModels.Trend? ReadHoverHistory(TaskbarDevice tile)
+    {
+        if (stopping || gate.Paused || history is not { Paused: false }) return null;
+        var state = monitor.Capture();
+        return ViewModels.Trend.ForHover(history, state.Cards.FirstOrDefault(c => c.Id == tile.Id), tile, state.CapturedAt);
+    }
+
     private void InitializeHistory(Preferences settings)
     {
+        var archive = new JsonHistory(home);
+        model.HistoryFilePending = !settings.HistoryEnabled && archive.MayHaveArchive;
         if (settings.HistoryEnabled)
         {
             try
             {
                 var now = DateTimeOffset.UtcNow;
-                history = new JsonHistory(home).Load(now, settings.HistoryDays);
+                history = archive.Load(now, settings.HistoryDays);
+                history.RestoreParts(settings);
                 history.SetPaused(settings.HistoryPaused, now);
             }
             catch (Exception)
@@ -29,22 +39,77 @@ public partial class App
         model.SetHistory(history, settings.HistoryEnabled, settings.HistoryDays);
     }
 
-    private void PublishHistory(HistorySnapshot? snapshot)
+    private LatestWriter<HistorySnapshot?> HistoryWriter()
     {
         if (historyWriter is null)
         {
             historyWriter = new LatestWriter<HistorySnapshot?>(new JsonHistory(home).Save);
             historyWriter.Failed += () => PostMessage("历史文件操作失败，请检查本机目录权限。");
         }
-        historyWriter.Publish(snapshot);
+        return historyWriter;
+    }
+
+    private void PublishHistory(HistorySnapshot snapshot)
+    {
+        taskbar?.HistoryChanged();
+        HistoryWriter().Publish(snapshot);
+    }
+
+    private async Task CommitHistoryAsync(HistorySnapshot? snapshot, Action<bool> complete)
+    {
+        // While this runs the dispatcher may continue to show fresh readings,
+        // but cannot queue an automatic snapshot of the old archive over the edit.
+        model.HistoryBusy = true;
+        try
+        {
+            bool written = await HistoryWriter().PublishConfirmedAsync(snapshot);
+            // Swap the book on this dispatcher turn, before lifting the guard.
+            if (!stopping) complete(written);
+        }
+        finally
+        {
+            model.HistoryBusy = false;
+            if (!stopping) ScheduleRender();
+        }
     }
 
     private bool AskHistoryChange(string question) =>
         panel != null && MessageBox.Show(panel, question, "电量历史",
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
-    private void ConfigureHistory(bool enabled, int days)
+    private async Task RemoveHistoryFileAsync(bool retry)
     {
+        if (writer == null || model.HistoryBusy || model.HistoryEnabled || history != null) return;
+        if (retry && (!model.HistoryFilePending ||
+            !AskHistoryChange("确定清空以前的本机电量历史文件吗？此操作无法撤销。"))) return;
+        // Persist the opt-out before irreversibly deleting the archive. If the
+        // process stops between these steps, the next launch stays opted out
+        // and offers to finish cleanup.
+        model.HistoryBusy = true;
+        try
+        {
+            if (retry) monitor.SetHistory(false, model.RetentionDays);
+            bool confirmed = await writer.ConfirmPendingAsync();
+            if (stopping) return;
+            if (!confirmed)
+            {
+                model.HistoryFilePending = true;
+                model.Message("本次已停止记录，但关闭选项未能保存，原文件仍保留。请检查目录权限后重试清空。");
+                return;
+            }
+        }
+        finally { model.HistoryBusy = false; }
+        await CommitHistoryAsync(null, removed =>
+        {
+            model.HistoryFilePending = !removed;
+            model.Message(removed ? "已关闭历史记录并清空本机曲线。" :
+                "记录已停止，旧文件未能清空。请检查文件占用与权限，再到“设备与历史”清空旧记录。");
+        });
+    }
+
+    private async Task ConfigureHistoryAsync(bool enabled, int days)
+    {
+        if (!model.CanToggleHistory) return;
         if (writer == null)
         {
             model.SetHistory(history, model.HistoryEnabled, monitor.Settings.HistoryDays);
@@ -59,49 +124,91 @@ public partial class App
         if (!model.ConfirmHistoryChange(enabled, days, AskHistoryChange)) return;
         if (!enabled)
         {
+            // Do not resume logging just because an existing archive is locked.
             history = null;
-            PublishHistory(null);
+            taskbar?.HistoryChanged(clear: true);
+            monitor.SetHistory(false, days);
+            model.SetHistory(null, false, days);
+            await RemoveHistoryFileAsync(retry: false);
+            return;
         }
-        else if (!model.HistoryEnabled)
-            history = new BatteryHistory(null, DateTimeOffset.UtcNow);
-        monitor.SetHistory(enabled, days, history?.Paused == true);
-        if (history != null)
+        if (!model.HistoryEnabled && new JsonHistory(home).MayHaveArchive)
         {
-            // Apply an approved shorter retention before another change can supersede the queued render.
-            var snapshot = monitor.Capture();
-            if (history.Observe(snapshot.Cards, snapshot.CapturedAt, days)) PublishHistory(history.Snapshot());
+            model.HistoryFilePending = true;
+            model.SetHistory(null, false, model.RetentionDays);
+            model.Message("本机还有以前的历史文件，请先在“设备与历史”中确认清空。");
+            return;
         }
-        model.SetHistory(history, enabled, days);
-        model.Message(!enabled ? "已关闭历史记录并请求清空本机曲线。" :
-            model.HistoryPaused ? model.HistoryStatus : $"已开启本机电量历史，{model.RetentionLabel}。");
+        bool shrink = model.HistoryEnabled && days < model.RetentionDays;
+        var next = shrink ? history!.CopyForEdit() : history ?? new BatteryHistory(null, DateTimeOffset.UtcNow, clock: TimeProvider.System);
+        var snapshot = monitor.Capture();
+        bool changed = next.Observe(snapshot.Cards, snapshot.CapturedAt, days);
+        // Verify the on-disk retention even when the in-memory book was
+        // already pruned but a previous automatic write may have failed.
+        if (shrink)
+        {
+            await CommitHistoryAsync(next.Snapshot(), written =>
+            {
+                if (!written)
+                {
+                    model.Message("历史文件写入失败，已保留原记录和保留时间。请检查文件权限后重试。");
+                    return;
+                }
+                ApplyHistory(next, days);
+                taskbar?.HistoryChanged(clear: true);
+            });
+            return;
+        }
+        ApplyHistory(next, days);
+        if (changed) PublishHistory(next.Snapshot());
+    }
+
+    private void ApplyHistory(BatteryHistory next, int days)
+    {
+        history = next;
+        monitor.SetHistory(true, days, next.Paused);
+        model.SetHistory(next, true, days);
+        model.Message(model.HistoryPaused ? model.HistoryStatus : $"已开启本机电量历史，{model.RetentionLabel}。");
     }
 
     private void ToggleHistoryPause()
     {
-        if (history == null || writer == null) return;
+        if (history == null || writer == null || model.HistoryBusy) return;
         history.SetPaused(!history.Paused, DateTimeOffset.UtcNow);
+        taskbar?.HistoryChanged(clear: true);
         int days = model.RetentionDays;
         monitor.SetHistory(true, days, history.Paused);
         model.SetHistory(history, true, days);
         model.Message(history.Paused ? model.HistoryStatus : "已恢复记录，从下次实测开始。");
     }
 
-    private void ClearHistory(DeviceCard card)
+    private async Task ClearHistoryAsync(DeviceCard card)
     {
-        if (history == null || writer == null || model.Selected?.Id != card.Id || !model.ShowHistory ||
+        if (history == null || writer == null || model.HistoryBusy || model.Selected?.Id != card.Id || !model.ShowHistory ||
             !AskHistoryChange($"确定清除“{card.Title}”所有已关联连接和部件的本机电量历史吗？此操作无法撤销。")) return;
-        int count = history.ClearDevice(card, monitor.Settings, DateTimeOffset.UtcNow);
-        if (count > 0) PublishHistory(history.Snapshot());
-        model.SetHistory(history, true, model.RetentionDays);
-        model.Message(count == 0 ? "本设备没有可清除的记录。" : "已清除本设备的历史，其他设备未变。");
+        var next = history.CopyForEdit();
+        int count = next.ClearDevice(card, monitor.Settings, DateTimeOffset.UtcNow);
+        if (count == 0) { model.Message("本设备没有可清除的记录。"); return; }
+        await CommitHistoryAsync(next.Snapshot(), written =>
+        {
+            if (!written)
+            {
+                model.Message("未能清除历史，原记录已保留。请检查文件占用与权限后重试。");
+                return;
+            }
+            history = next;
+            taskbar?.HistoryChanged(clear: true);
+            model.SetHistory(history, true, model.RetentionDays);
+            if (model.Selected?.Id == card.Id) model.Message("已清除本设备的历史，其他设备未变。");
+        });
     }
 
     private async Task ExportHistoryAsync()
     {
-        if (panel == null || model.Chart is not { HasSamples: true } chart) return;
+        if (panel == null || model.HistoryBusy || model.Chart is not { HasSamples: true } chart) return;
         var dialog = new SaveFileDialog
         {
-            Title = $"导出{chart.RangeLabel}的当前部件电量记录", FileName = "PeriDock-history.csv",
+            Title = $"导出{ViewModels.DeviceRow.LinkName(chart.Connection)}{chart.RangeLabel}的所选部件记录", FileName = "PeriDock-history.csv",
             Filter = "电量记录 (*.csv)|*.csv", AddExtension = true, DefaultExt = ".csv", OverwritePrompt = true
         };
         if (dialog.ShowDialog(panel) != true) return;

@@ -8,7 +8,8 @@ namespace PeriDock.Windows.Discovery;
 
 internal static class HidInventory
 {
-    private sealed record Collection(string Bus, string Product, string Path, HidInterface Info, string? ContainerHint);
+    internal sealed record Collection(string Bus, string Product, string Path, HidInterface Info, string? ContainerHint,
+        int? BatteryPercent, int? Charging, bool UsesBusName = false);
 
     internal static IReadOnlyList<Endpoint> Enumerate(Dictionary<string, string> paths, CancellationToken token)
     {
@@ -31,41 +32,185 @@ internal static class HidInventory
         }
         var results = new List<Endpoint>();
         foreach (var group in collections.GroupBy(c => c.Bus))
-        {
-            var interfaces = group.Select(c => c.Info).OrderBy(i => i.HandleKey).ToArray();
-            var primary = interfaces[0];
-            var name = DeviceNames.Display(group.Select(c => c.Product).FirstOrDefault(n => n.Length > 0),
-                $"USB 设备 {primary.ProductId}");
-            var vendor = DeviceNames.Brand(name, primary.Vid);
-            results.Add(HidCatalog.Classify(new Endpoint(new(group.Key, LinkKind.Usb), name, DeviceNames.Kind(name),
-                LinkState.Unknown, vendor, Interfaces: interfaces)
-                { ContainerHint = group.First().ContainerHint }));
-        }
+            results.Add(Assemble(group.OrderBy(c => c.Info.HandleKey, StringComparer.Ordinal).ToArray()));
         return results;
     }
 
-    // Access mask 0 is deliberate. Enumeration never opens an input stream.
-    private static unsafe Collection? Describe(DeviceSet set, DeviceData data)
+    internal static Endpoint Assemble(IReadOnlyList<Collection> group)
     {
-        var device = DeviceData.New();
-        const int capacity = 8192;
-        byte* buffer = stackalloc byte[capacity];
-        *(int*)buffer = IntPtr.Size == 8 ? 8 : 6;
-        if (Detail(set, ref data, buffer, capacity, out var needed, ref device) == 0 || needed is < 8 or > capacity)
-            return null;
-        var path = new string((char*)(buffer + 4), 0, ((int)needed - 4) / 2).TrimEnd('\0');
-        if (!path.StartsWith(@"\\?\hid#vid_", StringComparison.OrdinalIgnoreCase)) return null;
+        var interfaces = group.Select(c => c.Info).ToArray();
+        var first = group[0];
+        var name = group.All(c => c.Product == first.Product)
+            ? DeviceNames.Display(first.Product, $"USB 设备 {first.Info.ProductId}")
+            : SelectProduct(interfaces, group.Select(c => (c.Info, c.Product)));
+        var vendor = DeviceNames.Brand(name, first.Info.Vid);
+        var device = HidCatalog.Classify(new Endpoint(new(first.Bus, LinkKind.Usb), name, DeviceNames.Kind(name),
+            LinkState.Unknown, vendor, Interfaces: interfaces) { ContainerHint = first.ContainerHint });
+        // Enumeration can temporarily lose the vendor collection. Keep the
+        // receiver address on the same bus but claim no model, child or level.
+        // A partial layout must never pass through to a generic Feature read.
+        if (device.Link == LinkKind.Usb && HidCatalog.RadioOnly(first.Info.Vid, first.Info.Pid))
+            return device with
+            {
+                Key = new(device.BusId, LinkKind.Receiver, 1), Kind = DeviceKind.Receiver,
+                UsbMatch = device.UsbMatch == UsbMatch.Ambiguous ? UsbMatch.Ambiguous : UsbMatch.LayoutMismatch
+            };
+        // A composite receiver can call only one of its siblings "Dongle". Never
+        // attribute its Windows level or a generic Feature to a particular child.
+        // The status port can match a cable rule while a sibling has the very
+        // same input usage (e.g. two mice). Usage alone cannot resolve this.
+        if (device.Link is LinkKind.Usb or LinkKind.Cable && group.Any(c => HidCatalog.NamedReceiver(c.Product)))
+            return device.Link == LinkKind.Cable
+                ? device with { UsbProperty = UsbBatteryProperty.Conflicting, AutoReadCandidate = false }
+                : device;
+        var battery = new BatteryProperties();
+        foreach (var node in group) battery.Add(node.BatteryPercent, node.Charging);
+        if (device.Link is LinkKind.Usb or LinkKind.Cable &&
+            battery.Percent.HasValue && ConflictingOwner(group, device.Kind))
+            return device with { UsbProperty = UsbBatteryProperty.Conflicting, AutoReadCandidate = false };
+        device = WithBatteryProperty(device, battery);
+        if (device.PreviewProtocol || device.SystemPercent.HasValue) return device;
+        for (int i = 0; i < interfaces.Length; i++)
+        {
+            var node = group[i];
+            if (node.Info.BatteryFeature == null || !node.UsesBusName &&
+                string.Equals(node.Product, name, StringComparison.OrdinalIgnoreCase)) continue;
+            // A fallback label alone cannot establish a collection identity.
+            if (first.ContainerHint == null || string.IsNullOrWhiteSpace(node.Product) ||
+                first.ContainerHint != node.ContainerHint) return device;
+            interfaces[i] = node.Info with
+            {
+                BatteryProductKey = FeatureProductKey(node.UsesBusName ? null : node.Product, (node.Product, node.ContainerHint))
+            };
+        }
+        return StandardBatteryAdapter.Identify(device);
+    }
+
+    // A keyboard and mouse may share a Windows container. Equal percentages
+    // do not establish the owner, and combining their charging flags is unsafe.
+    // A directly identified battery is still usable alongside silent siblings.
+    private static bool ConflictingOwner(IReadOnlyList<Collection> group, DeviceKind kind)
+    {
+        bool otherFunction = false, unattributed = false;
+        foreach (var node in group)
+        {
+            var function = HidCatalog.FunctionOf(node.Info);
+            if (function == DeviceKind.Other)
+                unattributed |= node.BatteryPercent.HasValue;
+            else if (function != kind)
+            {
+                if (node.BatteryPercent.HasValue) return true;
+                otherFunction = true;
+            }
+        }
+        return unattributed && otherFunction;
+    }
+
+    internal static string? FeatureProductKey(string? product, (string? Name, string? Container) bus)
+    {
+        if (!string.IsNullOrWhiteSpace(product)) return DeviceNames.Key("battery-product/named/" + product);
+        return string.IsNullOrWhiteSpace(bus.Name) || bus.Container == null ? null :
+            DeviceNames.Key($"battery-product/bus/{bus.Container}/{bus.Name}");
+    }
+
+    // Audio and composite devices may publish a generic display string on the
+    // first interface. Only the status collection can supply a vendor match.
+    internal static string SelectProduct(HidInterface[] interfaces, IEnumerable<(HidInterface Port, string Name)> names)
+    {
+        var fallback = $"USB 设备 {interfaces[0].ProductId}";
+        string? primary = null, owner = null;
+        (int Rank, int Interface) best = (int.MaxValue, int.MaxValue);
+        var device = new Endpoint(new("lookup", LinkKind.Usb), "", DeviceKind.Other,
+            LinkState.Unknown, Interfaces: interfaces);
+        string? last = null;
+        HidTarget? match = null;
+        foreach (var (port, product) in names)
+        {
+            if (string.IsNullOrWhiteSpace(product)) continue;
+            if (!string.Equals(last, product, StringComparison.OrdinalIgnoreCase))
+            {
+                last = product;
+                match = HidCatalog.Match(device with { Name = product });
+            }
+            if (match == null)
+            {
+                // A handle may change on replug. Prefer the actual input function
+                // to a separate control/battery collection. Never borrow a
+                // catalogue name from a sibling that isn't its status port.
+                bool function = HidCatalog.FunctionOf(port) != DeviceKind.Other;
+                int rank = (function, port.InputLength > 0) switch
+                {
+                    (true, true) => 0, (true, false) => 1, (false, true) => 2, _ => 3
+                };
+                var candidate = (rank, port.Interface >= 0 ? port.Interface : int.MaxValue);
+                if (candidate.CompareTo(best) < 0 || candidate == best && string.CompareOrdinal(product, primary) < 0)
+                {
+                    best = candidate;
+                    primary = product;
+                }
+                continue;
+            }
+            if (port.HandleKey != match.Collection.HandleKey) continue;
+            if (owner != null) return fallback;
+            owner = product;
+        }
+        return DeviceNames.Display(owner ?? primary, fallback);
+    }
+
+    // Only properties on these present HID devnodes count. Do not search the container,
+    // parent device, paired Bluetooth entries, or the system's aggregate battery.
+    internal static Endpoint WithBatteryProperty(Endpoint device, BatteryProperties properties)
+    {
+        if (device is not { Link: LinkKind.Usb or LinkKind.Cable, Key.Slot: null,
+                Kind: DeviceKind.Keyboard or DeviceKind.Mouse or DeviceKind.Headset or DeviceKind.Gamepad,
+                Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None } ||
+            HidCatalog.NamedReceiver(device.Name)) return device;
+        // Recognizing a new direct cable protocol must never suppress a working Windows
+        // property or turn a previously silent device into an automatic vendor query.
+        var profile = HidCatalog.Match(device);
+        bool cableCandidate = device is { Link: LinkKind.Cable, UsbMatch: UsbMatch.Preview } &&
+            profile is { Link: LinkKind.Cable, RequiresPreview: true };
+        if ((device.PreviewProtocol || profile != null) && !cableCandidate) return device;
+        return device with
+        {
+            PreviewProtocol = cableCandidate && !properties.Percent.HasValue,
+            BatteryProtocol = cableCandidate && !properties.Percent.HasValue ? profile!.Protocol.ToString() : null,
+            AutoReadCandidate = cableCandidate && profile!.AutoReadCandidate && !properties.Percent.HasValue &&
+                !properties.Invalid && !properties.Conflicting,
+            PollSensitive = device.PollSensitive && !properties.Percent.HasValue,
+            ListenOnly = cableCandidate && !properties.Percent.HasValue && HidCatalog.IsListenOnly(profile!.Protocol),
+            SystemPercent = properties.Percent,
+            SystemCharging = properties.Charging,
+            Connection = properties.Percent.HasValue ? LinkState.Online : device.Connection,
+            UsbProperty = properties.Invalid ? UsbBatteryProperty.Invalid :
+                properties.Conflicting ? UsbBatteryProperty.Conflicting :
+                properties.Percent.HasValue ? UsbBatteryProperty.Available : UsbBatteryProperty.Missing
+        };
+    }
+
+    // Access mask 0 is deliberate. Enumeration never opens an input stream.
+    private static Collection? Describe(DeviceSet set, DeviceData data)
+    {
+        var path = InterfacePath(set, data, out var device);
+        if (path == null || !path.StartsWith(@"\\?\hid#vid_", StringComparison.OrdinalIgnoreCase)) return null;
         using var file = Open(path, 0, 3, 0, 3, 0, 0);
         if (file.IsInvalid) return null;
         Attributes attr = new() { Size = Marshal.SizeOf<Attributes>() };
-        if (HidD_GetAttributes(file, ref attr) == 0 || !TryCaps(file, out var caps)) return null;
+        if (HidD_GetAttributes(file, ref attr) == 0 ||
+            !TryCaps(file, out var caps, out var feature, out byte? report,
+                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid))) return null;
         int index = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
         int mi = index >= 0 && path.Length >= index + 6 && int.TryParse(path.AsSpan(index + 4, 2),
             NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
         var container = ContainerId(set, device);
         string bus = DeviceNames.Key($"hid:{attr.Vid:x4}:{attr.Pid:x4}:{container?.ToString() ?? path}");
         var iface = new HidInterface(DeviceNames.Key(path), attr.Vid, attr.Pid, attr.Revision,
-            mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature);
-        return new(bus, Product(file) ?? Name(set, device, BusName) ?? "", path, iface, DeviceNames.ContainerHint(container));
+            mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature)
+            { BatteryFeature = feature, DedicatedReport = report };
+        int? level = ByteProperty(set, device, BatteryLife);
+        var product = Product(file);
+        bool useBusName = string.IsNullOrWhiteSpace(product);
+        return new(bus, useBusName ? Name(set, device, BusName) ?? "" : product!, path, iface, DeviceNames.ContainerHint(container),
+            level, level is >= 0 and <= 100 ? ByteProperty(set, device, ChargingState) : null, useBusName);
     }
 }

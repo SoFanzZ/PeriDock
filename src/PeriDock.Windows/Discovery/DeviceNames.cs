@@ -11,8 +11,9 @@ internal static class DeviceNames
     private static readonly string[] KeyboardWords = ["KEYBOARD", "NUPHY", "NODE 75", "NODE 100", "键盘", "WH80"];
 
     // Do not persist raw instance paths, addresses, or serials.
-    public static string Key(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value.ToUpperInvariant())))[..32];
+    public static string Key(string value) => OpaqueKey(value.ToUpperInvariant());
+    internal static string OpaqueKey(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value)))[..32];
 
     public static bool ValidContainer(Guid? id) => id is { } value && value != Guid.Empty &&
         value != new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF") &&
@@ -36,6 +37,28 @@ internal static class DeviceNames
         return Vendor.Other;
     }
 
+    // Bluetooth SIG Assigned Numbers, Appearance and Class of Device. The
+    // categories never grant access to vendor protocols or prove a shared identity.
+    internal static DeviceKind BluetoothKind(string name, bool lowEnergy, ushort? appearance, ushort? major, ushort? minor)
+    {
+        var standard = lowEnergy ? appearance switch
+        {
+            0x03c1 => DeviceKind.Keyboard,
+            0x03c2 => DeviceKind.Mouse,
+            0x03c4 => DeviceKind.Gamepad,
+            >= 0x0940 and <= 0x0944 => DeviceKind.Headset,
+            _ => DeviceKind.Other
+        } : (major, minor) switch
+        {
+            (4, 1 or 6) => DeviceKind.Headset,
+            (5, 2) => DeviceKind.Gamepad,
+            (5, 0x10) => DeviceKind.Keyboard,
+            (5, 0x20) => DeviceKind.Mouse,
+            _ => DeviceKind.Other
+        };
+        return standard == DeviceKind.Other ? Kind(name) : standard;
+    }
+
     public static DeviceKind Kind(string name)
     {
         var n = name.ToUpperInvariant();
@@ -43,6 +66,8 @@ internal static class DeviceNames
         if (KeyboardWords.Any(n.Contains)) return DeviceKind.Keyboard;
         if (n.Contains("MOUSE") || n.Contains("鼠标")) return DeviceKind.Mouse;
         if (n.Contains("DONGLE") || n.Contains("RECEIVER") || n.Contains("接收器")) return DeviceKind.Receiver;
+        if (n.Contains("GAMEPAD") || n.Contains("XBOX WIRELESS CONTROLLER") ||
+            n.Contains("DUALSENSE") || n.Contains("游戏手柄")) return DeviceKind.Gamepad;
         return DeviceKind.Other;
     }
 }

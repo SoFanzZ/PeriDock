@@ -36,6 +36,61 @@ public sealed partial class DesktopTests
         }
     }
 
+    private static void CheckNonPercentageTiles()
+    {
+        var palette = ThemePalette.For(ColorTheme.Graphite);
+        TaskbarDevice pad = new("one", "模拟手柄", DeviceKind.Gamepad, null, ChargeState.NotCharging,
+            false, false, LinkKind.GamepadWireless) { Tier = BatteryTier.Low };
+        TaskbarDevice mouse = new("two", "模拟鼠标", DeviceKind.Mouse, null, ChargeState.Unknown,
+            false, false, LinkKind.Receiver) { Volts = 3.72m };
+        var stepped = pad with { Id = "three", Tier = BatteryTier.Medium, Steps = new(2, 5) };
+        var charge = pad with { Id = "four", Tier = null, Charge = ChargeState.Charging };
+        foreach (bool digits in new[] { true, false })
+        foreach (bool compact in new[] { true, false })
+        {
+            var strip = new TaskbarStrip();
+            var fit = TaskbarLayout.Fit(new(0, 0, 420, compact ? 28 : 40), 96, 4,
+                new(Style: TaskbarStyle.Ring, ShowPercentage: digits))!.Value;
+            strip.Display([pad, mouse, stepped, charge], fit, palette);
+            var size = new Size(fit.Bounds.Width, fit.Bounds.Height);
+            strip.Measure(size);
+            strip.Arrange(new Rect(size));
+            strip.UpdateLayout();
+            var text = Descendants<TextBlock>(strip).Where(t => t.ActualWidth > 0).Select(t => t.Text).ToList();
+            Assert.Contains("低", text);
+            Assert.Contains(digits ? "3.72V" : "V", text);
+            Assert.Contains(digits ? "2/5" : "中", text);
+            Assert.DoesNotContain(text, t => t.Contains('%'));
+            Assert.DoesNotContain(Descendants<ShapePath>(strip), p => p.Name == "RingFill" && p.ActualWidth > 0);
+            Assert.DoesNotContain(Descendants<Border>(strip), b => b.Name == "MeterFill" && b.ActualWidth > 0);
+            foreach (var group in Descendants<StackPanel>(strip).Where(p => p.Name == "TileContent"))
+                Assert.InRange(group.ActualWidth, 1, fit.ItemWidth);
+            Render(strip, $"levels-{digits}-{compact}", fit.Bounds.Width, fit.Bounds.Height, 3);
+        }
+        var detail = new TaskbarDetail();
+        detail.Display(mouse, palette, false);
+        detail.Measure(new Size(284, 120));
+        detail.Arrange(new Rect(0, 0, 284, 120));
+        detail.UpdateLayout();
+        Assert.Equal("3.72 V", detail.Percentage.Text);
+        Assert.Equal(Visibility.Collapsed, detail.PercentGauge.Visibility);
+        Render(detail, "voltage", 284, 120, 2);
+        detail.Display(charge, palette, false);
+        detail.Measure(new Size(284, 120));
+        detail.Arrange(new Rect(0, 0, 284, 120));
+        detail.UpdateLayout();
+        Assert.Equal("充电中", detail.Percentage.Text);
+        Assert.Equal(Visibility.Collapsed, detail.PercentGauge.Visibility);
+        Assert.Equal("电源状态", detail.RawLabel.Text);
+        Render(detail, "charge-only", 284, 120, 2);
+        detail.Display(pad, palette, true);
+        Assert.Equal("低", detail.Percentage.Text);
+        Assert.Equal("电量档位", detail.RawLabel.Text);
+        detail.Display(pad with { Percent = 30, Tier = null }, palette, true);
+        Assert.Equal(Visibility.Visible, detail.PercentGauge.Visibility);
+        Assert.Equal(Visibility.Collapsed, detail.RawLabel.Visibility);
+    }
+
     private static void CheckTaskbarStyles()
     {
         TaskbarDevice[] samples =

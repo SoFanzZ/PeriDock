@@ -21,6 +21,7 @@ public sealed partial class DesktopTests
 {
     private static readonly string[] Hosts =
         ["hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com"];
+    private static readonly string[] ModeLabels = ["蓝牙", "有线", "2.4G", "当前使用", "未连接", "电量暂未适配"];
 
     [Theory]
     [InlineData(96, 430, 570)]
@@ -41,6 +42,7 @@ public sealed partial class DesktopTests
     public void HelpLinksUseTheInstalledCopyAndDoNotSendAnyDeviceData()
     {
         Assert.Equal(@"C:\我的程序\PeriDock\guide.html", ProductLinks.GuidePath(@"C:\我的程序\PeriDock"));
+        Assert.Equal(@"C:\我的程序\PeriDock\compatibility.html", ProductLinks.CompatibilityPath(@"C:\我的程序\PeriDock"));
         Assert.Equal("https://github.com/SoFanzZ/PeriDock/releases", ProductLinks.Releases);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock"),
             ProductLinks.DataFolder);
@@ -358,6 +360,7 @@ public sealed partial class DesktopTests
 
     private static void Render(FrameworkElement root, string scenario, int width, int height, double scale)
     {
+        CheckBindings(root, scenario);
         var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(height * scale),
             96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(root);
@@ -371,6 +374,8 @@ public sealed partial class DesktopTests
 
     private static void CheckTaskbarStrip()
     {
+        CheckNonPercentageTiles();
+        CheckGlanceRendering();
         TaskbarDevice[] devices =
         [
             new("a", "鼠标", DeviceKind.Mouse, 65, ChargeState.Unknown, false, false, LinkKind.Receiver),
@@ -385,6 +390,7 @@ public sealed partial class DesktopTests
         foreach (var device in devices.Append(devices[1] with { Id = "e", Charge = ChargeState.Full }))
         {
             bool top = device.Critical;
+            detail.ArrowShift = device.Id switch { "a" => -95, "d" => 83, _ => 0 };
             detail.Display(device, ThemePalette.For(top ? ColorTheme.Graphite : ColorTheme.Ocean), top);
             detail.Measure(new Size(284, 120));
             detail.Arrange(new Rect(0, 0, 284, 120));
@@ -392,6 +398,9 @@ public sealed partial class DesktopTests
             Assert.Equal(device.Title, detail.DeviceTitle.Text);
             Assert.Equal($"{device.Percent}%", detail.Percentage.Text);
             Assert.Equal(top ? VerticalAlignment.Top : VerticalAlignment.Bottom, detail.Arrow.VerticalAlignment);
+            Assert.Equal(detail.ArrowShift, detail.Arrow.RenderTransform.Value.OffsetX);
+            Assert.Equal(top ? -1 : 1, detail.Arrow.RenderTransform.Value.M22);
+            Assert.True(detail.Percentage.ActualWidth >= 58);
             Assert.Contains(DeviceRow.LinkName(device.Link), detail.Connection.Text, StringComparison.Ordinal);
             Assert.Equal(device.Percent / 100d, ((ScaleTransform)detail.Fill.RenderTransform).ScaleX);
             Render(detail, "hover-" + device.Id, 284, 120, 2);
@@ -450,6 +459,18 @@ public sealed partial class DesktopTests
             Assert.Contains(text, t => t.Text == "音乐");
             Assert.Contains(text, t => t.Text == "Air");
         }
+        foreach (int width in new[] { 184, 206 })
+        {
+            var placement = TaskbarLayout.Fit(new(0, 0, width, 40), 96, devices.Length)!.Value;
+            strip.Display(devices, placement, ThemePalette.For(ColorTheme.Graphite));
+            strip.Measure(new Size(width, 24));
+            strip.Arrange(new Rect(0, 0, width, 24));
+            strip.UpdateLayout();
+            Assert.Equal(2, placement.VisibleCount);
+            Assert.Equal(width == 206 ? "+2 · 低电 0%" : "+2 · 0%", strip.Counter.Text);
+            Assert.Equal(placement.CounterSize, strip.Counter.ActualWidth);
+            Render(strip, "taskbar-folded-" + width, width, 24, 3);
+        }
         var compact = TaskbarLayout.Fit(new(0, 0, 116, 28), 96, 2)!.Value;
         strip.Display([devices[2] with { Title = "Air 1", Percent = 100, Low = false },
             devices[3] with { Title = "Air 2" }], compact, ThemePalette.For(ColorTheme.Iris));
@@ -461,10 +482,10 @@ public sealed partial class DesktopTests
         strip.Arrange(new Rect(0, 0, 116, 24));
         strip.UpdateLayout();
         Render(strip, "taskbar-duplicates", 116, 24, 3);
-        var ordinal = Assert.Single(Descendants<TextBlock>(strip), t => t.Text == "#1");
+        var ordinal = Assert.Single(Descendants<TextBlock>(strip), t => t.Text == "1");
         var bottom = ordinal.TranslatePoint(new Point(0, ordinal.ActualHeight), strip);
         Assert.InRange(bottom.Y, 20, 24);
-        Assert.Contains(Descendants<TextBlock>(strip), t => t.Text == "#2" && t.Visibility == Visibility.Visible);
+        Assert.Contains(Descendants<TextBlock>(strip), t => t.Text == "2" && t.Visibility == Visibility.Visible);
     }
 
     private static void CheckTransparentTaskbar()
@@ -553,8 +574,9 @@ public sealed partial class DesktopTests
     }
 
     [Fact]
-    public void WpfRendersEachPageAndRespondsToCommandsOnSta()
+    public async Task WpfRendersEachPageAndRespondsToCommandsOnSta()
     {
+        var oldConnections = await SampleOldConnectionsAsync();
         Exception? failure = null;
         var thread = new Thread(() =>
         {
@@ -568,26 +590,43 @@ public sealed partial class DesktopTests
                     Source = new Uri("pack://application:,,,/PeriDock;component/Theme.xaml")
                 });
                 CheckTaskbarStrip();
+                CheckHoverCharts();
                 CheckTransparentTaskbar();
                 CheckColoredMeters();
                 CheckTaskbarStyles();
+                CheckIconVariants();
                 CheckShellSpacing();
-                var vm = new PanelViewModel();
+                CheckNavigationKeys();
+                CheckPreviewCommandBinding();
+                CheckWheelRouting();
+                var offlineView = new PanelViewModel();
+                var smokeHost = new MainWindow(offlineView) { AllowClose = true };
+                _ = new System.Windows.Interop.WindowInteropHelper(smokeHost).EnsureHandle();
+                App.CheckViews(smokeHost, offlineView);
+                Assert.True(offlineView.SettingsOpen);
+                Assert.False(smokeHost.IsVisible);
+                smokeHost.Close();
+                // Keep update timestamps reproducible even when renders cross a minute boundary.
+                var updateClock = new FakeTimeProvider(Now);
+                var vm = new PanelViewModel(updateClock) { UsbSearch = new UsbSearchStub() };
                 vm.Working(false);
                 var window = new MainWindow(vm);
                 var root = (FrameworkElement)window.Content;
-                void Layout(string scenario, double scale = 1, int width = 430)
+                void Layout(string scenario, double scale = 1, int width = 430) =>
+                    LayoutAt(scenario, scale, width, 570);
+                void LayoutAt(string scenario, double scale, int width, int height)
                 {
-                    root.Measure(new Size(width, 570));
-                    root.Arrange(new Rect(0, 0, width, 570));
+                    var size = new Size(width, height);
+                    root.Measure(size);
+                    root.Arrange(new Rect(size));
                     root.UpdateLayout();
                     Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                     // An off-screen visual has no presentation source to run the next layout pass.
-                    root.Measure(new Size(width, 570));
-                    root.Arrange(new Rect(0, 0, width, 570));
+                    root.Measure(size);
+                    root.Arrange(new Rect(size));
                     root.UpdateLayout();
                     Assert.InRange(root.ActualWidth, width - 40, width);
-                    Render(root, scenario, width, 570, scale);
+                    Render(root, scenario, width, height, scale);
                 }
                 (string? Action, string? Target) last = default;
                 vm.Requested += (action, id) => last = (action, id);
@@ -657,6 +696,15 @@ public sealed partial class DesktopTests
                 Layout("empty");
                 Assert.Empty(Descendants<DeviceDetails>(root));
                 Assert.Empty(Descendants<SettingsView>(root));
+                Assert.True(vm.ShowDiscoveryActions);
+                Request(root, "diagnostic-settings");
+                Assert.Equal("diagnostic-settings", last.Action);
+                window.EmptyUsb.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(vm.Manage && vm.FindingUsb);
+                Assert.False(vm.ShowDiscoveryActions);
+                vm.Navigate(manage: false);
+                Assert.False(vm.FindingUsb);
+                Layout("empty-narrow", width: 345);
                 Request(root, "bluetooth");
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control, Key.M, isRepeat: true));
                 Assert.False(window.TryHandleShortcut(ModifierKeys.Control | ModifierKeys.Shift, Key.M));
@@ -671,6 +719,8 @@ public sealed partial class DesktopTests
                 vm.Working(false);
                 vm.SetPaused(true);
                 Layout("paused");
+                Layout("paused-narrow", width: 345);
+                Assert.True(window.FindButton.TranslatePoint(default, window.BrandName).X >= window.BrandName.ActualWidth + 8);
                 Assert.False(Descendants<Button>(root).Single(b => b.CommandParameter as string == "refresh").IsEnabled);
                 Assert.False(window.TryHandleShortcut(ModifierKeys.None, Key.F5));
                 Assert.Equal("manage", last.Action);
@@ -680,11 +730,43 @@ public sealed partial class DesktopTests
                 Assert.Equal("refresh", last.Action);
                 var cards = Fixture().ToArray();
                 cards[0] = cards[0] with { Options = new(DriverUrl: "https://example.org/config") };
+                CheckHiddenLayout(window, vm, () => Layout("groups-only-hidden", width: 345));
+                CheckUsbFinder(window, vm, Layout);
                 vm.Display(cards, Now, false);
                 Layout("home");
                 CheckPanelShadow(root);
                 Layout("home-150", 1.5);
                 Layout("home-200", 2);
+                LayoutAt("short-home", 1.5, 345, 340);
+                Assert.True(window.DeviceScroll.ViewportHeight >= 120);
+                vm.Message("这台设备的连接信息未能写入磁盘，请检查文件夹权限并关闭占用设置文件的程序。" +
+                    "本次更改只在本次运行中有效。可以在设置中打开数据目录，确认写入权限后重试。" +
+                    "如果问题仍然存在，请在提交诊断信息之前确认预览的内容。");
+                LayoutAt("short-home-notice", 1.5, 345, 340);
+                Assert.True(window.DeviceScroll.ViewportHeight >= 92);
+                Assert.True(window.NoticeScroll.IsTabStop);
+                window.NoticeScroll.ScrollToEnd();
+                LayoutAt("short-notice-end", 1.5, 345, 340);
+                Assert.True(window.NoticeScroll.VerticalOffset > 0);
+                vm.Message("另一条提示。" + vm.Notice);
+                LayoutAt("short-notice-next", 1.5, 345, 340);
+                Assert.Equal(0, window.NoticeScroll.VerticalOffset);
+                vm.Message("已恢复监控。");
+                LayoutAt("short-notice-brief", 1.5, 345, 340);
+                Assert.False(window.NoticeScroll.IsTabStop);
+                vm.Message("");
+                Layout("home-back");
+                CheckSystemAppearance(window, vm, Layout);
+                CheckDeviceSearch(window, vm, cards, Layout);
+                CheckDeviceMenus(window, vm);
+                vm.Display([cards[0] with { Options = cards[0].Options with { Hidden = true } }, .. cards.Skip(1)], Now, false);
+                vm.HiddenNotice(cards[0]);
+                Layout("undo-hidden", width: 345);
+                Request(root, "undo-hide");
+                Assert.True(vm.CanUndoHide);
+                vm.DismissNotice.Execute(null);
+                Assert.False(vm.CanUndoHide);
+                vm.Display(cards, Now, false);
                 CheckPanelSections(window, vm, cards, Layout);
                 var keyboard = cards.Single(c => c.Device.Kind == DeviceKind.Keyboard);
                 var sample = new RecordedCell(new(Cell.Main, 100, null, Origin.Gatt, Now, Now), Now);
@@ -694,6 +776,7 @@ public sealed partial class DesktopTests
                     State = LinkState.Online, Error = Failure.None, Current = [sample], Last = [sample]
                 };
                 var connected = keyboard with { Active = active, Channels = [active] };
+                CheckPowerCards(window, vm, connected, Layout);
                 vm.Display([cards[0], connected, cards[1]], Now.AddMinutes(3), false);
                 vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
                 Layout("compact-connections");
@@ -715,6 +798,9 @@ public sealed partial class DesktopTests
                         Assert.True(driver.ActualWidth >= 30 && driver.ActualHeight >= 30);
                         Assert.False(string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(driver)));
                         Assert.NotNull(driver.ToolTip);
+                        var row = Assert.IsType<DeviceRow>(driver.DataContext);
+                        Assert.Equal(row.HasDriver || row.HasReleasedChannel ? 1 : 0, driver.Opacity);
+                        Assert.Equal(row.HasDriver || row.HasReleasedChannel, driver.IsHitTestVisible);
                     }
                 }
                 CheckDriverButtons(false);
@@ -742,11 +828,13 @@ public sealed partial class DesktopTests
                 {
                     var pencil = Pencil(item.Id);
                     Assert.True(pencil.ActualWidth >= 22);
+                    Assert.Equal(0, pencil.Opacity);
+                    Assert.False(pencil.IsHitTestVisible);
                     Assert.Equal("重命名 " + item.Title, System.Windows.Automation.AutomationProperties.GetName(pencil));
                 });
                 ExecuteBoundCommand(Pencil(connected.Id));
                 Layout("rename");
-                var name = Assert.Single(Descendants<TextBox>(root));
+                var name = Assert.Single(Descendants<TextBox>(window.DeviceList));
                 Assert.Equal(connected.Title, name.Text);
                 Assert.Equal(60, name.MaxLength);
                 Assert.True(vm.Home);
@@ -754,7 +842,7 @@ public sealed partial class DesktopTests
                 name.Select(1, 2);
                 vm.Display([connected, cards[0], cards[1]], Now.AddMinutes(4), false);
                 Layout("rename-narrow", width: 345);
-                Assert.Same(name, Assert.Single(Descendants<TextBox>(root)));
+                Assert.Same(name, Assert.Single(Descendants<TextBox>(window.DeviceList)));
                 Assert.Equal("公键", name.SelectedText);
                 Assert.True(name.ActualWidth > 120);
                 Assert.Equal("办公键盘", name.Text);
@@ -767,17 +855,17 @@ public sealed partial class DesktopTests
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
                 Layout("rename-cancelled");
                 Assert.True(vm.Home);
-                Assert.Empty(Descendants<TextBox>(root));
+                Assert.Empty(Descendants<TextBox>(window.DeviceList));
                 Assert.Equal(connected.Title, vm.Rows[0].Title);
                 var tile = Descendants<Button>(root).Single(b => b.CommandParameter == vm.Rows[1]);
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.F2, source: tile));
                 Layout("rename-switch");
-                var mouseName = Assert.Single(Descendants<TextBox>(root));
+                var mouseName = Assert.Single(Descendants<TextBox>(window.DeviceList));
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Enter, source: mouseName));
                 Assert.Equal(("rename", cards[0].Id), last);
                 ExecuteBoundCommand(Pencil(connected.Id));
                 Layout("rename-switched");
-                var switched = Assert.IsType<DeviceRename>(Assert.Single(Descendants<TextBox>(root)).DataContext);
+                var switched = Assert.IsType<DeviceRename>(Assert.Single(Descendants<TextBox>(window.DeviceList)).DataContext);
                 ExecuteBoundCommand(Descendants<Button>(root).Single(b => b.Command == switched.Cancel));
                 Assert.All(vm.Rows, item => Assert.Null(item.Rename));
                 vm.Theme = ThemePalette.For(ColorTheme.Jade);
@@ -862,21 +950,33 @@ public sealed partial class DesktopTests
                 Assert.Same(vm.Selected, Assert.Single(Descendants<TaskbarColorPicker>(details)).DataContext);
                 ToggleViaAutomation(details.ShowOnTaskbar);
                 Assert.Equal(("taskbar-on", cards[0].Id), last);
-                Request(details, "save", cards[0].Id);
+                Assert.Equal(Visibility.Collapsed, details.DraftActions.Visibility);
+                Assert.True(window.TryHandleShortcut(ModifierKeys.Control, Key.S));
+                Assert.Equal(("taskbar-on", cards[0].Id), last);
                 var editor = Descendants<TextBox>(details).Single(box =>
                     System.Windows.Automation.AutomationProperties.GetName(box) == "设备别名");
+                string originalAlias = editor.Text;
                 editor.SetCurrentValue(TextBox.TextProperty, "测试新别名");
                 Assert.Equal("测试新别名", vm.Alias);
                 Assert.True(vm.HasDraft);
+                Assert.Equal(Visibility.Visible, details.DraftActions.Visibility);
+                Request(details, "save", cards[0].Id);
+                editor.SetCurrentValue(TextBox.TextProperty, originalAlias);
+                Assert.Equal(Visibility.Collapsed, details.DraftActions.Visibility);
+                editor.SetCurrentValue(TextBox.TextProperty, "测试新别名");
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
                 Assert.True(vm.Details);
                 Layout("draft", width: 345);
-                Assert.Contains(Descendants<Button>(details), button => button.Content as string == "放弃修改");
+                Assert.Contains(Descendants<Button>(details), button => button.Content as string == "放弃未保存项" &&
+                    button.ActualWidth >= 90 && button.ToolTip.ToString()!.Contains("即时设置会保留", StringComparison.Ordinal));
                 last = default;
                 Assert.True(window.TryHandleShortcut(ModifierKeys.Control, Key.S));
                 Assert.Equal(("save", cards[0].Id), last);
                 details.CriticalEditor.SetCurrentValue(TextBox.TextProperty, "99");
                 Assert.False(vm.TryEdit(out _));
+                LayoutAt("short-draft-error", 1.5, 345, 340);
+                Assert.InRange(details.CriticalEditor.TranslatePoint(default, details.DetailsScroll).Y, 0,
+                    details.DetailsScroll.ViewportHeight - details.CriticalEditor.ActualHeight);
                 Layout("draft-error", width: 345);
                 Assert.Equal("99", details.CriticalEditor.SelectedText);
                 Assert.True(Validation.GetHasError(details.CriticalEditor));
@@ -951,6 +1051,8 @@ public sealed partial class DesktopTests
                 details.HistoryRange.SelectedIndex = 1;
                 Assert.Equal(7, vm.Chart!.Days);
                 vm.SetHistory(history, true, 7);
+                CheckHistoryConnections(vm, details, Layout);
+                vm.SetHistory(history, true, 7);
                 Request(details, "back", cards[0].Id);
                 vm.Navigate();
                 vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
@@ -960,6 +1062,7 @@ public sealed partial class DesktopTests
                 Assert.Equal(Visibility.Collapsed, badge.Visibility);
                 Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
                     "v99.100.101", false, false)), false).IsCompletedSuccessfully);
+                Assert.Equal("12-21 12:00", vm.Updates.LastCheck);
                 Layout("update-badge");
                 Layout("update-badge-narrow", width: 345);
                 Assert.Equal(Visibility.Visible, badge.Visibility);
@@ -987,18 +1090,118 @@ public sealed partial class DesktopTests
                 Assert.Equal(Visibility.Visible, download.Visibility);
                 Assert.Equal("下载便携版", download.Content);
                 Request(root, "download-update");
+                updateClock.Advance(TimeSpan.FromMinutes(1));
                 Assert.True(vm.Updates.CheckAsync(new TestReleases(new PeriDock.Application.Updates.ReleaseInfo(
                     "v" + AppVersion.Current, false, false)), true).IsCompletedSuccessfully);
+                Assert.Equal("12-21 12:01", vm.Updates.LastCheck);
                 Layout("update-current");
                 Assert.Equal(Visibility.Collapsed, download.Visibility);
                 Assert.Equal(Visibility.Collapsed, badge.Visibility);
                 Assert.Contains(Descendants<TextBlock>(root), text => text.Text == "已是最新版本");
                 vm.Navigate();
                 Layout("returned-from-updates");
+                Assert.True(vm.OpenTaskbarSettings());
+                Layout("tray-taskbar", width: 345);
+                var direct = Assert.Single(Descendants<SettingsView>(root));
+                Assert.False(vm.FocusTaskbar);
+                Assert.Equal(Visibility.Visible, direct.TaskbarOptions.Visibility);
+                Assert.InRange(direct.TaskbarRow.TranslatePoint(default, direct.SettingsScroll).Y, 4, 8);
+                vm.TaskbarEditor.Begin.Execute(null);
+                vm.TaskbarEditor.Position = 311;
+                direct.SettingsScroll.ScrollToEnd();
+                Layout("tray-before-return");
+                Assert.True(vm.OpenTaskbarSettings());
+                Layout("tray-return-taskbar", width: 345);
+                Assert.True(vm.TaskbarEditor.Editing);
+                Assert.Equal(311, vm.TaskbarEditor.Position);
+                Assert.InRange(direct.TaskbarRow.TranslatePoint(default, direct.SettingsScroll).Y, 4, 8);
+                Assert.True(vm.OpenDiagnosticSettings());
+                Layout("tray-diagnostics", width: 345);
+                Assert.True(vm.TaskbarEditor.Editing);
+                Assert.Equal(311, vm.TaskbarEditor.Position);
+                Assert.False(vm.PreviewVisible);
+                Assert.InRange(direct.DiagnosticSection.TranslatePoint(default, direct.SettingsScroll).Y, 0, 100);
+                vm.Navigate();
+                Layout("tray-returned");
                 vm.Navigate(settings: true);
+                LayoutAt("short-settings", 1.5, 345, 340);
                 Layout("settings");
                 var preferences = Assert.Single(Descendants<SettingsView>(root));
                 // Exercise the real automation peer, with a test state reader instead of modifying Windows startup.
+                GlanceShortcut? keyChoice = null;
+                vm.GlanceRequested += key => keyChoice = key;
+                preferences.GlancePicker.SetCurrentValue(ComboBox.SelectedValueProperty, GlanceShortcut.CtrlShiftF9);
+                Assert.Equal(GlanceShortcut.CtrlShiftF9, keyChoice);
+                vm.ReportShortcut(GlanceShortcut.Disabled, false);
+                Layout("glance-conflict", width: 345);
+                Assert.Equal(GlanceShortcut.Disabled, preferences.GlancePicker.SelectedValue);
+                Request(preferences, "glance-preview");
+                vm.ReportShortcut(GlanceShortcut.CtrlShiftF9, true);
+                Layout("glance-enabled", width: 345);
+                Assert.Equal(GlanceShortcut.CtrlShiftF9, preferences.GlancePicker.SelectedValue);
+                Assert.Contains(Descendants<TextBlock>(preferences.GlancePicker), t => t.Text == "Ctrl + Shift + F9");
+                keyChoice = null;
+                preferences.GlanceCustom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(preferences.RecordGlanceKey(ModifierKeys.None, Key.B, false, true));
+                Assert.False(preferences.GlanceConfirm.IsEnabled);
+                Assert.True(preferences.RecordGlanceKey(ModifierKeys.Alt, Key.F4, false, true));
+                Assert.False(preferences.GlanceConfirm.IsEnabled);
+                Assert.True(preferences.RecordGlanceKey(ModifierKeys.Control | ModifierKeys.Shift, Key.K, false, true));
+                Assert.True(preferences.GlanceConfirm.IsEnabled);
+                Assert.Null(keyChoice);
+                Layout("glance-record", width: 345);
+                Assert.True(preferences.RecordGlanceKey(ModifierKeys.None, Key.Escape, false, true));
+                Assert.Null(keyChoice);
+                Assert.Equal(Visibility.Collapsed, preferences.GlanceRecording.Visibility);
+                preferences.GlanceCustom.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(preferences.RecordGlanceKey(ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift,
+                    Key.NumPad9, false, true));
+                Assert.True(preferences.RecordGlanceKey(ModifierKeys.None, Key.Enter, false, true));
+                var custom = new GlanceShortcut(7, 0x69);
+                Assert.Equal(custom, keyChoice);
+                keyChoice = null;
+                vm.ReportShortcut(custom, true);
+                Layout("glance-custom", width: 345);
+                Assert.Contains(Descendants<TextBlock>(preferences.GlancePicker), t => t.Text == "自定义");
+                Assert.Contains(custom.Label, preferences.GlanceKeyHint.Text);
+                Assert.True(preferences.GlanceKeyHint.FontSize >= 12);
+                vm.ReportShortcut(GlanceShortcut.CtrlAltB, true, custom);
+                Layout("glance-conflict-retained", width: 345);
+                Assert.Equal("重新录入", preferences.GlanceCustom.Content);
+                Assert.Contains(custom.Label, vm.GlanceHint);
+                Assert.Contains(GlanceShortcut.CtrlAltB.Label, vm.GlanceHint);
+                vm.ReportShortcut(custom, true);
+                Layout("glance-custom", width: 345);
+                Assert.Equal(custom, preferences.GlancePicker.SelectedValue);
+                Assert.Null(keyChoice);
+                int changed = 0;
+                vm.GlanceSecondsChanged += _ => changed++;
+                Assert.Equal("4", preferences.GlanceTime.Text);
+                preferences.GlanceTime.SetCurrentValue(TextBox.TextProperty, "61");
+                preferences.CommitGlanceTime();
+                Assert.Equal("4", preferences.GlanceTime.Text);
+                Assert.Equal(0, changed);
+                vm.Message("");
+                preferences.GlanceTime.SetCurrentValue(TextBox.TextProperty, "60");
+                preferences.CommitGlanceTime();
+                Assert.False(preferences.GlanceLonger.IsEnabled);
+                Assert.Equal(60, vm.GlanceSeconds);
+                preferences.GlanceShorter.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("59", preferences.GlanceTime.Text);
+                vm.SetGlanceSeconds(1);
+                Assert.False(preferences.GlanceShorter.IsEnabled);
+                preferences.GlanceLonger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(4, changed);
+                Assert.Equal("2", preferences.GlanceTime.Text);
+                Request(preferences, "glance-preview");
+                vm.SetGlanceSeconds(8);
+                vm.ReportShortcut(new(GlanceShortcut.Ctrl | GlanceShortcut.Shift, 'K'), true);
+                Layout("glance-personal");
+                Assert.Equal("8", preferences.GlanceTime.Text);
+                vm.ReportShortcut(GlanceShortcut.Disabled, true);
+                Assert.Equal(GlanceShortcut.Disabled, preferences.GlancePicker.SelectedValue);
+                Assert.DoesNotContain("按快捷键", vm.GlanceHint);
+                vm.SetGlanceSeconds(GlanceDuration.Default);
                 Assert.False(preferences.StartupSwitch.IsChecked);
                 ToggleViaAutomation(preferences.StartupSwitch);
                 Assert.Equal("startup-on", last.Action);
@@ -1025,6 +1228,22 @@ public sealed partial class DesktopTests
                 Assert.True(enabledRows[1].CanMoveEarlier);
                 Assert.False(enabledRows[1].CanMoveLater);
                 Assert.All(vm.TaskbarChoices.Skip(2), r => Assert.False(r.CanMoveEarlier || r.CanMoveLater));
+                preferences.SettingsScroll.ScrollToVerticalOffset(preferences.ReminderDefaults.TranslatePoint(default,
+                    preferences.SettingsSections).Y);
+                preferences.DefaultLow.SetCurrentValue(TextBox.TextProperty, "8");
+                Assert.False(vm.CanApplyTemplate);
+                preferences.DefaultCritical.SetCurrentValue(TextBox.TextProperty, "5");
+                Assert.Equal(new ReminderTemplate(8, 5), vm.ReadTemplate());
+                Assert.True(vm.CanApplyTemplate);
+                Request(preferences, "apply-reminders");
+                Request(preferences, "test-reminder");
+                vm.SetReminderDefaults(ReminderTemplate.Standard);
+                vm.SetTestResult(false, PeriDock.Windows.Shell.NotificationBlock.User);
+                Layout("new-device-reminders", width: 345);
+                Assert.Contains("仅本地预览", vm.TestResult);
+                Assert.False(vm.CanApplyTemplate);
+                vm.SetTestResult(null);
+                Layout("reminder-defaults", width: 345);
                 Jump(preferences.Shortcuts, "备份维护");
                 Layout("jump-backup", width: 345);
                 Assert.InRange(preferences.BackupSection.TranslatePoint(default, preferences.SettingsScroll).Y, -1, 1);
@@ -1037,11 +1256,27 @@ public sealed partial class DesktopTests
                 vm.TaskbarEditor.Begin.Execute(null);
                 vm.TaskbarEditor.Position = 460;
                 vm.TaskbarEditor.Density = 2;
-                preferences.SettingsScroll.ScrollToVerticalOffset(170);
                 Layout("taskbar-edit", width: 345);
-                Assert.Contains(Descendants<TextBlock>(preferences.TaskbarOptions), t => t.Text == "主显示器");
+                var placement = preferences.PlacementEditor;
+                Assert.InRange(preferences.TaskbarRow.TranslatePoint(default, preferences.SettingsScroll).Y, 0, 8);
+                Assert.InRange(placement.TranslatePoint(default, preferences.SettingsScroll).Y, 0,
+                    preferences.SettingsScroll.ViewportHeight - placement.ActualHeight);
+                Assert.Contains(Descendants<TextBlock>(preferences.TaskbarOptions), t => t.Text == "跟随主屏");
                 Assert.Equal(460, vm.TaskbarEditor.Position);
                 Assert.Equal(2, vm.TaskbarEditor.Density);
+                vm.TaskbarEditor.Cancel.Execute(null);
+                LayoutAt("short-locked", 1.5, 345, 340);
+                vm.TaskbarEditor.Begin.Execute(null);
+                LayoutAt("short-position", 1.5, 345, 340);
+                Assert.InRange(placement.TranslatePoint(default, preferences.SettingsScroll).Y, 0,
+                    preferences.SettingsScroll.ViewportHeight - placement.ActualHeight);
+                vm.TaskbarEditor.Cancel.Execute(null);
+                LayoutAt("tiny-locked", 1.5, 345, 285);
+                vm.TaskbarEditor.Begin.Execute(null);
+                LayoutAt("tiny-position", 1.5, 345, 285);
+                var actions = preferences.PlacementActions;
+                Assert.InRange(actions.TranslatePoint(default, preferences.SettingsScroll).Y, 0,
+                    preferences.SettingsScroll.ViewportHeight - actions.ActualHeight);
                 vm.TaskbarEditor.Cancel.Execute(null);
                 Assert.Equal(1000, vm.TaskbarEditor.Position);
                 preferences.SettingsScroll.ScrollToTop();
@@ -1105,6 +1340,45 @@ public sealed partial class DesktopTests
                 Assert.Same(vm.Theme, picker.SelectedItem);
                 Layout("settings-dark");
                 var settings = Assert.Single(Descendants<SettingsView>(root));
+                Assert.True(settings.AutomaticReadingSwitch.IsChecked);
+                last = default;
+                ToggleViaAutomation(settings.AutomaticReadingSwitch);
+                Assert.Equal("auto-reading-off", last.Action);
+                vm.SetAutomaticReading(false, writable: true);
+                settings.SettingsScroll.ScrollToVerticalOffset(settings.DevicesSection.TranslatePoint(
+                    new Point(), settings.SettingsSections).Y);
+                Layout("automatic-reading-off", width: 345);
+                Assert.InRange(settings.AutomaticReadingSwitch.TranslatePoint(new Point(), settings.SettingsScroll).Y,
+                    0, settings.SettingsScroll.ActualHeight - settings.AutomaticReadingSwitch.ActualHeight);
+                Assert.False(settings.AutomaticReadingSwitch.IsChecked);
+                Assert.True(settings.AutomaticReadingSwitch.ActualWidth <= settings.DevicesSection.ActualWidth);
+                ToggleViaAutomation(settings.AutomaticReadingSwitch);
+                Assert.Equal("auto-reading-on", last.Action);
+                vm.SetAutomaticReading(true, writable: true);
+                Assert.False(settings.GamepadsSwitch.IsChecked);
+                last = default;
+                ToggleViaAutomation(settings.GamepadsSwitch);
+                Assert.Equal("gamepads", last.Action);
+                vm.SetGamepads(true);
+                settings.SettingsScroll.ScrollToVerticalOffset(settings.DevicesSection.TranslatePoint(
+                    new Point(), settings.SettingsSections).Y);
+                Layout("gamepads-on", width: 345);
+                Assert.True(settings.GamepadsSwitch.IsChecked);
+                Assert.True(settings.GamepadsSwitch.ActualWidth <= settings.DevicesSection.ActualWidth);
+                ToggleViaAutomation(settings.GamepadsSwitch);
+                vm.SetGamepads(false);
+                vm.SetHistory(null, false, 7);
+                vm.HistoryFilePending = true;
+                Layout("history-cleanup", width: 345);
+                var cleanup = Descendants<Button>(settings).Single(b => b.CommandParameter as string == "history-cleanup");
+                Assert.True(cleanup.IsEnabled);
+                Request(settings, "history-cleanup");
+                vm.HistoryBusy = true;
+                Assert.False(cleanup.IsEnabled);
+                vm.HistoryFilePending = false;
+                vm.HistoryBusy = false;
+                vm.SetHistory(history, true, 7);
+                settings.SettingsScroll.ScrollToHome();
                 var historyToggle = Descendants<CheckBox>(settings).Single(b => b.CommandParameter as string == "history");
                 Assert.True(historyToggle.IsChecked);
                 last = default;
@@ -1128,12 +1402,23 @@ public sealed partial class DesktopTests
                 Request(settings, "history-pause");
                 Request(settings, "backup-export");
                 Request(settings, "backup-read");
-                var example = new Preferences { Theme = ColorTheme.Iris, Devices = { ["matched"] = new(Hidden: true) } };
+                var example = new Preferences
+                {
+                    Theme = ColorTheme.Iris, Reminders = new(35, 15), Devices = { ["matched"] = new(Hidden: true) }
+                };
                 var serialized = PeriDock.Application.Storage.SettingsBackup.Export(example);
                 vm.RestorePreview = PeriDock.Application.Storage.SettingsBackup.Parse(
                     System.Text.Encoding.UTF8.GetBytes(serialized)).Preview(new(), ["matched"]);
                 Layout("backup-open", 2, 345);
                 Layout("backup", 2, 345);
+                var summary = Descendants<TextBlock>(settings.RestorePanel).Single(b => b.Text == vm.RestoreSummary);
+                Assert.Contains("默认低电 35%，紧急 15%", summary.Text);
+                Assert.True(summary.ActualHeight >= summary.LineHeight * vm.RestoreSummary.Split('\n').Length - 1,
+                    $"Backup summary clipped to {summary.ActualHeight} at width {summary.ActualWidth}.");
+                var confirmRestore = Descendants<Button>(settings.RestorePanel).Single(b => b.CommandParameter as string == "backup-apply");
+                var summaryBottom = summary.TranslatePoint(new Point(0, summary.ActualHeight), settings.RestorePanel).Y;
+                Assert.True(summaryBottom <= confirmRestore.TranslatePoint(default, settings.RestorePanel).Y,
+                    "The restore action must follow the last line of the preview.");
                 static void CheckPreview(ScrollViewer viewer, FrameworkElement panel, SectionStrip strip, string tab)
                 {
                     var y = panel.TranslatePoint(default, viewer).Y;
@@ -1153,6 +1438,34 @@ public sealed partial class DesktopTests
                 Request(settings, "backup-cancel");
                 vm.RestorePreview = null;
                 Layout("backup-close");
+                var savedGroup = new Preferences
+                {
+                    Groups = { ["test.1.-.-"] = "group", ["test.2.-.-"] = "group", ["test.3.-.-"] = "group" },
+                    Devices = { ["group"] = new("三模键盘", DriverUrl: "https://example.org") }
+                };
+                var point = PeriDock.Application.Storage.LocalRestore.Capture(savedGroup, Now);
+                vm.ReviewPoint(PeriDock.Application.Storage.LocalRestore.Preview(point, new()));
+                Layout("restore-point-open", width: 345);
+                Layout("restore-point", width: 345);
+                Assert.Contains("三模键盘  ·  蓝牙 / 2.4G / 有线", vm.LocalSummary);
+                var confirmLocal = Descendants<Button>(settings.LocalPanel).Single(b => b.CommandParameter as string == "point-confirm");
+                var localText = Descendants<TextBlock>(settings.LocalPanel).Single(b => b.Text == vm.LocalSummary);
+                double textY = localText.TranslatePoint(default, settings.LocalPanel).Y;
+                double buttonY = confirmLocal.TranslatePoint(default, settings.LocalPanel).Y;
+                Assert.True(textY + localText.ActualHeight <= buttonY &&
+                    localText.ActualHeight >= vm.LocalSummary!.Split('\n').Length * 20 - 1 &&
+                    buttonY + confirmLocal.ActualHeight <= settings.LocalPanel.ActualHeight,
+                    $"text at {textY} with {localText.ActualHeight}, desired {localText.DesiredSize}, " +
+                    $"button at {buttonY}, panel {settings.LocalPanel.ActualHeight}.");
+                CheckPreview(settings.SettingsScroll, settings.LocalPanel, settings.Shortcuts, "备份维护");
+                Request(settings, "point-confirm");
+                vm.ReviewPoint();
+                Layout("restore-create", width: 345);
+                Assert.Equal("确认创建", confirmLocal.Content);
+                Assert.Contains("替换上一次创建的恢复点", settings.LocalText.Text);
+                vm.DismissPoint();
+                Request(settings, "old-list");
+                CheckOldPanel(oldConnections, vm, settings, Layout);
                 Request(settings, "guide");
                 Request(settings, "data-folder");
                 Request(settings, "releases");
@@ -1162,7 +1475,7 @@ public sealed partial class DesktopTests
                 Assert.Contains(Descendants<TextBlock>(settings), block =>
                     block.Text.Contains(AppVersion.Current, StringComparison.Ordinal));
                 var scroll = (ScrollViewer)settings.FindName("SettingsScroll");
-                var preview = Assert.Single(Descendants<TextBox>(settings));
+                var preview = Assert.Single(Descendants<TextBox>(settings.DiagnosticPanel));
                 Layout("diagnostic-open");
                 Layout("diagnostic");
                 CheckPreview(scroll, settings.DiagnosticPanel, settings.Shortcuts, "备份维护");
@@ -1173,7 +1486,7 @@ public sealed partial class DesktopTests
                 Layout("manage");
                 ExecuteBoundCommand(Pencil(offline.Id));
                 Layout("rename-offline");
-                Assert.Equal(offline.Title, Assert.Single(Descendants<TextBox>(root)).Text);
+                Assert.Equal(offline.Title, Assert.Single(Descendants<TextBox>(window.DeviceList)).Text);
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
                 Assert.True(vm.Manage && vm.Home);
                 Assert.Empty(Descendants<SettingsView>(root));
@@ -1184,6 +1497,14 @@ public sealed partial class DesktopTests
                 {
                     vm.Theme = choice;
                     Layout("home-" + choice.Id);
+                    var viewport = window.DeviceScroll;
+                    var lastHeader = Descendants<System.Windows.Controls.Primitives.ToggleButton>(window.DeviceList)
+                        .Last(t => t.DataContext is DeviceSection);
+                    var end = lastHeader.TranslatePoint(new Point(0, lastHeader.ActualHeight), window.DeviceList).Y;
+                    Assert.True(end <= window.DeviceList.ActualHeight + 1 && end <= viewport.ExtentHeight + 1,
+                        $"Last group ends at {end}, list height {window.DeviceList.ActualHeight}, scroll range {viewport.ExtentHeight}");
+                    // A different Windows font or display scale may need actual scrolling.
+                    if (end <= viewport.ViewportHeight) Assert.Equal(0, viewport.ScrollableHeight);
                     var label = Assert.Single(Descendants<TextBlock>(window.LowestButton));
                     Assert.Equal("最低 16%", label.Text);
                     Assert.True(window.LowestButton.ActualWidth >= label.ActualWidth + 12 && label.ActualWidth > 0,
@@ -1216,7 +1537,130 @@ public sealed partial class DesktopTests
                 Assert.Equal(vm.Others[0].Id, vm.MergeId);
                 ((ScrollViewer)Assert.Single(Descendants<DeviceDetails>(root)).FindName("DetailsScroll")).ScrollToEnd();
                 Layout("detail-dark-end");
+
+                // The two modes can appear in separate sessions. An archived choice must survive
+                // the receiver reappearing while the user is still in the connection picker.
+                var cableView = cards[0].Active with
+                {
+                    Device = cards[0].Device with { Key = new("cable", LinkKind.Cable), Name = "有线测试鼠标" }
+                };
+                var cable = new DeviceCard(cableView.Device.Id, cableView.Device.Name, new(), cableView, [cableView], false);
+                var receiver = cards[0] with { Title = "测试鼠标 · 无线接收器" };
+                CheckUsbDiagnosis(vm, root, Layout);
+                CheckIconPicker(vm, root, Layout);
+                vm.Navigate();
+                vm.Display([cable], Now, false, [receiver]);
+                vm.Open(cable.Id);
+                Layout("binding-initial", width: 345);
+                var bindings = Assert.Single(Descendants<DeviceDetails>(root));
+                var bindButton = Assert.Single(Descendants<Button>(bindings), b => b.CommandParameter as string == "merge");
+                Assert.False(bindButton.IsEnabled);
+                Assert.Equal(-1, bindings.MergeTarget.SelectedIndex);
+                bindings.MergeTarget.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                bindings.DetailsScroll.ScrollToEnd();
+                Layout("binding-selected", width: 345);
+                Assert.True(bindButton.IsEnabled && vm.UseOtherSettings);
+                Assert.True(bindings.KeepOther.IsChecked);
+                bindings.KeepCurrent.SetCurrentValue(RadioButton.IsCheckedProperty, true);
+                Assert.True(vm.UseCurrentSettings);
+                Assert.False(bindings.KeepOther.IsChecked);
+                Assert.Equal(cable.Id, vm.PrepareBinding(cable)?.Primary);
+                bindings.KeepOther.SetCurrentValue(RadioButton.IsCheckedProperty, true);
+                Assert.False(bindings.KeepCurrent.IsChecked);
+                Assert.Equal(receiver.Id, vm.PrepareBinding(cable)?.Primary);
+                Assert.Equal(receiver.Id, vm.MergeId);
+                Assert.Contains(Descendants<TextBlock>(bindings.MergeTarget), t => t.Text == "2.4G" && t.ActualWidth > 0);
+                Assert.Contains(Descendants<TextBlock>(bindings.MergeTarget), t => t.Text.Contains("未连接 · 历史记录", StringComparison.Ordinal));
+                Request(bindings, "merge", cable.Id);
+                vm.Display([cable, receiver], Now, false);
+                Layout("binding-reconnected", width: 345);
+                Assert.Equal(receiver.Id, bindings.MergeTarget.SelectedValue);
+                Assert.Equal(receiver.Id, vm.MergeId);
+                Assert.Contains(Descendants<TextBlock>(bindings.MergeTarget), t => t.Text == "已连接");
+                CheckBindingGuard(vm, root, bindings, bindButton, cable, receiver, Layout);
+                vm.OfferUndo(cable.Id);
+                LayoutAt("binding-undo", 1, 345, 560);
+                Assert.Equal(Visibility.Visible, window.UndoBindingBar.Visibility);
+                Assert.True(window.UndoBindingBar.ActualHeight >= 32);
+                var undo = Assert.Single(Descendants<Button>(root), b => b.CommandParameter as string == "undo-binding");
+                Assert.True(undo.ActualWidth > 30);
+                Assert.Equal("撤销绑定", undo.Content);
+                vm.OfferUndo(null);
+                vm.Working(false);
+                vm.Display([cable, receiver], Now, false);
+                vm.Open(cable.Id);
+                vm.ToggleConnectionCheck();
+                vm.Display([cable, receiver], Now, false, usbMatches: new HashSet<string> { receiver.Id });
+                Assert.Null(vm.MergeId);
+                vm.MergeId = receiver.Id;
+                Layout("binding-lookup", width: 345);
+                var identified = Assert.Single(Descendants<DeviceDetails>(root));
+                identified.DetailsScroll.ScrollToVerticalOffset(identified.MergeTarget.TranslatePoint(default,
+                    identified.DetailSections).Y - 126);
+                Layout("binding-identified", width: 345);
+                Assert.Contains(Descendants<TextBlock>(identified.MergeTarget), t =>
+                    t.Text.Contains("刚插入", StringComparison.Ordinal) && t.ActualHeight > 10);
+
+                // Add a third connection from saved records, then detach an unplugged mode
+                // without affecting the other two. The unsupported receiver has no live level.
+                vm.Navigate();
+                var pair = KeyboardModes.Card(Now, includeRadio: false, radioPresent: false);
+                var third = KeyboardModes.RememberedRadio();
+                vm.Display([pair], Now, false, [third]);
+                vm.Open(pair.Id);
+                Layout("modes-pair", width: 345);
+                var boundDetails = Assert.Single(Descendants<DeviceDetails>(root));
+                boundDetails.MergeTarget.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                boundDetails.DetailsScroll.ScrollToEnd();
+                Layout("modes-add-third", width: 345);
+                Assert.Equal("继续添加", Assert.Single(Descendants<Button>(boundDetails),
+                    b => b.CommandParameter as string == "merge").Content);
+                Request(boundDetails, "merge", pair.Id);
+                Assert.Equal(third.Id, vm.PrepareBinding(pair)?.Secondary);
+                var triple = KeyboardModes.Card(Now, includeRadio: true, radioPresent: true);
+                vm.Display([triple, cards[0]], Now, false);
+                Layout("modes-loaded", width: 345);
+                Jump(boundDetails.Shortcuts, "显示");
+                Layout("modes-display", width: 345);
+                Assert.InRange(boundDetails.IconPicker.TranslatePoint(default, boundDetails.DetailsScroll).Y,
+                    0, boundDetails.DetailsScroll.ViewportHeight - 30);
+                Assert.InRange(boundDetails.AliasEditor.TranslatePoint(default, boundDetails.DetailsScroll).Y,
+                    0, boundDetails.DetailsScroll.ViewportHeight - 30);
+                boundDetails.DetailsScroll.ScrollToEnd();
+                Layout("modes-connected", width: 345);
+                Assert.InRange(boundDetails.BoundModeList.TranslatePoint(default, boundDetails.DetailsScroll).Y,
+                    0, boundDetails.DetailsScroll.ViewportHeight - boundDetails.BoundModeList.ActualHeight);
+                Assert.Null(vm.MergeId);
+                Assert.Equal(3, boundDetails.BoundModeList.Items.Count);
+                var modeLabels = Descendants<TextBlock>(boundDetails.BoundModeList).ToArray();
+                foreach (string text in ModeLabels)
+                    Assert.Contains(modeLabels, t => t.Text == text && t.ActualWidth > 0 && t.ActualHeight > 0);
+                var removeCable = Assert.Single(Descendants<Button>(boundDetails.BoundModeList),
+                    b => b.CommandParameter is BoundModeRow { Name: "有线" });
+                Assert.True(removeCable.Visibility == Visibility.Visible && removeCable.ActualWidth > 0);
+                ExecuteBoundCommand(removeCable);
+                Assert.Equal(("detach", KeyboardModes.Cable.Id), last);
+                Request(boundDetails, "split", pair.Id);
+                vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
+                vm.Display([KeyboardModes.Card(Now, includeRadio: true, radioPresent: true, reading: false)], Now, false);
+                boundDetails.DetailsScroll.ScrollToEnd();
+                Layout("modes-no-reading", 1.5);
+                Assert.DoesNotContain(Descendants<TextBlock>(boundDetails.BoundModeList),
+                    t => t.Text == "当前使用" || t.Text.Contains('%'));
+                Assert.False(vm.CanMerge);
+                Assert.Empty(boundDetails.MergeTarget.Items);
+                vm.Display([KeyboardModes.WiredOnly()], Now, false);
+                boundDetails.DetailsScroll.ScrollToEnd();
+                Layout("modes-wired-details", 1.5, 345);
+                Assert.Contains(Descendants<TextBlock>(boundDetails.BoundModeList),
+                    t => t.Text == "已连接 · 电量不可用");
+                vm.Navigate();
+                Layout("modes-wired-home", 1.5, 345);
+                Assert.Contains(Descendants<TextBlock>(root), t => t.Text == "有线 · 已连接 · 电量不可用" && t.ActualWidth >= 140);
+                CheckNode75Guide(vm, root, Layout);
+                vm.Theme = ThemePalette.For(ColorTheme.Graphite);
                 vm.Navigate(manage: true);
+                vm.Display(cards, Now, false);
                 Layout("return-after-diagnostic");
                 vm.Navigate(settings: true);
                 Layout("after-diagnostic-settings");
@@ -1232,9 +1676,29 @@ public sealed partial class DesktopTests
                 Assert.True(vm.Home && !vm.Manage);
                 Assert.True(window.TryHandleShortcut(ModifierKeys.None, Key.Escape));
                 Assert.False(window.IsVisible);
+                var idleModel = new PanelViewModel();
+                var idleClock = new FakeTimeProvider(Now);
+                var idleWindow = new MainWindow(idleModel, idleClock);
+                idleModel.Display(cards, Now, false);
+                idleWindow.Dismiss();
+                Assert.False(idleWindow.CanReopen);
+                idleClock.Advance(TimeSpan.FromSeconds(89));
+                Assert.False(idleWindow.RetireIfIdle());
+                idleModel.Open(cards[0].Id);
+                idleModel.Alias = "临时别名";
+                idleClock.Advance(TimeSpan.FromSeconds(1));
+                Assert.False(idleWindow.RetireIfIdle());
+                Assert.Equal("临时别名", idleModel.Alias);
+                idleModel.Navigate();
+                Assert.True(idleWindow.RetireIfIdle());
                 RenderShowcase(vm, root, earbuds, Layout);
                 window.AllowClose = true;
                 window.Close();
+                if (Environment.GetEnvironmentVariable("PERIDOCK_TEST_WINDOW") == "1")
+                {
+                    CheckOpenPickerWheel();
+                    CheckNativePopup();
+                }
                 app.Shutdown();
             }
             catch (Exception ex) { failure = ex; }

@@ -23,6 +23,7 @@ public sealed class ThemePalette
     public string Name { get; }
     public SolidColorBrush Swatch { get; }
     internal System.Drawing.Color TrayColor { get; }
+    internal bool HighContrast { get; }
     private readonly Dictionary<string, SolidColorBrush> brushes;
 
     private ThemePalette(ColorTheme id, string name, string accent, string soft, string canvas,
@@ -52,9 +53,21 @@ public sealed class ThemePalette
         };
     }
 
-    private static SolidColorBrush Brush(string hex)
+    internal ThemePalette(ThemePalette choice, ContrastColors system)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        Id = choice.Id;
+        Name = choice.Name;
+        Swatch = choice.Swatch;
+        TrayColor = choice.TrayColor;
+        HighContrast = true;
+        brushes = system.CreateBrushes();
+    }
+
+    private static SolidColorBrush Brush(string hex) => Brush((Color)ColorConverter.ConvertFromString(hex));
+
+    internal static SolidColorBrush Brush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }

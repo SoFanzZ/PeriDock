@@ -51,6 +51,21 @@ public sealed class BluetoothTests
         else Assert.Equal(failure, observation.Error);
     }
 
+    [Theory]
+    [InlineData(Failure.Unsupported)]
+    [InlineData(Failure.AccessDenied)]
+    public async Task FreshDisconnectCannotFallBackToAnOlderWindowsLevel(Failure failure)
+    {
+        var service = new BatteryService(time) { Failure = failure, FailedState = LinkState.Offline };
+        var endpoint = new Endpoint(new("gone", LinkKind.BluetoothLE), "耳机", DeviceKind.Headset,
+            LinkState.Online, SystemPercent: 63) { SystemCharging = true };
+        await using var adapter = new BluetoothAdapter(time, service);
+        var result = await adapter.ReadFreshAsync(endpoint, CancellationToken.None);
+        Assert.Equal(LinkState.Offline, result.State);
+        Assert.Empty(result.Cells);
+        Assert.Equal(1, service.Reads);
+    }
+
     [Fact]
     public async Task HeadsetChecksBasOncePerConnectionEvenWhenWindowsReportsAnAggregate()
     {
@@ -88,11 +103,12 @@ public sealed class BluetoothTests
             return Task.FromResult<string?>("test-only");
         }
         public Failure Failure { get; set; }
+        public LinkState FailedState { get; init; } = LinkState.Online;
         public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
         {
             Reads++;
             return Task.FromResult(Failure == Failure.None ? Observation.Report(time.Cell(Level, source: Origin.Gatt)) :
-                Observation.Fault(Failure, LinkState.Online));
+                Observation.Fault(Failure, FailedState));
         }
         public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update,
             CancellationToken cancellationToken)
@@ -238,6 +254,50 @@ public sealed class BluetoothTests
         time.Advance();
         await monitor.RefreshAsync();
         Assert.Equal(60, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Theory]
+    [InlineData(DeviceKind.Keyboard, 15)]
+    [InlineData(DeviceKind.Headset, 3)]
+    public async Task DirectDisconnectProtectsLaterPollsAndRestartsUntilFreshEvidence(DeviceKind kind, int interval)
+    {
+        var endpoint = new Endpoint(new("race", LinkKind.BluetoothLE), "fixture", kind,
+            LinkState.Online, SystemPercent: 9) { SystemCharging = false };
+        var service = new BatteryService(time) { Failure = Failure.Disconnected, Level = 9 };
+        var notices = new Notifications();
+        Preferences saved;
+        await using (var monitor = new DeviceMonitor(new Inventory(endpoint), [new BluetoothAdapter(time, service)], new(), time))
+        {
+            await monitor.RefreshAsync(true);
+            Assert.Equal(LinkState.Offline, Assert.Single(monitor.Snapshot()).Active.State);
+            Assert.False(monitor.HasDueReads());
+            time.Advance(interval);
+            Assert.True(monitor.HasDueReads());
+            await monitor.RefreshAsync();
+            Assert.Null(Assert.Single(monitor.ReviewReminders(notices).Cards).Percent);
+            Assert.Equal(2, service.Reads);
+            time.Advance(interval);
+            Assert.False(monitor.HasDueReads());
+            time.Advance(interval);
+            service.Failure = Failure.Unsupported;
+            await monitor.RefreshAsync();
+            var cached = Assert.Single(monitor.ReviewReminders(notices).Cards);
+            Assert.Equal(Failure.Cached, cached.Active.Error);
+            Assert.Null(cached.Percent);
+            saved = monitor.Settings;
+            Assert.Equal(9, saved.OfflineLevels[endpoint.Id]);
+        }
+        await using var restarted = new DeviceMonitor(new Inventory(endpoint), [new BluetoothAdapter(time, service)], saved, time);
+        await restarted.RefreshAsync();
+        Assert.Null(Assert.Single(restarted.ReviewReminders(notices).Cards).Percent);
+        Assert.Empty(notices.Sent);
+        service.Failure = Failure.None;
+        time.Advance();
+        await restarted.RefreshAsync(true);
+        var connected = Assert.Single(restarted.Snapshot());
+        Assert.Equal(9, connected.Percent);
+        Assert.Equal(Origin.Gatt, connected.ConfirmedBattery?.Source);
+        Assert.Empty(restarted.Settings.OfflineLevels);
     }
 
     [Fact]

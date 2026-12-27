@@ -21,7 +21,8 @@ public static class CompX
         bytes[1] = command;
         bytes[16] = (byte)(0x55 - 8 - command);
         return new(HidExchange.Output, bytes, 17, packet =>
-            packet.Length == 17 && packet.Span[0] == 8 && packet.Span[1] == command);
+            packet.Length == 17 && packet.Span[0] == 8 && packet.Span[1] == command &&
+            !packet.Span.SequenceEqual(bytes));
     }
 
     private static bool Validate(ReadOnlySpan<byte> frame, StatusQuery query)
@@ -53,11 +54,11 @@ public static class CompX
         return Convert.ToHexString(hash.GetHashAndReset())[..32];
     }
 
-    public static Observation Decode(ReadOnlySpan<byte> frame, DateTimeOffset now)
+    public static Observation Decode(ReadOnlySpan<byte> frame, DateTimeOffset now, bool hasChargeFlag = true)
     {
         if (!Validate(frame, StatusQuery.Battery) || frame[6] > 100 || (frame[5] >= 2 && frame[7] > 1))
             return Observation.Fault(Failure.InvalidReport);
-        var state = frame[5] < 2 ? ChargeState.Unknown :
+        var state = !hasChargeFlag || frame[5] < 2 ? ChargeState.Unknown :
             frame[7] == 1 ? ChargeState.Charging : ChargeState.NotCharging;
         // Some receivers return an all-zero payload when the mouse sleeps. A zero needs live evidence.
         if (frame[6] == 0 && state != ChargeState.Charging)

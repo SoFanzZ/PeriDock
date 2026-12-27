@@ -12,13 +12,20 @@ internal static partial class BluetoothInventory
     internal const string IsConnected = "System.Devices.Aep.IsConnected";
     private const string Address = "System.Devices.Aep.DeviceAddress";
     private const string ContainerProperty = "System.Devices.ContainerId";
-    internal static readonly string[] Properties = [IsConnected, Address, ContainerProperty];
+    private const string MajorClass = "System.Devices.Aep.Bluetooth.Cod.Major";
+    private const string MinorClass = "System.Devices.Aep.Bluetooth.Cod.Minor";
+    private const string Appearance = "System.Devices.Aep.Bluetooth.Le.Appearance";
+    private const string BatteryLife = "System.Devices.BatteryLife";
+    private const string Charging = "System.Devices.ChargingState";
+    internal static readonly string[] Properties =
+        [IsConnected, Address, ContainerProperty, MajorClass, MinorClass, Appearance, BatteryLife, Charging];
 
     internal static string Selector(bool le) => le
         ? BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)
         : BluetoothDevice.GetDeviceSelectorFromPairingState(true);
 
-    internal sealed record Node(string? Address, Guid? Container, int Value);
+    internal sealed record Node(string? Address, Guid? Container, int Value, int? ChargingState = null);
+    internal readonly record struct BatteryMatch(int? Percent, Failure Error, bool? Charging = null);
 
     [GeneratedRegex(@"(?:DEV_|&|_)([0-9a-f]{12})(?:_|\\|&|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AddressPattern();
@@ -29,9 +36,16 @@ internal static partial class BluetoothInventory
         return match.Success ? match.Groups[1].Value.ToUpperInvariant() : null;
     }
 
-    internal static (int? Percent, Failure Error) MatchLevel(string? address, Guid? container, LevelSnapshot snapshot)
+    internal static BatteryMatch MatchLevel(string? address, Guid? container, LevelSnapshot snapshot,
+        byte? endpointLevel = null, byte? endpointCharging = null)
     {
-        if (snapshot.Error != Failure.None) return (null, snapshot.Error);
+        var properties = new BatteryProperties();
+        // Endpoints with no matching battery property cannot lend a charging
+        // flag to a different devnode, even when the container matches.
+        if (endpointLevel is <= 100) properties.Add(endpointLevel, endpointCharging);
+        if (snapshot.Error != Failure.None)
+            return properties.Percent.HasValue && snapshot.Error != Failure.InvalidReport
+                ? new(properties.Percent, Failure.None, properties.Charging) : new(null, snapshot.Error);
         var normalized = Normalize(address);
         if (!IsAddress(normalized)) normalized = null;
         var matches = snapshot.Items.Where(n => normalized != null && n.Address == normalized).ToArray();
@@ -41,13 +55,12 @@ internal static partial class BluetoothInventory
             // Containers can be shared by several functions. Never override a contradictory radio identity.
             var identities = matches.Select(n => n.Address).Where(IsAddress).Distinct().ToArray();
             if (identities.Length > 1 || (normalized != null && identities.Length == 1 && identities[0] != normalized))
-                return (null, Failure.InvalidReport);
+                return new(null, Failure.InvalidReport);
         }
 
-        var values = matches.Select(n => n.Value).Distinct().ToArray();
-        if (values.Length == 0) return (null, Failure.None);
-        return values.Length == 1 && values[0] is >= 0 and <= 100
-            ? (values[0], Failure.None) : (null, Failure.InvalidReport);
+        foreach (var node in matches) properties.Add(node.Value, node.ChargingState);
+        return properties.Invalid || properties.Conflicting
+            ? new(null, Failure.InvalidReport) : new(properties.Percent, Failure.None, properties.Charging);
     }
 
     private static string? Normalize(string? address) => address?.Replace(":", "").Replace("-", "").ToUpperInvariant();
@@ -76,13 +89,18 @@ internal static partial class BluetoothInventory
                 ? (connected ? LinkState.Online : LinkState.Offline) : LinkState.Unknown;
             var address = item.Properties.GetValueOrDefault(Address) as string;
             var container = item.Properties.GetValueOrDefault(ContainerProperty) as Guid?;
-            var (level, error) = MatchLevel(address, container, snapshot);
+            var (level, error, charging) = MatchLevel(address, container, snapshot,
+                item.Properties.GetValueOrDefault(BatteryLife) as byte?, item.Properties.GetValueOrDefault(Charging) as byte?);
             string name = DeviceNames.Display(item.Name, "蓝牙设备");
+            var kind = DeviceNames.BluetoothKind(name, le,
+                item.Properties.GetValueOrDefault(Appearance) as ushort?,
+                item.Properties.GetValueOrDefault(MajorClass) as ushort?,
+                item.Properties.GetValueOrDefault(MinorClass) as ushort?);
             var key = new ChannelKey(DeviceNames.Key("bt:" + item.Id), le ? LinkKind.BluetoothLE : LinkKind.Bluetooth);
             paths[key.Id] = item.Id;
-            result.Add(new Endpoint(key, name, DeviceNames.Kind(name), state, DeviceNames.Brand(name),
+            result.Add(new Endpoint(key, name, kind, state, DeviceNames.Brand(name),
                 level, DiscoveryError: error)
-                { ContainerHint = DeviceNames.ContainerHint(container), RadioHint = RadioHint(address) });
+                { ContainerHint = DeviceNames.ContainerHint(container), RadioHint = RadioHint(address), SystemCharging = charging });
         }
         return result;
     }
@@ -103,10 +121,23 @@ internal static partial class BluetoothInventory
                     if (Marshal.GetLastPInvokeError() == NoMoreItems) break;
                     throw new DeviceException(Failure.SystemError);
                 }
-                if (Level(set, device) is int level)
-                    nodes.Add(new(GetAddress(DeviceId(set, device) ?? ""), ContainerId(set, device), level));
+                var bluetooth = Level(set, device);
+                var standard = ByteProperty(set, device, NativeDevices.BatteryLife);
+                if ((bluetooth ?? standard) is not (>= 0 and <= 100)) continue;
+                AddNode(nodes, GetAddress(DeviceId(set, device) ?? ""), ContainerId(set, device), bluetooth, standard,
+                    ByteProperty(set, device, NativeDevices.ChargingState));
             }
         }
         return nodes;
+    }
+
+    internal static void AddNode(List<Node> nodes, string? address, Guid? container,
+        int? bluetooth, int? standard, int? charging)
+    {
+        // Check both property keys on one devnode. A disagreement follows the
+        // same conservative rule as two disagreeing interfaces.
+        if (bluetooth is >= 0 and <= 100) nodes.Add(new(address, container, bluetooth.Value, charging));
+        if (standard is >= 0 and <= 100 && standard != bluetooth)
+            nodes.Add(new(address, container, standard.Value, charging));
     }
 }

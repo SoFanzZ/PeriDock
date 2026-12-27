@@ -6,7 +6,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Tests;
 
-public sealed class HistoryTests
+public sealed partial class HistoryTests
 {
     private readonly Clock clock = new();
     private static readonly Endpoint Mouse = new(new("TEST_UNIQUE_ID", LinkKind.Receiver, 1),
@@ -14,6 +14,21 @@ public sealed class HistoryTests
     private DateTimeOffset Now => clock.GetUtcNow();
     private BatteryHistory book;
     public HistoryTests() => book = new BatteryHistory(null, Now);
+
+    [Fact]
+    public void RestoredLegacyPointsCannotBridgeLongGapsPowerStatesOrSources()
+    {
+        var initial = new HistoryPoint(Now.AddHours(-6).ToUnixTimeSeconds(), 50, Phase.Discharging, Origin.VendorHid, false);
+        var boundary = initial with { Second = initial.Second + 35 * 60 };
+        var afterGap = initial with { Second = boundary.Second + 35 * 60 + 1 };
+        var charging = afterGap with { Second = afterGap.Second + 1200, Phase = Phase.Charging };
+        var gatt = charging with { Second = charging.Second + 1200, Source = Origin.Gatt };
+        HistoryPoint[] raw = [initial, boundary, afterGap, charging, gatt];
+        var restored = new BatteryHistory(new(new() { [new string('0', 32)] = raw }), Now);
+        Assert.Equal([false, false, true, true, true], Assert.Single(restored.Snapshot().Series).Value.Select(p => p.BreakBefore));
+        Assert.All(raw, x => Assert.False(x.BreakBefore));
+        Assert.False(BatteryHistory.Connected(initial, boundary with { BreakBefore = true }));
+    }
 
     private DeviceCard Card(params Cell[] values)
     {
@@ -27,6 +42,145 @@ public sealed class HistoryTests
 
     private IReadOnlyList<HistoryPoint> History(string part = Cell.Main) =>
         book.For(Mouse.Id, part, Now.AddDays(-7));
+
+    [Fact]
+    public void RemovedChannelWithAnInFlightSampleCannotResumeAChartOrTriggerAnAlert()
+    {
+        var live = Card(Sample(12));
+        var view = live.Active with { Discovered = false };
+        var removed = live with { Active = view, Channels = [view] };
+        var sink = new Notifications();
+        Assert.False(book.Observe([removed], Now));
+        Assert.Empty(History());
+        Assert.False(Alerts.Review(removed, new(), sink, Now));
+        Assert.Empty(sink.Sent);
+        Assert.True(book.Observe([live], Now));
+        Assert.Single(History());
+        Assert.True(Alerts.Review(live, new(), sink, Now));
+        Assert.Single(sink.Sent);
+    }
+
+    [Fact]
+    public void StagingAClearDoesNotMutateTheLiveChartAndPreservesClearGuards()
+    {
+        var card = Card(Sample(55, part: "left"), Sample(60, part: "right"));
+        Assert.True(book.Observe([card], Now));
+        var proposed = book.CopyForEdit();
+        Assert.Equal(2, proposed.ClearDevice(card, new(), Now));
+        Assert.Empty(proposed.Snapshot().Series);
+        Assert.Equal(2, book.RecordedParts(Mouse.Id).Count);
+        Assert.Equal(55, Assert.Single(History("left")).Percent);
+        Assert.Equal(60, Assert.Single(History("right")).Percent);
+        Assert.False(proposed.CopyForEdit().Observe([card], Now));
+        Assert.True(book.CanAnalyze(Mouse.Id, Now));
+        Assert.False(proposed.CanAnalyze(Mouse.Id, Now));
+        clock.Advance();
+        Assert.True(proposed.Observe([Card(Sample(51))], Now));
+        Assert.Empty(History());
+        Assert.Equal(2, book.Snapshot().Owners!.Length);
+    }
+
+    [Fact]
+    public void ARejectedRetentionEditCannotDiscardOlderPointsOrUnpauseHistory()
+    {
+        Assert.True(book.Observe([Card(Sample(80))], Now));
+        clock.Advance(1500);
+        Assert.True(book.Observe([Card(Sample(60))], Now));
+        book.SetPaused(true, Now);
+        var next = book.CopyForEdit();
+        Assert.True(next.Paused);
+        Assert.True(next.Observe([], Now, 1));
+        Assert.Equal(60, Assert.Single(next.For(Mouse.Id, Cell.Main, Now.AddDays(-2))).Percent);
+        Assert.Equal(2, History().Count);
+        next.SetPaused(false, Now);
+        Assert.True(book.Paused);
+        Assert.False(next.CopyForEdit().CanAnalyze(Mouse.Id, Now));
+    }
+
+    [Fact]
+    public void OnlyExactSavedPartsCanReopenAnArchiveAndTheLookupIsNeverSerialized()
+    {
+        var cell = Sample(54, part: "bas-test-321") with { Position = BatteryPosition.Left };
+        var card = Card(cell);
+        Assert.True(book.Observe([card], Now));
+        var expected = new RecordedPart(cell.Part, BatteryPosition.Left);
+        Assert.Equal(expected, Assert.Single(book.RecordedParts(Mouse.Id)));
+        var json = JsonSerializer.Serialize(book.Snapshot());
+        Assert.DoesNotContain(Mouse.Id, json);
+        Assert.DoesNotContain(cell.Part, json);
+        var loaded = new BatteryHistory(book.Snapshot(), Now);
+        var options = new Preferences();
+        options.Last["another"] = card.Active.Last;
+        options.Last[Mouse.Id] = Card(Sample(52)).Active.Last;
+        loaded.RestoreParts(options);
+        Assert.Empty(loaded.RecordedParts(Mouse.Id));
+        Assert.Empty(loaded.RecordedParts("another"));
+        options.Last[Mouse.Id] = card.Active.Last;
+        loaded.RestoreParts(options);
+        Assert.Equal(expected, Assert.Single(loaded.RecordedParts(Mouse.Id)));
+        Assert.Equal(json, JsonSerializer.Serialize(loaded.Snapshot()));
+        var legacy = new BatteryHistory(book.Snapshot() with { Owners = null }, Now);
+        legacy.RestoreParts(options);
+        Assert.Equal(1, legacy.ClearDevice(card with { Channels = [card.Active with { Last = [] }] }, new(), Now));
+        Assert.Empty(legacy.RecordedParts(Mouse.Id));
+        Assert.Equal(1, loaded.ClearDevice(card, options, Now));
+        Assert.Empty(loaded.RecordedParts(Mouse.Id));
+        Assert.True(book.Observe([], Now.AddDays(8)));
+        Assert.Empty(book.RecordedParts(Mouse.Id));
+    }
+
+    [Fact]
+    public void HistoryRejectsFutureMissingOrReleasedEvidenceAndCapsQueriesAtDisplayedTime()
+    {
+        var card = Card(Sample(63));
+        var sample = Assert.Single(card.Active.Current);
+        var future = Now.AddMinutes(2);
+        foreach (var invalid in new[] { sample with { EvidenceAt = null }, sample with { EvidenceAt = future },
+                     sample with { Value = sample.Value with { ReadAt = future } } })
+        {
+            var route = card.Active with { Current = [invalid] };
+            Assert.False(book.Observe([card with { Active = route, Channels = [route] }], Now));
+        }
+        var released = card.Active with { BusReleased = true };
+        Assert.False(book.Observe([card with { Active = released, Channels = [released] }], Now));
+        Assert.Empty(book.RecordedParts(Mouse.Id));
+        Assert.True(book.Observe([card], Now));
+        Assert.Empty(book.For(Mouse.Id, Cell.Main, Now.AddDays(-1), Now.AddSeconds(-1)));
+        Assert.Single(book.For(Mouse.Id, Cell.Main, Now.AddDays(-1), Now));
+    }
+
+    [Fact]
+    public void ThirtyDayHistoryFitsOneSmallArrayWithTheOriginalSerializedValues()
+    {
+        Assert.InRange(System.Runtime.CompilerServices.Unsafe.SizeOf<HistoryPoint>() * 4321, 1, 80_000);
+        Assert.Equal([0, 1, 2, 3, 4], Enum.GetValues<Phase>().Take(5).Select(v => (int)v));
+        Assert.Equal([0, 1, 2, 3, 4], Enum.GetValues<Origin>().Take(5).Select(v => (int)v));
+    }
+
+    [Fact]
+    public void RangeLookupKeepsBothEndpointsSkipsGapsAndDetachesFromLaterEdits()
+    {
+        for (int i = 0; i < 130; i++)
+        {
+            clock.Advance(i % 5 == 0 ? 60 : 10);
+            book.Observe([Card(Sample(i % 101))], Now);
+        }
+        var complete = History();
+        var samples = complete.Where((_, i) => i % 9 == 0).Select(p => p.Second)
+            .Append(complete[^1].Second).SelectMany(t => new[] { t - 1, t, t + 1 }).ToArray();
+        foreach (long from in samples)
+        foreach (long until in samples)
+        {
+            var actual = book.For(Mouse.Id, Cell.Main, DateTimeOffset.FromUnixTimeSeconds(from),
+                DateTimeOffset.FromUnixTimeSeconds(until));
+            Assert.Equal(complete.Where(p => p.Second >= from && p.Second <= until), actual);
+        }
+        int count = complete.Count;
+        Assert.True(count > 100);
+        Assert.Equal(1, book.ClearDevice(Card(Sample(60)), new(), Now));
+        Assert.Empty(History());
+        Assert.Equal(count, complete.Count);
+    }
 
     [Fact]
     public void CacheAndVoltageDoNotBecomeMeasuredPercentages()
@@ -144,7 +298,7 @@ public sealed class HistoryTests
         try
         {
             var store = new JsonHistory(path);
-            book = store.Load(Now);
+            book = store.Load(Now, clock: clock);
             book.Observe([Card(Sample(65, part: "sensitive"))], Now);
             await using (var writer = new LatestWriter<HistorySnapshot?>(store.Save))
             {
@@ -157,7 +311,7 @@ public sealed class HistoryTests
             Assert.DoesNotContain(Mouse.Name, json);
             Assert.DoesNotContain(Mouse.BusId, json);
             Assert.DoesNotContain("sensitive", json);
-            book = store.Load(Now);
+            book = store.Load(Now, clock: clock);
             Assert.Equal(2, History("sensitive").Count);
             clock.Advance(11);
             book.Observe([Card(Sample(59, part: "sensitive"))], Now);
@@ -168,6 +322,78 @@ public sealed class HistoryTests
             Assert.Empty(Directory.GetFiles(path));
         }
         finally { Directory.Delete(path, recursive: true); }
+    }
+
+    [Fact]
+    public void RollbackHidesFutureSamplesWithoutErasingThemAtStartupOrDuringIdleWrites()
+    {
+        var dir = Directory.CreateTempSubdirectory("PeriDock-time-");
+        try
+        {
+            var store = new JsonHistory(dir.FullName);
+            for (int i = 0; i < 6; i++)
+            {
+                if (i > 0) clock.Advance(10);
+                Assert.True(book.Observe([Card(Sample(90 - i))], Now));
+            }
+            store.Save(book.Snapshot());
+            clock.AdjustClock(-30);
+            Assert.False(book.Observe([], Now));
+            Assert.Equal(3, History().Count);
+            book = store.Load(Now, clock: clock);
+            Assert.Equal(3, History().Count);
+            Assert.False(book.Observe([Card(Sample(42))], Now));
+            clock.AdjustClock(-30);
+            Assert.False(book.Observe([], Now));
+            Assert.Empty(History());
+            store.Save(book.Snapshot());
+            var cleared = book.CopyForEdit();
+            Assert.Equal(1, cleared.ClearDevice(Card(Sample(70)), new(), Now));
+            Assert.Empty(cleared.Snapshot().Series);
+            clock.AdjustClock(60);
+            Assert.False(book.Observe([], Now));
+            Assert.Equal(6, History().Count);
+            book = store.Load(Now, clock: clock);
+            Assert.Equal(6, History().Count);
+            clock.Advance(10);
+            Assert.True(book.Observe([Card(Sample(84))], Now));
+            Assert.Equal(7, History().Count);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATemporaryForwardClockJumpCannotEraseTheArchiveAndNormalExpiryStillApplies(bool restart)
+    {
+        book = new(null, Now, clock: clock);
+        Assert.True(book.Observe([Card(Sample(84))], Now));
+        clock.AdjustClock(30 * 24 * 60);
+        if (restart) book = new(book.Snapshot(), Now, clock: clock);
+        Assert.False(book.Observe([Card(Sample(15))], Now));
+        Assert.Empty(History());
+        Assert.Single(book.Snapshot().Series);
+        clock.Advance();
+        clock.AdjustClock(-30 * 24 * 60);
+        Assert.False(book.Observe([], Now));
+        Assert.Equal(84, Assert.Single(History()).Percent);
+        clock.Advance(8 * 24 * 60);
+        Assert.True(book.Observe([], Now));
+        Assert.Empty(book.Snapshot().Series);
+    }
+
+    [Fact]
+    public void AnExpiredArchiveAtStartupIsPrunedOnceClockGraceEndsEvenWhenPaused()
+    {
+        Assert.True(book.Observe([Card(Sample(77))], Now));
+        clock.Advance(8 * 24 * 60);
+        book = new(book.Snapshot(), Now, clock: clock);
+        book.SetPaused(true, Now);
+        Assert.False(book.Observe([], Now));
+        clock.Advance(2);
+        Assert.True(book.Observe([], Now));
+        Assert.Empty(book.Snapshot().Series);
     }
 
     [Fact]
@@ -260,9 +486,13 @@ public sealed class HistoryTests
             var full = store.Load(now, 30).Snapshot().Series;
             Assert.Equal(24, full.Count);
             Assert.All(full.Values, samples => Assert.Equal(4321, samples.Length));
-            var week = store.Load(now);
+            var week = store.Load(now, clock: clock);
+            var day = store.Load(now, 1, clock);
+            Assert.False(week.Observe([], now));
+            Assert.False(day.Observe([], now, 1));
+            clock.Advance(2);
+            Assert.True(week.Observe([], now));
             Assert.All(week.Snapshot().Series.Values, samples => Assert.Equal(1009, samples.Length));
-            var day = store.Load(now, 1);
             Assert.True(day.Observe([], now, 1));
             Assert.False(day.Observe([], now, 1));
             store.Save(day.Snapshot());

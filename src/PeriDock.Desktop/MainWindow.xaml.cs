@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -27,20 +26,45 @@ public partial class MainWindow : Window
     private readonly ResourceDictionary colors = new();
     public bool AllowClose { get; set; }
     private long? hiddenAt;
-    internal bool CanReopen => hiddenAt is not long stamp || Stopwatch.GetElapsedTime(stamp) >= TimeSpan.FromMilliseconds(300);
-    public MainWindow(PanelViewModel model)
+    private readonly TimeProvider time;
+    internal bool CanReopen => hiddenAt is not long stamp || time.GetElapsedTime(stamp) >= TimeSpan.FromMilliseconds(300);
+    public MainWindow(PanelViewModel model) : this(model, TimeProvider.System) { }
+
+    internal MainWindow(PanelViewModel model, TimeProvider time)
     {
+        this.time = time;
         InitializeComponent();
         viewModel = model;
-        colors.MergedDictionaries.Add(model.Theme.CreateResources());
+        colors.MergedDictionaries.Add(model.DisplayTheme.CreateResources());
         Resources.MergedDictionaries.Add(colors);
-        viewModel.ThemeChanged += ApplyTheme;
-        Closed += (_, _) => viewModel.ThemeChanged -= ApplyTheme;
+        viewModel.DisplayThemeChanged += ApplyTheme;
+        Closed += (_, _) => viewModel.DisplayThemeChanged -= ApplyTheme;
         DataContext = model;
         InitializeReorder();
     }
 
     private void ApplyTheme(ThemePalette theme) => colors.MergedDictionaries[0] = theme.CreateResources();
+
+    // Reserve enough space for the page, even on a short work area at high DPI.
+    private void OnPanelSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged)
+            NoticeScroll.MaxHeight = 17 * Math.Clamp(Math.Floor((e.NewSize.Height - 286) / 17), 2, 6);
+    }
+
+    private void OnGroupHostSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Returning from inline rename in the flat management list can leave the
+        // old extent in place even though grouped rows already have a new size.
+        if (e.HeightChanged && sender is FrameworkElement { TemplatedParent: ItemsControl list } &&
+            Math.Abs(list.ActualHeight - e.NewSize.Height) > 0.5)
+            list.InvalidateMeasure();
+    }
+
+    private void OnNoticeChanged(object sender, DataTransferEventArgs e)
+    {
+        if (NoticeScroll.VerticalOffset > 0) NoticeScroll.ScrollToTop();
+    }
 
     public void Reveal()
     {
@@ -61,11 +85,33 @@ public partial class MainWindow : Window
 
     public void Dismiss()
     {
+        if (openMenu != null) openMenu.IsOpen = false;
+        if (viewModel.CanUndoHide) viewModel.Message("");
         viewModel.TaskbarEditor.Finish(false);
         viewModel.Updates.CancelManualCheck();
-        viewModel.CancelRename();
-        hiddenAt = Stopwatch.GetTimestamp();
+        if (!viewModel.HasRenameDraft) viewModel.CancelRename();
+        viewModel.EndUsbSearch();
+        if (viewModel.Searching && !viewModel.HasRenameDraft) viewModel.EndSearch();
+        hiddenAt = time.GetTimestamp();
         Hide();
+    }
+
+    // Called from the existing maintenance tick. Preserve any editor, scroll
+    // position or dialog. A new window can rebuild a plain home view on demand.
+    internal bool RetireIfIdle()
+    {
+        if (hiddenAt is not long start || time.GetElapsedTime(start) < TimeSpan.FromSeconds(90) ||
+            AllowClose || IsVisible || IsActive || !IsEnabled || viewModel.BackupBusy || viewModel.HistoryBusy) return false;
+        if (!viewModel.Home)
+        {
+            viewModel.ParkHistory();
+            return false;
+        }
+        if (viewModel.Manage || viewModel.Renaming != null || viewModel.Searching ||
+            viewModel.FindingUsb || DeviceScroll.VerticalOffset > 0 || openMenu != null) return false;
+        AllowClose = true;
+        Close();
+        return true;
     }
 
     private void DragPanel(object sender, MouseButtonEventArgs e)
@@ -77,7 +123,7 @@ public partial class MainWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
-        if (viewModel.Home && viewModel.Renaming == null && !AllowClose) Dismiss();
+        if (openMenu == null && viewModel.Home && viewModel.Renaming == null && !AllowClose) Dismiss();
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -123,6 +169,41 @@ public partial class MainWindow : Window
         if (TryHandleShortcut(Keyboard.Modifiers, key, e.IsRepeat, e.OriginalSource)) e.Handled = true;
     }
 
+    private void OnBackButton(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.XButton1 && !dragging && openMenu == null)
+            e.Handled = BackOneLevel(escape: false);
+    }
+
+    private bool BackOneLevel(bool escape)
+    {
+        if (viewModel.Renaming is { } editing)
+        {
+            // Only an explicit Escape cancels inline text. A mouse side button
+            // must not silently throw away a new name while typing.
+            if (escape)
+            {
+                viewModel.CancelRename();
+                RestoreCardFocus(editing);
+            }
+        }
+        else if (viewModel.Home && viewModel.Searching) EndSearch();
+        else if (viewModel.Home && viewModel.FindingUsb) viewModel.EndUsbSearch();
+        else if (viewModel.SettingsOpen && viewModel.TaskbarEditor.Editing)
+            viewModel.TaskbarEditor.Finish(false);
+        else if (!viewModel.Home)
+        {
+            if (!viewModel.CanLeaveDetails()) return true;
+            var selected = viewModel.Selected;
+            viewModel.Navigate();
+            if (selected != null) RestoreCardFocus(selected);
+        }
+        else if (viewModel.Manage) viewModel.Navigate(manage: false);
+        else if (escape) Dismiss();
+        else return false;
+        return true;
+    }
+
     private void RestoreCardFocus(DeviceRow row)
     {
         if (!IsActive || viewModel.Renaming != null) return;
@@ -143,6 +224,14 @@ public partial class MainWindow : Window
         if (isRepeat) return false;
         switch (modifiers, key)
         {
+            case (ModifierKeys.Control, Key.F) when viewModel.Home:
+                Find();
+                break;
+            case (ModifierKeys.None, Key.Enter or Key.Down) when viewModel.Home && viewModel.Searching &&
+                ReferenceEquals(source, FindBox) && viewModel.Rows is [var first, ..]:
+                if (key == Key.Down) RestoreCardFocus(first);
+                else viewModel.Open(first.Id);
+                break;
             case (ModifierKeys.Alt, Key.Up or Key.Down) when source is Button { DataContext: DeviceRow moving } card &&
                 card.Command == viewModel.SelectDevice && viewModel.Home && !viewModel.Manage:
                 if (viewModel.MoveWithinSection(moving, key == Key.Down)) RestoreCardFocus(moving);
@@ -157,11 +246,11 @@ public partial class MainWindow : Window
                 draft.Save.Execute(null);
                 RestoreCardFocus(editing);
                 break;
-            case (ModifierKeys.None, Key.Escape) when viewModel.Renaming is { } cancelling:
-                viewModel.CancelRename();
-                RestoreCardFocus(cancelling);
+            case (ModifierKeys.None, Key.F1):
+                viewModel.Do.Execute("guide");
                 break;
             case (ModifierKeys.None, Key.F5) when viewModel.CanRefresh:
+            case (ModifierKeys.Control, Key.R) when viewModel.CanRefresh:
                 viewModel.Do.Execute("refresh");
                 break;
             case (ModifierKeys.Control, Key.M) when viewModel.Home:
@@ -170,17 +259,23 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.OemComma) when viewModel.Home:
                 viewModel.Do.Execute("settings");
                 break;
+            case (ModifierKeys.Control, Key.T):
+                viewModel.Do.Execute("taskbar-settings");
+                break;
             case (ModifierKeys.Control, Key.S) when viewModel.Details:
-                viewModel.Do.Execute("save");
+                if (viewModel.HasDraft) viewModel.Do.Execute("save");
                 break;
+            case (ModifierKeys.Control, Key.S) when viewModel.SettingsOpen && viewModel.TaskbarEditor.Editing:
+                viewModel.TaskbarEditor.Finish(true);
+                break;
+            case (ModifierKeys.Control, Key.S) when viewModel.SettingsOpen && viewModel.CanApplyTemplate && !viewModel.BackupBusy:
+                viewModel.Do.Execute("apply-reminders");
+                break;
+            case (ModifierKeys.None, Key.BrowserBack):
+            case (ModifierKeys.Alt, Key.Left):
+                return BackOneLevel(escape: false);
             case (ModifierKeys.None, Key.Escape):
-                if (!viewModel.Home)
-                {
-                    if (viewModel.CanLeaveDetails()) viewModel.Navigate();
-                }
-                else if (viewModel.Manage) viewModel.Navigate(manage: false);
-                else Dismiss();
-                break;
+                return BackOneLevel(escape: true);
             default: return false;
         }
         return true;

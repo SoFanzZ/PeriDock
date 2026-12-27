@@ -1,0 +1,118 @@
+using System.IO;
+using PeriDock.Adapters.Hid;
+using PeriDock.Application;
+using PeriDock.Core;
+using PeriDock.Desktop.ViewModels;
+using PeriDock.Windows.Transport;
+
+namespace PeriDock.Windows.Tests;
+
+public sealed class HidPlusStreamTests
+{
+    private sealed class Port(params byte[][] reports) : MemoryStream
+    {
+        private int index;
+        public int Writes;
+        public int Outstanding;
+        public override async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken token = default)
+        {
+            Outstanding++;
+            try
+            {
+                if (index >= reports.Length) await Task.Delay(Timeout.Infinite, token);
+                var data = reports[index++];
+                data.CopyTo(destination);
+                return data.Length;
+            }
+            finally { Outstanding--; }
+        }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            Writes++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(7, 20)]
+    [InlineData(20, 7)]
+    public async Task CrossCollectionReplySkipsForeignTrafficAndDrainsTheOtherRead(int send, int receive)
+    {
+        var request = HidPlus.Request.Ping(send, 3);
+        var frame = new byte[receive];
+        request.Data.Span[..7].CopyTo(frame);
+        frame[0] = (byte)(receive == 7 ? 0x10 : 0x11);
+        frame[4] = 4;
+        var other = frame.ToArray();
+        other[1] = 2;
+        var notification = frame.ToArray();
+        notification[3] = 0x10;
+        using var primary = new Port();
+        using var companion = new Port(other, notification, frame);
+        await using var io = new HidPlusStreams(primary, send, companion, receive, () => true);
+        Assert.Equal(frame, (await io.ExchangeAsync(request, default)).ToArray());
+        Assert.Equal(1, primary.Writes);
+        Assert.Equal(0, companion.Writes);
+        Assert.Equal(0, primary.Outstanding + companion.Outstanding);
+        await io.DisposeAsync();
+        Assert.False(primary.CanRead || companion.CanRead);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => io.ExchangeAsync(request, default));
+    }
+
+    [Fact]
+    public async Task SingleLongAudioStreamOnlyAcceptsTheLocalAddressAndReleasesReads()
+    {
+        var request = HidPlus.Request.Ping(20, 0xff);
+        var frame = request.Data.ToArray();
+        frame[4] = 4;
+        using var primary = new Port(frame);
+        await using var io = new HidPlusStreams(primary, 20, null, 0, () => true);
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.Ping(20, 1), default));
+        Assert.Equal(0, primary.Writes);
+        Assert.Equal(frame, (await io.ExchangeAsync(request, default)).ToArray());
+        using var cancel = new CancellationTokenSource();
+        var read = io.ExchangeAsync(request, cancel.Token);
+        Assert.Equal(1, primary.Outstanding);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read);
+        Assert.Equal(0, primary.Outstanding);
+        await io.DisposeAsync();
+        Assert.False(primary.CanRead);
+    }
+
+    [Fact]
+    public async Task WatcherDenialDoesNotSendAndCancellationStopsBothReaders()
+    {
+        var request = HidPlus.Request.Ping(7, 2);
+        using var first = new Port();
+        using var second = new Port();
+        bool enabled = false;
+        await using var io = new HidPlusStreams(first, 7, second, 20, () => enabled);
+        var denied = await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(request, default));
+        Assert.Equal(Failure.PreviewDisabled, denied.Reason);
+        Assert.Equal(0, first.Writes);
+        enabled = true;
+        using var stop = new CancellationTokenSource();
+        var result = io.ExchangeAsync(request, stop.Token);
+        Assert.Equal(2, first.Outstanding + second.Outstanding);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => result);
+        Assert.Equal(0, first.Outstanding + second.Outstanding);
+    }
+
+    [Fact]
+    public void DetailActionsOnlyOfferValidSlotsAndReflectCurrentGrants()
+    {
+        var receiver = KeyboardModes.Radio with { ReceiverSlots = 6, PreviewProtocol = true };
+        var channel = new ChannelView(receiver, LinkState.Unknown, Failure.PreviewDisabled, [], [], false)
+            { EnabledSlots = 0b001010 };
+        var row = new DeviceRow(Assert.Single(DeviceLayout.Cards([channel], new())), DateTimeOffset.UtcNow);
+        Assert.True(row.MultiSlot);
+        Assert.False(row.SinglePreview);
+        Assert.Equal(6, row.ReceiverChoices.Count);
+        Assert.Equal(PreviewIntent.From(row.Card, 1), row.ReceiverChoices[0].Action);
+        Assert.True(row.ReceiverChoices[0].Action.Enable);
+        Assert.Equal([2, 4], row.ReceiverChoices.Where(s => s.Active).Select(s => s.Action.Slot));
+        Assert.All(row.ReceiverChoices.Where(s => s.Active), s => Assert.False(s.Action.Enable));
+    }
+}

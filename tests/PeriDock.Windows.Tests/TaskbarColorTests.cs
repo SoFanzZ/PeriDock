@@ -158,11 +158,19 @@ public sealed partial class DesktopTests
             int width = devices.Length * (compact ? TaskbarLayout.CompactWidth : TaskbarLayout.TileWidth);
             var layout = TaskbarLayout.Fit(new(0, 0, width, compact ? 28 : 40), 96, devices.Length)!.Value;
             strip.Display(devices, layout, palette);
+            var opaque = strip.Resources;
+            strip.Display(devices, layout, palette);
+            Assert.Same(opaque, strip.Resources);
             var tiles = strip.Tiles.ItemsSource;
             foreach (int background in new[] { 0xEFF1F4, 0x232531, 0x694595 })
             {
                 board.Background = new SolidColorBrush(TaskbarInk.FromRgb(background));
+                var previous = strip.Resources;
                 strip.ApplyStyle(palette, TaskbarInk.ForBackground(background));
+                Assert.NotSame(previous, strip.Resources);
+                var transparent = strip.Resources;
+                strip.ApplyStyle(palette, TaskbarInk.ForBackground(background));
+                Assert.Same(transparent, strip.Resources);
                 var size = new Size(width + 16, layout.Bounds.Height + 12);
                 board.Measure(size);
                 board.Arrange(new Rect(size));
@@ -182,7 +190,7 @@ public sealed partial class DesktopTests
                     var label = Descendants<TextBlock>(strip).Single(t => t.Text == $"{device.Percent}%");
                     Assert.True(fill.TranslatePoint(new Point(), strip).Y >=
                         label.TranslatePoint(new Point(0, label.ActualHeight), strip).Y);
-                    Assert.Same(strip.FindResource(device.Critical ? "Critical" : device.Low ? "Warning" : "Ink"),
+                    Assert.Same(strip.FindResource(!device.Warning ? "Ink" : device.Critical ? "Critical" : "Warning"),
                         label.Foreground);
                 }
                 Assert.Equal(devices.Length, fills.Select(f => ((SolidColorBrush)f.Background).Color).Distinct().Count());
@@ -195,8 +203,93 @@ public sealed partial class DesktopTests
         detail.Arrange(new Rect(0, 0, 284, 120));
         detail.UpdateLayout();
         Assert.Same(detail.DeviceIcon.Stroke, detail.Fill.Background);
-        Assert.Same(detail.FindResource("Warning"), detail.Percentage.Foreground);
+        Assert.Same(detail.FindResource("Bolt"), detail.Percentage.Foreground);
+        Assert.DoesNotContain("电量偏低", detail.Connection.Text);
         Assert.Contains("充电中", detail.Connection.Text);
         Render(detail, "device-hover-color", 284, 120, 2);
+        var resources = detail.Resources;
+        var mouse = detail.DeviceIcon.Data;
+        Assert.True(mouse.IsFrozen);
+        detail.Display(devices[2], palette, false);
+        Assert.Same(resources, detail.Resources);
+        Assert.NotSame(mouse, detail.DeviceIcon.Data);
+        detail.DisplayOverflow(devices, 1, 0, palette, false);
+        Assert.Same(resources, detail.Resources);
+        detail.Display(devices[0], ThemePalette.For(ColorTheme.Chestnut), true);
+        Assert.NotSame(resources, detail.Resources);
+        Assert.Same(mouse, detail.DeviceIcon.Data);
+        Assert.Equal("80%", detail.Percentage.Text);
+        Assert.Same(detail.FindResource("Accent"), detail.Percentage.Foreground);
+        CheckChargingAndUrgentParts(palette);
+    }
+
+    private static void CheckChargingAndUrgentParts(ThemePalette palette)
+    {
+        var parts = new HeadsetLevels(new(BatteryPosition.Left, 6, ChargeState.Charging, true, true),
+            new(BatteryPosition.Right, 9, ChargeState.Discharging, true, true), null);
+        var tile = new TaskbarDevice("split", "测试耳机", DeviceKind.Headset, 6, ChargeState.Charging,
+            true, true, LinkKind.BluetoothLE, Parts: parts) { Position = BatteryPosition.Left };
+        Assert.False(tile.Warning);
+        Assert.Equal(9, tile.OtherWarning?.Percent);
+        var glance = new GlanceRow(tile);
+        Assert.True(glance.OtherWarning && glance.IsCritical && glance.Charging);
+        Assert.Equal("6%", glance.Value);
+        var detail = new TaskbarDetail();
+        detail.Display(tile, palette, false);
+        int height = TaskbarDetail.HeightFor(tile);
+        detail.Measure(new Size(284, height));
+        detail.Arrange(new Rect(0, 0, 284, height));
+        detail.UpdateLayout();
+        Assert.Equal("左耳充电中 · 右耳 9% 紧急", detail.Connection.Text);
+        Assert.Equal("6%", detail.Percentage.Text);
+        Assert.Same(detail.FindResource("Bolt"), detail.Percentage.Foreground);
+        Render(detail, "headset-distinct-warnings", 284, height, 2);
+        var mouse = new TaskbarDevice("narrow", "无线鼠标", DeviceKind.Mouse, 74,
+            ChargeState.Discharging, false, false, LinkKind.Receiver);
+        var narrow = TaskbarLayout.Fit(new(0, 0, 80, 40), 96, 2)!.Value;
+        Assert.True(narrow.InlineOverflow);
+        var only = new TaskbarStrip();
+        only.Display([mouse, tile], narrow, palette);
+        only.Measure(new Size(narrow.Bounds.Width, narrow.Bounds.Height));
+        only.Arrange(new Rect(0, 0, narrow.Bounds.Width, narrow.Bounds.Height));
+        only.UpdateLayout();
+        Assert.Equal(Visibility.Collapsed, only.Counter.Visibility);
+        Assert.Equal(Visibility.Collapsed, Assert.Single(Descendants<System.Windows.Shapes.Ellipse>(only),
+            p => p.Name == "PartWarning").Visibility);
+        Assert.Equal(Visibility.Visible, Assert.Single(Descendants<System.Windows.Shapes.Path>(only),
+            p => p.Name == "OverflowWarning").Visibility);
+        Render(only, "narrow-strip-warning", narrow.Bounds.Width, narrow.Bounds.Height, 4);
+        detail.Display(mouse, palette, false, remainder: narrow.Remainder([mouse, tile]));
+        int extraHeight = TaskbarDetail.HeightFor(mouse, inlineOverflow: true);
+        detail.Measure(new Size(284, extraHeight));
+        detail.Arrange(new Rect(0, 0, 284, extraHeight));
+        detail.UpdateLayout();
+        Assert.Contains(tile.Title, detail.OtherTitle.Text);
+        Assert.Equal("紧急 9%", detail.OtherValue.Text);
+        Assert.Equal("74%", detail.Percentage.Text);
+        Render(detail, "narrow-detail-warning", 284, extraHeight, 2);
+        detail.Display(mouse, palette, false);
+        Assert.Equal(Visibility.Collapsed, detail.Remainder.Visibility);
+        Assert.Empty(detail.OtherValue.Text);
+        foreach (var style in Enum.GetValues<TaskbarStyle>())
+        {
+            var layout = TaskbarLayout.Fit(new(0, 0, 200, 40), 96, 1, new(Style: style))!.Value;
+            var strip = new TaskbarStrip();
+            var size = new Size(layout.Bounds.Width, layout.Bounds.Height);
+            void Update(TaskbarDevice item)
+            {
+                strip.Display([item], layout, palette);
+                strip.Measure(size);
+                strip.Arrange(new Rect(size));
+                strip.UpdateLayout();
+            }
+            Update(tile);
+            var dot = Assert.Single(Descendants<System.Windows.Shapes.Ellipse>(strip), p => p.Name == "PartWarning");
+            Assert.Equal(Visibility.Visible, dot.Visibility);
+            Render(strip, "headset-warning-" + style, layout.Bounds.Width, layout.Bounds.Height, 4);
+            Update(tile with { Parts = parts with { Right = null } });
+            Assert.Equal(Visibility.Collapsed, Assert.Single(Descendants<System.Windows.Shapes.Ellipse>(strip),
+                p => p.Name == "PartWarning").Visibility);
+        }
     }
 }

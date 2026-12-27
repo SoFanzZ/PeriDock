@@ -32,11 +32,8 @@ internal sealed class TrayService : IDisposable
         notify.ContextMenuStrip = menu;
         notify.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Requested?.Invoke("toggle", null); };
         Notifications = new TrayAlerts(TimeProvider.System, () => !disposed && WindowsIntegration.MayInterrupt(), ShowAlert);
-        notify.BalloonTipClicked += (_, _) =>
-        {
-            if (Notifications.Finish() is { } id) Requested?.Invoke("device", id);
-        };
-        notify.BalloonTipClosed += (_, _) => Notifications.Finish();
+        notify.BalloonTipClicked += (_, _) => Requested?.Invoke("notice-click", Notifications.Finish());
+        notify.BalloonTipClosed += (_, _) => Notifications.Finish(closed: true);
         try { Update([], false); }
         catch { Dispose(); throw; }
     }
@@ -66,6 +63,10 @@ internal sealed class TrayService : IDisposable
         if (notify.Text != title) notify.Text = title;
         menu.UpdateState(theme, paused);
     }
+
+    public bool TestReminder() => Notifications.TryTest(() =>
+        notify.ShowBalloonTip(8000, "PeriDock · 测试提醒", "提醒功能测试，不影响设备电量或提醒设置。",
+            Forms.ToolTipIcon.Info));
 
     private void ShowAlert(Alert alert)
     {

@@ -9,6 +9,8 @@ public static partial class PanelPlacement
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint hwnd);
 
+    public static uint WindowDpi(nint handle) => handle == 0 ? 0 : GetDpiForWindow(handle);
+
     [LibraryImport("user32.dll")]
     private static partial int SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
 

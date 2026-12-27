@@ -114,6 +114,6 @@ public sealed class TrayMenuTests
         Assert.True(refresh.Enabled);
         Assert.True(menu.ShowImageMargin);
         foreach (var entry in entries) entry.PerformClick();
-        Assert.Equal(["open", "all", "settings", "refresh", "pause-all", "exit"], commands);
+        Assert.Equal(["open", "all", "taskbar-settings", "diagnostic-settings", "settings", "refresh", "pause-all", "exit"], commands);
     }
 }

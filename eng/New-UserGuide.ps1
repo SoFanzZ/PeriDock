@@ -150,4 +150,4 @@ $($doc.DocumentElement.InnerXml)
 </body>
 </html>
 "@
-Set-Content -LiteralPath $Destination -Value $page -Encoding utf8NoBOM
+Set-Content -LiteralPath $Destination -Value ($page -replace '\r?\n', [Environment]::NewLine) -Encoding utf8NoBOM

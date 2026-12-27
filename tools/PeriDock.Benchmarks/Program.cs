@@ -13,9 +13,28 @@ internal static class Program
         {
             switch (args)
             {
+                case ["--retention"]:
+                    RetentionBenchmark.Run();
+                    return 0;
+                case ["--catalog"]:
+                    CatalogBenchmark.Run();
+                    return 0;
+                case ["--settings"]:
+                    SettingsBurst.RunAsync().GetAwaiter().GetResult();
+                    return 0;
                 case ["--panel"]:
                 case ["--panel", "--render"]:
-                    PanelBenchmark.Run(args.Length == 2);
+                case ["--panel", "--bound"]:
+                case ["--panel", "--bound", "--render"]:
+                case ["--panel", "--details"]:
+                case ["--panel", "--details", "--render"]:
+                case ["--panel", "--usb"]:
+                    bool details = args.Contains("--details");
+                    PanelBenchmark.Run(args.Contains("--render"), args.Contains("--bound") || details, args.Contains("--usb"), details);
+                    return 0;
+                case ["--taskbar", "off" or "idle" or "hover"]:
+                case ["--taskbar", "off" or "idle" or "hover", "--five-minutes"]:
+                    TaskbarBenchmark.Run(args[1], args.Length == 3 ? 300 : 8);
                     return 0;
                 case ["--soak"]:
                 case ["--soak", "--real-time"]:
@@ -30,7 +49,7 @@ internal static class Program
                     WorkersAsync(args.Length == 1 ? 8 : 41).GetAwaiter().GetResult();
                     return 0;
                 default:
-                    Console.WriteLine("PeriDock.Benchmarks --panel [--render] | --workers [--hour] | --soak [--real-time] | --handoff [--stress]");
+                    Console.WriteLine("PeriDock.Benchmarks --catalog | --retention | --panel [--bound|--details] [--render] | --panel --usb | --taskbar off|idle|hover [--five-minutes] | --settings | --workers [--hour] | --soak [--real-time] | --handoff [--stress]");
                     return args is [] or ["--help"] ? 0 : 2;
             }
         }

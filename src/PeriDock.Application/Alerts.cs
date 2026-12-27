@@ -3,7 +3,7 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 public enum AlertSeverity { None, Low, Critical, Target, Full }
-public enum LowNotice { None, Pending, Muted, Snoozed, ChargeUnknown, Powered, AlreadySent }
+public enum LowNotice { None, Pending, Muted, Snoozed, ChargeUnknown, Powered, AlreadySent, QuietDischarge }
 public sealed record Alert(string DeviceId, string Name, string Part, int Percent, AlertSeverity Severity,
     BatteryPosition Position = BatteryPosition.Unspecified, DeviceKind Kind = DeviceKind.Other);
 public interface INotifications
@@ -17,20 +17,23 @@ public static class Alerts
 {
     // When a lower cell is charging, explain the alert for the lowest cell that can
     // still trigger a notification. A quiet or previously requested alert keeps its own key.
-    internal static Cell? ForExplanation(ChannelView active, DeviceSettings options)
+    internal static Cell? ForExplanation(ChannelView active, DeviceSettings options, string group,
+        IReadOnlyDictionary<string, AlertSeverity> sent)
     {
-        if (active.Paused || active.BusReleased || active.State != LinkState.Online || active.Error != Failure.None)
-            return null;
-        Cell? eligible = null, lowest = null;
+        if (!active.CanUseReadings) return null;
+        Cell? waiting = null, eligible = null, lowest = null;
         foreach (var sample in active.Current)
         {
             var cell = sample.Value;
             if (!sample.EvidenceAt.HasValue || cell.Percent is not int value || value > options.Low || !cell.IsValid) continue;
             if (lowest == null || value < lowest.Percent) lowest = cell;
-            if (cell.Charge is ChargeState.Discharging or ChargeState.NotCharging &&
-                (eligible == null || value < eligible.Percent)) eligible = cell;
+            if (cell.Charge is not (ChargeState.Discharging or ChargeState.NotCharging)) continue;
+            if (eligible == null || value < eligible.Percent) eligible = cell;
+            if (active.Current.Count == 1 || waiting != null && value >= waiting.Percent) continue;
+            var candidate = value <= options.Critical ? AlertSeverity.Critical : AlertSeverity.Low;
+            if (sent.GetValueOrDefault(group + "/" + cell.Part) < candidate) waiting = cell;
         }
-        return eligible ?? lowest;
+        return waiting ?? eligible ?? lowest;
     }
 
     // Use the very same decision for the detail view and the notification. Pending
@@ -39,6 +42,7 @@ public static class Alerts
     {
         if (options.Paused || cell.Percent is not int value || !cell.IsValid || value > options.Low) return LowNotice.None;
         if (options.Muted) return LowNotice.Muted;
+        if (options.QuietDischarge != null) return LowNotice.QuietDischarge;
         if (options.SnoozeUntil > now) return LowNotice.Snoozed;
         if (cell.Charge == ChargeState.Unknown) return LowNotice.ChargeUnknown;
         if (cell.Charge is ChargeState.Charging or ChargeState.Full) return LowNotice.Powered;
@@ -68,9 +72,9 @@ public static class Alerts
         Review(card, preferences, sink, now, criticalOnly: null);
 
     internal static bool Review(DeviceCard card, Preferences preferences, INotifications sink, DateTimeOffset now,
-        bool? criticalOnly)
+        bool? criticalOnly, Action<DeviceCard, Cell, AlertSeverity>? accepted = null)
     {
-        if (card.Paused || card.Active.BusReleased || card.Active.State != LinkState.Online || card.Active.Error != Failure.None) return false;
+        if (card.Paused || !card.Active.CanUseReadings) return false;
         bool changed = false;
         // Check the OS only if a cell reaches an actionable threshold.
         bool? allowed = null;
@@ -86,7 +90,9 @@ public static class Alerts
             if (next == previous) continue;
             if (severity != AlertSeverity.None && !sink.TryNotify(
                 new Alert(card.Id, card.Title, cell.Part, cell.Percent!.Value, severity, cell.Position, card.Device.Kind))) continue;
-            preferences.Alerts[key] = next;
+            if (next == AlertSeverity.None) preferences.Alerts.Remove(key);
+            else preferences.Alerts[key] = next;
+            accepted?.Invoke(card, cell, next);
             changed = true;
         }
         return changed;

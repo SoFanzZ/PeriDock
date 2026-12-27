@@ -10,12 +10,15 @@ public static class ProductLinks
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock");
 
     internal static string GuidePath(string installation) => Path.Combine(installation, "guide.html");
+    internal static string CompatibilityPath(string installation) => Path.Combine(installation, "compatibility.html");
 
     public static void OpenReleases() => Open(Releases);
 
-    public static bool OpenGuide()
+    public static bool OpenGuide() => OpenBundled(GuidePath(AppContext.BaseDirectory));
+    public static bool OpenCompatibilityGuide() => OpenBundled(CompatibilityPath(AppContext.BaseDirectory));
+
+    private static bool OpenBundled(string guide)
     {
-        string guide = GuidePath(AppContext.BaseDirectory);
         if (!File.Exists(guide)) return false;
         Open(guide);
         return true;

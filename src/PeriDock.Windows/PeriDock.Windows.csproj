@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PeriDock.Windows.Tests" />
+    <InternalsVisibleTo Include="PeriDock.Probe" />
     <ProjectReference Include="../PeriDock.Application/PeriDock.Application.csproj" />
     <ProjectReference Include="../PeriDock.Adapters/PeriDock.Adapters.csproj" />
   </ItemGroup>

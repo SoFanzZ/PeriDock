@@ -78,15 +78,16 @@ $step = if ($summary.PSObject.Properties['IntervalSeconds']) {
     [int]$summary.IntervalSeconds
 } else { [math]::Round([double]$rows[1].ElapsedSeconds - [double]$rows[0].ElapsedSeconds) }
 if ($step -le 0 -or $step -gt 600) { throw 'Invalid sampling interval.' }
-$warmup = [math]::Min(300, [double]$summary.MeasuredSeconds * 0.1)
+$warmup = [math]::Min(300.0, [double]$summary.MeasuredSeconds * 0.1)
 $start = [double]$rows[0].ElapsedSeconds
 $steady = @($rows | Where-Object { [double]$_.ElapsedSeconds - $start -ge $warmup })
-$window = [math]::Min(1800, [double]$summary.MeasuredSeconds * 0.25)
+$window = [math]::Min(1800.0, [double]$summary.MeasuredSeconds * 0.25)
 $first = @($steady | Where-Object { [double]$_.ElapsedSeconds - $start -le ($warmup + $window) })
 $last = @($steady | Where-Object { [double]$_.ElapsedSeconds - $start -ge ([double]$summary.MeasuredSeconds - $window) })
 $active = 0
 $total = 0
 $maxGap = 0
+$shortIntervals = 0
 $missing = 0
 $paused = 0
 $both = 0
@@ -126,6 +127,11 @@ foreach ($row in $rows) {
             throw 'Counter order is invalid.'
         }
         $maxGap = [math]::Max([double]$maxGap, [double]$gap)
+        # A shorter last interval is valid for a duration not divisible by the step.
+        # A burst of early samples can bias sample-count based medians in old logs.
+        if ($gap -lt ($step * 0.5) -and [double]$row.ElapsedSeconds -lt [double]$rows[-1].ElapsedSeconds) {
+            $shortIntervals++
+        }
         # Wall clock corrections must not be mistaken for uninterrupted device coverage.
         $aligned = [math]::Abs(($utc - $previousUtc).TotalSeconds - $gap) -le 2
         if (!$aligned) { $clockJumps++ }
@@ -221,6 +227,7 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     CleanExit = $summary.CleanExit
     Elevated = if ($summary.PSObject.Properties['Elevated']) { $summary.Elevated } else { $null }
     Samples = $rows.Count
+    UnexpectedShortIntervals = $shortIntervals
     WarmupSeconds = [math]::Round($warmup, 2)
     SteadySamples = $total
     ActiveSamples = $active
@@ -267,5 +274,5 @@ $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
     EarlyMedianHandles = Get-PeriDockMedian $first Handles
     LateMedianHandles = Get-PeriDockMedian $last Handles
     NeedsMoreCoverage = ($Partial -or $stable -eq $false -or [math]::Round($longestThreeSeconds, 3) -lt 28800 -or !$summary.CleanExit -or
-        $total -lt 2 -or $total -ne $three -or $clockJumps -gt 0 -or $maxGap -gt ($step * 1.5 + 2))
+        $total -lt 2 -or $total -ne $three -or $clockJumps -gt 0 -or $shortIntervals -gt 0 -or $maxGap -gt ($step * 1.5 + 2))
 }

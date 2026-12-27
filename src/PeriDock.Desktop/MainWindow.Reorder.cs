@@ -74,7 +74,7 @@ public partial class MainWindow
     {
         // Keep the initial capture with the Button. Ordinary clicks, including the nested
         // rename button and the separate driver link, must still use normal WPF commands.
-        if (!viewModel.Home || viewModel.Manage || viewModel.Renaming != null ||
+        if (!viewModel.Home || !viewModel.Grouped || viewModel.Renaming != null ||
             ParentOfType<Button>(source) is not { DataContext: DeviceRow row } card ||
             card.Command != viewModel.SelectDevice || ParentOfType<ItemsControl>(card) is not { } list) return null;
         return new(card, row, list, start);

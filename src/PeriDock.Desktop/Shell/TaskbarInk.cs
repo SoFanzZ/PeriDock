@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
+using static PeriDock.Desktop.ColorContrast;
 
 namespace PeriDock.Desktop.Shell;
 
@@ -45,28 +46,21 @@ internal readonly record struct TaskbarInk(Color Text, Color Low, Color Critical
         return brush;
     }
 
-    private static Color EnsureContrast(Color chosen, double background, double target)
+    // Custom glyphs sit on a ten-percent tint. Check the actual composite
+    // as well as the base surface, including white-on-white and dark themes.
+    internal static (SolidColorBrush Ink, SolidColorBrush Background) Badge(int? rgb, SolidColorBrush automatic,
+        SolidColorBrush background, Color surface, bool highContrast)
     {
-        if (Contrast(background, Luminance(chosen)) >= target) return chosen;
-        var strongest = Contrast(background, 1) >= Contrast(background, 0) ? Colors.White : Colors.Black;
-        for (int step = 1; step < 10; step++)
-        {
-            byte Mix(byte channel) => (byte)((channel * (10 - step) + strongest.R * step) / 10);
-            var tinted = Color.FromRgb(Mix(chosen.R), Mix(chosen.G), Mix(chosen.B));
-            if (Contrast(background, Luminance(tinted)) >= target) return tinted;
-        }
-        return strongest;
+        var glyph = DeviceBrush(rgb, automatic, surface, highContrast);
+        if (glyph == automatic) return (glyph, background);
+        var color = glyph.Color;
+        byte Mix(byte baseChannel, byte tint) => (byte)((baseChannel * 9 + tint + 5) / 10);
+        var composite = Color.FromRgb(Mix(surface.R, color.R), Mix(surface.G, color.G), Mix(surface.B, color.B));
+        var readable = EnsureContrast(color, Luminance(composite), 3);
+        return (readable == color ? glyph : ThemePalette.Brush(readable), ThemePalette.Brush(composite));
     }
 
     internal static Color FromRgb(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-
-    internal static double Luminance(Color color)
-    {
-        static double Linear(double s) => s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        return 0.2126 * Linear(color.R / 255d) + 0.7152 * Linear(color.G / 255d) + 0.0722 * Linear(color.B / 255d);
-    }
-
-    private static double Contrast(double a, double b) => (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
 
     internal ResourceDictionary CreateResources()
     {

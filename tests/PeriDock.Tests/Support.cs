@@ -11,6 +11,11 @@ internal sealed class Clock : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public override long GetTimestamp() => elapsedTicks;
     public void AdjustClock(int minutes) => now = now.AddMinutes(minutes);
+    public void AdvanceSeconds(int seconds)
+    {
+        now = now.AddSeconds(seconds);
+        elapsedTicks += TimeSpan.FromSeconds(seconds).Ticks;
+    }
     public void Advance(int minutes = 1)
     {
         now = now.AddMinutes(minutes);
@@ -23,12 +28,18 @@ internal sealed class Clock : TimeProvider
 internal sealed class Inventory(params Endpoint[] devices) : IDiscovery
 {
     public Endpoint[] Items { get; set; } = devices;
+    public Failure BluetoothError { get; set; }
+    public Failure UsbError { get; set; }
     public event Action? Changed;
     public event Action<DeviceRemoval>? Removed;
     public void Signal() => Changed?.Invoke();
     public void Remove(DeviceRemoval removal) => Removed?.Invoke(removal);
-    public Task<ScanResult> ScanAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new ScanResult(Items));
+    public int ScanCount { get; private set; }
+    public Task<ScanResult> ScanAsync(CancellationToken cancellationToken)
+    {
+        ScanCount++;
+        return Task.FromResult(new ScanResult(Items, BluetoothError, UsbError));
+    }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

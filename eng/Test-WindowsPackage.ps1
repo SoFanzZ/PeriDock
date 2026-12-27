@@ -4,8 +4,10 @@
 Checks the exact PeriDock x64 ZIP and optionally an already extracted trusted copy.
 .DESCRIPTION
 The default has no hardware or application side effects. Supply the documented SHA-256 from a trusted
-source. -LaunchSmoke requires -Directory and verifies the complete directory before starting a single
-hidden desktop smoke test. No setup, extraction, policy changes, startup registration or network access.
+source. Both launch modes require -Directory and verify the complete directory first. Choose at most one.
+-LaunchUiSmoke loads hidden views only on builds that support --smoke-ui. It never falls back to discovery.
+-LaunchSmoke runs the legacy desktop check including device discovery and refresh.
+No setup, extraction, policy changes, startup registration or network access.
 The default host must be x64. -RequireArm64Emulation accepts only an ARM64 compatibility host,
 retains the x64 executable checks and reports the actual host separately.
 #>
@@ -16,7 +18,8 @@ param(
     [string]$Directory,
     [ValidatePattern('^\d{8}-\d{6}$')][string]$MeasurementId,
     [switch]$RequireArm64Emulation,
-    [switch]$LaunchSmoke
+    [switch]$LaunchSmoke,
+    [switch]$LaunchUiSmoke
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -28,7 +31,8 @@ if ($RequireArm64Emulation) {
 } elseif (!$IsWindows -or $hostArch -ne 'X64') {
     throw 'This validation targets Windows x64.'
 }
-if ($LaunchSmoke -and !$Directory) { throw 'Smoke requires a separately extracted directory.' }
+if ($LaunchSmoke -and $LaunchUiSmoke) { throw 'Choose either UI-only or discovery smoke.' }
+if (($LaunchSmoke -or $LaunchUiSmoke) -and !$Directory) { throw 'Smoke requires a separately extracted directory.' }
 if ($MeasurementId -and !$Directory) { throw 'Matching a recording requires an extracted directory.' }
 $expected = $ExpectedSha256.ToUpperInvariant()
 $zipPath = (Resolve-Path -LiteralPath $Package).Path
@@ -81,7 +85,7 @@ try {
         } finally { $stream.Dispose() }
     }
     foreach ($required in $appSet + @('README.md','PeriDock.deps.json','PeriDock.runtimeconfig.json',
-        'PeriDock.Probe.runtimeconfig.json','WinRT.Runtime.dll','notices/WinRT-LICENSE.txt')) {
+        'PeriDock.Probe.deps.json','PeriDock.Probe.runtimeconfig.json','WinRT.Runtime.dll','notices/WinRT-LICENSE.txt')) {
         if (!$paths.Contains($required)) { throw "Missing file $required" }
     }
     $selfContained = $paths.Contains('coreclr.dll')
@@ -94,6 +98,7 @@ try {
 } finally { $archive.Dispose() }
 
 $version = $null
+$uiSupported = $null
 if ($root) {
     # Older samplers used monitor.json.tmp. New samplers append a GUID in "N" format.
     $recordingFile = '\Ameasurements/[0-9]{8}-[0-9]{6}/(?:summary\.json|samples\.csv|monitor\.json(?:\.tmp(?:-[0-9a-fA-F]{32})?)?)\z'
@@ -110,6 +115,19 @@ if ($root) {
         throw 'Inconsistent assembly versions.'
     }
     $version = $versions[0]
+    # Older versions ignore an unknown switch and may start a real monitor.
+    # Some development builds also predate the switch within the same preview.
+    # Check the trusted assembly without loading it. Latin-1 maps bytes 1:1
+    # so the UTF-16 literal can start at either offset inside the metadata.
+    $uiSupported = $false
+    $desktop = Get-Item -LiteralPath (Join-Path $root 'PeriDock.dll')
+    $parsed = $null
+    if ([semver]::TryParse($version, [ref]$parsed) -and $parsed -ge [semver]'1.2.0-preview.4' -and $desktop.Length -le 8MB) {
+        $bytes = [Text.Encoding]::GetEncoding(28591)
+        $marker = $bytes.GetString([Text.Encoding]::Unicode.GetBytes('--smoke-ui'))
+        $uiSupported = $bytes.GetString([IO.File]::ReadAllBytes($desktop.FullName)).Contains($marker)
+    }
+    if ($LaunchUiSmoke -and !$uiSupported) { throw 'UI-only smoke is unsupported by this build. No launch.' }
 }
 $measurement = $null
 if ($MeasurementId) {
@@ -117,9 +135,10 @@ if ($MeasurementId) {
     $measurement = & (Join-Path $PSScriptRoot 'Get-MeasurementReport.ps1') -Directory $dataDirectory -VerifyProgram $root
 }
 $exitCode = $null
-if ($LaunchSmoke) {
+if ($LaunchSmoke -or $LaunchUiSmoke) {
     if (Get-Process -Name PeriDock -ErrorAction SilentlyContinue) { throw 'Existing PeriDock session detected. No launch.' }
-    $app = Start-Process -FilePath (Join-Path $root 'PeriDock.exe') -ArgumentList '--smoke' -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $argument = if ($LaunchUiSmoke) { '--smoke-ui' } else { '--smoke' }
+    $app = Start-Process -FilePath (Join-Path $root 'PeriDock.exe') -ArgumentList $argument -WorkingDirectory $root -WindowStyle Hidden -PassThru
     try {
         if (!$app.WaitForExit(45000)) { throw 'Smoke timed out. No process was forcibly stopped.' }
         $exitCode = $app.ExitCode
@@ -138,6 +157,9 @@ if ($LaunchSmoke) {
     AsInvokerManifest = $true
     Recording = $measurement
     SmokeRequested = [bool]$LaunchSmoke
-    SmokeExitCode = $exitCode
+    SmokeExitCode = if ($LaunchSmoke) { $exitCode }
+    UiSmokeSupported = $uiSupported
+    UiSmokeRequested = [bool]$LaunchUiSmoke
+    UiSmokeExitCode = if ($LaunchUiSmoke) { $exitCode }
 }
 if ($null -ne $exitCode -and $exitCode -ne 0) { throw "Desktop smoke returned $exitCode" }

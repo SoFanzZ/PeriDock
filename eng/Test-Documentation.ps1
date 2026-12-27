@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param()
+param([string]$PortableDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
@@ -9,7 +9,36 @@ $version = ([xml](Get-Content -LiteralPath "$root/Directory.Build.props" -Raw)).
 if ((Get-Content -LiteralPath "$root/docs/release.md" -TotalCount 1 -Encoding utf8) -cne "# PeriDock $version") {
     throw "Expected docs/release.md to start with # PeriDock $version"
 }
-$pages = Get-ChildItem -File -Path "$root/*.md","$root/docs/*.md","$root/assets/README.md","$root/.github/*.md"
+# Only the current summaries describe the shipped catalog. Historical validation
+# entries intentionally keep the counts observed in their original build.
+$catalog = Get-Content -LiteralPath "$root/docs/hid-catalog.md" -Raw -Encoding utf8
+if ($catalog -notmatch '(?m)^\| 全部规则 (?:\| \d+ ){6}\| (\d+) \|\r?$') {
+    throw 'Cannot read the generated HID catalog total.'
+}
+$ruleCount = $Matches[1]
+foreach ($summary in @(
+    @('README.md', '(\d+) 条匹配规则'),
+    @('README.en.md', '(\d+) matching rules'),
+    @('docs/compatibility.md', '(\d+) 条厂商 HID 规则')
+)) {
+    $file, $pattern = $summary
+    $first = [regex]::Match((Get-Content -LiteralPath "$root/$file" -Raw -Encoding utf8), $pattern)
+    if (!$first.Success -or $first.Groups[1].Value -cne $ruleCount) {
+        throw "Check the current HID rule count in $file (expected $ruleCount)."
+    }
+}
+if ($PortableDirectory) {
+    # Check links in the actual flat package layout. Source-tree links can pass
+    # in a checkout even when their target is not shipped.
+    $root = (Resolve-Path -LiteralPath $PortableDirectory).Path
+    $pages = @(Get-ChildItem -LiteralPath $root,(Join-Path $root 'notices') -Filter '*.md' -File)
+    if ('README.md' -cnotin $pages.Name -or
+        (Get-Content -LiteralPath "$root/release.md" -TotalCount 1 -Encoding utf8) -cne "# PeriDock $version") {
+        throw 'Missing portable manual or stale release notes.'
+    }
+} else {
+    $pages = Get-ChildItem -File -Path "$root/*.md","$root/docs/*.md","$root/assets/README.md","$root/.github/*.md"
+}
 $references = @{}
 $count = 0
 $snippets = 0
@@ -48,6 +77,10 @@ foreach ($page in $pages) {
     if ($page.DirectoryName -eq $root) { $references[$page.Name] = $links }
 }
 
+if ($PortableDirectory) {
+    Write-Output "Verified $count portable references across $($pages.Count) documents and $snippets PowerShell snippets."
+    return
+}
 $zh = $references['README.md']
 $en = $references['README.en.md']
 foreach ($link in 'assets/logo/peridock.png','docs/portable.md','docs/compatibility.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md',

@@ -13,6 +13,28 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     private string Duration => Days == 1 ? "24 小时" : $"{Days} 天";
     public string RangeLabel => $"近 {Duration}";
     public string StartLabel => $"{Duration}前";
+    public string Heading { get; init; } = "电量历史";
+    public string FirstDate => DateAtThird(1);
+    public string SecondDate => DateAtThird(2);
+    private string DateAtThird(int index) => Days == 1 ? "" :
+        DateTimeOffset.FromUnixTimeSeconds(Start + (End - Start) * index / 3).ToLocalTime()
+            .ToString("MM/dd", System.Globalization.CultureInfo.InvariantCulture);
+    public string Coverage
+    {
+        get
+        {
+            if (Days == 1 || !HasSamples) return "";
+            if (Points.Count == 1) return "只有一次采样，空白处无记录。";
+            long seconds = Points[^1].Second - Points[0].Second;
+            if (seconds >= (End - Start) / 2) return "";
+            var span = TimeSpan.FromSeconds(seconds);
+            string text = span.TotalMinutes < 1 ? "不足 1 分钟" :
+                span.TotalHours < 1 ? $"{span.Minutes} 分钟" :
+                span.TotalDays < 1 ? $"{span.Hours} 小时" + (span.Minutes == 0 ? "" : $" {span.Minutes} 分钟") :
+                $"{span.Days} 天" + (span.Hours == 0 ? "" : $" {span.Hours} 小时");
+            return $"首末记录相隔 {text}，空白处无记录。";
+        }
+    }
     public string PartLabel => DeviceRow.PartName(Part, Position, Kind);
     internal string? ChannelId { get; init; }
     internal IReadOnlyList<HistoryPartChoice> Choices { get; init; } = [];
@@ -23,6 +45,10 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     public bool IsLow { get; init; }
     public bool IsCritical { get; init; }
     public string CurrentLabel => CurrentPercent is int value ? $"{value}%" : "—";
+    public bool Archived { get; init; }
+    public string MetricTitle => !Archived ? "当前" : HasSamples ? "末次记录" : "暂无记录";
+    public string MetricValue => Archived && HasSamples ? $"{Points[^1].Percent}%" : CurrentLabel;
+    public string PlotName => $"{DeviceRow.LinkName(Connection)}{(Archived ? "历史记录" : "当前连接")}电量曲线";
     public string MinimumLabel => HasSamples ? $"{Points.Min(p => p.Percent)}%" : "—";
     public string MaximumLabel => HasSamples ? $"{Points.Max(p => p.Percent)}%" : "—";
     public string ChangeLabel => Points.Count < 2 ? "—" : $"{Points[^1].Percent - Points[0].Percent:+0;-0;0} 点";
@@ -43,16 +69,33 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     {
         get
         {
+            if (Archived && HasSamples && Analysis.LastCharging?.ToUnixTimeSeconds() == Points[^1].Second)
+                return "末次采样时正在充电";
             string discharge = string.Join("  ·  ", new[] { RateLabel, SpanLabel }.Where(x => x.Length != 0));
             return discharge.Length == 0 ? ChargingLabel : $"{discharge}\n{ChargingLabel}";
         }
     }
 
     public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int days = 1,
-        string? preferredPart = null)
+        string? preferredPart = null) => Create(history, row.Card, now, days, preferredPart);
+
+    internal static Trend? ForHover(BatteryHistory? history, DeviceCard? card, TaskbarDevice tile, DateTimeOffset now)
+    {
+        if (history == null || history.Paused || card == null || card.Id != tile.Id ||
+            !card.Options.ShowOnTaskbar || card.Options.Hidden || card.Device.Id != tile.HistoryChannel ||
+            card.ConfirmedBattery is not { Source: not Origin.Windows, SampledAt: { } at } current ||
+            current.Part != tile.HistoryPart || current.Percent != tile.Percent || current.Charge != tile.Charge ||
+            (HeadsetLevels.From(card)?.PositionOf(current) ?? BatteryPosition.Unspecified) != tile.Position ||
+            at > now || !history.CanAnalyze(card.Device.Id, at)) return null;
+        var result = Create(history, card, now, 1, current.Part);
+        return result.CurrentPercent == tile.Percent && result.Points.Count >= 2 &&
+            result.Points[^1].Second <= result.End ? result : null;
+    }
+
+    private static Trend Create(BatteryHistory history, DeviceCard card, DateTimeOffset now, int days, string? preferredPart)
     {
         if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
-        var active = row.Card.Active;
+        var active = card.Active;
         // Position comes from the device. Only presentation order is changed here.
         var parts = active.Last.Where(c => c.Value.Source != Origin.Windows)
             .OrderBy(c => c.Value.Position switch
@@ -62,24 +105,55 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             .ThenBy(c => c.Value.Part, StringComparer.Ordinal)
             .Select(c => new HistoryPartChoice(c.Value.Part,
                 DeviceRow.PartName(c.Value.Part, c.Value.Position, active.Device.Kind))).ToArray();
-        var currentPart = row.Card.ConfirmedBattery?.Part;
+        var currentPart = card.ConfirmedBattery?.Part;
         var part = parts.FirstOrDefault(c => c.Key == preferredPart)?.Key ??
             parts.FirstOrDefault(c => c.Key == currentPart)?.Key ?? parts.FirstOrDefault()?.Key ?? Cell.Main;
         var start = now.AddDays(-days);
-        var points = history.For(active.Device.Id, part, start);
+        var points = history.For(active.Device.Id, part, start, now);
         // Current is a live measurement for this part. Never substitute the last historical point.
-        var current = row.Online && active.Error == Failure.None && !active.BusReleased
+        var live = card.Online && active.Error == Failure.None && !active.BusReleased
             ? active.Current.FirstOrDefault(x => x.Value.Part == part && x.EvidenceAt <= now &&
                 x.Value is { IsValid: true, Percent: not null, Source: not Origin.Windows } &&
-                x.Value.SampledAt <= now && x.Value.ReadAt <= now)?.Value : null;
-        var analysis = BatteryHistory.Analyze(points, history.CanAnalyze(active.Device.Id, current?.SampledAt) ? current : null, now);
+                x.Value.SampledAt <= now && x.Value.ReadAt <= now) : null;
+        var current = live?.Value;
+        var analysis = BatteryHistory.Analyze(points, live is { AwaitingDischargeSample: false } &&
+            history.CanAnalyze(active.Device.Id, current?.SampledAt) ? current : null, now);
+        // A few hours of data must not look like a week/month forecast. Keep
+        // the measured rate and let the 24-hour view show a qualified estimate.
+        if (days > 1 && analysis.Remaining != null && points.Count > 1 &&
+            points[^1].Second - points[0].Second < 86400)
+            analysis = analysis with { Remaining = null, Status = EstimateStatus.SparseRange };
         string caption = history.Paused ? "已暂停记录。恢复后从新的实测读数开始。" : Describe(analysis, current);
         var position = active.Last.FirstOrDefault(x => x.Value.Part == part)?.Value.Position ?? BatteryPosition.Unspecified;
         return new(part, parts.Length > 1, days == 7, start.ToUnixTimeSeconds(), now.ToUnixTimeSeconds(), points, caption,
             position, active.Device.Kind)
         { Days = days, CurrentPercent = current?.Percent, Connection = active.Device.Link, Analysis = analysis,
             ChannelId = active.Device.Id, Choices = parts,
-            IsLow = current?.Percent <= row.Card.Options.Low, IsCritical = current?.Percent <= row.Card.Options.Critical };
+            IsLow = current is { Charge: not (ChargeState.Full or ChargeState.Charging) } && current.Percent <= card.Options.Low,
+            IsCritical = current is { Charge: not (ChargeState.Full or ChargeState.Charging) } && current.Percent <= card.Options.Critical };
+    }
+
+    // Archived modes are intentionally built without a live Cell. In particular the
+    // last recorded percentage must never become a reading, warning or runtime estimate.
+    internal static Trend? FromArchive(BatteryHistory history, HistoryConnectionChoice route, DeviceKind kind,
+        DateTimeOffset now, int days, string? preferredPart)
+    {
+        if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
+        var parts = history.RecordedParts(route.Key);
+        if (parts.Count == 0) return null;
+        var chosen = parts.FirstOrDefault(p => p.Key == preferredPart, parts[0]);
+        var start = now.AddDays(-days);
+        var points = history.For(route.Key, chosen.Key, start, now);
+        var caption = points.Count == 0 ? "所选连接在这段时间没有记录，可切换时段查看。" :
+            $"历史记录 · 最后采样 {DateTimeOffset.FromUnixTimeSeconds(points[^1].Second).ToLocalTime():MM/dd HH:mm}";
+        return new(chosen.Key, parts.Count > 1, days == 7, start.ToUnixTimeSeconds(), now.ToUnixTimeSeconds(),
+            points, caption, chosen.Position, kind)
+        {
+            Days = days, Archived = true, Connection = route.Link, ChannelId = route.Key,
+            Heading = route.ModeName + (points.Count == 0 ? " · 历史记录" : " · 末次记录"),
+            Choices = parts.Select(p => new HistoryPartChoice(p.Key, DeviceRow.PartName(p.Key, p.Position, kind))).ToArray(),
+            Analysis = BatteryHistory.Analyze(points, null, now)
+        };
     }
 
     private static string Describe(HistoryAnalysis analysis, Cell? current)
@@ -98,8 +172,11 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             {
                 EstimateStatus.FewSamples => "需在一次连续放电中记录至少 6 个采样点。",
                 EstimateStatus.ShortPeriod => "连续放电不足 2 小时，暂不估算续航。",
+                EstimateStatus.SparseRange => "记录不足一天，可切换到 24 小时查看近期变化。",
                 EstimateStatus.SmallDrop => "需观测到至少 3 次下降，累计下降 5 个百分点。",
                 EstimateStatus.TooLong => "推算结果超过 30 天，暂不显示。",
+                EstimateStatus.Coarse => $"这段放电共下降 {analysis.Drops} 次，每次至少 {analysis.MinimumFall} 点。读数跨度大，暂不估算续航。",
+                EstimateStatus.Unsteady => "单次跳变占总降幅一半以上，等待放电趋势稳定。",
                 EstimateStatus.Mismatch => "当前读数与曲线不连续，等待新的放电记录。",
                 _ => "缺少近期有效的放电读数，暂不估算续航。"
             };
@@ -109,6 +186,6 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             >= 48 => $"{remaining.TotalDays:0.#} 天",
             _ => $"{remaining.TotalHours:0.#} 小时"
         };
-        return $"按近期放电速度，预计还能使用约 {duration}。";
+        return $"预计还能使用约 {duration}，基于本段 {analysis.Drops} 次电量下降。";
     }
 }

@@ -9,51 +9,132 @@ namespace PeriDock.Desktop;
 
 public partial class TaskbarDetail : System.Windows.Controls.UserControl
 {
-    public TaskbarDetail() => InitializeComponent();
+    // Only the fixed set of built-in paths is retained, never devices or readings.
+    private readonly Dictionary<string, Geometry> glyphs = new(StringComparer.Ordinal);
+    private readonly ScaleTransform level = new();
+    private readonly MatrixTransform arrowTransform = new();
+    private ThemePalette? appliedPalette;
+
+    public TaskbarDetail()
+    {
+        InitializeComponent();
+        Fill.RenderTransform = level;
+        Arrow.RenderTransform = arrowTransform;
+    }
+
+    private void ApplyPalette(ThemePalette palette)
+    {
+        if (palette == appliedPalette) return;
+        Resources = palette.CreateResources();
+        appliedPalette = palette;
+    }
+
+    private Geometry Glyph(string path)
+    {
+        if (glyphs.TryGetValue(path, out var existing)) return existing;
+        var geometry = Geometry.Parse(path);
+        geometry.Freeze();
+        glyphs.Add(path, geometry);
+        return geometry;
+    }
 
     internal static string Status(TaskbarDevice item)
     {
-        var level = item.Critical ? "电量紧急" : item.Low ? "电量偏低" : "";
         var charge = item.Charging ? "充电中" : item.Full ? "已充满" : "";
         string part = DeviceRow.HeadsetName(item.Position);
-        if (level.Length != 0) return part + (charge.Length == 0 ? level : level + " · " + charge);
-        return part + (charge.Length == 0 ? "电量正常" : charge);
+        if (item.ChargeOnly) return "暂未上报电量";
+        if (item.Percent == null) return charge.Length > 0 ? charge : item.CriticalWarning ? "电量耗尽" :
+            item.Warning ? "低电档位" : item.Tier != null ? "档位上报" : "电压上报";
+        var primary = part + (charge.Length != 0 ? charge : item.CriticalWarning ? "电量紧急" :
+            item.Warning ? "电量偏低" : "电量正常");
+        if (item.OtherWarning is not { } warning) return primary;
+        return $"{primary} · {DeviceRow.HeadsetName(warning.Position)} {warning.Percent}% {(warning.Critical ? "紧急" : "偏低")}";
     }
 
-    internal void Display(TaskbarDevice item, ThemePalette palette, bool top)
+    internal static string CompactStatus(TaskbarDevice item)
     {
-        Resources = palette.CreateResources();
+        if (item.ChargeOnly) return "未报电量";
+        if (item.Percent == null) return Status(item);
+        string part = DeviceRow.HeadsetName(item.Position);
+        if (part.Length == 0 && !item.Charging && !item.Full) return Status(item);
+        return part + (item.Charging ? "充电中" : item.Full ? "已充满" :
+            item.CriticalWarning ? "紧急" : item.Warning ? "低电" : "正常");
+    }
+
+    internal void Display(TaskbarDevice item, ThemePalette palette, bool top, Trend? trend = null,
+        TaskbarRemainder? remainder = null)
+    {
+        ApplyPalette(palette);
         SingleItem.Visibility = Visibility.Visible;
         OverflowItems.Visibility = Visibility.Collapsed;
+        if (OverflowItems.Children.Count != 0) OverflowItems.Children.Clear();
         DeviceTitle.Text = item.Title;
-        DeviceIcon.Data = Geometry.Parse(DeviceRow.GlyphFor(item.Kind));
-        Connection.Text = $"{DeviceRow.LinkName(item.Link)}  ·  {Status(item)}";
+        Remainder.Visibility = remainder == null ? Visibility.Collapsed : Visibility.Visible;
+        OtherTitle.Text = remainder == null ? "" : $"另有 {remainder.Count} 台  ·  {remainder.Lowest.Title}";
+        OtherValue.Text = remainder == null ? "" :
+            (remainder.Lowest.CriticalWarning ? "紧急 " : remainder.Lowest.Warning ? "低电 " : "") +
+            DeviceRow.FormatValue(remainder.Lowest);
+        OtherValue.SetResourceReference(ForegroundProperty, remainder?.Lowest.Warning == true ? "Critical" : "Secondary");
+        DeviceIcon.Data = Glyph(DeviceRow.GlyphFor(item.DisplayIcon));
+        Connection.Text = item.OtherWarning == null ? $"{DeviceRow.LinkName(item.Link)}  ·  {Status(item)}" : Status(item);
         PartItems.Visibility = item.Parts == null ? Visibility.Collapsed : Visibility.Visible;
         PartItems.ItemsSource = BatteryTile.Create(item.Parts);
-        Percentage.Text = $"{item.Percent}%";
+        Percentage.Text = DeviceRow.FormatValue(item);
+        Percentage.Width = item.Volts.HasValue || item.ChargeOnly ? 94 : 60;
+        RawLabel.Visibility = item.Percent == null ? Visibility.Visible : Visibility.Collapsed;
+        RawLabel.Text = item.ChargeOnly ? "电源状态" : item.Tier.HasValue ? "电量档位" : "电池电压";
+        PercentGauge.Visibility = item.Percent.HasValue ? Visibility.Visible : Visibility.Collapsed;
         var accent = (SolidColorBrush)Resources["Accent"];
         var surface = (SolidColorBrush)Resources["Surface"];
-        var device = TaskbarInk.DeviceBrush(item.TaskbarColor, accent, surface.Color, SystemParameters.HighContrast);
+        var (device, tint) = TaskbarInk.Badge(item.TaskbarColor, accent, (SolidColorBrush)Resources["AccentSoft"],
+            surface.Color, palette.HighContrast || SystemParameters.HighContrast);
         DeviceIcon.Stroke = device;
-        IconSurface.Background = device == accent ? (Brush)Resources["AccentSoft"] :
-            new SolidColorBrush(device.Color) { Opacity = 0.10 };
+        IconSurface.Background = tint;
         var color = LevelColor(item);
         Percentage.Foreground = (Brush)Resources[color];
         Fill.Background = item.TaskbarColor.HasValue ? device : Percentage.Foreground;
-        Fill.RenderTransform = new ScaleTransform(item.Percent / 100d, 1);
+        level.ScaleX = (item.Percent ?? 0) / 100d;
+        if (trend == null || !item.Percent.HasValue) ClearTrend();
+        else
+        {
+            var part = DeviceRow.HeadsetName(item.Position);
+            TrendTitle.Text = part.Length == 0 ? "近 24 小时" : $"{part} · 近 24 小时";
+            TrendRange.Text = trend.MinimumLabel == trend.MaximumLabel ? $"记录均为 {trend.MinimumLabel}" :
+                $"{trend.MinimumLabel} – {trend.MaximumLabel}";
+            TrendPlot.Stroke = device;
+            TrendPlot.Data = trend;
+            TrendPanel.Visibility = Visibility.Visible;
+        }
         SetArrow(top);
     }
 
-    private static string LevelColor(TaskbarDevice item) =>
-        item.Critical ? "Critical" : item.Low ? "Warning" : item.Charging ? "Bolt" : item.Full ? "Charging" : "Accent";
+    internal void ReleaseContent()
+    {
+        ClearTrend();
+        PartItems.ItemsSource = null;
+        OverflowItems.Children.Clear();
+        DeviceTitle.Text = Connection.Text = Percentage.Text = RawLabel.Text = "";
+    }
 
-    internal static int HeightFor(TaskbarDevice item) => TaskbarLayout.DetailHeight + (item.Parts == null ? 0 : 79);
+    internal void ClearTrend()
+    {
+        TrendPanel.Visibility = Visibility.Collapsed;
+        TrendPlot.Data = null;
+        TrendTitle.Text = TrendRange.Text = "";
+    }
+
+    internal static string LevelColor(TaskbarDevice item) =>
+        item.Charging ? "Bolt" : item.Full ? "Charging" : item.CriticalWarning ? "Critical" : item.Warning ? "Warning" : "Accent";
+
+    internal static int HeightFor(TaskbarDevice item, bool withTrend = false, bool inlineOverflow = false) =>
+        TaskbarLayout.DetailHeight + (item.Parts == null ? 0 : 79) + (withTrend ? 92 : 0) + (inlineOverflow ? 26 : 0);
     internal const int PageSize = 6;
     internal static int OverflowHeight(int count) => 69 + Math.Min(count, PageSize) * 29;
 
     internal void DisplayOverflow(IReadOnlyList<TaskbarDevice> devices, int visible, int page, ThemePalette palette, bool top)
     {
-        Resources = palette.CreateResources();
+        ClearTrend();
+        ApplyPalette(palette);
         SingleItem.Visibility = Visibility.Collapsed;
         OverflowItems.Visibility = Visibility.Visible;
         OverflowItems.Children.Clear();
@@ -67,18 +148,30 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         foreach (var item in TaskbarDevices.Overflow(devices, visible).Skip(page * PageSize).Take(PageSize))
         {
             var row = new DockPanel { Height = 29 };
+            var icon = new System.Windows.Shapes.Path
+            {
+                Data = Glyph(DeviceRow.GlyphFor(item.DisplayIcon)), Width = 24, Height = 24, StrokeThickness = 1.8,
+                Stroke = TaskbarInk.DeviceBrush(item.TaskbarColor, (SolidColorBrush)Resources["Secondary"],
+                    ((SolidColorBrush)Resources["Surface"]).Color, palette.HighContrast || SystemParameters.HighContrast),
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round
+            };
+            row.Children.Add(new Viewbox
+            {
+                Child = icon, Height = 17, Width = 17, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 7, 0)
+            });
             string color = LevelColor(item);
             var battery = new TextBlock
             {
-                Text = $"{item.Percent}%", Foreground = (Brush)Resources[color],
-                FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Width = 48,
+                Text = DeviceRow.FormatValue(item), Foreground = (Brush)Resources[color],
+                FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Right, Width = item.Volts.HasValue ? 62 : 48,
                 VerticalAlignment = VerticalAlignment.Center
             };
             DockPanel.SetDock(battery, Dock.Right);
             row.Children.Add(battery);
             var state = new TextBlock
             {
-                Text = Status(item), FontSize = 11, Foreground = (Brush)Resources["Secondary"],
+                Text = CompactStatus(item), FontSize = 11, Foreground = (Brush)Resources["Secondary"],
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0)
             };
             DockPanel.SetDock(state, Dock.Right);
@@ -93,9 +186,11 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         SetArrow(top);
     }
 
+    internal double ArrowShift { get; set; }
+
     private void SetArrow(bool top)
     {
         Arrow.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-        Arrow.RenderTransform = new ScaleTransform(1, top ? -1 : 1);
+        arrowTransform.Matrix = new Matrix(1, 0, 0, top ? -1 : 1, ArrowShift, 0);
     }
 }

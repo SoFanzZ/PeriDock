@@ -7,14 +7,14 @@
 <p align="center"><strong>在任务栏查看鼠标、键盘和耳机电量</strong></p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0"><strong>下载软件</strong></a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><strong>下载软件</strong></a> ·
   <a href="docs/portable.md">使用手册</a> ·
   <a href="docs/compatibility.md">设备兼容性</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">反馈问题</a> ·
@@ -26,19 +26,19 @@
   <sub>上方为圆环式，下方为横条式。两种样式都可以隐藏数字。图中为示例数据。</sub>
 </p>
 
-PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外设的电量。任务栏可用**横条或圆环**显示剩余电量，百分比数字可单独开关。离线设备自动收起电量。
+PeriDock 是一个 Windows 托盘工具，集中查看蓝牙、2.4G 和有线外设的电量。可读范围取决于设备和连接方式。任务栏可用**横条或圆环**显示剩余电量，百分比数字可单独开关。离线设备自动收起电量。
 
 ## 下载与安装
 
-[PeriDock 1.0.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0) 面向 Windows 10 / 11 x64。三种包功能相同，**只需选一个**。不确定是否装了 .NET 时，选自包含便携版。
+[PeriDock 1.2.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) 面向 Windows 10 / 11 x64。三种包功能相同，**只需选一个**。不确定是否装了 .NET 时，选自包含便携版。
 
-- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-self-contained.zip)**　自带运行时，解压即可使用。
-- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-desktop-runtime.zip)**　适合已安装 .NET 10 桌面运行时 x64 的电脑。
-- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-setup.exe)**　自带运行时，在原生 x64 系统上为当前用户安装，创建开始菜单快捷方式。
+- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-self-contained.zip)**　自带运行时，解压即可使用。
+- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-desktop-runtime.zip)**　适合已安装 .NET 10 桌面运行时 x64 的电脑。
+- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-setup.exe)**　自带运行时，在原生 x64 系统上为当前用户安装，创建开始菜单快捷方式。
 
-**本版未做代码签名。** 请从本仓库下载，并在运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
+**本版未做代码签名。** 请从本仓库下载，并在运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
 
-**从旧版升级**时，如果便携版启用了登录启动，请先在旧版关闭。再从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种包共用此目录。安装版直接运行新版安装包。便携版换目录后按需重新开启登录启动。详见[版本说明](docs/release.md)。
+**从旧版升级**时，如果便携版启用了登录启动，请先在旧版关闭。再从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种包共用此目录。安装版直接运行新版安装包。便携版换目录后按需重新开启登录启动。详见[版本说明](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/release.md)。
 
 ## 界面预览
 
@@ -89,17 +89,21 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 4. 单击设备卡片，进入 **提醒** 设置低电、紧急阈值或充电目标。按 `Ctrl+S` 保存。回到首页后，点铅笔或聚焦卡片按 `F2` 改名。
 5. 想看趋势时，在 **设置 → 设备与历史** 打开记录。回到设备详情查看曲线。关闭面板后程序继续监控，右键托盘可暂停或退出。
 
+**同一台外设有多种连接？** 在设备详情的 **显示 → 绑定连接** 中选择另一条连接。以前接过的离线设备也能选。先核对型号，再选保留哪套设置。绑定后改一次名称、配色或提醒，其他模式一起生效。误绑后 30 秒内可以撤销，之后也可以单独解绑。
+
 ## 日常能做什么
 
 | 使用场景 | 操作 |
 | --- | --- |
 | 同时看多台设备 | 任务栏支持选屏、移动、紧凑布局及独立排序。悬停看详情，空间不足时查看 `+N`，折叠的低电设备也有提示 |
+| 临时查看电量 | 在“设置”中为电量速览设快捷键和停留时间（1–60 秒）。速览只显示已有读数 |
 | 只关心一台设备 | 在设备详情中固定托盘提示。把鼠标停在时钟旁的图标上查看该设备的电量和状态 |
 | 区分耳机和充电盒 | 硬件分别上报且有明确标识时，显示左耳、右耳和盒子的独立电量。详情中可以切换部件看历史 |
-| 减少打扰 | 分设备静音、稍后提醒 1 小时，充电目标可选 80%、90% 或设备确认充满 |
+| 减少打扰 | 可只静音本轮放电、稍后提醒 1 小时，充电目标可选 80%、90% 或设备确认充满 |
 | 查找异常掉电 | 记录 24 小时、7 天或 30 天。悬停或用方向键查看采样点，导出 CSV。有效放电记录足够时估算续航 |
 | 使用网页驱动 | 在卡片设置厂商网址，用默认浏览器打开。关闭网页后按“恢复”收回监控接口。多条接口可在详情逐条恢复 |
-| 整理连接和设置 | 核对后合并同一外设的不同连接，必要时拆分。可导出偏好，恢复前预览匹配设备 |
+| 查找设备 | “管理设备”沿用首页排序，按 `Ctrl+F` 可查找别名、已绑定的型号和连接方式。右键托盘打开设备诊断，查询离线目录 |
+| 备份与恢复 | 可导出偏好，恢复前预览匹配设备。在本机创建恢复点可保留更多设置 |
 
 ## 哪些设备可用
 
@@ -107,8 +111,13 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 | --- | --- |
 | 蓝牙鼠标、键盘和耳机 | 支持 Windows 电量属性和标准 BLE 电池服务。本机曾核对蓝牙键盘的面板、任务栏与悬停读数 |
 | HUAWEI FreeClip 2 | Windows 10 曾提供在线总电量。未接入专有协议，尚无实机分耳、充电盒读数 |
-| ATK `373B:1303` 接收器 | 一组实物曾读到三个不同电量值。鼠标具体型号、固件与精度待核实 |
-| ATK X1 Ultimate、LAMZU Maya X、NuPhy WH80 的特定接口 | 只有协议回放证据，试验读取默认关闭。其他未知 HID 仅枚举 |
+| ATK ARC 01 ULTIMATE+ | 曾从 2.4G 接收器和有线连接分别读到电量，充电标记按鼠标上报显示。跨系统与精度对照待测 |
+| NuPhy Node 75 LP | 蓝牙可读。有线 0028 仅确认连接，2.4G 0043 只能识别接收器。后两者均不显示蓝牙旧电量 |
+| USB 键鼠、耳机和手柄 | 可使用来源明确的 Windows 电量属性，部分设备另有标准 HID 电池字段、专用协议或系统手柄接口。只有档位或电压时不换算百分比 |
+
+**插上后会自动读取吗？** 常规读取和符合条件的自动试读默认开启。456 条匹配规则中有 2 条常规读取、144 条只监听、9 条符合条件时可自动查询，另外 301 条需要确认。自动候选仍需通过接口与设备检查。规则数量不能换算成实机覆盖率。
+
+在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读，不会影响常规读取或已选的“始终读取”“始终监听”。多模式设备的试读权限按连接保存。当前显示蓝牙电量时，也可在详情中单独管理同组的接收器。
 
 完整列表按[型号和连接方式](docs/compatibility.md)记录。目标为 Windows 10 22H2 与 Windows 11 25H2 原生 x64。目前有 Windows 10 实机、Windows 11 ARM64 下运行 x64 包，以及 Windows Server 安装回归记录。Windows 11 原生 x64、双系统多设备长稳及实物恢复等项目仍需[同包验收](docs/acceptance.md)。
 
@@ -142,6 +151,10 @@ PeriDock 是一个 Windows 托盘工具，集中查看蓝牙和部分 2.4G 外�
 
 ## 开发与贡献
 
+[1.2.0 迭代与测试](docs/iteration-1.2.0.md) · [厂商规则目录](docs/hid-catalog.md) · [实机检查清单](docs/field-check.md)
+
+ROG 共享接收器、Logitech、HyperX、Corsair 和多部件耳机等仍需按型号与修订逐一核对。标准 HID 电池字段独立于厂商规则。
+
 在 Windows x64 安装 .NET 10 SDK，使用 PowerShell 7 从仓库根目录执行。
 
 ```powershell
@@ -151,7 +164,7 @@ dotnet test PeriDock.slnx -c Release --no-build
 dotnet run --project src/PeriDock.Desktop -c Release --no-build
 ```
 
-[贡献指南](CONTRIBUTING.md) · [架构决策](docs/architecture.md) · [适配器开发](docs/adapters.md) · [本轮测试](docs/v1-progress.md) · [构建分发](docs/distribution.md) · [更新日志](CHANGELOG.md) · [已知问题](docs/known-issues.md)
+[贡献指南](CONTRIBUTING.md) · [架构决策](docs/architecture.md) · [适配器开发](docs/adapters.md) · [验证记录](docs/validation.md) · [构建分发](docs/distribution.md) · [更新日志](CHANGELOG.md) · [已知问题](docs/known-issues.md)
 
 ## 致谢与许可
 

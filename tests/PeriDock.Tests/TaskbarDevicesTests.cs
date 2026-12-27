@@ -8,6 +8,25 @@ public sealed class TaskbarDevicesTests
 {
     private readonly Clock clock = new();
 
+    [Fact]
+    public void GlanceDoesNotRequireAPinnedTileAndDropsStaleHiddenOfflineAndInterruptedReadings()
+    {
+        var good = View("first", 61);
+        var low = View("second", 8);
+        var hidden = View("hidden", 2);
+        var listed = new Preferences { Devices = { [good.Device.Id] = new(ShowOnTaskbar: true), [hidden.Device.Id] = new(Hidden: true) } };
+        var cards = DeviceLayout.Cards([good, low, hidden,
+            View("offline", 1) with { State = LinkState.Offline },
+            View("stale", 0) with { Current = [] },
+            View("paused", 10) with { Paused = true },
+            View("failed", 5) with { Error = Failure.InvalidReport },
+            View("removed", 3) with { Discovered = false },
+            View("released", 4) with { BusReleased = true }], listed);
+        Assert.Equal([8, 61], TaskbarDevices.ForGlance(cards, false).Select(t => t.Percent!.Value));
+        Assert.Equal(61, Assert.Single(TaskbarDevices.Select(cards, false)).Percent);
+        Assert.Empty(TaskbarDevices.ForGlance(cards, true));
+    }
+
     private ChannelView View(string name, int percent, LinkKind link = LinkKind.BluetoothLE)
     {
         var endpoint = new Endpoint(new(name, link), name, DeviceKind.Mouse, LinkState.Online);
@@ -40,6 +59,54 @@ public sealed class TaskbarDevicesTests
             Assert.Equal("A", restored.Pinned);
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void UnconfirmedOrRemovedValuesNeverOutrankLiveSamples()
+    {
+        var good = View("working", 82);
+        var sample = good.Current[0];
+        var expired = sample with { EvidenceAt = null, Value = sample.Value with { Percent = 1, Part = "missing" } };
+        var invalid = sample with { Value = sample.Value with { Percent = -1, Part = "invalid" } };
+        var view = good with { Current = [expired, invalid, sample] };
+        Assert.Same(sample, view.DisplayReading);
+        var removed = View("removed", 0) with { Discovered = false };
+        var settings = new Preferences { Devices = { [good.Device.Id] = new(ShowOnTaskbar: true) } };
+        var cards = DeviceLayout.Cards([view, removed], settings);
+        Assert.Equal(82, DeviceLayout.TrayCard(cards)?.Percent);
+        Assert.Equal(82, Assert.Single(TaskbarDevices.Select(cards, false)).Percent);
+        Assert.Equal(82, Assert.Single(TaskbarDevices.ForGlance(cards, false)).Percent);
+        Assert.Null(removed.Percent);
+        Assert.Null((view with { Current = [invalid, expired] }).DisplayReading);
+    }
+
+    [Fact]
+    public void RemovedWiredChannelDoesNotWinOverTheLiveRadioInAnAssociatedGroup()
+    {
+        var wired = View("wired", 7, LinkKind.Cable) with { Discovered = false };
+        var radio = View("radio", 64, LinkKind.Receiver);
+        var settings = new Preferences { Groups = { [wired.Device.Id] = "pair", [radio.Device.Id] = "pair" } };
+        var card = Assert.Single(DeviceLayout.Cards([wired, radio], settings));
+        Assert.Same(radio, card.Active);
+        Assert.Equal(64, card.Percent);
+        Assert.Null(card.NoticeBattery);
+    }
+
+    [Fact]
+    public void TiedReadingsPreferKnownDischargeThenStablePhysicalPosition()
+    {
+        var view = View("ears", 12);
+        var initial = view.Current.Single();
+        RecordedCell At(BatteryPosition position, ChargeState charge) => initial with
+        {
+            Value = initial.Value with { Part = position.ToString(), Position = position, Charge = charge }
+        };
+        var left = At(BatteryPosition.Left, ChargeState.Discharging);
+        var right = At(BatteryPosition.Right, ChargeState.NotCharging);
+        var box = At(BatteryPosition.Case, ChargeState.Unknown);
+        Assert.Same(left, (view with { Current = [box, right, left] }).DisplayReading);
+        Assert.Same(left, (view with { Current = [left, right, box] }).DisplayReading);
+        Assert.Same(right, (view with { Current = [box, right] }).DisplayReading);
     }
 
     [Fact]
@@ -100,7 +167,9 @@ public sealed class TaskbarDevicesTests
             view with { State = LinkState.Offline }, view with { State = LinkState.Unknown },
             view with { Error = Failure.Disconnected }, view with { Error = Failure.Cached },
             view with { Current = [new(clock.Cell(101), clock.GetUtcNow())] },
-            view with { Current = [new(clock.Cell(null) with { Tier = BatteryTier.Low }, clock.GetUtcNow())] },
+            view with { Current = [new(clock.Cell(null) with { Tier = BatteryTier.Low }, null)] },
+            view with { Current = [new(clock.Cell(null) with { Tier = BatteryTier.Low }, clock.GetUtcNow())], Discovered = false },
+            view with { Current = [new(clock.Cell(null) with { Volts = 0 }, clock.GetUtcNow())] },
             view with { Current = [new(clock.Cell(45), null)] }
         ];
         foreach (var active in unavailable)
@@ -158,7 +227,8 @@ public sealed class TaskbarDevicesTests
         var settings = new Preferences();
         settings.Devices[view.Device.Id] = new("耳机", Low: 30, Critical: 15, ShowOnTaskbar: true);
         var item = Assert.Single(TaskbarDevices.Select(DeviceLayout.Cards([view], settings), false));
-        Assert.Equal(new TaskbarDevice(view.Device.Id, "耳机", DeviceKind.Headset, percent, left, low, critical, LinkKind.BluetoothLE), item);
+        Assert.Equal(new TaskbarDevice(view.Device.Id, "耳机", DeviceKind.Headset, percent, left, low, critical, LinkKind.BluetoothLE)
+            { HistoryChannel = view.Device.Id, HistoryPart = "left" }, item);
         Assert.Equal(charging, item.Charging);
     }
 
@@ -188,6 +258,8 @@ public sealed class TaskbarDevicesTests
         Assert.False(TaskbarDevices.OverflowWarning(items, 1));
         Assert.Equal(warning, TaskbarDevices.OverflowWarning(items, 0));
         var row = Assert.Single(TaskbarDevices.Overflow(items, 0));
+        Assert.Equal(row, TaskbarDevices.OverflowMinimum(items, 0));
+        Assert.Null(TaskbarDevices.OverflowMinimum(items, 1));
         Assert.Equal(warning ? (12, right, BatteryPosition.Right) : (5, left, BatteryPosition.Left),
             (row.Percent, row.Charge, row.Position));
         Assert.Equal(warning, row.Warning);
@@ -242,7 +314,8 @@ public sealed class TaskbarDevicesTests
         DeviceLayout.Split(settings, Assert.Single(merged));
         Assert.Equal(0x9461E7, settings.For(cable.Device.Id).TaskbarColor);
         var split = TaskbarDevices.Select(DeviceLayout.Cards([radio, cable], settings), false);
-        Assert.Equal(item with { Percent = 12, Low = true, Link = radio.Device.Link }, Assert.Single(split));
+        Assert.Equal(cable.Device.Id, item.HistoryChannel);
+        Assert.Equal(item with { Percent = 12, Low = true, Link = radio.Device.Link, HistoryChannel = radio.Device.Id }, Assert.Single(split));
     }
 
     [Fact]

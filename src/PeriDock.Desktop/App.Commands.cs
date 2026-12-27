@@ -8,6 +8,74 @@ namespace PeriDock.Desktop;
 
 public partial class App
 {
+    private void ExpireBinding(object? sender = null, EventArgs? args = null)
+    {
+        bindingExpiry.Stop();
+        monitor.ForgetBindingUndo();
+        model.OfferUndo(null);
+    }
+
+    private async Task<bool> ConfirmReadingAsync()
+    {
+        if (writer == null)
+        {
+            model.Message("设置只读，读取选择仅在本次运行有效。");
+            return false;
+        }
+        bool saved = await writer.ConfirmPendingAsync();
+        if (stopping) return false;
+        if (!saved) model.Message("本次更改已生效，但读取设置未写入。请检查目录权限。");
+        return saved;
+    }
+
+    private async void HandlePreview(PreviewIntent intent)
+    {
+        if (stopping) return;
+        try
+        {
+            if (intent.Enable && (gate.Paused || !platform.Discovery.HidWatchReady))
+            {
+                model.Message("请先恢复监控，等待 USB 监听就绪。");
+                return;
+            }
+            if (intent.Remember && writer == null)
+            {
+                model.Message("设置只读，无法记住选择。可仅在本次连接中启用。");
+                return;
+            }
+            var original = model.Selected?.Card.Channels.FirstOrDefault(c => c.Device.Id == intent.Channel);
+            var group = monitor.ApplyPreview(intent);
+            if (group == null)
+            {
+                DisplayPanel(monitor.Capture());
+                model.Message("设备连接或试读状态已变化，请重新确认。");
+                return;
+            }
+            // Promoting an already running session must not force another device read.
+            bool upgrade = intent.Remember && original?.PreviewEnabled == true;
+            bool persistent = intent.Remember || !intent.Enable &&
+                original?.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered;
+            if (intent.Enable && !upgrade)
+                await RefreshAsync(true, group, channel: intent.Slot == 0 ? intent.Channel : null);
+            if (!persistent)
+            {
+                if (!intent.Enable) model.Message("已停止这条连接的本次试读或监听。");
+                return;
+            }
+            // Another click, a safety stop or an inventory change may have superseded
+            // this selection while the settings writer was coalescing changes.
+            if (stopping || !await ConfirmReadingAsync() || model.Selected?.Id != group ||
+                monitor.Settings.ReadingChoices.GetValueOrDefault(intent.Channel)?.Enabled != intent.Enable) return;
+            if (upgrade) model.Message("已记住这条连接的读取方式。");
+            else if (!intent.Enable) model.Message("已停用这条连接的自动读取，重新连接后仍保持关闭。");
+        }
+        catch (Exception ex)
+        {
+            log?.Write(LogEvent.Shell, DeviceErrors.From(ex));
+            model.Message("试读状态未能更新，请重新核对设备。");
+        }
+    }
+
     private async void Handle(string action, string? id)
     {
         if (stopping) return;
@@ -16,6 +84,13 @@ public partial class App
             switch (action)
             {
                 case "exit": await StopAsync(); return;
+                case "glance":
+                    if (registration != null && registration.Active != GlanceShortcut.Disabled) DisplayGlance();
+                    return;
+                case "glance-preview":
+                    if (gate.Paused) model.Message("监控已暂停，恢复后再查看电量。");
+                    else DisplayGlance();
+                    return;
                 case "open": Reveal(); return;
                 case "toggle":
                     if (panel?.IsVisible == true) panel.Dismiss();
@@ -23,9 +98,48 @@ public partial class App
                         Reveal();
                     return;
                 case "hide": panel?.Dismiss(); return;
+                case "notice-click":
+                    Reveal();
+                    if (!model.CanLeaveDetails()) return;
+                    var fresh = monitor.Capture();
+                    DisplayPanel(fresh);
+                    if (id != null && fresh.Cards.Any(c => c.Id == id)) model.Open(id);
+                    else model.Navigate(manage: false);
+                    return;
+                case "test-reminder":
+                    if (!model.SettingsOpen) return;
+                    var block = WindowsIntegration.GetNotificationBlock();
+                    model.SetTestResult(block == NotificationBlock.None && !gate.Paused && tray?.TestReminder() == true, block);
+                    return;
+                case "apply-reminders":
+                    if (!model.SettingsOpen || model.ReadTemplate() is not { } template) return;
+                    if (!monitor.TrySetReminderTemplate(template))
+                    {
+                        model.Message("现有设备太多，无法保留所有阈值。请先整理旧连接。");
+                        return;
+                    }
+                    if (model.CanUndoBinding) ExpireBinding();
+                    model.SetReminderDefaults(template);
+                    model.Message(writer == null ? "设置只读，新设备阈值仅本次运行有效。" : "已应用新设备阈值，保留现有设备设置。");
+                    return;
                 case "device":
                     Reveal();
                     if (id != null && model.CanLeaveDetails()) model.Open(id);
+                    return;
+                case "detach":
+                    if (id == null || model.Selected == null || !model.CanLeaveDetails()) return;
+                    if (!monitor.TryDetach(model.Selected.Id, id))
+                    {
+                        DisplayPanel(monitor.Capture());
+                        model.Message("连接已变化，请确认后重试。");
+                        return;
+                    }
+                    ExpireBinding();
+                    DisplayPanel(monitor.Capture());
+                    model.Navigate(manage: true);
+                    string detached = writer == null ? "设置只读，解绑仅在本次运行有效。" : "已解除这条连接，其他连接仍绑定在一起。";
+                    model.Message(detached);
+                    await RefreshAsync(success: detached);
                     return;
                 case "restore-card":
                 case "restore-interface":
@@ -36,25 +150,24 @@ public partial class App
                     var released = releasedChannels is [var channel] ? channel : null;
                     if (released == null) return;
                     monitor.RestoreBus(released.Device.BusId);
-                    await RefreshAsync(true, selected);
-                    if (!stopping)
-                    {
-                        var affected = monitor.Snapshot().SelectMany(x => x.Channels)
-                            .Where(c => c.Device.BusId == released.Device.BusId && !c.Paused).ToArray();
-                        model.Message(affected.Any(c => c.Error == Failure.Busy) ? "接口仍被占用，请先关闭网页驱动。" :
-                            affected.Length == 0 ? "已收回接口。单独暂停的设备保持暂停。" :
-                            affected.Length > 1 ? $"已恢复共用此接口的 {affected.Length} 条连接。" : "已收回接口，监控已恢复。");
-                    }
+                    if (gate.Paused) model.Message("已取消让出接口。全局监控仍处于暂停状态。");
+                    else await RefreshAsync(true, selected, restoredBus: released.Device.BusId);
+                    return;
+                case "diagnostic-settings":
+                case "taskbar-settings":
+                    if (action == "diagnostic-settings" ? model.OpenDiagnosticSettings() : model.OpenTaskbarSettings())
+                        model.ReadStartup(WindowsIntegration.AutoStartEnabled, WindowsIntegration.OtherStartupPath);
+                    Reveal();
                     return;
                 case "settings":
                 case "update-settings":
                     if (!model.CanLeaveDetails()) { Reveal(); return; }
                     model.Navigate(settings: true, focusUpdates: action == "update-settings");
-                    model.ReadStartup(WindowsIntegration.AutoStartEnabled);
+                    model.ReadStartup(WindowsIntegration.AutoStartEnabled, WindowsIntegration.OtherStartupPath);
                     Reveal();
                     return;
                 case "startup-update":
-                    await model.Updates.CheckAsync(Releases, manual: false);
+                    await model.Updates.CheckAsync(Releases, manual: false, StartupNetwork.WaitAsync);
                     return;
                 case "update-source": SwitchSource(); return;
                 case "check-updates":
@@ -63,7 +176,6 @@ public partial class App
                 case "auto-updates":
                     monitor.SetUpdateChecks(model.Updates.CheckOnStartup);
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
-                    if (!model.Updates.CheckOnStartup) model.Updates.CancelStartupCheck();
                     return;
                 case "download-update":
                     await model.Updates.DownloadAsync(new UpdateDownloader(updateHttp, Releases),
@@ -74,21 +186,43 @@ public partial class App
                 case "exit-update":
                     if (await ShowUpdateFolderAsync()) await StopAsync();
                     return;
-                case "history":
-                    ConfigureHistory(!model.HistoryEnabled, monitor.Settings.HistoryDays);
+                case "auto-reading-on" or "auto-reading-off":
+                    if (model.BackupBusy) return;
+                    bool automatic = action == "auto-reading-on";
+                    monitor.SetAutomaticReading(automatic);
+                    model.SetAutomaticReading(automatic, writer != null);
+                    await ConfirmReadingAsync();
+                    if (!stopping && automatic && model.AutomaticReading && !gate.Paused && platform.Discovery.HidWatchReady)
+                        await RefreshAsync();
                     return;
+                case "gamepads":
+                    bool useGamepads = !model.GamepadsEnabled;
+                    monitor.SetGamepadsEnabled(useGamepads);
+                    model.SetGamepads(useGamepads);
+                    if (useGamepads && !gate.Paused) await RefreshAsync();
+                    if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
+                    return;
+                case "history":
+                    await ConfigureHistoryAsync(!model.HistoryEnabled, monitor.Settings.HistoryDays);
+                    return;
+                case "history-cleanup": await RemoveHistoryFileAsync(retry: true); return;
                 case "retain-day" or "retain-week" or "retain-month":
                     int days = action switch { "retain-day" => 1, "retain-week" => 7, _ => 30 };
-                    if (model.HistoryEnabled && model.RetentionDays != days) ConfigureHistory(true, days);
+                    if (model.HistoryEnabled && model.RetentionDays != days) await ConfigureHistoryAsync(true, days);
                     return;
                 case "history-pause": ToggleHistoryPause(); return;
                 case "history-csv": await ExportHistoryAsync(); return;
                 case "backup-export" or "backup-read" or "backup-apply": await BackupAsync(action); return;
+                case "old-list" or "old-remove": await MaintainConnectionsAsync(action); return;
+                case "point-create" or "point-read" or "point-before" or "point-confirm":
+                    await RestorePointAsync(action); return;
+                case "point-cancel": model.DismissPoint(); model.Message(""); return;
                 case "backup-cancel": model.RestorePreview = null; model.Message(""); return;
                 case "diagnostic":
                     model.SetDiagnostic(DiagnosticReport.Create(monitor.Snapshot(),
                         Environment.OSVersion.Version, monitor.BluetoothError,
-                        monitor.UsbError, DateTimeOffset.UtcNow));
+                        monitor.UsbError, DateTimeOffset.UtcNow,
+                        gamepadError: model.GamepadsEnabled ? monitor.GamepadError : null));
                     return;
                 case "clear-preview": model.SetDiagnostic(""); return;
                 case "export": await ExportAsync(); return;
@@ -96,7 +230,7 @@ public partial class App
                 case "startup-off":
                     bool enabled = action == "startup-on";
                     try { WindowsIntegration.SetAutoStart(enabled); }
-                    finally { model.ReadStartup(WindowsIntegration.AutoStartEnabled); }
+                    finally { model.ReadStartup(WindowsIntegration.AutoStartEnabled, WindowsIntegration.OtherStartupPath); }
                     if (model.StartupAvailable)
                         model.Message(model.Startup != enabled ? "未能更新 Windows 启动项，请检查系统设置。" :
                             enabled ? "下次登录 Windows 时将在托盘启动。" : "已关闭开机自启。");
@@ -108,11 +242,41 @@ public partial class App
                     if (panel?.IsActive != true) Reveal();
                     return;
                 case "manage": model.Navigate(manage: !model.Manage); return;
+                case "clear-search": panel?.ClearSearch(); return;
+                case "check-connections": model.ToggleConnectionCheck(); return;
+                case "keep-binding": ExpireBinding(); return;
+                case "undo-binding":
+                    if (model.LastBoundId is not { } owner || !model.CanLeaveDetails()) return;
+                    if (!monitor.TryUndoBinding(out var review, model.BindingConfirmation))
+                    {
+                        if (review != null) model.OfferUndo(owner, review);
+                        else
+                        {
+                            ExpireBinding();
+                            model.Message("撤销已过期或连接已变化。可在“显示”中检查绑定。");
+                        }
+                        return;
+                    }
+                    ExpireBinding();
+                    if (model.Selected?.Id == owner) model.Navigate(manage: true);
+                    DisplayPanel(monitor.Capture());
+                    model.Message("已恢复原连接和设置，电量等待重新读取。");
+                    await RefreshAsync();
+                    return;
+                case "undo-hide":
+                    if (model.PendingHide is not { } lastHidden) return;
+                    model.Message(monitor.TrySetHidden(lastHidden.Id, false, lastHidden.Pinned)
+                        ? "" : "设备状态已变化，可在“管理设备”中查看。");
+                    return;
                 case "sort":
                     monitor.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
                 case "notification-settings": WindowsIntegration.OpenNotificationSettings(); return;
+                case "compatibility-guide":
+                    if (!ProductLinks.OpenCompatibilityGuide())
+                        model.Message("未找到兼容性目录，请完整解压软件包。源码用户可查阅 docs/hid-catalog.md。");
+                    return;
                 case "guide":
                     if (!ProductLinks.OpenGuide())
                         model.Message("找不到随包手册，请重新解压完整程序包。源码用户可查看 docs/portable.md。");
@@ -137,6 +301,12 @@ public partial class App
                     await SetPauseAsync(PauseCause.ScreenLock, action == "lock");
                     return;
             }
+            var driverChannel = action == "driver-interface" ? id : null;
+            if (action == "driver-interface")
+            {
+                if (driverChannel == null) return;
+                id = model.Selected?.Id;
+            }
             if (id == null) return;
             var card = monitor.Snapshot().FirstOrDefault(x => x.Id == id);
             if (action == "rename")
@@ -148,32 +318,54 @@ public partial class App
             if (card == null) return;
             switch (action)
             {
-                case "history-clear": ClearHistory(card); return;
+                case "history-clear": await ClearHistoryAsync(card); return;
+                case "copy-comparison":
+                    if (model.VerifiedComparison(card) is not { } comparison)
+                    {
+                        model.Comparing = false;
+                        model.Message("连接已变化或对照未填写，请重新核对。");
+                        return;
+                    }
+                    System.Windows.Clipboard.SetText(comparison);
+                    model.Message("已复制手工对照，不含诊断报告。");
+                    return;
+                case "compatibility":
+                    if (!model.PreviewCurrentUsb(card, Environment.OSVersion.Version,
+                        monitor.BluetoothError, monitor.UsbError, DateTimeOffset.UtcNow))
+                        model.Message("当前连接已变化，请核对后重新预览。");
+                    return;
+                case "copy-report" or "open-feedback":
+                    if (!model.InspectDevice || !model.PreviewVisible || model.Selected?.SameDiagnosticScope(card) != true)
+                    {
+                        model.SetDiagnostic("");
+                        model.Message("请重新预览当前设备的报告。");
+                        return;
+                    }
+                    if (action == "open-feedback") WindowsIntegration.OpenDriver(DiagnosticReport.FeedbackUrl);
+                    else
+                    {
+                        System.Windows.Clipboard.SetText(model.DiagnosticPreview);
+                        model.Message("已复制预览中的报告。请检查后再分享。");
+                    }
+                    return;
                 case "device-diagnostic":
                     if (model.Selected?.Id != card.Id || !model.InspectDevice) return;
+                    if (model.IncludeHardware && (!model.Selected.HasUsbMetadata || !model.Selected.SameDiagnosticScope(card)))
+                    {
+                        model.IncludeHardware = false;
+                        model.Message("设备连接有变化。请核对设备后重新生成报告。");
+                        return;
+                    }
                     model.SetDiagnostic(DiagnosticReport.Create([card], Environment.OSVersion.Version,
                         monitor.BluetoothError, monitor.UsbError, DateTimeOffset.UtcNow,
-                        (DiagnosticProblem)model.ProblemIndex, model.IncludeHardware));
+                        (DiagnosticProblem)model.ProblemIndex, model.IncludeHardware,
+                        model.GamepadsEnabled ? monitor.GamepadError : null));
                     return;
                 case "save":
-                    if (!model.TryEdit(card.Options, out var changed)) return;
+                    if (!model.HasDraft || !model.TryEdit(card.Options, out var changed)) return;
                     monitor.Configure(id, changed);
                     model.Navigate();
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
-                    return;
-                case "preview":
-                    if (!card.Active.PreviewEnabled && (gate.Paused || card.Paused))
-                    {
-                        model.Message("请先恢复监控，再启用本次连接的试验协议。");
-                        return;
-                    }
-                    if (!card.Active.PreviewEnabled && !platform.Discovery.HidWatchReady)
-                    {
-                        model.Message("暂时无法确认 USB 插拔状态。请等待系统监听恢复后再启用试验协议。");
-                        return;
-                    }
-                    monitor.SetPreview(card.Device.Id, !card.Active.PreviewEnabled);
-                    if (!card.Active.PreviewEnabled) await RefreshAsync(true, id);
                     return;
                 case "firmware":
                     var status = await monitor.ReadFeaturesAsync(card.Device.Id);
@@ -194,8 +386,13 @@ public partial class App
                     if (card.Options.Paused) await RefreshAsync(true, id);
                     return;
                 case "visibility":
-                    monitor.Configure(id, card.Options with { Hidden = !card.Options.Hidden });
-                    if (!card.Options.Hidden && card.Pinned) monitor.Pin(null);
+                    if (!monitor.TrySetHidden(id, !card.Options.Hidden))
+                    {
+                        model.Message("设备列表已变化或设置已满，未修改隐藏状态。");
+                        return;
+                    }
+                    if (!card.Options.Hidden && card.PanelGroup != PanelGroup.Hidden) model.HiddenNotice(card);
+                    else model.Message("");
                     return;
                 case "taskbar-earlier":
                 case "taskbar-later":
@@ -211,45 +408,72 @@ public partial class App
                     if (card.Options.Hidden) monitor.Configure(id, card.Options with { Hidden = false });
                     monitor.Pin(card.Pinned ? null : id);
                     return;
+                case "quiet-discharge":
+                case "resume-discharge":
+                    bool quiet = action == "quiet-discharge";
+                    model.Message(!monitor.TryQuietDischarge(id, quiet)
+                        ? "状态已改变，请核对本设备的新读数。"
+                        : quiet ? "本轮不再弹出低电和紧急提醒。" :
+                        card.Options.Muted ? "已取消本轮静音。此设备仍为长期静音。" :
+                        card.Options.SnoozeUntil > DateTimeOffset.UtcNow ? "已取消本轮静音，稍后提醒仍生效。" : "已取消本轮静音。");
+                    return;
                 case "snooze":
                     monitor.Snooze(id, TimeSpan.FromHours(1));
                     model.Message("此设备的提醒已延后 1 小时。");
                     return;
-                case "select-suggestion": model.SelectSuggestion(); return;
+                case "resume-alerts":
+                    if (card.Options.SnoozeUntil == null) return;
+                    monitor.Configure(id, card.Options with { SnoozeUntil = null });
+                    model.Message(card.Options.Muted ? "已取消延后。此设备仍处于静音状态。" : "已取消延后提醒。");
+                    return;
                 case "merge":
-                    if (model.MergeId is null) { model.Message("请先选择确认属于同一台设备的连接。"); return; }
-                    if (!model.TryEdit(card.Options, out var keep)) return;
-                    monitor.Configure(id, keep);
-                    monitor.Merge(id, model.MergeId);
-                    model.Navigate();
-                    await RefreshAsync(true, id);
+                    if (model.PrepareBinding(card) is not { } binding) return;
+                    if (!monitor.TryMerge(binding.Primary, binding.Secondary, binding.Keep, binding.Confirmation))
+                    {
+                        DisplayPanel(monitor.Capture());
+                        model.Message("连接已变化，请重新选择要绑定的设备。");
+                        return;
+                    }
+                    DisplayPanel(monitor.Capture());
+                    model.Open(binding.Primary, connections: true);
+                    bindingExpiry.Stop();
+                    bindingExpiry.Start();
+                    model.OfferUndo(binding.Primary);
+                    if (writer == null) model.Message("设置只读，绑定仅在本次运行有效。");
+                    await RefreshAsync(true, binding.Primary, "");
                     return;
                 case "split":
                     if (!model.CanLeaveDetails()) return;
                     monitor.Split(id);
+                    ExpireBinding();
                     model.Navigate(manage: true);
                     await RefreshAsync();
                     return;
                 case "driver":
+                case "driver-interface":
+                    if (!model.DriverCommandCurrent(card))
+                    {
+                        model.Message("设备连接已变化，请重新确认。");
+                        return;
+                    }
                     var custom = model.Selected?.Id == id ? model.CustomDriver : card.Options.DriverUrl;
                     var address = custom ?? WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
                     if (address == null) { model.Open(id, editDriver: true); return; }
-                    var notice = await drivers.OpenAsync(card, address, () => !stopping);
+                    var notice = await drivers.OpenAsync(card, address, () => !stopping, driverChannel,
+                        target => monitor.Snapshot().FirstOrDefault(x => x.Id == card.Id)?.Channels.Any(c =>
+                            Shell.DriverLauncher.StillHeld(c, target)) == true);
                     if (!stopping && (model.Home || model.Selected?.Id == id)) model.Message(notice);
                     return;
                 case "official":
-                    if (!card.Device.IsBluetooth && card.Device.Vendor != Vendor.Other)
-                    {
-                        if (!await monitor.ReleaseBusAsync(card.Device.BusId))
-                        {
-                            model.Message("接口尚未释放，暂未打开官方工具。请稍后重试。");
-                            return;
-                        }
-                        model.Message("已让出本接口。关闭官方工具后可在详情中恢复该接口。");
-                    }
-                    WindowsIntegration.OpenOfficial(card.Device.Vendor);
+                    // This action is restricted to support articles or Bluetooth settings.
+                    if (WindowsIntegration.DefaultDriverUrl(card.Device.Vendor) == null)
+                        WindowsIntegration.OpenOfficial(card.Device.Vendor);
                     return;
             }
+        }
+        catch (DeviceCapacityException)
+        {
+            model.RejectCapacity(id);
         }
         catch (Exception ex)
         {
@@ -260,14 +484,17 @@ public partial class App
 
     private async Task SetPauseAsync(PauseCause cause, bool active)
     {
+        if (active && model.CanUndoBinding) ExpireBinding();
         var transition = gate.Set(cause, active);
         model.SetPaused(gate.Manual);
         if (!transition) return;
         if (gate.Paused)
         {
+            glance?.Dismiss();
             model.TaskbarEditor.Finish(false);
             rescan.Stop();
-            monitor.Suspend();
+            confirmation.Stop();
+            monitor.Suspend(cause);
             platform.Discovery.StopWatching();
             return;
         }

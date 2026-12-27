@@ -26,6 +26,102 @@ internal sealed class TestReleases(params ReleaseInfo[] releases) : IReleaseSour
 public sealed class UpdateViewModelTests
 {
     [Theory]
+    [InlineData(1, 0, 1)]
+    [InlineData(3, 6, 1)]
+    [InlineData(5, 30, 1)]
+    [InlineData(6, 30, 0)]
+    public async Task LoginUsesBoundedLocalChecksAndAtMostOneRemoteRequest(int onlineAfter, int elapsed, int requests)
+    {
+        int local = 0;
+        var waited = TimeSpan.Zero;
+        var model = new UpdateViewModel("1.0.0", TimeProvider.System);
+        var source = new TestReleases(new ReleaseInfo("v1.0.1", false, false));
+        Task<bool> Wait(CancellationToken token) => StartupNetwork.WaitAsync(
+            () => ++local >= onlineAfter, (period, _) => { waited += period; return Task.CompletedTask; }, token);
+        await model.CheckAsync(source, false, Wait);
+        await model.CheckAsync(source, false, Wait);
+        Assert.Equal(TimeSpan.FromSeconds(elapsed), waited);
+        Assert.Equal(Math.Min(onlineAfter, 5), local);
+        Assert.Equal(requests, source.Requests);
+        Assert.Equal(requests != 0, model.HasUpdate);
+        if (requests == 0) Assert.Contains("网络不可用", model.Status);
+        Assert.True(model.CanCheck);
+    }
+
+    [Theory]
+    [InlineData("disable")]
+    [InlineData("manual")]
+    [InlineData("source")]
+    [InlineData("exit")]
+    public async Task DelayedConnectivityCannotOverrideAnExplicitUserDecision(string action)
+    {
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = new UpdateViewModel("1.0.0", TimeProvider.System);
+        var source = new TestReleases(new ReleaseInfo("v1.0.2", false, false));
+        CancellationToken waiting = default;
+        var start = model.CheckAsync(source, false, token => { waiting = token; return ready.Task; });
+        Assert.Equal(0, source.Requests);
+        Assert.Contains("等待网络", model.Status);
+        Assert.True(model.CanCheck);
+        model.CancelManualCheck();
+        Assert.False(waiting.IsCancellationRequested);
+        switch (action)
+        {
+            case "disable": model.CheckOnStartup = false; break;
+            case "manual": await model.CheckAsync(source, true); break;
+            case "source":
+                using (var http = new HttpClient()) model.SelectSource(new GiteeReleaseSource(http));
+                break;
+            default: model.Cancel(); break;
+        }
+        await start.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(waiting.IsCancellationRequested);
+        string after = model.Status;
+        ready.SetResult(true);
+        await model.CheckAsync(source, false);
+        Assert.Equal(action == "manual" ? 1 : 0, source.Requests);
+        Assert.Equal(action == "manual", model.HasUpdate);
+        Assert.Equal(after, model.Status);
+        if (action == "source") Assert.True(model.UseMirror);
+    }
+
+    [Fact]
+    public async Task NetworkReadinessDoesNotRetryAnHttpFailureOrBlockCancellationDuringTheRequest()
+    {
+        var source = new TestReleases { Respond = _ => throw new HttpRequestException("offline") };
+        var checks = new UpdateViewModel("1.0.0", TimeProvider.System);
+        await checks.CheckAsync(source, false, token => StartupNetwork.WaitAsync(
+            () => throw new System.Net.NetworkInformation.NetworkInformationException(), Task.Delay, token));
+        Assert.Contains("暂时无法连接", checks.Status);
+        await checks.CheckAsync(source, false);
+        Assert.Equal(1, source.Requests);
+        source.Respond = async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return [];
+        };
+        var next = new UpdateViewModel("1.0.0", TimeProvider.System);
+        var pending = next.CheckAsync(source, false, _ => Task.FromResult(true));
+        Assert.True(next.Busy);
+        next.CheckOnStartup = false;
+        await pending.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal("已取消", next.Status);
+        Assert.Equal(2, source.Requests);
+        Assert.False(next.Busy);
+    }
+
+    [Fact]
+    public async Task StartupOptOutSkipsTheInterfaceProbeAndManualRequestsSkipLoginWaits()
+    {
+        var model = new UpdateViewModel("1.0.0", TimeProvider.System) { CheckOnStartup = false };
+        var source = new TestReleases();
+        static Task<bool> Unexpected(CancellationToken token) => throw new InvalidOperationException();
+        await model.CheckAsync(source, false, Unexpected);
+        await model.CheckAsync(source, true, Unexpected);
+        Assert.Equal(1, source.Requests);
+    }
+
+    [Theory]
     [InlineData("v1.0.0-preview.9", "本地版本较新", false)]
     [InlineData("v1.0.0-preview.10", "已是最新版本", false)]
     [InlineData("v1.0.0-preview.11", "发现新版本", true)]

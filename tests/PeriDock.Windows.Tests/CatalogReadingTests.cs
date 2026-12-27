@@ -1,0 +1,268 @@
+using System.Buffers.Binary;
+using PeriDock.Adapters.Hid;
+using PeriDock.Application;
+using PeriDock.Core;
+using PeriDock.Windows.Discovery;
+using PeriDock.Windows.Transport;
+
+namespace PeriDock.Windows.Tests;
+
+// Full software path using synthetic descriptors and packets only. No Windows device
+// handles, real user preferences or evidence of compatibility with physical hardware.
+public sealed partial class CatalogContractTests
+{
+    private sealed class SingleEndpoint(Endpoint endpoint) : IDiscovery
+    {
+        public event Action? Changed { add { } remove { } }
+        public event Action<DeviceRemoval>? Removed { add { } remove { } }
+        public Task<ScanResult> ScanAsync(CancellationToken cancellationToken) => Task.FromResult(new ScanResult([endpoint]));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class Replay : IStatusTransport, IPassiveHidTransport, IStatusSubscription
+    {
+        private readonly TaskCompletionSource<Failure> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<Failure> Completion => done.Task;
+        internal List<StatusQuery> Queries { get; } = [];
+        internal int Listeners { get; private set; }
+        internal Action<Observation>? Push { get; private set; }
+
+        public IStatusSubscription Listen(Endpoint endpoint, Action<Observation> update, TimeProvider time, CancellationToken token)
+        {
+            Listeners++;
+            Push = update;
+            return this;
+        }
+
+        public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
+        {
+            Queries.Add(query);
+            byte[] frame = new byte[17];
+            frame[0] = 8;
+            frame[1] = query == StatusQuery.ReceiverLink ? (byte)3 : (byte)4;
+            frame[5] = 2;
+            frame[6] = query == StatusQuery.ReceiverLink ? (byte)1 : (byte)73;
+            frame[16] = unchecked((byte)(0x55 - frame.Sum(b => b)));
+            return Task.FromResult<ReadOnlyMemory<byte>>(frame);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            done.TrySetResult(Failure.None);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private static byte[] PassiveFrame(HidTarget target)
+    {
+        byte[] data = new byte[target.Collection.InputLength];
+        switch (target.Protocol)
+        {
+            case HidProtocol.RapooVt:
+                data[0] = 7;
+                data[1] = target.Link == LinkKind.Receiver ? (byte)0 : (byte)2;
+                data[7] = 1;
+                data[8] = 73;
+                BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(13), target.StatusProduct!.Value);
+                data[18] = 0x80;
+                break;
+            case HidProtocol.RapooLegacy: return [0xbb, 0xb0, 0, 0, 0, 1, 73];
+            case HidProtocol.Incott: data[0] = 9; data[1] = 73; break;
+            case HidProtocol.InphicKp: return [3, 0x76, 0x41, 1, 73];
+            case HidProtocol.AulaG9: new byte[] { 0xab, 0x47, 0x4d, 0x86, 4, 1, 73 }.CopyTo(data, 0); break;
+            default: throw new InvalidOperationException(target.Protocol.ToString());
+        }
+        return data;
+    }
+
+    private static Endpoint Discovered(HidProfile p)
+    {
+        var status = Port(p, "status", p.Channel);
+        if (p.Reports is { Input: 8, Output: 8 }) status = status with { DedicatedReport = 8 };
+        var ports = new List<HidInterface> { status };
+        if (p.Companion is { } other) ports.Add(Port(p, "sibling", other));
+        if (p.SecondRole is { } role) ports.Add(Port(p, "alternate", role));
+        return HidInventory.Assemble(ports.Select(port => new HidInventory.Collection(
+            new string('A', 32), p.Products[0], "unused", port, new string('B', 32), null, null)).ToArray());
+    }
+
+    [Fact]
+    public async Task OnlyIndependentNumberedSiblingsCanBeHandledWithoutAUserDecision()
+    {
+        var profiles = HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.RapooLegacy ||
+            p is { Vid: 0x373b, Pid: 0x10c7 }).ToArray();
+        Assert.Equal(5, profiles.Length);
+        foreach (var profile in profiles)
+        {
+            var d = Discovered(profile);
+            bool passive = d.ListenOnly;
+            byte id = passive ? (byte)0xbb : (byte)8;
+            int length = passive ? 10 : 20;
+            var status = d.Interfaces![0] with { DedicatedReport = id };
+            var other = status with { HandleKey = "settings", InputLength = length, OutputLength = length, DedicatedReport = 4 };
+            Endpoint Combine(HidInterface battery, params HidInterface[] others)
+            {
+                HidInterface[] ports = [.. others, battery, .. d.Interfaces.Skip(1)];
+                return HidInventory.Assemble(ports.Select(p => new HidInventory.Collection(
+                    d.BusId, d.Name, "unused", p, d.ContainerHint, null, null)).ToArray());
+            }
+
+            var distinct = Combine(status, other);
+            Assert.True(distinct.AutoReadCandidate);
+            Assert.True(HidCatalog.NeedsReportMetadata(status.Vid, status.Pid));
+            Assert.Equal(status, HidCatalog.Match(distinct)!.Collection);
+            Assert.False(Combine(status with { DedicatedReport = null }, other).AutoReadCandidate);
+            Assert.False(Combine(status with { DedicatedReport = 5 }, other).AutoReadCandidate);
+            Assert.False(Combine(status, other, other with { HandleKey = "third" }).AutoReadCandidate);
+            foreach (var bad in new[]
+            {
+                other with { DedicatedReport = id }, other with { DedicatedReport = null },
+                other with { DedicatedReport = 0 }, other with { Interface = 3 },
+                other with { FeatureLength = 1 }, other with { OutputLength = 0 },
+                other with { HandleKey = status.HandleKey }, other with { Revision = 0x9999 }
+            }) Assert.False(Combine(status, bad).AutoReadCandidate);
+
+            var replay = new Replay();
+            await using var monitor = new DeviceMonitor(new SingleEndpoint(distinct),
+                [new HidBatteryAdapter(replay, TimeProvider.System)], new(), TimeProvider.System, automaticReadReady: () => true);
+            await monitor.RefreshAsync();
+            if (passive)
+            {
+                Assert.Empty(replay.Queries);
+                Assert.Equal(1, replay.Listeners);
+                var target = HidCatalog.Match(distinct)!;
+                replay.Push!(PassiveStatus.Decode(target, PassiveFrame(target), DateTimeOffset.UtcNow));
+            }
+            else Assert.Equal([StatusQuery.Battery], replay.Queries);
+            Assert.Equal(73, Assert.Single(monitor.Snapshot()).Percent);
+        }
+    }
+
+    [Fact]
+    public async Task AutomaticCandidatesRespectTheGlobalSwitchAndEarlierStopsAfterReenumeration()
+    {
+        int count = 0;
+        foreach (var profile in HidCatalog.Profiles.Where(p => p.AutoReadCandidate))
+        {
+            count++;
+            var device = Discovered(profile);
+            var replay = new Replay();
+            var preferences = new Preferences { AutomaticReading = false };
+            await using (var monitor = new DeviceMonitor(new SingleEndpoint(device),
+                [new HidBatteryAdapter(replay, TimeProvider.System)], preferences, TimeProvider.System, automaticReadReady: () => true))
+            {
+                await monitor.RefreshAsync(true);
+                Assert.Empty(replay.Queries);
+                Assert.Equal(0, replay.Listeners);
+                monitor.SetAutomaticReading(true);
+                await monitor.RefreshAsync();
+                var card = Assert.Single(monitor.Snapshot());
+                Assert.Equal(ReadingMode.Automatic, card.Active.ReadingMode);
+                Assert.Equal(1, replay.Listeners + replay.Queries.Count);
+                Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(card)));
+                preferences = monitor.Settings;
+            }
+
+            var reordered = device with { Interfaces = device.Interfaces!.Reverse()
+                .Select(p => p with { HandleKey = "new-" + p.HandleKey }).ToArray() };
+            Assert.True(HidCatalog.Match(reordered)!.AutoReadCandidate);
+            var after = new Replay();
+            await using var restarted = new DeviceMonitor(new SingleEndpoint(reordered),
+                [new HidBatteryAdapter(after, TimeProvider.System)], preferences, TimeProvider.System, automaticReadReady: () => true);
+            await restarted.RefreshAsync(true);
+            var restored = Assert.Single(restarted.Snapshot());
+            Assert.Equal(ReadingMode.Disabled, restored.Active.ReadingMode);
+            Assert.Null(restored.Percent);
+            Assert.Empty(after.Queries);
+            Assert.Equal(0, after.Listeners);
+        }
+        Assert.Equal(153, count);
+    }
+
+    [Theory]
+    [InlineData(0x3554, 0xf5f6)]
+    [InlineData(0x3554, 0xf50f)]
+    [InlineData(0x373b, 0x10c7)]
+    public async Task PromotedCableNeedsFreshConsentAfterAnEarlierManualGrant(int vid, int pid)
+    {
+        var profile = HidCatalog.Profiles.Single(p => p.Vid == vid && p.Pid == pid);
+        var device = Discovered(profile);
+        var prior = device with { AutoReadCandidate = false, Interfaces = device.Interfaces!
+            .Select(p => p with { DedicatedReport = null }).ToArray() };
+        Assert.False(HidCatalog.Match(prior)!.AutoReadCandidate);
+        var transcript = new Replay();
+        Preferences saved;
+        await using (var monitor = new DeviceMonitor(new SingleEndpoint(prior),
+            [new HidBatteryAdapter(transcript, TimeProvider.System)], new(), TimeProvider.System, automaticReadReady: () => true))
+        {
+            await monitor.RefreshAsync();
+            Assert.Empty(transcript.Queries);
+            var intent = PreviewIntent.From(Assert.Single(monitor.Snapshot())) with { Remember = true };
+            Assert.NotNull(monitor.ApplyPreview(intent));
+            await monitor.RefreshAsync();
+            Assert.Equal([StatusQuery.Battery], transcript.Queries);
+            saved = monitor.Settings;
+        }
+        var after = new Replay();
+        await using var upgraded = new DeviceMonitor(new SingleEndpoint(device),
+            [new HidBatteryAdapter(after, TimeProvider.System)], saved, TimeProvider.System, automaticReadReady: () => true);
+        await upgraded.RefreshAsync(true);
+        var protectedCard = Assert.Single(upgraded.Snapshot());
+        Assert.Equal(ReadingMode.Protected, protectedCard.Active.ReadingMode);
+        Assert.Null(protectedCard.Percent);
+        Assert.Empty(after.Queries);
+        Assert.NotNull(upgraded.ApplyPreview(PreviewIntent.From(protectedCard) with { Remember = true }));
+        await upgraded.RefreshAsync();
+        Assert.Equal([StatusQuery.Battery], after.Queries);
+        Assert.Equal(73, Assert.Single(upgraded.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task FreshDesktopConfigurationUsesOnlyTheApprovedPathForEveryCatalogRule()
+    {
+        foreach (var profile in HidCatalog.Profiles)
+        {
+            var d = Discovered(profile);
+            Assert.Equal(profile.Protocol.ToString(), d.BatteryProtocol);
+            Assert.Equal(profile.AutoReadCandidate, d.AutoReadCandidate);
+            var replay = new Replay();
+            await using var monitor = new DeviceMonitor(new SingleEndpoint(d),
+                [new HidBatteryAdapter(replay, TimeProvider.System)], new(), TimeProvider.System, automaticReadReady: () => true);
+            await monitor.RefreshAsync();
+            if (profile.Preview && !profile.AutoReadCandidate)
+            {
+                Assert.Empty(replay.Queries);
+                Assert.Equal(0, replay.Listeners);
+                Assert.All(monitor.Snapshot(), card => Assert.Null(card.Percent));
+                continue;
+            }
+            if (d.ListenOnly)
+            {
+                Assert.Empty(replay.Queries);
+                Assert.True(replay.Listeners == 1, profile.Model);
+                var target = HidCatalog.Match(d)!;
+                var request = HidCatalog.Request(target, StatusQuery.Battery);
+                var data = PassiveFrame(target);
+                Assert.True(WindowsHid.Fits(target.Collection, request));
+                Assert.True(request.IsReply(data));
+                replay.Push!(PassiveStatus.Decode(target, data, DateTimeOffset.UtcNow));
+            }
+            else
+            {
+                Assert.Equal(0, replay.Listeners);
+                if (d.Link == LinkKind.Cable) Assert.Equal([StatusQuery.Battery], replay.Queries);
+                else Assert.Equal([StatusQuery.ReceiverLink, StatusQuery.Battery], replay.Queries);
+            }
+            var card = Assert.Single(monitor.Snapshot());
+            Assert.True(card.Percent == 73, $"{profile.Model} {d.Link}: {card.Active.Error} {card.Active.ReadingMode}");
+            if (!profile.Preview) continue;
+            Assert.Equal(ReadingMode.Automatic, card.Active.ReadingMode);
+            Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(card)));
+            Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+            await monitor.RefreshAsync(true);
+            Assert.Equal(d.ListenOnly ? 1 : 0, replay.Listeners);
+            Assert.Equal(d.ListenOnly ? 0 : 1, replay.Queries.Count);
+            Assert.Equal(ReadingMode.Disabled, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
+        }
+    }
+}

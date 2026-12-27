@@ -46,6 +46,23 @@ try {
         $result.ActiveCpuPercent -ne 0.25 -or $result.EarlyMedianHandles -ne 502 -or $result.LateMedianHandles -ne 509) {
         throw 'Synthetic coverage or resource aggregation mismatch.'
     }
+    if ($result.UnexpectedShortIntervals -ne 0) { throw 'Regular sampling was flagged.' }
+    # A real old recording had multiple samples in the last half second. A
+    # single shorter last interval alone is legitimate, a burst is not.
+    $rows[9].ElapsedSeconds = 599.98
+    $rows[9].Utc = [DateTimeOffset]::UnixEpoch.AddSeconds(599.98).ToString('O')
+    $rows | Export-Csv -LiteralPath $csv
+    $clipped = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($clipped.UnexpectedShortIntervals -ne 0) { throw 'Clipped last interval incorrectly flagged.' }
+    $rows[8].ElapsedSeconds = 599.96
+    $rows[8].Utc = [DateTimeOffset]::UnixEpoch.AddSeconds(599.96).ToString('O')
+    $rows | Export-Csv -LiteralPath $csv
+    $burst = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($burst.UnexpectedShortIntervals -ne 1 -or !$burst.NeedsMoreCoverage) { throw 'Missed an early sampling burst.' }
+    foreach ($n in 8,9) {
+        $rows[$n].ElapsedSeconds = 60 * $n
+        $rows[$n].Utc = [DateTimeOffset]::UnixEpoch.AddSeconds(60 * $n).ToString('O')
+    }
     for ($i = 0; $i -lt $rows.Count; $i++) {
         $rows[$i] | Add-Member NoteProperty BluetoothEvidence (@(1,1,2,3,4,4,4,4,8,4,4)[$i])
         $rows[$i] | Add-Member NoteProperty ReceiverEvidence 25

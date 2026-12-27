@@ -33,10 +33,18 @@ jobs:
           dotnet-version: 10.0.x
       - name: Check documentation links, screenshots and bilingual download targets
         run: ./eng/Test-Documentation.ps1
+      - name: Verify publisher checks without a signing key
+        run: ./eng/Test-Publisher.ps1
       - name: Restore and audit
         run: dotnet restore PeriDock.slnx --runtime win-x64 -p:NuGetAudit=true -p:NuGetAuditMode=all
       - name: Release build
         run: dotnet build PeriDock.slnx --configuration Release --no-restore
+      - name: Verify offline HID compatibility matrix
+        run: |
+          ./eng/Update-HidCatalog.ps1 -Check
+          ./eng/Get-CompatibilityCoverage.ps1 -SelfTest | Format-Table
+          ./eng/New-CompatibilityGuide.ps1
+          node eng/Test-CompatibilityGuide.mjs
       - name: Unit tests and WPF smoke tests
         run: dotnet test PeriDock.slnx --configuration Release --no-build --logger "trx" --results-directory artifacts/test-results
       - name: Repeat tests using the Windows thread pool
@@ -51,7 +59,14 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Exercise synthetic WPF panel updates
-        run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel
+        run: |
+          dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel --bound --render
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --panel --details --render
+      - name: Check that queued settings survive immediate shutdown
+        run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --settings
       - name: Replay five synthetic channels with reconnects and suspension
         run: dotnet run --project tools/PeriDock.Benchmarks -c Release --no-build -- --soak
       - name: Validate resource report on synthetic counters

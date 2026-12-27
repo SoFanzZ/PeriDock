@@ -17,6 +17,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private readonly PanelViewModel model = new() { ReadNotificationBlock = WindowsIntegration.GetNotificationBlock };
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer rescan = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    private readonly DispatcherTimer confirmation = new(DispatcherPriority.Background);
+    private readonly DispatcherTimer bindingExpiry = new() { Interval = DeviceMonitor.UndoInterval };
     private SingleInstance? instance;
     private LocalLog? log;
     private WindowsPlatform platform = null!;
@@ -42,7 +44,16 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         base.OnStartup(e);
         try
         {
-            smoke = e.Args.Contains("--smoke");
+            bool uiOnly = e.Args.Contains("--smoke-ui");
+            smoke = uiOnly || e.Args.Contains("--smoke");
+            if (uiOnly)
+            {
+                // Before the instance gate, logging, settings, tray, hardware
+                // platform and update checks. This path cannot signal another app.
+                ConfigureRendering();
+                _ = SmokeAsync(uiOnly: true);
+                return;
+            }
             if (e.Args.Contains("--measure")) measurement = new Measurement();
             if (!smoke)
             {
@@ -62,10 +73,19 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             platform = new WindowsPlatform(TimeProvider.System);
             var store = new JsonSettings(home);
             var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();
-            monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System);
+            monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System,
+                automaticReadReady: smoke || measurement != null ? null : () => platform.Discovery.HidWatchReady);
             drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
+            model.ApplyContrast(ContrastColors.Current);
             model.TransparentTaskbar = loaded.Value.TransparentTaskbar;
+            model.SetGamepads(loaded.Value.GamepadsEnabled);
+            model.SetAutomaticReading(loaded.Value.AutomaticReading, loaded.Status != LoadStatus.ReadOnly);
+            model.SetReminderDefaults(loaded.Value.Reminders);
+            model.RestoreSections(loaded.Value.Expansion);
+            model.ReadRememberedConnections = monitor.RememberedConnections;
+            model.UsbSearch = monitor;
+            bindingExpiry.Tick += ExpireBinding;
             model.Updates.CheckOnStartup = loaded.Value.CheckUpdatesOnStartup;
             model.Updates.MirrorAvailable = Sources.MirrorAvailable;
             model.Updates.SelectSource(Sources.Select(loaded.Value.PreferGitee));
@@ -75,45 +95,55 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 writer = new SettingsWriter(store);
                 writer.Failed += () => PostMessage("设置保存失败，当前修改仅在本次运行有效。");
                 monitor.SaveRequested += writer.Schedule;
-                if (loaded.Status is LoadStatus.Migrated or LoadStatus.Restored) writer.Schedule(loaded.Value);
+                if (loaded.Status is LoadStatus.Migrated or LoadStatus.Restored or LoadStatus.Reset) writer.Schedule(loaded.Value);
             }
             if (!smoke && writer != null) InitializeHistory(loaded.Value);
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
             monitor.Changed += ScheduleRender;
             model.Requested += Handle;
+            model.PreviewRequested += HandlePreview;
             tray = new TrayService(model.Theme, () => model.CanRefresh);
             if (!smoke)
             {
-                taskbar = new TaskbarService(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position);
+                if (measurement == null) InitializeGlance(loaded.Value);
+                taskbar = new TaskbarService(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position,
+                    ReadHoverHistory);
                 model.TaskbarEditor.Preview += taskbar.SetPlacement;
                 model.TaskbarEditor.Committed += ApplyPlacement;
                 model.TaskbarEditor.Load(loaded.Value.Taskbar);
                 taskbar.SetTransparent(model.TransparentTaskbar);
                 model.TaskbarStyleChanged += ApplyTaskbarStyle;
                 model.TaskbarColorChanged += ApplyTaskbarColor;
+                model.IconChanged += ApplyDeviceIcon;
                 model.PanelOrderChanged += ApplyPanelOrder;
+                model.PanelExpansionChanged += monitor.SetPanelExpansion;
             }
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
             if (loaded.Status is LoadStatus.Restored or LoadStatus.Reset or LoadStatus.ReadOnly)
-                model.Message(loaded.Status == LoadStatus.ReadOnly ? "配置版本更高或无法访问，本次不会写入。"
-                    : "原始异常配置已保留，已从备份或默认值恢复。");
+                model.Message(loaded.Status switch
+                {
+                    LoadStatus.ReadOnly => "配置版本更高或无法访问。设置只读，自动试读和更新检查已关闭。",
+                    LoadStatus.Restored => "已从备份恢复。请重新选择需要记住的连接。自动试读、历史采集、手柄发现、全局快捷键和自动检查更新需重新开启。",
+                    _ => "已保留损坏的配置。自动试读和自动检查更新保持关闭，请重新核对设备设置。"
+                });
             if (!e.Args.Contains("--background") && !smoke) Reveal();
             if (smoke)
             {
-                panel = new MainWindow(model);
-                _ = new System.Windows.Interop.WindowInteropHelper(panel).EnsureHandle();
-                _ = SmokeAsync();
+                _ = SmokeAsync(uiOnly: false);
                 return;
             }
 
             SystemEvents.PowerModeChanged += PowerChanged;
             SystemEvents.SessionSwitch += SessionChanged;
+            SystemEvents.UserPreferenceChanged += SystemAppearanceChanged;
+            SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
             platform.Discovery.Changed += DeviceChanged;
             MaintainDiscovery(start: true);
             poll.Tick += (_, _) =>
             {
-                if (gate.Paused) return;
+                if (!stopping && panel?.RetireIfIdle() == true) panel = null;
+                if (gate.Paused || stopping) return;
                 MaintainDiscovery(start: false);
                 if (refreshes == 0 && (nextScan.Due || monitor.HasDueReads())) _ = RefreshAsync();
                 else ScheduleRender();
@@ -123,6 +153,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 rescan.Stop();
                 if (!gate.Paused) _ = RefreshAsync();
             };
+            confirmation.Tick += OnConfirmation;
             poll.Start();
             _ = RefreshAsync();
             // Only the owning desktop instance reaches this point, including login-to-tray starts.
@@ -148,7 +179,13 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (writer == null) model.Message("设置文件只读，排序仅在本次运行有效。");
     }
 
-    private void ApplyTaskbarColor(string id, int? color)
+    private void ApplyTaskbarColor(string id, int? color) =>
+        ApplyDeviceAppearance(id, current => current with { TaskbarColor = color });
+
+    private void ApplyDeviceIcon(string id, DeviceIcon icon) =>
+        ApplyDeviceAppearance(id, current => current with { Icon = icon });
+
+    private void ApplyDeviceAppearance(string id, Func<DeviceSettings, DeviceSettings> change)
     {
         // The device or its settings can change while the palette is open.
         if (stopping) return;
@@ -158,9 +195,15 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             model.Message("设备列表已更新，请重新选择设备。");
             return;
         }
-        if (card.Options.TaskbarColor == color) return;
-        monitor.Configure(id, card.Options with { TaskbarColor = color });
-        if (writer == null) model.Message("设置文件只读，当前颜色仅在本次运行有效。");
+        var updated = change(card.Options);
+        if (card.Options == updated) return;
+        try { monitor.Configure(id, updated); }
+        catch (DeviceCapacityException)
+        {
+            Dispatcher.InvokeAsync(() => { if (!stopping) model.RejectCapacity(id); });
+            return;
+        }
+        if (writer == null) model.Message("设置文件只读，当前外观仅在本次运行有效。");
     }
 
     private void ApplyPlacement(TaskbarPreferences value)
@@ -181,9 +224,24 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         monitor.SetTheme(palette.Id);
         var cards = monitor.Snapshot();
         tray?.SetTheme(palette, cards, gate.Paused);
-        taskbar?.Update(cards, gate.Paused, palette);
+        taskbar?.Update(cards, gate.Paused, model.DisplayTheme);
         if (writer == null) model.Message("设置文件只读，当前配色仅在本次运行有效。");
     }
+
+    private void OnDisplaysChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!stopping) model.TaskbarEditor.RefreshDisplays();
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+
+    private void SystemAppearanceChanged(object sender, UserPreferenceChangedEventArgs e) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            // Process after WPF has invalidated cached SystemColors. No hardware
+            // refresh or write to preferences is needed for a system appearance change.
+            if (!stopping && model.ApplyContrast(ContrastColors.Current))
+                taskbar?.Update(monitor.Snapshot(), gate.Paused, model.DisplayTheme);
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
 
     private void MaintainDiscovery(bool start)
     {
@@ -194,20 +252,57 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (!discovery.HidWatchReady) monitor.RevokePreviews();
     }
 
-    private async Task SmokeAsync()
+    private async Task SmokeAsync(bool uiOnly)
     {
         int code = 0;
         try
         {
-            await monitor.RefreshAsync();
-            Render();
-            panel!.Measure(new Size(430, 570));
-            panel.Arrange(new Rect(0, 0, 430, 570));
-            panel.UpdateLayout();
-            if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None) code = 2;
+            panel = new MainWindow(model);
+            _ = new System.Windows.Interop.WindowInteropHelper(panel).EnsureHandle();
+            if (uiOnly)
+            {
+                await Dispatcher.Yield(DispatcherPriority.Loaded);
+                CheckViews(panel, model);
+            }
+            else
+            {
+                await monitor.RefreshAsync();
+                Render();
+                LayoutSmoke((FrameworkElement)panel.Content, 430);
+                if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None) code = 2;
+            }
         }
         catch (Exception ex) { code = ex.HResult == 0 ? 1 : ex.HResult; }
         await StopAsync(code);
+    }
+
+    internal static void CheckViews(MainWindow window, PanelViewModel view)
+    {
+        view.Working(false);
+        var content = (FrameworkElement)window.Content;
+        LayoutSmoke(content, 345);
+        view.Navigate(settings: true);
+        LayoutSmoke(content, 430);
+        foreach (FrameworkElement element in new FrameworkElement[] { new GlanceView(), new TaskbarStrip(), new TaskbarDetail() })
+        {
+            element.Resources = view.DisplayTheme.CreateResources();
+            LayoutSmoke(element, 336);
+        }
+    }
+
+    private static void LayoutSmoke(FrameworkElement element, int width)
+    {
+        var size = new Size(width, 570);
+        // A hidden window has no regular render pass. A template can invalidate
+        // the first measure when its child controls are materialized.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            element.Measure(size);
+            element.Arrange(new Rect(size));
+            element.UpdateLayout();
+        }
+        if (!element.IsArrangeValid || element.ActualWidth <= 0 || element.ActualHeight <= 0)
+            throw new InvalidOperationException($"Could not lay out {element.GetType().Name} ({width}).");
     }
 
     private void ScheduleRender()
@@ -220,33 +315,71 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             }, DispatcherPriority.Background);
     }
 
+    private async void OnConfirmation(object? sender, EventArgs args)
+    {
+        confirmation.Stop();
+        if (stopping || gate.Paused) return;
+        try
+        {
+            if (!platform.Discovery.HidWatchReady) monitor.RevokePreviews();
+            await monitor.ConfirmPendingAsync();
+        }
+        catch (Exception ex) { log?.Write(LogEvent.Scan, DeviceErrors.From(ex)); }
+        finally { if (!stopping) ScheduleRender(); }
+    }
+
     private void Render()
     {
-        var (now, cards, order, days) = !smoke && !gate.Paused && tray is not null
+        var state = !smoke && !gate.Paused && tray is not null
             ? monitor.ReviewReminders(tray.Notifications) : monitor.Capture();
-        if (history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
-        if (smoke || panel?.IsVisible == true) model.Display(cards, now, order == ListOrder.Custom);
+        var (now, cards, _, days) = state;
+        confirmation.Stop();
+        if (!smoke && !gate.Paused && monitor.NextConfirmationDelay() is { } delay)
+        {
+            // Recompute remaining time on every snapshot so another device never
+            // pushes this deadline forward. WPF timers can fire a fraction early.
+            confirmation.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Math.Ceiling(delay.TotalMilliseconds)));
+            confirmation.Start();
+        }
+        if (model.HistoryIdle && history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
+        if (smoke || panel?.IsVisible == true) DisplayPanel(state);
         tray?.Update(cards, gate.Paused);
-        taskbar?.Update(cards, gate.Paused, model.Theme);
+        taskbar?.Update(cards, gate.Paused, model.DisplayTheme);
+        if (glance?.Visible == true) DisplayGlance(cards);
         measurement?.Sample(cards, gate.Paused);
     }
 
-    private async Task RefreshAsync(bool force = false, string? id = null)
+    private void DisplayPanel(DeviceSnapshot state)
+    {
+        model.SyncAutomaticReading(state.AutomaticReading);
+        model.Display(state.Cards, state.CapturedAt, state.Order == ListOrder.Custom, usbMatches: state.UsbMatches);
+    }
+
+    private async Task RefreshAsync(bool force = false, string? id = null, string? success = null,
+        string? restoredBus = null, string? channel = null)
     {
         if (stopping || gate.Paused) return;
         refreshes++;
         model.Working(true);
         try
         {
-            await monitor.RefreshAsync(force, id);
-            bool needsFallback = degradedWatch || monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None;
+            var before = force && success == null && restoredBus == null ? monitor.Snapshot() : null;
+            var result = await monitor.RefreshAsync(force, id, channel);
+            if (stopping || gate.Paused || !result.Completed) return;
+            bool scanError = monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None ||
+                monitor.GamepadError != Failure.None;
+            bool needsFallback = degradedWatch || scanError;
             nextScan = new(TimeProvider.System, TimeSpan.FromMinutes(needsFallback ? 1 : 4));
-            if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None)
+            if (scanError)
             {
-                string area = monitor.BluetoothError != Failure.None ? "蓝牙" : "USB";
+                string area = monitor.BluetoothError != Failure.None ? "蓝牙" : monitor.UsbError != Failure.None ? "USB" : "手柄";
                 model.Message($"{area} 枚举失败，其他通道仍可用。可稍后重试。");
             }
-            else if (force) model.Message("已重新检查连接状态。");
+            else if (restoredBus != null && (model.Selected?.Id == id || model.Home))
+                model.Message(ViewModels.RefreshFeedback.AfterRestore(monitor.Snapshot(), restoredBus));
+            else if (before != null && (id == null || model.Selected?.Id == id || model.Home))
+                model.Message(ViewModels.RefreshFeedback.Describe(before, monitor.Snapshot(), id, result));
+            else if (success != null && model.Selected?.Id == id) model.Message(success);
         }
         catch (Exception ex)
         {
@@ -277,11 +410,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 };
         }
         bool opening = !panel.IsVisible;
-        if (opening)
-        {
-            var state = monitor.Capture();
-            model.Display(state.Cards, state.CapturedAt, state.Order == ListOrder.Custom);
-        }
+        if (opening) DisplayPanel(monitor.Capture());
         panel.Reveal();
         if (opening && model.Home && !model.Manage && !gate.Paused && refreshes == 0 &&
             monitor.RequestVisibleLinkChecks()) _ = RefreshAsync();
@@ -321,17 +450,33 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     {
         if (stopping) return;
         stopping = true;
+        model.GlanceRequested -= ChangeGlance;
+        model.PreviewRequested -= HandlePreview;
+        model.GlanceSecondsChanged -= ChangeGlanceSeconds;
+        registration?.Dispose();
+        glance?.Dispose();
         model.Updates.Cancel();
+        model.ReadRememberedConnections = null;
         updateHttp.Dispose();
         poll.Stop();
         rescan.Stop();
+        confirmation.Stop();
+        confirmation.Tick -= OnConfirmation;
+        bindingExpiry.Stop();
+        bindingExpiry.Tick -= ExpireBinding;
         if (!smoke)
         {
             SystemEvents.PowerModeChanged -= PowerChanged;
             SystemEvents.SessionSwitch -= SessionChanged;
+            SystemEvents.UserPreferenceChanged -= SystemAppearanceChanged;
+            SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         }
         if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
-        if (monitor is not null) monitor.Changed -= ScheduleRender;
+        if (monitor is not null)
+        {
+            monitor.Changed -= ScheduleRender;
+            model.PanelExpansionChanged -= monitor.SetPanelExpansion;
+        }
         model.ThemeChanged -= ApplyTheme;
         if (taskbar != null)
         {
@@ -339,6 +484,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             model.TaskbarEditor.Committed -= ApplyPlacement;
             model.TaskbarStyleChanged -= ApplyTaskbarStyle;
             model.TaskbarColorChanged -= ApplyTaskbarColor;
+            model.IconChanged -= ApplyDeviceIcon;
             model.PanelOrderChanged -= ApplyPanelOrder;
             taskbar.Dispose();
         }

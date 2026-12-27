@@ -1,0 +1,84 @@
+<UserControl x:Class="PeriDock.Desktop.GlanceView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Focusable="False" IsHitTestVisible="False" FontFamily="Segoe UI, Microsoft YaHei UI"
+    Foreground="{DynamicResource Ink}" UseLayoutRounding="True" SnapsToDevicePixels="True"
+    TextOptions.TextFormattingMode="Display">
+  <Border Margin="6" Background="{DynamicResource Surface}" CornerRadius="15"
+          BorderBrush="{DynamicResource Rule}" BorderThickness="1" Padding="14,7">
+    <Border.Effect>
+      <DropShadowEffect BlurRadius="8" Opacity="0.21" ShadowDepth="1" Color="#0C1624"/>
+    </Border.Effect>
+    <StackPanel VerticalAlignment="Center">
+      <DockPanel Height="42">
+        <Border DockPanel.Dock="Right" CornerRadius="8" Padding="8,4" Background="{DynamicResource AccentSoft}" VerticalAlignment="Center">
+          <TextBlock FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Accent}" Text="{Binding Summary}"/>
+        </Border>
+        <TextBlock FontWeight="SemiBold" FontSize="16" Text="电量速览"/>
+      </DockPanel>
+      <ItemsControl ItemsSource="{Binding Rows}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Grid Height="58" AutomationProperties.Name="{Binding Description}">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <Border CornerRadius="10" Width="36" Height="36" Background="{Binding BadgeFill}" VerticalAlignment="Center">
+                <Viewbox Width="22" Height="22">
+                  <Canvas Width="24" Height="24">
+                    <Path Data="{Binding Glyph}" Stroke="{Binding BadgeInk}"
+                          StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                  </Canvas>
+                </Viewbox>
+              </Border>
+              <Ellipse Width="8" Height="8" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,10,0,0"
+                       Fill="{DynamicResource Critical}" Stroke="{DynamicResource Surface}" StrokeThickness="1"
+                       Visibility="{Binding OtherWarning,Converter={StaticResource Show}}"/>
+              <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                         Margin="10,0,8,20" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding Detail}" Foreground="{DynamicResource Secondary}"
+                         Visibility="{Binding ShowDetail,Converter={StaticResource Show}}"
+                         VerticalAlignment="Center" FontSize="11.5" Margin="10,22,8,0"/>
+              <Viewbox Grid.Column="1" Grid.ColumnSpan="2" StretchDirection="DownOnly"
+                       Margin="10,33,0,4" HorizontalAlignment="Left" VerticalAlignment="Top"
+                       Visibility="{Binding Multi,Converter={StaticResource Show}}">
+                <ItemsControl ItemsSource="{Binding Parts}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal" Margin="0,0,10,0">
+                        <TextBlock Text="{Binding ShortName}" Foreground="{DynamicResource Secondary}" FontSize="11.5"/>
+                        <TextBlock Text="{Binding Value}" FontSize="11.5" FontWeight="SemiBold"
+                                   Style="{StaticResource StatusText}" Margin="3,0,0,0"/>
+                        <Path Data="M5,0 H10 L6,6 H10 L1,17 L4,9 H0 Z" Fill="{DynamicResource Bolt}"
+                              VerticalAlignment="Center" Width="6" Height="10" Stretch="Fill" Margin="2,0,0,0"
+                              Visibility="{Binding Charging,Converter={StaticResource Show}}"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Viewbox>
+              <StackPanel Grid.Column="2" MinWidth="52" VerticalAlignment="Center">
+                <StackPanel.Style>
+                  <Style TargetType="StackPanel">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Multi}" Value="True">
+                        <Setter Property="Margin" Value="0,0,0,20"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </StackPanel.Style>
+                <TextBlock x:Name="Readout" Text="{Binding Value}" FontSize="18" HorizontalAlignment="Right"
+                    Style="{StaticResource StatusText}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                <ProgressBar Value="{Binding Bar,Mode=OneWay}" Maximum="100" Height="4" Margin="0,4,0,0"
+                    Visibility="{Binding ShowGauge,Converter={StaticResource Show}}" Foreground="{Binding Foreground,ElementName=Readout}"/>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </Border>
+</UserControl>

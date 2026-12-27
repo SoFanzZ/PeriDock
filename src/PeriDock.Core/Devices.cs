@@ -1,13 +1,16 @@
 namespace PeriDock.Core;
 
-public enum DeviceKind { Other, Mouse, Keyboard, Headset, Receiver }
-public enum LinkKind { Bluetooth, BluetoothLE, Receiver, Cable, Usb, NearLink }
+public enum DeviceKind { Other, Mouse, Keyboard, Headset, Receiver, Gamepad }
+public enum LinkKind { Bluetooth, BluetoothLE, Receiver, Cable, Usb, NearLink, GamepadWireless, GamepadWired }
 public enum LinkState { Unknown, Online, Offline, NoResponse }
-public enum Origin { Windows, Gatt, VendorHid, PassiveHid, StandardHid }
+public enum Origin : byte { Windows, Gatt, VendorHid, PassiveHid, StandardHid }
 public enum PowerSource { Unknown, Battery, External }
 public enum ChargeState { Unknown, Discharging, Charging, Full, NotCharging }
 public enum BatteryTier { Empty, Low, Medium, High, Full }
 public enum BatteryPosition { Unspecified, Main, Left, Right, Case }
+public enum UsbBatteryProperty { NotUsed, Missing, Conflicting, Invalid, Available }
+// Diagnostic classification from public descriptors only. Never used to authorize transport access.
+public enum UsbMatch { Unknown, IdentificationOnly, LayoutMismatch, Ambiguous, Preview, VerifiedPath }
 public enum Failure { None, Unsupported, AccessDenied, Busy, Timeout, Disconnected, InvalidReport, Unavailable, Pending, SystemError, PreviewDisabled, Cached }
 public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei }
 
@@ -15,19 +18,80 @@ public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei }
 public enum Capability
 {
     None = 0, Percent = 1, Tier = 2, Charging = 4, Power = 8, Notifications = 16,
-    MultipleCells = 32, Firmware = 64, Dpi = 128, ReportRate = 256, KeyboardMode = 512, NoiseControl = 1024
+    MultipleCells = 32, Firmware = 64, Dpi = 128, ReportRate = 256, KeyboardMode = 512, NoiseControl = 1024,
+    Voltage = 2048
 }
 
 // An opaque identity, distinct from display names and from the shared transport lock.
 public readonly record struct ChannelKey(string Instance, LinkKind Link, int? Slot = null, string? Child = null)
 {
     public string Id => $"{Instance}.{(int)Link}.{Slot?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-"}.{Child ?? "-"}";
+
+    // Reconstruct a saved channel only from the canonical opaque key. This never resolves a path.
+    public static bool TryParse(string id, out ChannelKey key)
+    {
+        key = default;
+        if (id.Length is < 7 or > 180) return false;
+        var fields = id.Split('.');
+        if (fields.Length != 4 || fields[0].Length is 0 or > 128 ||
+            !fields[0].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+            fields[1].Length != 1 || !char.IsAsciiDigit(fields[1][0])) return false;
+        var link = (LinkKind)(fields[1][0] - '0');
+        if (!Enum.IsDefined(link)) return false;
+        // Windows gamepad identities were introduced as opaque 128-bit hex keys.
+        // Do not reinterpret an arbitrary previously invalid suffix as a remembered controller.
+        if (link is LinkKind.GamepadWireless or LinkKind.GamepadWired &&
+            (fields[0].Length != 32 || !fields[0].All(char.IsAsciiHexDigitUpper))) return false;
+        int? slot = null;
+        if (fields[2] != "-")
+        {
+            if (link != LinkKind.Receiver || !int.TryParse(fields[2], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var index)) return false;
+            slot = index;
+        }
+        var child = fields[3] == "-" ? null : fields[3];
+        if (child != null && (slot == null || child.Length != 32 || !child.All(char.IsAsciiHexDigit))) return false;
+        var candidate = new ChannelKey(fields[0], link, slot, child);
+        if (candidate.Id != id) return false;
+        key = candidate;
+        return true;
+    }
+}
+
+public enum BatteryField { Strength, RelativeStateOfCharge }
+
+[Flags]
+public enum BatterySignals : byte { None = 0, Charging = 1, Discharging = 2, Full = 4 }
+
+public sealed record BatteryFeature(byte ReportId, ushort Collection, ushort Bits, int Minimum, int Maximum, bool HasNull)
+{
+    public BatteryField Field { get; init; }
+    // Only explicitly described, same-report battery states. Value fields
+    // are byte-wide booleans. Button fields are returned by the HID parser.
+    public BatterySignals ValueSignals { get; init; }
+    public BatterySignals ButtonSignals { get; init; }
+    public BatterySignals Signals => ValueSignals | ButtonSignals;
+    public int MinimumBytes => 1 + Bits / 8 + System.Numerics.BitOperations.PopCount((uint)ValueSignals)
+        + (ButtonSignals == BatterySignals.None ? 0 : 1);
+    public bool IsValid =>
+        (Signals & ~(BatterySignals.Charging | BatterySignals.Discharging | BatterySignals.Full)) == 0 &&
+        (ValueSignals & ButtonSignals) == 0 && Bits is 8 or 16 && Minimum >= 0 && Maximum > Minimum && Maximum < (1 << Bits) &&
+        (Field == BatteryField.Strength || Field == BatteryField.RelativeStateOfCharge && Minimum == 0 && Maximum == 100);
 }
 
 public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, ushort Revision, int Interface,
     ushort Page, ushort Usage, int InputLength, int OutputLength, int FeatureLength)
 {
     public string ProductId => $"{Vid:X4}:{Pid:X4}";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BatteryFeature? BatteryFeature { get; init; }
+    // Only when the standard battery collection has a different USB product string
+    // from the card label. Never expose a sibling's product in diagnostics.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BatteryProductKey { get; init; }
+    // Optional descriptor metadata, never the contents of an input report.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte? DedicatedReport { get; init; }
 }
 
 public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, LinkState Connection,
@@ -42,8 +106,49 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public string? RadioHint { get; init; }
     public string Id => Key.Id;
     public string BusId => Key.Instance;
+    // Compare the live interface, not battery state or a time of observation.
+    // A slot's display name is transient and may be cleared when closing it.
+    public bool SameHardware(Endpoint other, bool releasingSlot = false) =>
+        Key == other.Key && Name == other.Name && ConfirmedIdentity == other.ConfirmedIdentity &&
+        Vendor == other.Vendor && ContainerHint == other.ContainerHint && BatteryProtocol == other.BatteryProtocol &&
+        ReceiverSlots == other.ReceiverSlots && FixedReceiverRoles == other.FixedReceiverRoles &&
+        (releasingSlot && ReceiverSlots > 0 || Label == other.Label && Kind == other.Kind) &&
+        (Interfaces ?? []).SequenceEqual(other.Interfaces ?? []);
     public LinkKind Link => Key.Link;
     public bool IsBluetooth => Link is LinkKind.Bluetooth or LinkKind.BluetoothLE;
+    // Windows exposes a single charging bit. Neither USB presence nor a 100%
+    // reading proves that the peripheral has completed a charge.
+    public bool? SystemCharging { get; init; }
+    public ChargeState SystemCharge => SystemCharging switch
+    {
+        true => ChargeState.Charging, false => ChargeState.NotCharging, null => ChargeState.Unknown
+    };
+    public bool IsSystemGamepad => Link is LinkKind.GamepadWireless or LinkKind.GamepadWired;
+    public bool StandardBatteryPreview { get; init; }
+    // Derived from the current descriptors. Neither field grants access to a device.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BatteryProtocol { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AutoReadCandidate { get; init; }
+    // Some radio firmware treats a status read as activity or drops the link
+    // after a burst of requests. This is assigned by the compiled profile.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool PollSensitive { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public UsbBatteryProperty UsbProperty { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public UsbMatch UsbMatch { get; init; }
+    // Zero for devices without per-slot discovery. A slot is an address, not proof of a paired device.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int ReceiverSlots { get; init; }
+    // A keyboard/mouse port can expose a model but no unique child ID. Keep
+    // telemetry local to the active selection, never identify a device by PID.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FixedReceiverRoles { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ListenOnly { get; init; }
+    public bool IsWired => Link is LinkKind.Cable or LinkKind.GamepadWired;
+    public bool ConfirmsPresence => Connection == LinkState.Online && (IsWired || IsSystemGamepad);
 }
 
 public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin Source,
@@ -52,20 +157,67 @@ public sealed record Cell(string Part, int? Percent, BatteryTier? Tier, Origin S
     BatteryPosition Position = BatteryPosition.Unspecified)
 {
     public const string Main = "main";
-    public bool IsValid => !string.IsNullOrWhiteSpace(Part) && Part.Length <= 40 && !Part.Any(char.IsControl)
+    public BatterySteps? Steps { get; init; }
+    // Some devices replace the gauge with a charging code. Only an explicit
+    // live observation may clear a previous gauge in this way.
+    public bool ChargeOnly { get; init; }
+    private bool HasMeasurement => ChargeOnly
+        ? Percent == null && Tier == null && Volts == null && Charge == ChargeState.Charging &&
+            Source == Origin.VendorHid && SampledAt.HasValue
+        : Percent is >= 0 and <= 100 || (Percent is null && (Tier is not null || Volts is > 0));
+    // Reused by live display, alerts and history. Avoid an enumerator allocation
+    // for every check of a short part ID.
+    internal static bool ValidPart(string? part)
+    {
+        if (part is not { Length: > 0 and <= 40 } || string.IsNullOrWhiteSpace(part)) return false;
+        foreach (char c in part)
+            if (char.IsControl(c)) return false;
+        return true;
+    }
+
+    public bool IsValid => ValidPart(Part)
         && Enum.IsDefined(Source) && Enum.IsDefined(Charge) && Enum.IsDefined(Power) && Enum.IsDefined(Position)
         && (Tier is null || Enum.IsDefined(Tier.Value))
-        && (Percent is >= 0 and <= 100 || (Percent is null && (Tier is not null || Volts is > 0)))
+        && HasMeasurement && (Steps is null || Steps is { IsValid: true } && Tier.HasValue && Percent == null)
         && (Volts is null or > 0) && (SampledAt is null || SampledAt <= ReadAt);
 }
+
+// An explicit BAS "battery not present" is evidence about one part only.
+// It is never a sample, and is not persisted in last readings or history.
+public sealed record AbsentBattery(string Part, DateTimeOffset ObservedAt);
+
+// A BAS indication may change power state independently of the gauge.
+// It is never a standalone measurement, cache refresh or history sample.
+public sealed record BatteryStatusUpdate(string Part, DateTimeOffset ObservedAt, ChargeState Charge, PowerSource Power);
 
 public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Failure Error = Failure.None,
     string? BindingToken = null, DeviceFeatures? Features = null, bool IsSnapshot = false)
 {
     public const int MaxParts = 32;
+    public DeviceKind? ReportedKind { get; init; }
+    public string? ReportedModel { get; init; }
+    // A few single-cell peripherals report a placeholder for several seconds after waking.
+    public bool ConfirmAfterWake { get; init; }
+    public IReadOnlyList<AbsentBattery> Absent { get; init; } = [];
+    public BatteryStatusUpdate? Status { get; init; }
     public bool HasValidCells(DateTimeOffset now) => Cells is { Count: > 0 and <= MaxParts }
         && Cells.All(c => c is { IsValid: true } && c.ReadAt <= now)
         && Cells.Select(c => c.Part).Distinct(StringComparer.Ordinal).Count() == Cells.Count;
+
+    public bool IsValidUpdate(DateTimeOffset now)
+    {
+        if (Status is { } status)
+            return State == LinkState.Online && Error == Failure.None && !IsSnapshot &&
+                Cells.Count == 0 && Absent.Count == 0 && Cell.ValidPart(status.Part) &&
+                status.ObservedAt != default && status.ObservedAt <= now &&
+                Enum.IsDefined(status.Charge) && Enum.IsDefined(status.Power);
+        if (Absent.Count == 0) return HasValidCells(now);
+        if (Absent.Count > MaxParts || Cells.Count > MaxParts - Absent.Count ||
+            Cells.Count != 0 && (!HasValidCells(now) || Cells.Any(c => c.Source != Origin.Gatt))) return false;
+        var parts = Cells.Select(c => c.Part).ToHashSet(StringComparer.Ordinal);
+        return Absent.All(a => a != null && Cell.ValidPart(a.Part) &&
+            a.ObservedAt != default && a.ObservedAt <= now && parts.Add(a.Part));
+    }
 
     public static Observation Fault(Failure error, LinkState state = LinkState.Unknown) => new(state, [], error);
     public static Observation Report(params Cell[] cells) => new(LinkState.Online, cells);

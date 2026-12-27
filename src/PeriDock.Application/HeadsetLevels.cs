@@ -10,7 +10,8 @@ public readonly record struct HeadsetLevel(BatteryPosition Position, int Percent
 public sealed record HeadsetLevels(HeadsetLevel? Left, HeadsetLevel? Right, HeadsetLevel? Case)
 {
     // The most depleted cell can be charging while another ear still needs attention.
-    internal HeadsetLevel? LowestWarning
+    public bool HasWarning => LowestWarning != null;
+    public HeadsetLevel? LowestWarning
     {
         get
         {
@@ -38,8 +39,7 @@ public sealed record HeadsetLevels(HeadsetLevel? Left, HeadsetLevel? Right, Head
 
     public static HeadsetLevels? From(DeviceCard card)
     {
-        if (card.Device.Kind != DeviceKind.Headset || !card.Online || card.Active.BusReleased ||
-            card.Active.Error != Failure.None) return null;
+        if (card.Device.Kind != DeviceKind.Headset || card.Paused || !card.Active.CanUseReadings) return null;
         HeadsetLevel? left = null, right = null, box = null;
         foreach (var reading in card.Active.Current)
         {

@@ -47,6 +47,66 @@ public sealed class BatteryPositionTests
     }
 
     [Fact]
+    public void AbsentIsNotZeroAndCannotReviveWindowsOrEraseAnotherBattery()
+    {
+        var ep = new Endpoint(new("demo", LinkKind.BluetoothLE), "模拟耳机", DeviceKind.Headset, LinkState.Online);
+        var data = new Telemetry(time: clock);
+        var left = clock.Cell(8, "left", source: Origin.Gatt);
+        var right = clock.Cell(80, "right", source: Origin.Gatt);
+        ChannelView View() => data.View(ep, false, clock.GetUtcNow());
+        data.Apply(Observation.Report(left, right), clock.GetUtcNow());
+        clock.Advance();
+        var removed = new Observation(LinkState.Online, []) { Absent = [new("left", clock.GetUtcNow())] };
+        Assert.False(data.Apply(removed, clock.GetUtcNow()));
+        Assert.Equal(right, Assert.Single(View().Current).Value);
+        Assert.Equal(left, View().Last.Single(p => p.Value.Part == "left").Value);
+        Assert.Equal(80, View().Percent);
+        Assert.Empty(removed.Cells);
+        var notices = new Notifications();
+        Assert.False(Alerts.Review(Assert.Single(DeviceLayout.Cards([View()], new())), new(), notices, clock.GetUtcNow()));
+        Assert.Empty(notices.Sent);
+        clock.Advance();
+        var lastOut = removed with { Absent = [new("right", clock.GetUtcNow())] };
+        data.Apply(lastOut, clock.GetUtcNow());
+        Assert.Empty(View().Current);
+        Assert.Null(View().Percent);
+        Assert.Equal(Failure.Unavailable, View().Error);
+        clock.Advance();
+        data.Apply(Observation.Report(clock.Cell(88, source: Origin.Windows)), clock.GetUtcNow());
+        Assert.Empty(View().Current);
+        Assert.True(data.Apply(Observation.Report(clock.Cell(60, "right", source: Origin.Gatt)), clock.GetUtcNow()));
+        Assert.Equal(60, Assert.Single(View().Current).Value.Percent);
+    }
+
+    [Fact]
+    public void AbsenceRequiresDistinctBoundedPartsAndValidTimestamps()
+    {
+        var now = clock.GetUtcNow();
+        var snapshot = Observation.Report(clock.Cell(20, "left", source: Origin.Gatt)) with
+            { IsSnapshot = true, Absent = [new("right", now)] };
+        Assert.True(snapshot.IsValidUpdate(now));
+        Assert.False((snapshot with { Absent = [new("left", now)] }).IsValidUpdate(now));
+        Assert.False((snapshot with { Absent = [new("", now)] }).IsValidUpdate(now));
+        Assert.False((snapshot with { Absent = [new("right", now.AddSeconds(1))] }).IsValidUpdate(now));
+        Assert.False((snapshot with { Absent = [new("right", now), new("right", now)] }).IsValidUpdate(now));
+        Assert.False((snapshot with { Absent = Enumerable.Range(1, Observation.MaxParts)
+            .Select(i => new AbsentBattery($"p{i}", now)).ToArray() }).IsValidUpdate(now));
+        Assert.False((snapshot with { Cells = [clock.Cell(41, "left", source: Origin.Windows)] }).IsValidUpdate(now));
+    }
+
+    [Fact]
+    public void HeadsetLabelsMatchWholePartsOnly()
+    {
+        var roles = BatteryServiceCodec.HeadsetPositions(
+            [("1", null, " 左耳电池 "), ("2", null, "right earphone"), ("3", null, "充电舱"), ("4", null, "Left earphone Pro")]);
+        Assert.Equal(BatteryPosition.Left, roles["1"]);
+        Assert.Equal(BatteryPosition.Right, roles["2"]);
+        Assert.Equal(BatteryPosition.Case, roles["3"]);
+        Assert.Equal(BatteryPosition.Unspecified, roles["4"]);
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("1", 0x010d, "右耳电池")]));
+    }
+
+    [Fact]
     public void DeltaKeepsSiblingButACompleteReadRetiresMissingPartsFromAlerts()
     {
         var ep = new Endpoint(new("demo", LinkKind.BluetoothLE), "模拟耳机", DeviceKind.Headset, LinkState.Online);

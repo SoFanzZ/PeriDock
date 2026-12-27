@@ -29,10 +29,18 @@
                       </Viewbox>
                       <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Canvas Width="24" Height="24">
-                          <Path Data="{Binding Glyph}" StrokeThickness="{Binding GlyphStroke}" StrokeLineJoin="Round"
+                          <Path Data="{Binding Glyph}" Width="24" Height="24" StrokeThickness="{Binding GlyphStroke}" StrokeLineJoin="Round"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{Binding Accent}"/>
                         </Canvas>
                       </Viewbox>
+                      <Ellipse x:Name="PartWarning" Width="6" Height="6" Margin="0,-1,-1,0"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{DynamicResource Critical}"
+                          StrokeThickness="0.8" Stroke="{DynamicResource CanvasBrush}"
+                          Visibility="{Binding OtherWarning,Converter={StaticResource Show}}"/>
+                      <Path x:Name="OverflowWarning" Data="M0,3 H6 M3,0 V6" StrokeThickness="1.65"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{DynamicResource Critical}"
+                            HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-2,-1,0,0"
+                            Visibility="{Binding OverflowWarning,Converter={StaticResource Show}}"/>
                     </Grid>
                     <Viewbox Height="{Binding LabelHeight}" Width="{Binding IconWidth}" StretchDirection="DownOnly"
                         Visibility="{Binding Labelled,Converter={StaticResource Show}}">
@@ -44,17 +52,17 @@
                       Visibility="{Binding HasReading,Converter={StaticResource Show}}">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center"
-                        Visibility="{Binding ShowPercentage,Converter={StaticResource Show}}">
+                        Visibility="{Binding ShowValue,Converter={StaticResource Show}}">
                       <TextBlock Text="{Binding Value}" TextAlignment="Center" FontWeight="SemiBold"
                           FontSize="{Binding FontSize}" Typography.NumeralAlignment="Tabular">
                         <TextBlock.Style>
                           <Style TargetType="TextBlock">
                             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                             <Style.Triggers>
-                              <DataTrigger Binding="{Binding Device.Low}" Value="True">
+                              <DataTrigger Binding="{Binding Warning}" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
                               </DataTrigger>
-                              <DataTrigger Binding="{Binding Device.Critical}" Value="True">
+                              <DataTrigger Binding="{Binding CriticalWarning}" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
                               </DataTrigger>
                             </Style.Triggers>

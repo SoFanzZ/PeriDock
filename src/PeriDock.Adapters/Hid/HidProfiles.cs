@@ -1,0 +1,232 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+// Null means a field that is not constrained by the protocol. A report length of zero
+// explicitly means that this collection must not provide that direction of transfer.
+internal readonly record struct HidShape(ushort Page, ushort Usage, int? Input, int? Output, int? Feature,
+    int? Interface = null, int? SiblingBytes = null, byte? DedicatedReport = null, int? AlternateInterface = null)
+{
+    internal HidInterface? Select(IReadOnlyList<HidInterface> all, out bool ambiguous, bool descriptorOnly = false)
+    {
+        ambiguous = false;
+        HidInterface? found = null;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var port = all[i];
+            if (port.Page != Page || port.Usage != Usage) continue;
+            // Multiple standard keyboard descriptors are common. Only for a metadata-only
+            // companion may we disregard siblings with a different, known layout.
+            if (descriptorOnly && (!LengthsMatch(port) || Interface != null && port.Interface != Interface)) continue;
+            // A sibling is excluded only by affirmative evidence of a different dedicated ID.
+            // An unreadable descriptor or two collections with the same ID still block selection.
+            if (DedicatedReport.HasValue && port.DedicatedReport.HasValue && port.DedicatedReport != DedicatedReport)
+                continue;
+            if (SiblingBytes is int sibling && port.InputLength == sibling &&
+                port.OutputLength == sibling && port.FeatureLength == 0) continue;
+            if (found != null) { ambiguous = true; return null; }
+            found = port;
+        }
+        return found != null && (Interface == null || found.Interface == Interface ||
+            AlternateInterface != null && found.Interface == AlternateInterface) &&
+            (DedicatedReport == null || found.DedicatedReport == DedicatedReport) && LengthsMatch(found)
+            ? found : null;
+    }
+
+    private bool LengthsMatch(HidInterface port) =>
+        (Input == null || port.InputLength == Input) &&
+        (Output == null || port.OutputLength == Output) &&
+        (Feature == null || port.FeatureLength == Feature);
+}
+
+// This catalogue contains identities and layouts, never arbitrary packets or code from external files.
+// Only the original, hardware-tested signatures bypass the preview gate.
+internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, ImmutableArray<string> Products,
+    string Model, DeviceKind Kind, LinkKind Link, HidProtocol Protocol, HidShape Channel,
+    string Source, HidShape? Companion = null, Vendor Vendor = Vendor.Other,
+    Capability Capabilities = Capability.Percent | Capability.Charging, bool Preview = true, ushort? StatusProduct = null,
+    int Slots = 0, StatusReportPair? Reports = null, HidShape? SecondRole = null)
+{
+    // New profiles stay manual, including new users of an existing decoder.
+    internal bool ReviewedForAutomatic { get; init; }
+    internal bool PollSensitive => Protocol is HidProtocol.RazerAudio or HidProtocol.RogAudio or HidProtocol.RogReceiver or
+        HidProtocol.Flydigi or HidProtocol.HecateG5M or HidProtocol.Centurion or HidProtocol.CenturionF2 or
+        HidProtocol.GameSirInfo or HidProtocol.GameSirNova ||
+        this is { Link: LinkKind.Receiver, Kind: DeviceKind.Keyboard,
+        Protocol: HidProtocol.MchoseInfo or HidProtocol.VgnBoard or HidProtocol.CounterBoard or HidProtocol.RogDirect
+            or HidProtocol.SonixLevel or HidProtocol.SonixPage or HidProtocol.Retro87 or HidProtocol.Slipstream };
+
+    // Both discovery and the offline catalogue use this policy. A candidate
+    // still needs the monitor's permission and the transport's handle checks.
+    internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && !PollSensitive && Slots == 0 && SecondRole == null &&
+        Channel.Page >= 0xff00 && (HidCatalog.IsListenOnly(Protocol) || IsReviewedCable);
+
+    // Length alone can distinguish two collections for a manual trial, never for
+    // automatic access. A shared report within one collection is still excluded.
+    internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
+    {
+        if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) && channel.DedicatedReport != Reports?.Input ||
+            Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
+            return false;
+        bool sibling = false;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var other = all[i];
+            if (ReferenceEquals(other, channel) || other.Page != channel.Page || other.Usage != channel.Usage) continue;
+            if (sibling || !IndependentSibling(channel, other)) return false;
+            sibling = true;
+        }
+        return true;
+    }
+
+    private bool IndependentSibling(HidInterface channel, HidInterface other)
+    {
+        if (Channel.SiblingBytes is not int length || other.HandleKey == channel.HandleKey ||
+            other.Interface != channel.Interface || other.InputLength != length || other.OutputLength != length ||
+            other.FeatureLength != 0 || other.DedicatedReport is not > 0 ||
+            other.DedicatedReport == channel.DedicatedReport) return false;
+        return (Protocol, Vid, Pid, length, channel.DedicatedReport) is
+            (HidProtocol.CompX, 0x373b, 0x10c7, 20, 8) or
+            (HidProtocol.RapooLegacy, 0x24ae, 0x1205 or 0x1215 or 0x1233 or 0x1244, 10, 0xbb);
+    }
+
+    // A single fixed 04 request on the same CompX layout used by the known cable.
+    // Exclude radio links, shared collections and missing report identifiers.
+    private bool IsReviewedCable => Protocol == HidProtocol.CompX && Link == LinkKind.Cable &&
+        Kind == DeviceKind.Mouse && (Channel == new HidShape(0xff02, 2, 17, 17, 0, 1) ||
+            Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
+        Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 } &&
+        Products.Length == 1;
+
+    internal bool HasName(string value)
+    {
+        foreach (var product in Products)
+            if (string.Equals(product, value, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+}
+
+public static partial class HidCatalog
+{
+    internal static IReadOnlyList<HidProfile> Profiles { get; } = Array.AsReadOnly<HidProfile>(
+    [
+        new(0x373B, 0x1303, 0x0120, ["Wireless mouse 8k dongle-M"], "无线鼠标 · ATK 接收器 M",
+            DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.CompX, new(0xff02, 2, 17, 17, 0, 1),
+            "atk-arc", new(0xff04, 2, null, null, 8, 1), Vendor.Atk, Preview: false),
+        new(0x373B, 0x12F7, 0x0200, ["ATK ARC 01  ULTIMATE+", "ATK ARC 01 ULTIMATE+"], "ATK ARC 01 ULTIMATE+",
+            DeviceKind.Mouse, LinkKind.Cable, HidProtocol.CompX, new(0xff02, 2, 17, 17, 0, 1),
+            "atk-arc", new(0xff04, 2, 0, 0, 8, 1), Vendor.Atk, Preview: false),
+        Maya(0x001e, LinkKind.Receiver), Maya(0x001c, LinkKind.Cable),
+        new(0x19f5, 0xa011, 0x0116, ["NUPHY WH80", "WH80"], "NuPhy WH80", DeviceKind.Keyboard,
+            LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy),
+        X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
+        .. MouseProfiles(),
+        .. KeyboardProfiles(),
+        .. Rapoo.Profiles(),
+        .. LogitechProfiles(),
+        .. BoardStatus.Profiles(),
+        .. HeadsetStatus.Profiles(),
+        .. Slipstream.Profiles(),
+        .. PassiveStatus.Profiles(),
+        .. RazerStatus.Profiles(),
+        .. HyperX.Profiles(),
+        .. ByV4.Profiles(),
+        .. SteelSeries.Profiles(),
+        .. Keychron.Profiles(),
+        .. MchoseInfo.Profiles(),
+        .. RazerAudio.Profiles(),
+        .. RogAudio.Profiles(),
+        .. RogReceiver.Profiles(),
+        .. RogDirect.Profiles(),
+        .. Flydigi.Profiles(),
+        .. Retro87.Profiles(),
+        .. GameSir.Profiles(),
+    ]);
+
+    private static HidProfile Maya(ushort pid, LinkKind link) => new(0x373e, pid, null,
+        ["LAMZU MAYA X", "LAMZU MAYA X 8K DONGLE"], "LAMZU Maya X", DeviceKind.Mouse,
+        link, HidProtocol.Aurora, new(0xffff, 0, null, null, 65, 2), "aurora", Vendor: Vendor.Lamzu);
+
+    private static HidProfile X1(ushort pid, ushort page, LinkKind link) => new(0x373b, pid, null,
+        ["ATK X1 ULTIMATE", "X1 ULTIMATE", "ATK X1", "X1"], "ATK X1 Ultimate", DeviceKind.Mouse,
+        link, HidProtocol.Evision, new(page, 1, 64, 64, null), "x1", Vendor: Vendor.Atk);
+
+    private static readonly FrozenDictionary<(ushort Vid, ushort Pid), HidProfile[]> ByProduct =
+        Profiles.GroupBy(p => (p.Vid, p.Pid)).ToFrozenDictionary(g => g.Key, g => g.ToArray());
+
+    // This negative check can withhold a property, never grant access or assign a
+    // child/model. A VID/PID shared with a direct device cannot decide the link.
+    internal static bool RadioOnly(ushort vid, ushort pid) =>
+        vid == 0x19f5 && pid is 0x2620 or 0x3247 ||
+        ByProduct.TryGetValue((vid, pid), out var profiles) && profiles.All(p => p.Link == LinkKind.Receiver);
+
+    internal static bool NeedsReportMetadata(ushort vid, ushort pid)
+    {
+        if (ByProduct.TryGetValue((vid, pid), out var profiles))
+            foreach (var profile in profiles)
+                if (profile.Protocol == HidProtocol.RapooLegacy || profile.Channel.DedicatedReport.HasValue ||
+                    profile.Companion?.DedicatedReport != null ||
+                    profile.SecondRole?.DedicatedReport != null || profile.AutoReadCandidate && profile.Reports.HasValue)
+                    return true;
+        return false;
+    }
+
+    public static HidTarget? Match(Endpoint device) => Match(device, out _);
+
+    internal static HidTarget? Match(Endpoint device, out UsbMatch result)
+    {
+        result = UsbMatch.Unknown;
+        if (device.IsBluetooth || device.IsSystemGamepad || device.Interfaces is not { Count: > 0 } all)
+            return null;
+        var first = all[0];
+        if (!ByProduct.TryGetValue((first.Vid, first.Pid), out var subset)) return null;
+        result = UsbMatch.LayoutMismatch;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var port = all[i];
+            if (port.Vid != first.Vid || port.Pid != first.Pid || port.Revision != first.Revision) return null;
+        }
+        HidTarget? target = null;
+        foreach (var profile in subset)
+        {
+            if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
+                continue;
+            var channel = profile.Channel.Select(all, out bool ambiguous);
+            if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
+            if (channel == null) continue;
+            HidInterface? companion = null;
+            if (profile.Companion is { } shape)
+            {
+                if (profile.Protocol == HidProtocol.Retro87 && all.Any(i => FunctionOf(i) == DeviceKind.Gamepad)) continue;
+                companion = shape.Select(all, out ambiguous, descriptorOnly: profile.Protocol == HidProtocol.Retro87);
+                if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
+                if (companion == null || companion.HandleKey == channel.HandleKey) continue;
+            }
+            if (profile.SecondRole is { } alternate)
+            {
+                if (device.Key.Child != null || device.Key.Slot is not (null or 1 or 2)) continue;
+                var second = alternate.Select(all, out ambiguous);
+                if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
+                if (second == null || companion == null || second.HandleKey == channel.HandleKey ||
+                    second.HandleKey == companion.HandleKey) continue;
+                if (device.Key.Slot == 2) companion = second;
+            }
+            if (target != null) { result = UsbMatch.Ambiguous; return null; }
+            target = new(profile.Protocol, channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
+            {
+                RequiresPreview = profile.Preview,
+                AutoReadCandidate = profile.IsAutomaticMatch(channel, all),
+                PollSensitive = profile.PollSensitive,
+                Capabilities = profile.Capabilities,
+                StatusProduct = profile.StatusProduct,
+                Reports = profile.Reports,
+                Slots = profile.Slots,
+                Companion = companion
+            };
+        }
+        if (target != null) result = target.RequiresPreview ? UsbMatch.Preview : UsbMatch.VerifiedPath;
+        return target;
+    }
+}

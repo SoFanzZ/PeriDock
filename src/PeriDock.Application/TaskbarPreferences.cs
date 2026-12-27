@@ -46,7 +46,7 @@ public sealed partial class DeviceMonitor
                 .ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
             int from = selected.FindIndex(c => c.Id == id);
             int to = from + direction;
-            if (from < 0 || to < 0 || to >= selected.Count || selected.Count > 500) return false;
+            if (from < 0 || to < 0 || to >= selected.Count || selected.Count > Preferences.DeviceLimit) return false;
             (selected[from], selected[to]) = (selected[to], selected[from]);
             for (int i = 0; i < selected.Count; i++)
                 preferences.Devices[selected[i].Id] = selected[i].Options with { TaskbarRank = i };

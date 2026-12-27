@@ -3,10 +3,15 @@
 [CmdletBinding()]
 param(
     [string]$Folder = (Join-Path $PSScriptRoot '../artifacts/distribution'),
-    [switch]$RequireExactSet
+    [switch]$RequireExactSet,
+    [ValidatePattern('\A[0-9A-Fa-f]{40}\z')][string]$PublisherThumbprint
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('PublisherThumbprint')) {
+    . "$PSScriptRoot/Publisher.ps1"
+    Assert-PeriDockThumbprint $PublisherThumbprint
+}
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 $version = ([xml](Get-Content -LiteralPath "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
 $base = "PeriDock-$version-win-x64"
@@ -65,12 +70,16 @@ foreach ($suffix in 'setup.exe','self-contained.zip','desktop-runtime.zip') {
     $line = "$hash  $name"
     if ($line -cnotin $lines -or !$notes.Contains($line) -or
         (Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -cne $line) { throw "Unexpected checksum for $name" }
-    if ($suffix -eq 'setup.exe') { continue }
+    if ($suffix -eq 'setup.exe') {
+        if ($PublisherThumbprint) { Assert-PeriDockPublisher $file $PublisherThumbprint }
+        continue
+    }
     if ($suffix -eq 'self-contained.zip' -and $metadata.Comments -cne "PeriDock ZIP SHA256 $hash") {
         throw 'Installer does not identify the archived self-contained build.'
     }
     $zip = [IO.Compression.ZipFile]::OpenRead($file)
     try {
+        if ($PublisherThumbprint) { Assert-PeriDockArchivePublisher $zip $PublisherThumbprint }
         foreach ($docName in 'compatibility','known-issues','validation','references','acceptance','distribution','v1-progress') {
             if (!$zip.GetEntry("PeriDock/$docName.md")) { throw "Missing $docName.md in $name" }
         }
@@ -85,6 +94,7 @@ foreach ($suffix in 'setup.exe','self-contained.zip','desktop-runtime.zip') {
         } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
+& "$PSScriptRoot/Test-PortablePair.ps1" -Version $version -DesktopRuntime "$folder/$base-desktop-runtime.zip" -SelfContained "$folder/$base-self-contained.zip"
 if ($RequireExactSet) {
     # Machine-readable inventory of the CI artifacts, recorded before publishing.
     foreach ($asset in $assets | Sort-Object Name) {

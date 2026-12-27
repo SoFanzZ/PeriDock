@@ -110,9 +110,9 @@ $system = Get-CimInstance Win32_OperatingSystem -Property Caption,BuildNumber,Pr
 "Setup SHA256 $expected"
 # Exercise a real update from the previous public build before the clean install below.
 # The signed-in desktop is never used for this test. The old binary must match the
-# independently recorded digest from the reviewed 1.0.0-preview.1 publication.
-$priorVersion = '1.0.0-preview.1'
-$priorSha = '222E199338192F1471069B7730EA9209739B2F136CC2EF93767B7656351A757E'
+# independently recorded digest from the reviewed 1.0.0 stable publication.
+$priorVersion = '1.0.0'
+$priorSha = '7681BDD3193E4D6456C24FEF8A284A2FB4408E0A8D98EF09F3E3AAEB095BCADF'
 $priorName = "PeriDock-$priorVersion-win-x64-setup.exe"
 $priorSetup = Join-Path $work $priorName
 & curl.exe --fail --silent --show-error --location --retry 2 --max-time 90 --proto '=https' --proto-redir '=https' `
@@ -123,13 +123,14 @@ if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $priorSetup).Hash -cne $p
 }
 Invoke-PeriDockProcess $priorSetup '/S'
 if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $priorVersion -or
-    (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$priorVersion+f02b4937e2cd3e62d0ba0ff6fb2b5e18771cdabc") {
+    (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$priorVersion+152025d265f6f8433ff844ddc18a29dadcb864a3") {
     throw 'Previous installer did not install the reviewed build.'
 }
 $settings = Join-Path $data 'settings.json'
 if (Test-Path -LiteralPath $settings) { throw 'Unexpected preexisting settings.' }
-$profile = @{schema=2;sort='Custom';devices=@{fixture=@{alias='CI fixture';low=28;critical=11;muted=$true}}}
-$profile | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settings -Encoding utf8NoBOM
+# Synthetic settings from the first stable writer, including two bound modes
+# and an update-check opt-out. No user settings or real hardware are involved.
+Copy-Item -LiteralPath "$root/tests/PeriDock.Tests/Fixtures/stable-settings.synthetic.json" -Destination $settings
 $profileHash = (Get-FileHash -LiteralPath $settings).Hash
 Invoke-PeriDockProcess $setup '/S'
 Assert-PeriDockInstalled
@@ -160,12 +161,16 @@ try {
     } finally { $desktop.Dispose() }
 }
 'Single instance, running installer guard and graceful exit passed.'
-$saved = (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).devices.fixture
-if ($saved.alias -cne 'CI fixture' -or $saved.low -ne 28 -or $saved.critical -ne 11 -or !$saved.muted -or
+$profile = Get-Content -LiteralPath $settings -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+$saved = $profile.devices['old-bt.1.-.-']
+if ($saved.alias -cne '桌面键盘' -or $saved.low -ne 23 -or $saved.critical -ne 7 -or !$saved.showOnTaskbar -or
+    $saved.taskbarColor -ne 0x7C58C2 -or $profile.taskbar.style -cne 'Ring' -or $profile.taskbar.showPercentage -or
+    $profile.groups['old-wire.3.-.-'] -cne 'old-bt.1.-.-' -or $profile.pinned -cne 'old-bt.1.-.-' -or
+    $profile.checkUpdatesOnStartup -ne $false -or !$profile.devices['old-radio.2.1.-'].paused -or
     (Get-ChildItem -LiteralPath $data -File -Filter 'settings.json.broken-*')) {
     throw 'First launch after upgrade did not preserve the prior schema settings.'
 }
-'Schema 2 settings retained on first launch.'
+'First stable profile retained on first launch, including bound modes, taskbar and update preferences.'
 
 # Only this ephemeral worker has two temporary, known PeriDock startup paths.
 $startup = '"' + $program + '" --background'

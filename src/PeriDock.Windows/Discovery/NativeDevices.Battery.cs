@@ -1,0 +1,195 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+using PeriDock.Adapters.Hid;
+using PeriDock.Core;
+
+namespace PeriDock.Windows.Discovery;
+
+internal static partial class NativeDevices
+{
+    private const int HidSuccess = 0x110000, FeatureReport = 2;
+    private const ushort DeviceControls = 0x06, BatteryStrength = 0x20;
+    private const ushort BatterySystem = 0x85, RelativeState = 0x64;
+
+    // ABI offsets from HIDP_VALUE_CAPS (hidpi.h). Only the scalar arm of
+    // the final union is used, and only after IsRange has been rejected.
+    [StructLayout(LayoutKind.Explicit, Size = 72)]
+    internal struct ValueCaps
+    {
+        [FieldOffset(0)] public ushort Page;
+        [FieldOffset(2)] public byte Report;
+        [FieldOffset(3)] public byte IsAlias;
+        [FieldOffset(4)] public ushort Flags;
+        [FieldOffset(6)] public ushort Collection;
+        [FieldOffset(12)] public byte IsRange;
+        [FieldOffset(15)] public byte Absolute;
+        [FieldOffset(16)] public byte HasNull;
+        [FieldOffset(18)] public ushort Bits;
+        [FieldOffset(20)] public ushort Count;
+        [FieldOffset(40)] public int Minimum;
+        [FieldOffset(44)] public int Maximum;
+        [FieldOffset(56)] public ushort Usage;
+    }
+
+    [LibraryImport("hid.dll")]
+    private static unsafe partial int HidP_GetValueCaps(int type, ValueCaps* values, ref ushort count, nint data);
+
+    [LibraryImport("hid.dll")]
+    private static unsafe partial int HidP_GetUsageValue(int type, ushort page, ushort collection, ushort usage,
+        out uint value, nint data, byte* report, uint length);
+
+    // Only inspect the parser's descriptor metadata. Never read an input report
+    // to learn its ID. Reject mixed or ambiguous reports before the first write.
+    private static byte? DedicatedReport(nint data, HidCaps caps)
+    {
+        if (!MayHaveStatusReports(caps)) return null;
+        byte? input = ReadReportId(data, 0, caps.InputValues);
+        return input is byte id && ReadReportId(data, 1, caps.OutputValues) == id ? id : null;
+    }
+
+    internal static bool MayHaveStatusReports(HidCaps caps) => caps is
+        { Page: >= 0xff00, InputButtons: 0, OutputButtons: 0,
+          InputValues: >= 1 and <= 64, OutputValues: >= 1 and <= 64 };
+
+    private static unsafe byte? ReadReportId(nint data, int direction, ushort expected)
+    {
+        ushort count = expected;
+        ValueCaps* fields = stackalloc ValueCaps[expected];
+        if (HidP_GetValueCaps(direction, fields, ref count, data) != HidSuccess || count != expected) return null;
+        byte id = fields[0].Report;
+        return MatchesReportFields(new ReadOnlySpan<ValueCaps>(fields, count), id) ? id : null;
+    }
+
+    // Unlike a dedicated report, a numbered status channel can contain several
+    // commands. Check both directions of the exact pair on the handle in use.
+    private static unsafe bool HasStatusReport(nint data, int direction, ushort expected, byte id, int bytes)
+    {
+        if (expected is 0 or > 64) return false;
+        ushort count = expected;
+        ValueCaps* fields = stackalloc ValueCaps[expected];
+        return HidP_GetValueCaps(direction, fields, ref count, data) == HidSuccess && count == expected &&
+            HasStatusFields(new ReadOnlySpan<ValueCaps>(fields, count), id, bytes);
+    }
+
+    internal static bool HasStatusFields(ReadOnlySpan<ValueCaps> fields, byte id, int bytes)
+    {
+        if (fields.Length is 0 or > 64 || bytes is < 2 or > ushort.MaxValue) return false;
+        long bits = 0;
+        foreach (ref readonly var field in fields)
+        {
+            if (field.Report != id) continue;
+            if (field.IsAlias != 0 || field.Bits == 0 || field.Count == 0) return false;
+            bits += (long)field.Bits * field.Count;
+        }
+        return bits == (bytes - 1) * 8L;
+    }
+
+    internal static bool MatchesReportFields(ReadOnlySpan<ValueCaps> fields, byte id)
+    {
+        if (fields.IsEmpty) return false;
+        foreach (ref readonly var field in fields)
+            if (field.Report != id || field.IsAlias != 0) return false;
+        return true;
+    }
+
+    // The Node 75 U1 has a non-vendor usage page. Require the actual, unnumbered
+    // 64-byte array on both directions. Keyboard/mouse collections never qualify.
+    internal static unsafe bool IsNode75Status(SafeFileHandle handle)
+    {
+        if (HidD_GetPreparsedData(handle, out var data) == 0) return false;
+        try
+        {
+            if (HidP_GetCaps(data, out var caps) != HidSuccess || caps is not
+                { Page: 1, Usage: 0, Input: 65, Output: 65, Feature: 0, InputButtons: 0, OutputButtons: 0,
+                    InputValues: 1, OutputValues: 1, FeatureButtons: 0, FeatureValues: 0 }) return false;
+            for (int direction = 0; direction < 2; direction++)
+            {
+                ushort count = 1;
+                ValueCaps field;
+                if (HidP_GetValueCaps(direction, &field, ref count, data) != HidSuccess || count != 1 ||
+                    !IsNode75Field(field)) return false;
+            }
+            return true;
+        }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
+    internal static bool IsNode75Field(ValueCaps field) => field is
+        { Report: 0, IsAlias: 0, IsRange: 0, Page: 1, Usage: 2, Bits: 8, Count: 64 };
+
+    private static unsafe BatteryFeature? DescribeFeature(nint data, HidCaps caps)
+    {
+        if (!Eligible(caps)) return null;
+        ushort count = caps.FeatureValues;
+        ValueCaps* entries = stackalloc ValueCaps[count];
+        if (HidP_GetValueCaps(FeatureReport, entries, ref count, data) != HidSuccess || count != caps.FeatureValues)
+            return null;
+        if (caps.FeatureButtons > 0)
+        {
+            // Do not enumerate optional binary fields unless this collection
+            // first declares a standard battery value.
+            bool battery = false;
+            for (int i = 0; i < count; i++)
+                if (Measure(entries[i]) != null) { battery = true; break; }
+            if (!battery) return null;
+        }
+        ushort binaryCount = caps.FeatureButtons;
+        BinaryCaps* binary = stackalloc BinaryCaps[binaryCount];
+        if (binaryCount > 0 && (HidP_GetButtonCaps(FeatureReport, binary, ref binaryCount, data) != HidSuccess ||
+            binaryCount != caps.FeatureButtons)) return null;
+        return FindBattery(caps, new ReadOnlySpan<ValueCaps>(entries, count), new ReadOnlySpan<BinaryCaps>(binary, binaryCount));
+    }
+
+    private static bool Eligible(HidCaps caps) => caps is
+        { Feature: >= 2 and <= 65, FeatureButtons: <= 16, FeatureValues: >= 1 and <= 32 } &&
+        caps.FeatureIndices >= caps.FeatureValues + caps.FeatureButtons && caps.FeatureIndices <= caps.FeatureValues + 64 &&
+        StandardBatteryAdapter.SupportedCollection(caps.Page, caps.Usage);
+
+    private static BatteryField? Measure(ValueCaps entry) => (entry.Page, entry.Usage) switch
+    {
+        (DeviceControls, BatteryStrength) => BatteryField.Strength,
+        (BatterySystem, RelativeState) => BatteryField.RelativeStateOfCharge,
+        _ => null
+    };
+
+    internal static BatteryFeature? FindBattery(HidCaps caps, ReadOnlySpan<ValueCaps> values,
+        ReadOnlySpan<BinaryCaps> binary = default)
+    {
+        if (!Eligible(caps) || values.Length != caps.FeatureValues || binary.Length != caps.FeatureButtons) return null;
+        BatteryFeature? found = null;
+        foreach (var field in values)
+        {
+            // Numbered and unnumbered reports cannot share a collection. Reject
+            // ranges and aliases instead of guessing which usage a byte belongs to.
+            if (field.IsAlias != 0 || field.IsRange != 0 || (field.Report == 0) != (values[0].Report == 0)) return null;
+            if (Measure(field) is not { } measure) continue;
+            if (found != null || field.Count != 1 || field.Absolute != 1 || (field.Flags & 0x107) != 2 ||
+                caps.Feature < 1 + field.Bits / 8) return null;
+            found = new(field.Report, field.Collection, field.Bits, field.Minimum, field.Maximum, field.HasNull != 0)
+                { Field = measure };
+        }
+        if (found is not { IsValid: true }) return null;
+        // Only a battery value and optional standard state bits may share this report.
+        return WithPowerSignals(caps, found, values, binary);
+    }
+
+    internal static unsafe BatteryFeatureSample BatteryValue(SafeFileHandle handle, BatteryFeature feature, ReadOnlySpan<byte> report)
+    {
+        if (!feature.IsValid || report.Length < feature.MinimumBytes || report[0] != feature.ReportId)
+            throw new DeviceException(Failure.InvalidReport);
+        var (page, usage) = feature.Field == BatteryField.RelativeStateOfCharge
+            ? (BatterySystem, RelativeState) : (DeviceControls, BatteryStrength);
+        if (HidD_GetPreparsedData(handle, out var data) == 0) throw new DeviceException(Failure.Disconnected);
+        try
+        {
+            fixed (byte* bytes = report)
+            {
+                if (HidP_GetUsageValue(FeatureReport, page, feature.Collection, usage,
+                    out uint value, data, bytes, (uint)report.Length) != HidSuccess)
+                    throw new DeviceException(Failure.InvalidReport);
+                return new(value, PowerSignals(feature, data, bytes, (uint)report.Length));
+            }
+        }
+        finally { HidD_FreePreparsedData(data); }
+    }
+}

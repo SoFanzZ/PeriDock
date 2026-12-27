@@ -2,9 +2,58 @@
 
 目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。发布时单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
 
+## v1.2.0 第二个正式版
+
+[发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)包含 Windows x64 安装版、自包含便携版和依赖桌面运行时的轻量包。另有逐包校验文件、统一 SHA-256 清单、离线手册和发行说明。三种程序包采用同一份源代码。使用 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)核对公开文件。本版未签名，校验文件用于检查完整性，不能验证发布者身份。
+
+正式版的发布流程先核对主分支提交、Windows 构建结果和归档摘要，再逐项核对文件名、长度、SHA-256 和说明中的校验值。发布作业只使用同一提交的成功构建产物。安装生命周期检查在临时 Windows 实例中从 1.0.0 升级。
+
+准备正式签名时，使用 Windows 当前用户的有效代码签名证书。下例中的 `$id` 为指定证书的 40 位十六进制指纹，`$compiler` 为本地 NSIS 编译器压缩包的路径。
+
+```powershell
+./eng/Test-Publisher.ps1
+./eng/Publish-Portable.ps1 -SigningThumbprint $id
+./eng/Publish-Installer.ps1 -SigningThumbprint $id -CompilerArchive $compiler
+./eng/New-ReleaseDraft.ps1
+./eng/Test-ReleaseAssets.ps1 -PublisherThumbprint $id
+```
+
+签名构建同时生成两种 ZIP。对主程序、探测程序和六个项目 DLL 签名并验证，两个包复用相同的项目文件。安装器打包前验证自包含包，打包后对安装器签名。最后一步只检查成品的嵌入签名和证书指纹，不需要私钥。运行时依赖保持原样。尚未接入可信时间戳服务，NSIS 内嵌卸载器未单独签名。脚本使用 PowerShell 的[签名命令](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/set-authenticodesignature?view=powershell-7.5)和[验签命令](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature?view=powershell-7.5)。
+
+## 本地 1.2.0-preview.4
+
+此版仅制作 Windows x64 便携包。使用系统 .NET 10 桌面运行时的版本为 `PeriDock-1.2.0-preview.4-win-x64-desktop-runtime.zip`，自带运行时的版本以 `-self-contained.zip` 结尾。随包有用户手册和离线兼容性目录。先核对 ZIP 和交付时对应的 `.sha256`，再完整解压到独立的新目录。本版未签名，不提供自动覆盖安装。
+
+本版本的 `PeriDock.exe --smoke-ui` 可在不启动硬件监控的情况下隐藏加载界面并退出，返回 0 表示自检成功。它不验证设备通信、桌面交互或通知送达。仅对已确认支持该选项的构建使用。旧版 `--smoke` 会刷新设备。实机验证另见[单独清单](field-check.md)。
+
+## 本地 1.1.0-preview.6
+
+2026-12-26，提交 `871a21767084a5522b5b8afb9fc9bb4c3e7fc886` 的精简版 `PeriDock-1.1.0-preview.6-win-x64-desktop-runtime.zip` 共 7,673,055 字节，解压后 29 个文件共 28,248,874 字节。SHA-256 为 `7BCAA11AD471367C865BA4632D356413C021CCB0BE0F8A0D7F64770C260DF048`。已核对解压内容和启动自检，仅供本地试用。
+
+## 本地 1.1.0-preview.5
+
+2026-12-26，基于提交 `a155442a4342011ec490a8eb48cb64575aa4c50d` 构建精简版 `PeriDock-1.1.0-preview.5-win-x64-desktop-runtime.zip`。文件大小 7,672,279 字节，解压后 29 个文件共 28,246,868 字节。SHA-256 为 `C27B6788D9B413D1E469DB8DB2E3B058DEECAEBCD1CAE38BD8381C4780D94EEF`。
+
+已核对解压文件、便携手册链接和普通用户启动自检。本次只提供本地试用，未更新 GitHub Release。包内的验证记录为构建时快照，包体散列记录在构建后的仓库文档中。
+
+## 本地 1.1.0-preview.4
+
+本机于 2026-12-26 验证以下两个 Windows x64 便携包，程序提交为 `2c2b7b5b2b332609cd558dd6a0b462961a9bd8f3`。这两份文件仅供本地试用。未制作本版安装器，未提交到公开发行页。
+
+| 文件名结尾 | ZIP 字节 | 解压字节 | SHA-256 |
+| --- | ---: | ---: | --- |
+| `desktop-runtime.zip` | 7,660,992 | 28,221,998 | `ABEA53A8263CE1EC8C8B8F39D4520D007891C2E9D7411CC68B3140B7F1F18E89` |
+| `self-contained.zip` | 77,952,571 | 191,010,893 | `3427E95FF04C42EB10A8BD8C7BE6DE55A10CF6B4D78E93043E5BB2C67F0A1983` |
+
+两个 ZIP 均通过普通权限启动和退出检查。查看[验证台账](validation.md)了解实测范围。校验值在打包后写入仓库记录，原始包内的文档保持构建时的版本。
+
+使用 `eng/Publish-Portable.ps1` 时，每次发布使用单独的编译目录。桌面程序和探测工具共享这次构建结果，普通开发构建的内嵌调试符号不会被带入。归档前检查项目 DLL 的调试记录和解压布局下的文档引用。两种运行时打包方式分别生成散列文件。换目录重建时可核对每个解压文件的内容。ZIP 时间戳可能变化，分发和验收一律核对交付的原始 ZIP 散列。
+
+执行 `eng/Test-PackageChecks.ps1` 时会核对同一版本两个 ZIP 中的共用文件、程序依赖版本、目标架构与运行时类型。单独保留的本地试用版仍可执行单包核验。准备发行时，`eng/Test-ReleaseAssets.ps1` 再对两个变体执行相同检查。
+
 ## v1.0.0 首个正式版
 
-项目维护者已确认以 1.0.0-preview.4 的功能发布 1.0.0。此次保留未签名状态，在[版本说明](release.md)逐项列出实物和原生系统验收缺口。此前的预发布包和自动化记录各自保留，不据此上调设备适配等级。请从[正式版发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0)下载对应文件，并核对[正式版 SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-SHA256SUMS.txt)。
+项目维护者已确认以 1.0.0-preview.4 的功能发布 1.0.0。此次保留未签名状态，在[1.0.0 版本说明](https://github.com/SoFanzZ/PeriDock/blob/v1.0.0/docs/release.md)逐项列出实物和原生系统验收缺口。此前的预发布包和自动化记录各自保留，不据此上调设备适配等级。请从[正式版发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.0.0)下载对应文件，并核对[正式版 SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.0.0/PeriDock-1.0.0-win-x64-SHA256SUMS.txt)。
 
 ## 已发布的 v1.0.0-preview.1
 
@@ -75,7 +124,7 @@ dotnet build PeriDock.slnx -c Release --no-restore
 
 Windows 工作流在推送主分支、P2 测试分支、创建拉取请求或手动运行时执行自动化测试。推送和手动触发时，还会在 Windows Server 及 Windows 11 ARM64 两项作业成功后复用同一份归档，生成独立的发布附件。跨作业 ZIP 和测试报告保留 1 天，待发布附件保留 3 天。该工作流没有发布权限。
 
-`eng/Test-InstallerLifecycle.ps1` 只在 GitHub 提供的全新 x64 测试机上运行。它会核对旧版安装包散列、安装 1.0.0-preview.1、升级到当前候选版、检查偏好、文件与注册项，再执行重装和故障测试，临时创建两个不同路径的登录启动项并卸载程序。脚本拒绝已有安装、数据、启动项或托盘进程的环境。不要在个人电脑模拟这些条件。
+`eng/Test-InstallerLifecycle.ps1` 只在 GitHub 提供的全新 x64 测试机上运行。它会核对旧版安装包散列、安装 1.0.0 正式版、升级到当前候选版、检查偏好、文件与注册项，再执行重装和故障测试，临时创建两个不同路径的登录启动项并卸载程序。脚本拒绝已有安装、数据、启动项或托盘进程的环境。不要在个人电脑模拟这些条件。
 
 ```powershell
 dotnet test PeriDock.slnx -c Release --no-build

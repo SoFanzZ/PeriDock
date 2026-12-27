@@ -5,10 +5,12 @@
 param([Parameter(Mandatory)][string]$Directory,
       [Parameter(Mandatory)][ValidatePattern('^\d{8}-\d{6}$')][string]$MeasurementId,
       [switch]$Duplicate,
-      [switch]$Navigate)
+      [switch]$Navigate,
+      [switch]$Search)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (!$IsWindows) { throw 'Windows desktop required.' }
+if ($Search -and !$Navigate) { throw 'The optional search check requires -Navigate.' }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $exe = (Get-Item -LiteralPath (Join-Path $Directory 'PeriDock.exe')).FullName
 $Heartbeat = Join-Path $Directory "measurements/$MeasurementId/monitor.json"
@@ -60,6 +62,11 @@ function Invoke-PeriDockButton([string]$Name) {
     Start-Sleep -Milliseconds 260
     "Invoked $Name"
 }
+function Test-PeriDockSearch {
+    Invoke-PeriDockButton '搜索全部设备'
+    Invoke-PeriDockButton '退出搜索'
+    $null = Get-PeriDockControl '搜索全部设备'
+}
 try {
     $initial = Get-PeriDockHeartbeat
     if ($initial.utcSeconds -lt ([DateTimeOffset]$live[0].StartTime).ToUnixTimeSeconds()) {
@@ -80,6 +87,7 @@ try {
             $panel = Find-PeriDockPanel
             $r = $panel.Current.BoundingRectangle
             "Located product panel with dimensions $($r.Width) x $($r.Height)."
+            if ($Search) { Test-PeriDockSearch }
             Invoke-PeriDockButton '设置'
             $null = Get-PeriDockControl '使用手册'
             Invoke-PeriDockButton '选择任务栏设备'
@@ -95,6 +103,7 @@ try {
             Invoke-PeriDockButton '选择任务栏设备'
             Invoke-PeriDockButton '返回'
             Invoke-PeriDockButton '管理设备'
+            if ($Search) { Test-PeriDockSearch }
             Invoke-PeriDockButton '返回面板'
             Invoke-PeriDockButton '收起面板'
         } finally {

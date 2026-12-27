@@ -13,10 +13,14 @@ public sealed class WindowsPlatform
     public WindowsPlatform(TimeProvider time)
     {
         Discovery = new(time);
+        var hid = new WindowsHid(Discovery);
         Adapters =
         [
             new BluetoothAdapter(time, new GattBatteryService(Discovery, time)),
-            new HidBatteryAdapter(new WindowsHid(Discovery), time)
+            new GamepadBatteryAdapter(Discovery, time),
+            new HidBatteryAdapter(hid, time),
+            new UsbPropertyAdapter(time),
+            new StandardBatteryAdapter(hid, time)
         ];
     }
 }

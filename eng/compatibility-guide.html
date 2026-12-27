@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>PeriDock · 外设兼容性查询</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f6f3;--paper:#fff;--ink:#282621;--soft:#6c655f;--line:#e7e2db;--accent:#894428;--tint:#f8eae1;--ok:#166450;--mist:#e5f4ed}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1a19;--paper:#252422;--ink:#f6f0ea;--soft:#c0b8b0;--line:#45413c;--accent:#fac09e;--tint:#472f24;--ok:#99e5bf;--mist:#183e34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{max-width:1020px;margin:0 auto;padding:36px 24px 60px}header,.tools,summary,.heading,.brand{display:flex;align-items:center;gap:12px}
+header,.heading{justify-content:space-between}.brand{font-size:18px;font-weight:700}.mark{color:white;background:#8b482f;border-radius:10px;padding:7px;width:33px;height:33px}
+h1{margin:28px 0 7px;font-size:clamp(24px,4vw,34px);line-height:1.3}p{margin:0 0 16px}p,small,#count,.detail,.id{color:var(--soft)}
+button,input,select{border:1px solid var(--line);background:var(--paper);color:var(--ink);font:inherit;padding:9px 12px;border-radius:9px;min-width:0}
+input{flex:1 1 220px}button,summary,select{cursor:pointer}button:hover,summary:hover{color:var(--accent);background:var(--tint)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tools{position:sticky;top:0;flex-wrap:wrap;padding:12px 0;background:var(--bg);gap:9px;z-index:1}
+#usb{display:block;margin-top:12px}#usb button{margin-left:6px}#count{margin-top:8px}
+.presets{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.presets button,#usb button{border:0;background:var(--tint);color:var(--accent);padding:4px 10px;font-size:13px;border-radius:30px}
+#count{font-size:14px;margin:20px 0 0}h2{font-size:17px;margin:22px 0 8px}section{margin-top:4px}
+.list{border:1px solid var(--line);border-radius:14px;background:var(--paper);overflow:hidden}
+details+details{border-top:1px solid var(--line)}details[open] summary{color:var(--accent)}
+summary{padding:14px 18px;display:grid;grid-template-columns:minmax(0,1fr) 72px 180px 100px 12px;gap:12px;list-style:none}
+summary::-webkit-details-marker{display:none}summary:after{content:"›";font:20px/1 monospace;color:var(--soft)}details[open] summary:after{transform:rotate(90deg)}
+b{overflow-wrap:anywhere;font-weight:600}.id{font:13px/1.5 Consolas,monospace}.tag{font-size:13px;justify-self:start;border-radius:6px;padding:3px 9px;background:var(--tint);color:var(--accent)}
+.ok{color:var(--ok);background:var(--mist)}.detail{padding:0 18px 16px;font-size:14px;overflow-wrap:anywhere}
+.detail div+div{margin-top:6px}#more{margin:16px auto}footer{margin-top:32px;padding:20px 0 0;border-top:1px solid var(--line);font-size:14px}
+@media(max-width:700px){main{padding:20px 14px 36px}header{flex-wrap:wrap}.tools{position:static}.tools input{flex-basis:100%}.tools select{flex:1}.tools>*{font-size:14px;padding:8px}
+summary{padding:12px;grid-template-columns:1fr auto 12px;gap:4px 10px}summary b{grid-column:1/3}summary:after{grid-area:1/3}.id{grid-area:3/1/4/3}.tag{grid-area:2/2}.detail{padding:0 12px 14px}}
+</style></head>
+<body><main>
+<header><div class="brand"><svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="16" height="11" rx="3"/><path d="M21 6v5M7 8.5h7M2 20h20"/></svg>PeriDock</div><small id="version"></small></header>
+<h1>查找外设和连接方式</h1><p id="about"></p>
+<div class="tools">
+<input id="q" type="search" aria-label="查找设备" aria-describedby="usb" placeholder="输入型号、编号或粘贴硬件 ID" autocomplete="off" spellcheck="false" maxlength="160">
+<select id="link" aria-label="连接方式"><option value="">全部连接</option></select>
+<select id="scope" aria-label="按实物证据或读取方式筛选"><option value="">全部记录</option>
+<optgroup label="实物证据"><option>实物记录</option><option value="read">实物曾读到</option><option value="通过对照">已完成对照</option><option value="暂受阻">实测受阻</option></optgroup>
+<optgroup label="读取方式"><option>查询规则</option><option>A 默认读取</option><option value="B">B 自动读取候选</option><option>B 自动监听</option><option>B 自动查询</option><option>C 需确认</option><option>D 仅识别</option></optgroup></select>
+<button id="reset" type="button">重置</button></div>
+<div class="presets"><small>快捷查询</small><button>Node 75 LP</button><button>ATK ARC 01</button><button>FreeClip 2</button><button>HID++</button><button>3554:FA09</button></div>
+<small id="usb">可粘贴设备管理器 → 属性 → 详细信息 → 硬件 ID。仅提取第一组 USB 编号和修订。</small>
+<p id="count" role="status"></p><div id="results"></div>
+<button id="more" hidden>继续显示</button>
+<noscript>需启用 JavaScript 才能筛选。也可直接查看随包附带的 hid-catalog.md。</noscript>
+<footer><strong>未列出型号时</strong><p>蓝牙电池服务、Windows 电量属性、标准 HID 电池字段和可选手柄通道独立于厂商规则。直接连接的 USB 外设若单独声明标准电池字段且没有冲突，也可按 B 级尝试读取。</p>
+<strong>如何排查</strong><p>先确认连接方式和固件，再关闭厂商工具。在设备详情 → 诊断中查看可用操作。若无电量，可预览并保存该连接的适配报告。不同连接分别记录。</p>
+<small>本页只查询内置资料，不扫描设备，不联网。记录可能重叠，不能用记录数推算市场覆盖率。</small></footer>
+</main>
+<script id="index" type="application/json">@@INDEX@@</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), data=JSON.parse(el('index').textContent);
+const q=el('q'),link=el('link'),scope=el('scope'),more=el('more'),results=el('results');
+const notes={
+'曾读到':'历史实物有过读数。还需在本版核对精度、充电和断开恢复。',
+'通过对照':'此连接已留下对照记录。其他硬件修订和连接需单独核对。',
+'待验证':'尚无有效电量证据。接收器插入不能证明无线设备在线。',
+'暂受阻':'先前的实物查询未能得到可用电量。本版保留连接识别，不重发已被拒绝的请求。',
+'A 默认读取':'只有名称、修订和接口布局都符合时才会走默认查询。',
+'B 自动监听':'只接收专用状态接口的电量上报，不发送查询。外设静止时可能要等一会儿。',
+'B 自动查询':'仅限有线 CompX 电量查询。要求输入和输出都只使用报告 ID 08。Windows 提供有效电量时优先显示系统读数。',
+'C 需确认':'关闭厂商工具和网页后，在设备详情 → 诊断中确认。可按连接选择本次或始终允许，多槽位接收器仅限本次。',
+'D 仅识别':'可用于手动绑定。禁止通过该接收器查询键盘电量。'};
+function node(tag,text,cls){const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n}
+function norm(s){return s.normalize('NFKC').toLowerCase().replace(/hid\+\+/g,'hidplus').replace(/vid_|pid_|[\s:·&_-]/g,'')}
+// Understand Windows hardware IDs without retaining interface paths or serials.
+function hardware(value){
+const id=value.normalize('NFKC').match(/(?:^|[\\#\s])VID_([0-9a-f]{4})[&\s]+PID_([0-9a-f]{4})(?![0-9a-f])(?:&REV_([0-9a-f]{4})(?![0-9a-f]))?/i);
+return id?(id[1]+':'+id[2]+(id[3]?' · '+id[3]:'')).toUpperCase():'';
+}
+function parse(value){
+const v=(hardware(value)||value.normalize('NFKC')).trim();
+const id=v.match(/^([0-9a-f]{4}:[0-9a-f]{4})(?:\s*[·-]\s*([0-9a-f]{4}))?$/i);
+return id?{base:id[1].toUpperCase(),rev:(id[2]||'').toUpperCase()}:{terms:v.split(/\s+/).map(norm).filter(Boolean)};
+}
+function readSample(r){return r.section==='实物记录'&&['曾读到','通过对照'].includes(r.state)}
+function match(r,query,mode,group){
+if(mode&&mode!==r.link)return false;
+const scopeMatches=!group||group===r.section||group===r.state||
+ (group==='read'&&readSample(r))||(group==='B'&&r.state.startsWith('B '));
+if(!scopeMatches)return false;
+if(query.terms)return query.terms.every(k=>r.search.includes(k));
+const [base,rev]=r.id.split(' · ');
+return base===query.base&&(!query.rev||!rev||rev===query.rev);
+}
+function card(r){
+ const box=node('details'),s=node('summary'),d=node('div','','detail');
+ s.append(node('b',r.model),node('span',r.link),node('span',r.id||'无 USB 编号','id'),node('span',r.state,'tag'+(['曾读到','通过对照'].includes(r.state)?' ok':'')));
+ d.append(node('div',notes[r.state]));
+ if(r.state.startsWith('B '))d.append(node('div','B 级可关闭。需匹配名称和接口，设备容器有效、连接唯一且热插拔监听正常。遇到异常会停止自动尝试。'));
+ if(r.state.startsWith('B ')&&r.layout?.includes('允许并存'))d.append(node('div','同用途的两个接口并存时，只有核对长度并确认各自使用不同的报告编号，才会自动尝试。'));
+ if(r.family)d.append(node('div','协议或系列　'+r.family+'　　产品名称　'+r.extra));
+ if(r.layout)d.append(node('div','接口规格　'+r.layout));
+ if(r.section==='实物记录')d.append(node('div','依据　'+r.extra));
+ box.append(s,d);return box;
+}
+let limit=40;
+function refresh(reset=true){
+ if(reset)limit=40;
+ const query=parse(q.value);
+ const filtered=data.rows.filter(r=>match(r,query,link.value,scope.value));
+ const hint=el('usb');
+ if(!query.base)hint.textContent=initial;
+ else if(!query.rev)hint.textContent='编号可能由多个型号共用。请同时核对产品名称、硬件修订和接口规格。';
+ else{
+  const hits=filtered.filter(r=>r.id.endsWith(' · '+query.rev)).length;
+  hint.textContent='修订 '+query.rev+' 匹配 '+hits+' 条。未标修订的记录仅供核对，其他修订已隐藏。';
+  const all=node('button','查看全部修订');
+  all.onclick=()=>{q.value=query.base;refresh();q.focus()};
+  hint.append(all);
+ }
+ results.replaceChildren();let shown=0;
+ for(const section of ['实物记录','仅识别','查询规则']){
+   const group=filtered.filter(r=>r.section===section);
+   if(!group.length||shown>=limit)continue;
+   const list=node('div','','list');
+   for(const row of group.slice(0,limit-shown)){list.append(card(row));shown++}
+   results.append(node('h2',section+' · '+group.length),list);
+ }
+ const verified=filtered.filter(r=>r.state==='通过对照').length;
+ const evidence='实物曾读到 '+filtered.filter(readSample).length+' 条，其中完成对照 '+verified+' 条。';
+ el('count').textContent=filtered.length?'找到 '+filtered.length+' 条记录，已显示 '+shown+' 条。'+evidence:
+    scope.value==='通过对照'?'当前条件下还没有完成双系统实机对照的记录。可切换到“实物曾读到”查看历史读数依据。':
+    '没有匹配记录。可减少关键词、重置筛选或查看下方的通用读取方式。';
+ more.hidden=shown>=filtered.length;
+ more.textContent='再显示 '+Math.min(40,filtered.length-shown)+' 条';
+}
+function selectQuery(value){q.value=value;link.value='';scope.value='';refresh()}
+// Search aliases affect only this local index. They never authorize communication.
+const aliases=[[/logitech|logi bolt|hidplus/,'罗技 Logitech'],[/rapoo/,'雷柏'],[/razer/,'雷蛇'],[/steelseries/,'赛睿'],[/mchose/,'迈从'],[/aula/,'狼蛛'],[/huawei/,'华为'],[/corsair/,'海盗船'],[/(?:^|\|)(?:asus|rog)/,'华硕 玩家国度'],[/hyperx/,'极度未知'],[/flydigi/,'飞智'],[/gamesir/,'盖世小鸡'],[/ajazz/,'黑爵'],[/hecate/,'漫步者']];
+const observed=data.rows.filter(r=>readSample(r)&&r.id.includes(' · '));
+for(const r of data.rows){
+ const names=[r.model,r.id,r.family,r.state,r.link,r.extra];
+ if(r.section==='查询规则'&&r.state==='A 默认读取'){
+   const exact=observed.filter(v=>v.id===r.id&&v.link===r.link);
+   if(exact.length===1)names.push(exact[0].model);
+ }
+ r.search=names.map(norm).join('|');
+ for(const [pattern,alias] of aliases)if(pattern.test(r.search))r.search+='|'+norm(alias);
+}
+for(const value of new Set(data.rows.map(r=>r.link)))link.append(node('option',value));
+el('version').textContent=data.version+'　·　离线查询';
+const countMode=mode=>data.rows.filter(r=>r.state===mode).length;
+const passive=countMode('B 自动监听'),querying=countMode('B 自动查询');
+el('about').textContent=data.rules+' 条厂商规则中，A 级默认读取 '+countMode('A 默认读取')+' 条，B 级自动尝试 '+(passive+querying)+' 条（仅监听 '+passive+' 条，有线查询 '+querying+' 条），C 级需确认 '+countMode('C 需确认')+' 条。另列 '+data.names+' 个 D 级仅识别名称和 '+data.samples+' 条历史实物连接。分级说明读取方式，不代表实测结果。';
+for(const b of document.querySelectorAll('.presets button'))b.onclick=()=>selectQuery(b.textContent);
+const initial=el('usb').textContent;
+q.onpaste=e=>{
+const value=hardware(e.clipboardData?.getData('text/plain')||'');
+if(value){e.preventDefault();q.value=value;refresh()}
+};
+el('reset').onclick=()=>{selectQuery('');q.focus()};
+q.oninput=link.onchange=scope.onchange=()=>refresh();
+more.onclick=()=>{limit+=40;refresh(false)};
+refresh();
+</script></body></html>

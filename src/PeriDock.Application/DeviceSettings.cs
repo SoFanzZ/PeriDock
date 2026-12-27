@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -5,10 +6,28 @@ namespace PeriDock.Application;
 public enum ListOrder { Battery, Custom }
 public enum ColorTheme { Jade, Graphite, Iris, Chestnut, Ocean, Rose }
 
+// Presentation only. No adapter, matching, measurement or power logic uses this value.
+public enum DeviceIcon { Automatic, Mouse, Keyboard, Headset, Earbuds, Gamepad, Speaker, Receiver }
+
+public static class DeviceIcons
+{
+    public static DeviceIcon Resolve(this DeviceIcon choice, DeviceKind kind) => choice != DeviceIcon.Automatic
+        ? choice : kind switch
+        {
+            DeviceKind.Mouse => DeviceIcon.Mouse,
+            DeviceKind.Keyboard => DeviceIcon.Keyboard,
+            DeviceKind.Headset => DeviceIcon.Headset,
+            DeviceKind.Gamepad => DeviceIcon.Gamepad,
+            _ => DeviceIcon.Receiver
+        };
+}
+
 public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool Hidden = false, bool Paused = false,
     bool Muted = false, int Low = 20, int Critical = 10, DateTimeOffset? SnoozeUntil = null, string? DriverUrl = null,
     bool ShowOnTaskbar = false, int? TaskbarColor = null, int ChargeTarget = 0, int? TaskbarRank = null)
 {
+    public DeviceIcon Icon { get; init; }
+    public DischargeQuiet? QuietDischarge { get; init; }
     // Store opaque RGB independently of the desktop UI. Null follows the current taskbar style.
     internal static bool ValidTaskbarColor(int? rgb) => rgb is null or (>= 0 and <= 0xFFFFFF);
 
@@ -16,43 +35,101 @@ public sealed record DeviceSettings(string? Alias = null, int Order = 100, bool 
         this with { Alias = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
 
     public bool IsValid => Critical >= 0 && Low > Critical && Low <= 95 && Order is >= 0 and <= 9999
-        && TaskbarRank is null or (>= 0 and < 500)
-        && ValidTaskbarColor(TaskbarColor) && ChargeTarget is 0 or 80 or 90 or 100
+        && TaskbarRank is null or (>= 0 and < Preferences.DeviceLimit)
+        && QuietDischarge is not { IsValid: false }
+        && ValidTaskbarColor(TaskbarColor) && Enum.IsDefined(Icon) && ChargeTarget is 0 or 80 or 90 or 100
         && (Alias is null || (Alias.Length <= 60 && !Alias.Any(char.IsControl)))
         && (DriverUrl is null || DriverAddress.TryParse(DriverUrl, out _));
 }
 
+public sealed class DeviceCapacityException() : InvalidOperationException("No free device preference slots.");
+
+// Reading permission follows one physical channel, never a card, alias or binding.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ReadingChoice([property: JsonRequired] string Fingerprint, [property: JsonRequired] bool Enabled)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Protected { get; init; }
+
+    internal bool IsValid => !(Enabled && Protected) && Fingerprint is { Length: 64 } &&
+        Fingerprint.All(char.IsAsciiHexDigitUpper);
+
+    internal static bool ValidChannel(string id) =>
+        ChannelKey.TryParse(id, out var channel) && channel.Child == null && channel.Slot is null or 1 &&
+        channel.Link is LinkKind.Receiver or LinkKind.Cable or LinkKind.Usb or LinkKind.NearLink &&
+        channel.Instance.Length == 32 && channel.Instance.All(char.IsAsciiHexDigitUpper);
+}
+
 public sealed record Preferences
 {
-    public const int CurrentSchema = 4;
+    internal const int DeviceLimit = 500;
+    internal const int AlertLimit = 2000;
+    internal static bool HasRoom<T>(Dictionary<string, T> items, string id) =>
+        items.Count < DeviceLimit || items.ContainsKey(id);
+
+    internal void SetDevice(string id, DeviceSettings value)
+    {
+        if (!HasRoom(Devices, id)) throw new DeviceCapacityException();
+        Devices[id] = value;
+    }
+
+    public const int CurrentSchema = 10;
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
+    public PanelExpansion Expansion { get; init; } = new();
     public ColorTheme Theme { get; init; }
+    public GlanceShortcut GlanceKey { get; init; }
+    public int GlanceSeconds { get; init; } = GlanceDuration.Default;
     public bool TransparentTaskbar { get; init; } = true;
     public TaskbarPreferences Taskbar { get; init; } = new();
     public bool CheckUpdatesOnStartup { get; init; } = true;
     public bool PreferGitee { get; init; }
     public string? Pinned { get; init; }
+    // Null is a legacy installation. Once a recovery is committed this
+    // selector travels atomically with its settings, never with the export.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AlternateRollback { get; init; }
     public Dictionary<string, DeviceSettings> Devices { get; init; } = [];
     public Dictionary<string, PanelPositions> PanelPositions { get; init; } = [];
     public Dictionary<string, string> Groups { get; init; } = [];
     public HashSet<string> PreviouslySeparate { get; init; } = [];
     public Dictionary<string, string> Bindings { get; init; } = [];
+    public Dictionary<string, ConnectionInfo> KnownConnections { get; init; } = [];
+    public bool AutomaticReading { get; init; } = true;
+    public Dictionary<string, ReadingChoice> ReadingChoices { get; init; } = [];
     public Dictionary<string, int> OfflineLevels { get; init; } = [];
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
+    public bool GamepadsEnabled { get; init; }
     public bool HistoryPaused { get; init; }
     public int HistoryDays { get; init; } = BatteryHistory.DefaultDays;
-    public DeviceSettings For(string deviceId) => Devices.GetValueOrDefault(deviceId) ?? new();
+    // DeviceSettings is immutable. Most automatically discovered devices have no overrides.
+    public ReminderTemplate Reminders { get; init; } = ReminderTemplate.Standard;
+    public DeviceSettings For(string deviceId) => Devices.GetValueOrDefault(deviceId) ?? Reminders.Options;
+
+    internal IEnumerable<string> ImplicitDevices(IEnumerable<string> active) =>
+        active.Concat(KnownConnections.Keys).Concat(Last.Keys)
+            .Concat(Groups.Keys).Concat(Groups.Values).Concat(PanelPositions.Keys)
+            .Distinct(StringComparer.Ordinal).Where(id => !Devices.ContainsKey(id));
 
     public Preferences Copy() => this with
     {
         Devices = new(Devices), PanelPositions = new(PanelPositions),
         Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
-        Bindings = new(Bindings), OfflineLevels = new(OfflineLevels),
+        Bindings = new(Bindings), KnownConnections = new(KnownConnections), ReadingChoices = new(ReadingChoices),
+        OfflineLevels = new(OfflineLevels),
         Alerts = new(Alerts), Last = new(Last)
     };
+}
+
+public sealed record BoundConnection(string Id, LinkKind Link, bool Active, bool Discovered, bool CanDetach)
+{
+    // Display and matching only. Missing channels use the existing catalogue, never a stored OS name.
+    public DeviceKind Kind { get; init; }
+    public string? Model { get; init; }
+    // The capability view may indicate prior success, never the saved level.
+    public bool PreviouslyRead { get; init; }
 }
 
 public sealed record DeviceCard(string Id, string Title, DeviceSettings Options, ChannelView Active,
@@ -60,21 +137,30 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
 {
     // Persisted manual associations survive a restart even if only one channel is discoverable.
     public int UndiscoveredChannels { get; init; }
+    public IReadOnlyList<LinkKind> MissingLinks { get; init; } = [];
+    public IReadOnlyList<BoundConnection> BoundConnections { get; init; } = [];
     public Cell? NoticeBattery { get; init; }
     public AlertSeverity LastNotice { get; init; }
     public bool CanSplit => Channels.Count + UndiscoveredChannels > 1;
-    public bool Online => !Paused && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
+    // A shared receiver address is a slot, not the identity of the paired peripheral.
+    // A single HID++ endpoint may lack the optional ID getter. In that case a
+    // validated first report suffices. Ordinary radios have ReceiverSlots == 0.
+    public bool NeedsReceiverIdentity => Channels.Any(c =>
+        c.Device is { ReceiverSlots: > 0, FixedReceiverRoles: false, Key.Child: null } &&
+        (c.Device.ReceiverSlots > 1 || c.Last.Count == 0));
+    public bool AllowsBinding => !NeedsReceiverIdentity && !Channels.Any(c => c.Device.FixedReceiverRoles ||
+        c.Device is { Link: LinkKind.Receiver, UsbMatch: UsbMatch.LayoutMismatch or UsbMatch.Ambiguous });
+    public bool Online => !Paused && Active.Discovered && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
     public int? Percent => Online ? Active.Percent : null;
     public bool Paused => Options.Paused || Active.Paused;
     public bool UnnamedUsb => Device.Link == LinkKind.Usb && Device.Kind == DeviceKind.Other && Options.Alias == null;
-    public PanelGroup PanelGroup => Options.Hidden || Active.Error == Failure.Unsupported || UnnamedUsb
+    public PanelGroup PanelGroup => Options.Hidden || !CanSplit &&
+        (Active.Error == Failure.Unsupported && !(Online && Device.ConfirmsPresence) || UnnamedUsb)
         ? PanelGroup.Hidden : Online ? PanelGroup.Connected : PanelGroup.Disconnected;
     internal PanelPositions? Positions { get; init; }
     public int? PanelRank => Positions?.For(PanelGroup);
     // The tray tooltip and the taskbar must use the same fresh cell for both charge and level.
-    public Cell? ConfirmedBattery => !Online || Active.BusReleased || Active.Error != Failure.None ? null :
-        Active.Current.Where(c => c.EvidenceAt.HasValue && c.Value is { Percent: not null, IsValid: true })
-            .MinBy(c => c.Value.Percent)?.Value;
+    public Cell? ConfirmedBattery => Online && Active.DisplayReading?.Value is { Percent: not null } cell ? cell : null;
     public bool IsLow => Percent <= Options.Low;
     public bool IsCritical => Percent <= Options.Critical;
     public Endpoint Device => Active.Device;
@@ -92,26 +178,44 @@ public static class DeviceLayout
     public static IReadOnlyList<DeviceCard> Cards(IEnumerable<ChannelView> channels, Preferences settings)
     {
         var saved = settings.Groups.Count == 0 ? null :
-            settings.Groups.Values.CountBy(id => id, StringComparer.Ordinal).ToDictionary();
+            settings.Groups.ToLookup(p => p.Value, p => p.Key, StringComparer.Ordinal);
         var cards = channels.GroupBy(c => GroupOf(c.Device, settings)).Select(group =>
         {
             var options = settings.For(group.Key);
-            var ordered = group.OrderByDescending(x => x.Current.Count > 0)
-                .ThenByDescending(x => !x.Paused && x.State == LinkState.Online)
+            var ordered = group.OrderByDescending(x => x.DisplayReading != null)
+                .ThenByDescending(x => x.Discovered && !x.Paused && x.State == LinkState.Online)
+                .ThenByDescending(x => x.State != LinkState.Offline)
+                .ThenByDescending(x => !x.Paused && x.Device.IsWired)
                 .ThenByDescending(x => x.Current.Any(c => c.Value.SampledAt.HasValue))
                 .ThenByDescending(x => x.LastSuccess)
                 .ThenBy(x => x.Device.Id, StringComparer.Ordinal).ToArray();
             var active = ordered[0];
-            var notice = Alerts.ForExplanation(active, options);
-            return new DeviceCard(group.Key, string.IsNullOrWhiteSpace(options.Alias) ? active.Device.Label ?? active.Device.Name : options.Alias,
+            var members = saved?[group.Key] ?? [];
+            var missing = members.Where(id => !ordered.Any(c => c.Device.Id == id)).ToArray();
+            BoundConnection[] bound = ordered.Length + missing.Length < 2
+                ? [] : DescribeConnections(ordered, missing, settings, group.Key);
+            var notice = Alerts.ForExplanation(active, options, group.Key, settings.Alerts);
+            var name = options.Alias;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                // Keep the catalogue model while the active mode changes, unless a user alias wins.
+                name = (active.Device.Link == LinkKind.Receiver || active.Device.IsBluetooth) && bound.Length > 1
+                    ? members.Select(id => settings.KnownConnections.GetValueOrDefault(id))
+                        .FirstOrDefault(c => c is { CableModel: not null } && c.Kind == active.Device.Kind &&
+                            c.Vendor == active.Device.Vendor)?.CableModel
+                    : null;
+                name ??= active.Device.Label ?? active.Device.Name;
+            }
+            return new DeviceCard(group.Key, name,
                 options, active, ordered, settings.Pinned == group.Key)
             {
                 NoticeBattery = notice,
                 LastNotice = notice != null
                     ? settings.Alerts.GetValueOrDefault(group.Key + "/" + notice.Part) : AlertSeverity.None,
                 Positions = settings.PanelPositions.GetValueOrDefault(group.Key),
-                UndiscoveredChannels = saved is null ? 0 : Math.Max(0,
-                    saved.GetValueOrDefault(group.Key) - ordered.Count(c => settings.Groups.ContainsKey(c.Device.Id)))
+                UndiscoveredChannels = missing.Length,
+                BoundConnections = bound,
+                MissingLinks = missing.Length == 0 ? [] : bound.Skip(ordered.Length).Select(c => c.Link).ToArray()
             };
         });
         return (settings.Sort == ListOrder.Custom
@@ -121,12 +225,49 @@ public static class DeviceLayout
             .ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
     }
 
+    private static BoundConnection[] DescribeConnections(ChannelView[] ordered, string[] missing,
+        Preferences settings, string group)
+    {
+        int total = ordered.Length + missing.Length;
+        bool manual = total > 2 && ordered.All(c => c.Device.ConfirmedIdentity == null &&
+            settings.Groups.GetValueOrDefault(c.Device.Id) == group) && !group.StartsWith("confirmed-", StringComparison.Ordinal);
+        var result = new BoundConnection[total];
+        int count = 0;
+        foreach (var c in ordered)
+            result[count++] = new(c.Device.Id, c.Device.Link, ReferenceEquals(c, ordered[0]), c.State != LinkState.Offline, manual)
+            {
+                Kind = c.Device.Kind, Model = string.IsNullOrWhiteSpace(c.Device.Label) ? c.Device.Name : c.Device.Label
+            };
+        foreach (var id in missing)
+        {
+            if (!ChannelKey.TryParse(id, out var key)) continue;
+            var known = settings.KnownConnections.GetValueOrDefault(id);
+            result[count++] = new(id, key.Link, false, false, manual)
+            {
+                Kind = known?.Kind ?? DeviceKind.Other, Model = known?.DisplayName(key.Link),
+                PreviouslyRead = settings.Last.GetValueOrDefault(id)?.Any(c =>
+                    c is { EvidenceAt: not null, Value: { IsValid: true, Percent: not null } }) == true
+            };
+        }
+        return count == total ? result : result[..count];
+    }
+
     public static DeviceCard? TrayCard(IReadOnlyList<DeviceCard> cards)
     {
-        var visible = cards.Where(x => !x.Options.Hidden).ToList();
-        return visible.FirstOrDefault(x => x.Pinned) ??
-            visible.Where(x => x.Percent.HasValue).MinBy(x => x.Percent) ??
-            visible.FirstOrDefault(x => x.Online && x.Active.Current.Count > 0);
+        DeviceCard? first = null, lowest = null;
+        int minimum = 101;
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var card = cards[i];
+            if (card.Options.Hidden) continue;
+            if (card.Pinned) return card;
+            if (!card.Online || card.Active.DisplayReading is not { } sample) continue;
+            first ??= card;
+            if (sample.Value.Percent is not int level || level >= minimum) continue;
+            minimum = level;
+            lowest = card;
+        }
+        return lowest ?? first;
     }
 
     public static void Merge(Preferences settings, DeviceCard primary, DeviceCard secondary)

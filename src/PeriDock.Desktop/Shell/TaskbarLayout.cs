@@ -5,18 +5,26 @@ namespace PeriDock.Desktop.Shell;
 
 internal readonly record struct TaskbarElement(PixelRect Bounds, string ClassName, bool Actionable);
 internal readonly record struct TaskbarPlacement(PixelRect Bounds, int VisibleCount, bool Compact,
-    TaskbarStyle Style = TaskbarStyle.Bar, bool ShowPercentage = true)
+    TaskbarStyle Style = TaskbarStyle.Bar, bool ShowPercentage = true, int CounterSize = TaskbarLayout.CounterWidth)
 {
     public int ItemWidth => TaskbarLayout.ItemWidth(Style, ShowPercentage, Compact);
+    internal bool InlineOverflow => CounterSize == 0;
+
+    internal TaskbarRemainder? Remainder(IReadOnlyList<TaskbarDevice> devices) =>
+        InlineOverflow && TaskbarDevices.OverflowMinimum(devices, VisibleCount) is { } lowest
+            ? new(devices.Count - VisibleCount, lowest) : null;
 
     // Moving the overlay does not require rebuilding its tiles. The two icon-only
     // styles have the same footprint but still render different content.
     internal bool SameTileLayout(TaskbarPlacement other) => this with { Bounds = other.Bounds } == other;
 }
 
+internal sealed record TaskbarRemainder(int Count, TaskbarDevice Lowest);
+
 internal static class TaskbarLayout
 {
     internal const int TileWidth = 66, CompactWidth = 58, CounterWidth = 38;
+    internal const int ValueCounter = 68, NamedCounter = 90;
     internal const int DetailWidth = 284, DetailHeight = 120;
 
     internal static int ItemWidth(TaskbarStyle style, bool showPercentage, bool compact) =>
@@ -36,8 +44,22 @@ internal static class TaskbarLayout
         if (offset is not int x || x < 0 || x >= strip.Bounds.Width || dpi is < 48 or > 960) return null;
         // Divide only once so fractional tile boundaries do not drift at 125% DPI.
         int index = (int)((long)x * 96 / (strip.ItemWidth * dpi));
+        if (strip.InlineOverflow && index >= strip.VisibleCount) return null;
         int target = Math.Min(index, strip.VisibleCount);
         return target < count ? target : null;
+    }
+
+    private static double Center(TaskbarPlacement strip, int index, double scale) =>
+        strip.Bounds.X + (index * strip.ItemWidth + (index == strip.VisibleCount ? strip.CounterSize : strip.ItemWidth) / 2d) * scale;
+
+    // Position in physical screen pixels first. Only the arrow's final translation is in WPF units.
+    internal static double ArrowShift(TaskbarFrame frame, TaskbarPlacement strip, int index)
+    {
+        var detail = Detail(frame, strip, index);
+        double scale = frame.Dpi / 96d;
+        double shift = (Center(strip, index, scale) - detail.X - detail.Width / 2d) / scale;
+        double limit = Math.Max(0, detail.Width / (2 * scale) - 30);
+        return Math.Clamp(shift, -limit, limit);
     }
 
     internal static PixelRect Detail(TaskbarFrame frame, TaskbarPlacement strip, int index, int height = DetailHeight)
@@ -46,8 +68,7 @@ internal static class TaskbarLayout
         var bar = frame.Bounds;
         int w = Math.Min(bar.Width, (int)Math.Ceiling(DetailWidth * scale));
         int h = (int)Math.Ceiling(height * scale);
-        int tile = strip.ItemWidth;
-        double center = strip.Bounds.X + (index * tile + (index == strip.VisibleCount ? CounterWidth : tile) / 2d) * scale;
+        double center = Center(strip, index, scale);
         int x = Math.Clamp((int)Math.Round(center - w / 2d), bar.X, bar.X + bar.Width - w);
         return new(x, frame.AtTop ? bar.Y + bar.Height : bar.Y - h, w, h);
     }
@@ -134,11 +155,34 @@ internal static class TaskbarLayout
         int tile = compact ? ItemWidth(style, showPercentage, true) : regular;
         int extra = count > available / tile ? CounterWidth : 0;
         int visible = Math.Min(count, (available - extra) / tile);
-        if (visible <= 0) return null;
+        bool inline = visible <= 0;
+        if (inline)
+        {
+            // A second device should never evict the only tile that fits.
+            // Preserve the one-device size and order. The hover card will
+            // show the remaining count and most urgent additional reading.
+            if (available < tile) return null;
+            visible = 1;
+            extra = 0;
+            if (regular <= available && gap.Height >= 34 * scale && options?.Density != TaskbarDensity.Compact)
+            {
+                compact = false;
+                tile = regular;
+            }
+        }
+        // Allocate devices first. Extend only into otherwise unused space.
+        if (showPercentage && extra > 0)
+            extra = (available - visible * tile) switch
+            {
+                >= NamedCounter => NamedCounter,
+                >= ValueCounter => ValueCounter,
+                _ => CounterWidth
+            };
         int width = (int)Math.Ceiling((visible * tile + extra) * scale);
         int height = (int)Math.Ceiling((compact ? 24 : 32) * scale);
         int position = Math.Clamp(options?.Position ?? 1000, 0, 1000);
         int x = gap.X + (int)Math.Round((gap.Width - width) * (position / 1000d));
-        return new(new(x, gap.Y + (gap.Height - height) / 2, width, height), visible, compact, style, showPercentage);
+        return new(new(x, gap.Y + (gap.Height - height) / 2, width, height), visible, compact, style, showPercentage,
+            inline ? 0 : extra == 0 ? CounterWidth : extra);
     }
 }

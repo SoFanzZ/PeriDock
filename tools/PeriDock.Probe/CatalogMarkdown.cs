@@ -1,0 +1,124 @@
+using System.Globalization;
+using System.Text;
+using PeriDock.Adapters.Hid;
+using PeriDock.Core;
+
+internal static class CatalogMarkdown
+{
+    internal static string Generate()
+    {
+        var rules = HidCatalog.Profiles;
+        int direct = rules.Count(p => !p.Preview);
+        int automatic = rules.Count(p => p.AutoReadCandidate);
+        int listeners = rules.Count(p => p.AutoReadCandidate && HidCatalog.IsListenOnly(p.Protocol));
+        var builder = new StringBuilder();
+        void Line(string value = "") => builder.Append(value).Append('\n');
+        Line("# 外设专用 HID 规则");
+        Line();
+        Line("由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。");
+        Line();
+        Line(FormattableString.Invariant($"共 {rules.Count} 条匹配规则，其中 A 级默认读取 {direct} 条，B 级自动读取候选 {automatic} 条，C 级需确认 {rules.Count - direct - automatic} 条。"));
+        Line();
+        Line(FormattableString.Invariant($"- B 级可关闭。{listeners} 条仅监听专用状态上报，{automatic - listeners} 条有线 CompX 只发送固定电量请求。后者要求输入和输出都只使用报告 ID 08。"));
+        Line("- B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。");
+        Line("- 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。");
+        Line("- C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。");
+        Line();
+        Line("同一个型号可能有多条规则，多个型号也可能共用一条。此处不统计标准蓝牙、系统电量、Windows 手柄电池接口、标准 HID 字段或只识别连接的设备。");
+        Line("分级说明桌面端如何开始读取。实际能否读到准确电量取决于固件、接口和连接状态。详见[实测台账](compatibility.md)与[协议依据](protocol-sources.md)。");
+        Line();
+        Line(FormattableString.Invariant($"按 USB VID/PID 去重后共有 {rules.Select(p => (p.Vid, p.Pid)).Distinct().Count()} 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。"));
+        Line();
+        Line("| 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |");
+        Line("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+        void Summarize(string name, IEnumerable<HidProfile> items)
+        {
+            var rows = items.ToArray();
+            int wired = rows.Count(p => p.Link == LinkKind.Cable);
+            int radio = rows.Count(p => p.Link == LinkKind.Receiver);
+            int near = rows.Count(p => p.Link == LinkKind.NearLink);
+            int enabled = rows.Count(p => !p.Preview);
+            int candidates = rows.Count(p => p.AutoReadCandidate);
+            int manual = rows.Length - enabled - candidates;
+            Line(FormattableString.Invariant($"| {name} | {wired} | {radio} | {near} | {enabled} | {candidates} | {manual} | {rows.Length} |"));
+        }
+        foreach (var kind in rules.GroupBy(p => p.Kind).OrderBy(g => g.Key))
+            Summarize(kind.Key switch
+            {
+                DeviceKind.Mouse => "鼠标", DeviceKind.Keyboard => "键盘", DeviceKind.Headset => "耳机",
+                DeviceKind.Receiver => "通用接收器", DeviceKind.Gamepad => "手柄", _ => "其他"
+            }, kind);
+        Summarize("全部规则", rules);
+        Line();
+        Line("接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。");
+        foreach (var group in rules.GroupBy(p => p.Protocol).OrderBy(g => g.Key.ToString(), StringComparer.Ordinal))
+        {
+            Line();
+            Line(FormattableString.Invariant($"## {group.Key}（{group.Count()}）"));
+            Line();
+            Line("| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |");
+            Line("| --- | --- | --- | --- | --- | --- | --- |");
+            foreach (var p in group.OrderBy(v => v.Vid).ThenBy(v => v.Pid).ThenBy(v => v.Model, StringComparer.Ordinal))
+            {
+                var mode = p.Link switch
+                {
+                    LinkKind.Cable => "有线", LinkKind.Receiver => "2.4G", LinkKind.NearLink => "星闪",
+                    _ => p.Link.ToString()
+                };
+                if (p.Slots > 1) mode += FormattableString.Invariant($" · {p.Slots} 槽");
+                string id = FormattableString.Invariant($"{p.Vid:X4}:{p.Pid:X4}");
+                if (p.Revision.HasValue) id += FormattableString.Invariant($" · {p.Revision:X4}");
+                var layout = Shape(p.Channel);
+                if (p.Reports is { } pair) layout += $" OUT {pair.Output:X2} → IN {pair.Input:X2}";
+                if (p.Companion != null) layout += " + " + Shape(p.Companion.Value);
+                if (p.SecondRole is { } other) layout += " + " + Shape(other);
+                string level = !p.Preview ? "A 默认读取" : !p.AutoReadCandidate ? "C 需确认" :
+                    HidCatalog.IsListenOnly(p.Protocol) ? "B 自动监听" : "B 自动查询";
+                var source = p.Source switch
+                {
+                    "halo-618" => "[HaloBattery #618](https://github.com/HeyOkay/HaloBattery/issues/618)",
+                "rog-direct" => "[BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207)",
+                "vigil-pulsar" or "vigil-inphic" or "vigil-hecate" or "vigil-ganss" =>
+                    $"[VigilWatt](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/{p.Source[6..]}.md)",
+                "vigil-atk" or "vigil-atk-10" => "[VigilWatt ATK](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/atk.md)",
+                "vigil-vgn-1" => "[VigilWatt VGN](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/vgn.md)",
+                    _ when p.Source.StartsWith("wdm-", StringComparison.Ordinal) =>
+                        $"[#{p.Source[4..]}](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/{p.Source[4..]})",
+                    _ => Escape(p.Source)
+                };
+                Line($"| {Escape(p.Model)} | {mode} | {id} | {string.Join(" / ", p.Products.Select(Escape))} | {layout} | {level} | {source} |");
+            }
+        }
+        Line();
+        Line("## NuPhy U1 接收器 · 只识别连接");
+        Line();
+        Line("D 级。19F5:2620 由多个键盘共用。以下名称可用于手动绑定，不代表键盘在线，不能查询电量，也不计入上方规则总数。");
+        Line("新增条目要求完整匹配六个接口集合。原 Node 75 LP 保留按名称和设备编号识别的行为。");
+        Line();
+        Line("| 产品名称 | 显示名称 | 接口记录 |");
+        Line("| --- | --- | --- |");
+        void Names(IReadOnlyList<NuPhyReceiver.Identity> items)
+        {
+            foreach (var item in items)
+                Line($"| {Escape(item.Product)} | {Escape(item.Model)} | [#{item.Issue}](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/{item.Issue}) |");
+        }
+        Names(NuPhyReceiver.Known);
+        Line();
+        Line("## NuPhy 3247 接收器 · 只识别连接");
+        Line();
+        Line("D 级。19F5:3247 要求完整匹配产品名称和六个接口集合。只用于手动绑定，不读取任何报告。");
+        Line();
+        Line("| 产品名称 | 显示名称 | 接口记录 |");
+        Line("| --- | --- | --- |");
+        Names(NuPhyReceiver.Qmk);
+        return builder.ToString();
+    }
+
+    private static string Escape(string name) => name.Replace("|", "&#124;", StringComparison.Ordinal);
+    private static string Size(int? bytes) => bytes?.ToString(CultureInfo.InvariantCulture) ?? "＊";
+    private static string Shape(HidShape s) =>
+        FormattableString.Invariant($"{s.Page:X4}:{s.Usage:X4} {Size(s.Input)}/{Size(s.Output)}/{Size(s.Feature)} MI{Size(s.Interface)}") +
+        (s.AlternateInterface is int mi ? FormattableString.Invariant($" 或 MI{mi}") : "") +
+        (s.SiblingBytes is int n ? FormattableString.Invariant($"（允许并存 {n} 字节）") : "") +
+        (s.DedicatedReport is byte id ? FormattableString.Invariant($" · 报告 ID {id:X2}") : "");
+}

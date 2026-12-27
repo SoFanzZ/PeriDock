@@ -7,8 +7,13 @@
     ShowInTaskbar="False" WindowStartupLocation="Manual" FontFamily="Segoe UI, Microsoft YaHei UI"
     FontSize="13" Foreground="{DynamicResource Ink}" UseLayoutRounding="True"
     TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale" SnapsToDevicePixels="True"
-    KeyboardNavigation.TabNavigation="Cycle" KeyDown="OnKeyDown" Closing="OnClosing" Deactivated="OnDeactivated">
-  <Grid Margin="10">
+    KeyboardNavigation.TabNavigation="Cycle" KeyDown="OnKeyDown" MouseDown="OnBackButton"
+    Closing="OnClosing" Deactivated="OnDeactivated">
+  <Window.Resources>
+    <ContextMenu x:Key="DeviceMenu" Style="{StaticResource DeviceMenuStyle}" Opened="OnDeviceMenuOpened" Closed="OnDeviceMenuClosed"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" IsTextSearchEnabled="False"/>
+  </Window.Resources>
+  <Grid Margin="10" SizeChanged="OnPanelSizeChanged">
     <local:PanelShadow Margin="-10" IsHitTestVisible="False"/>
     <Border x:Name="PanelSurface" CornerRadius="18" Background="{DynamicResource CanvasBrush}" BorderThickness="1" BorderBrush="{DynamicResource Edge}"/>
     <Grid Margin="1">
@@ -24,18 +29,23 @@
               <Rectangle Canvas.Left="5.5" Canvas.Top="5.5" RadiusX="1" RadiusY="1" Width="6" Height="3" Fill="{DynamicResource OnAccent}"/>
             </Canvas>
           </Border>
-          <TextBlock Text="PeriDock" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="9,0,0,2"/>
+          <TextBlock x:Name="BrandName" Text="PeriDock" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="9,0,0,2"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button x:Name="FindButton" Style="{StaticResource ToolbarAction}" Click="OnFind"
+              Visibility="{Binding ShowSearchButton,Converter={StaticResource Show}}"
+              ToolTip="搜索全部设备 (Ctrl+F)" AutomationProperties.Name="搜索全部设备" AutomationProperties.AcceleratorKey="Ctrl+F">
+            <Path Style="{StaticResource LineIcon}" Data="M12.5 7 A5.5 5.5 0 1 0 1.5 7 A5.5 5.5 0 1 0 12.5 7 M11 11 L15 15"/>
+          </Button>
           <Button Command="{Binding Do}" CommandParameter="pause-all" Style="{StaticResource ToolbarAction}"
               ToolTip="{Binding PauseLabel}" AutomationProperties.Name="{Binding PauseLabel}">
             <StackPanel Orientation="Horizontal">
               <Path Data="{Binding PauseGlyph}" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="14" VerticalAlignment="Center"/>
-              <TextBlock Text="恢复监控" FontSize="12" Margin="5,0,0,0" Foreground="{DynamicResource Accent}"
+              <TextBlock Text="恢复" FontSize="12" Margin="5,0,0,0" Foreground="{DynamicResource Accent}"
                   Visibility="{Binding MonitoringPaused,Converter={StaticResource Show}}"/>
             </StackPanel>
           </Button>
-          <Button Command="{Binding Do}" CommandParameter="refresh" IsEnabled="{Binding CanRefresh}" ToolTip="刷新设备 (F5)"
+          <Button Command="{Binding Do}" CommandParameter="refresh" IsEnabled="{Binding CanRefresh}" ToolTip="刷新设备 (F5 或 Ctrl+R)"
               AutomationProperties.Name="刷新" AutomationProperties.AcceleratorKey="F5" Style="{StaticResource ToolbarAction}">
             <Path Style="{StaticResource LineIcon}" Data="M15 7 A7 7 0 1 0 15.1 12 M15 2 V7 H10"/>
           </Button>
@@ -44,7 +54,24 @@
           </Button>
         </StackPanel>
       </Grid>
-      <Border Grid.Row="1" Visibility="{Binding HasNotice,Converter={StaticResource Show}}" Margin="16,5"
+      <StackPanel Grid.Row="1">
+      <Border x:Name="UndoBindingBar" Background="{DynamicResource AccentSoft}" CornerRadius="9"
+              Margin="16,4" Padding="10,5,4,5" Visibility="{Binding CanUndoBinding,Converter={StaticResource Show}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Command="{Binding Do}" CommandParameter="keep-binding" Padding="6"
+                  MinHeight="26" ToolTip="保留绑定，关闭提示" AutomationProperties.Name="保留绑定，关闭提示">
+            <TextBlock Style="{StaticResource Symbol}" FontSize="11" Text="&#xE711;"/>
+          </Button>
+          <Button DockPanel.Dock="Right" Content="{Binding UndoLabel}" Command="{Binding Do}"
+                  CommandParameter="undo-binding" Padding="7,4" MinHeight="26" FontWeight="SemiBold"
+                  Foreground="{DynamicResource Accent}" ToolTip="30 秒内可撤销最近一次绑定，不影响电量记录。"/>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="72" VerticalAlignment="Center">
+            <TextBlock Text="{Binding BindingNotice}" TextWrapping="Wrap" FontSize="12" LineHeight="17"
+                       AutomationProperties.LiveSetting="Polite" Margin="0,0,4,0"/>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+      <Border Visibility="{Binding HasNotice,Converter={StaticResource Show}}" Margin="16,5"
           CornerRadius="9" Padding="10,4,4,4">
         <Border.Style>
           <Style TargetType="Border">
@@ -61,6 +88,9 @@
               ToolTip="关闭此提示" AutomationProperties.Name="关闭此提示">
             <TextBlock Style="{StaticResource Symbol}" FontSize="11" Text="&#xE711;"/>
           </Button>
+          <Button DockPanel.Dock="Right" Content="撤销" Command="{Binding Do}" CommandParameter="undo-hide"
+              Visibility="{Binding CanUndoHide,Converter={StaticResource Show}}" Padding="6,2" MinHeight="26" Margin="4,0,0,0"
+              FontWeight="SemiBold" Foreground="{DynamicResource Accent}" AutomationProperties.Name="撤销隐藏"/>
           <TextBlock DockPanel.Dock="Left" FontSize="14" Margin="0,0,8,0">
             <TextBlock.Style>
               <Style TargetType="TextBlock" BasedOn="{StaticResource Symbol}">
@@ -75,17 +105,35 @@
               </Style>
             </TextBlock.Style>
           </TextBlock>
-          <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Ink}"
-              AutomationProperties.LiveSetting="Polite"/>
+          <ScrollViewer x:Name="NoticeScroll" MaxHeight="102" VerticalContentAlignment="Center"
+              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+              AutomationProperties.Name="提示内容">
+            <ScrollViewer.Style>
+              <Style TargetType="ScrollViewer">
+                <Setter Property="IsTabStop" Value="False"/>
+                <Style.Triggers>
+                  <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+                    <Setter Property="IsTabStop" Value="True"/>
+                    <Setter Property="ToolTip" Value="{Binding Notice}"/>
+                  </Trigger>
+                </Style.Triggers>
+              </Style>
+            </ScrollViewer.Style>
+            <TextBlock Text="{Binding Notice,NotifyOnTargetUpdated=True}" TargetUpdated="OnNoticeChanged"
+                TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Ink}" LineHeight="17"
+                AutomationProperties.LiveSetting="Polite"/>
+          </ScrollViewer>
         </DockPanel>
       </Border>
+      </StackPanel>
       <Grid Grid.Row="2" Visibility="{Binding Home,Converter={StaticResource Show}}">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid Margin="17,5,17,5">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid Margin="17,4,17,4">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid Visibility="{Binding ShowHeading,Converter={StaticResource Show}}">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="22"/>
           <Button x:Name="LowestButton" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,4,0"
               Padding="8,3" Width="76" MinHeight="24" Command="{Binding OpenLowest}" FontSize="12"
@@ -103,10 +151,22 @@
                     <Setter Property="Background" Value="{DynamicResource CriticalSoft}"/>
                     <Setter Property="Foreground" Value="{DynamicResource Critical}"/>
                   </DataTrigger>
+                  <DataTrigger Binding="{Binding Lowest.Charging}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource NeutralSoft}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Bolt}"/>
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding Lowest.Full}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource NeutralSoft}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource Charging}"/>
+                  </DataTrigger>
                 </Style.Triggers>
               </Style>
             </Button.Style>
           </Button>
+          <Button x:Name="UsbFinder" Grid.Column="1" HorizontalAlignment="Left" Margin="9,0,4,0"
+              Visibility="{Binding Manage,Converter={StaticResource Show}}" IsEnabled="{Binding CanFindUsb}"
+              Content="{Binding UsbButtonLabel}" ToolTip="{Binding UsbButtonHint}" Click="OnFindUsb"
+              Style="{StaticResource Quiet}" FontSize="12" Padding="8,4" MinHeight="26"/>
           <Button Grid.Column="2" Command="{Binding Do}" CommandParameter="sort" AutomationProperties.Name="{Binding SortLabel}"
               Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" Padding="8,5"
               ToolTip="切换电量优先与自定义顺序。按住卡片拖动可调整组内顺序。">
@@ -122,8 +182,37 @@
               <TextBlock Text="{Binding SortLabel}" FontSize="12"/>
             </StackPanel>
           </Button>
-          <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Summary}" Foreground="{DynamicResource Secondary}"
-              Margin="0,6,0,0" FontSize="12"/>
+          </Grid>
+          <DockPanel Visibility="{Binding Searching,Converter={StaticResource Show}}">
+            <Button DockPanel.Dock="Right" Click="OnEndSearch" Content="取消" Padding="9,5" Margin="5,0,0,0"
+                ToolTip="退出搜索 (Esc)" AutomationProperties.Name="退出搜索" AutomationProperties.AcceleratorKey="Esc"/>
+            <Grid>
+              <TextBox x:Name="FindBox" MaxLength="80" Padding="31,5,32,5" TextChanged="OnQueryChanged"
+                  Text="{Binding SearchText,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"
+                  ToolTip="按名称、类型、连接方式或 USB 型号（VID:PID）查找，空格可组合关键词"
+                  AutomationProperties.Name="搜索设备" AutomationProperties.HelpText="支持 USB 型号，空格组合关键词，回车打开首项，Esc 退出"/>
+              <Path HorizontalAlignment="Left" Style="{StaticResource LineIcon}" IsHitTestVisible="False"
+                  Margin="9,0,0,0" Stroke="{DynamicResource Secondary}" Data="M12.5 7 A5.5 5.5 0 1 0 1.5 7 A5.5 5.5 0 1 0 12.5 7 M11 11 L15 15"/>
+              <TextBlock Text="名称、类型或连接方式" Foreground="{DynamicResource Secondary}" IsHitTestVisible="False"
+                  Margin="33,0,5,0" VerticalAlignment="Center">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding HasSearchText}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <Button Click="OnClearSearch" HorizontalAlignment="Right" Padding="4" Margin="0,2,3,2"
+                  MinHeight="26" Width="26" ToolTip="清除搜索" AutomationProperties.Name="清除搜索"
+                  Visibility="{Binding HasSearchText,Converter={StaticResource Show}}">
+                <Path Style="{StaticResource LineIcon}" Width="11" Height="11" Data="M2 2 L14 14 M14 2 L2 14"/>
+              </Button>
+            </Grid>
+          </DockPanel>
+          <TextBlock Grid.Row="1" Text="{Binding Summary}" Foreground="{DynamicResource Secondary}"
+              Margin="0,6,0,0" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Summary}"
+              AutomationProperties.LiveSetting="Polite"/>
         </Grid>
         <ScrollViewer x:Name="DeviceScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
             Padding="16,0,16,0" CanContentScroll="False" IsTabStop="False">
@@ -136,7 +225,15 @@
               </Style.Triggers>
             </Style>
           </ScrollViewer.Style>
+          <StackPanel>
           <ItemsControl x:Name="DeviceList" ItemsSource="{Binding Sections}" HorizontalContentAlignment="Stretch">
+            <!-- A direct host lets us remeasure the list only if its cached
+                 extent falls behind a group size change. -->
+            <ItemsControl.Template>
+              <ControlTemplate TargetType="ItemsControl">
+                <StackPanel IsItemsHost="True" SizeChanged="OnGroupHostSizeChanged"/>
+              </ControlTemplate>
+            </ItemsControl.Template>
             <ItemsControl.Resources>
               <local:CompactCardWidth x:Key="CompactCardWidth"/>
               <DataTemplate x:Key="RenameCard">
@@ -161,20 +258,20 @@
                 </Border>
               </DataTemplate>
               <DataTemplate x:Key="DeviceCard">
-                <Grid x:Name="Card">
+                <Grid x:Name="Card" ContextMenu="{StaticResource DeviceMenu}" ContextMenuOpening="OnDeviceMenuOpening">
                 <Button x:Name="CardButton" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Style="{StaticResource DeviceTile}"
                     BorderBrush="{DynamicResource Rule}" Padding="12,8,71,8"
-                    AutomationProperties.AcceleratorKey="F2, Alt+Up, Alt+Down"
+                    AutomationProperties.AcceleratorKey="F2, Shift+F10, Alt+Up, Alt+Down"
                     Command="{Binding DataContext.SelectDevice,RelativeSource={RelativeSource AncestorType=Window}}"
                     CommandParameter="{Binding}" AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding Detail}">
                   <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Border x:Name="DeviceBadge" Grid.RowSpan="2" Width="40" Height="40" Margin="0,0,12,0"
-                        CornerRadius="12" VerticalAlignment="Center" Style="{StaticResource StatusBadge}" ToolTip="{Binding Kind}">
+                        CornerRadius="12" VerticalAlignment="Center" Style="{StaticResource StatusBadge}" ToolTip="{Binding IconHint}">
                       <Viewbox Width="24" Height="24">
                         <Canvas Width="24" Height="24">
-                          <Path Stroke="{Binding Foreground,ElementName=StateLabel}" Data="{Binding Glyph}"
+                          <Path Stroke="{Binding Foreground,ElementName=StateLabel}" Data="{Binding Glyph}" Width="24" Height="24"
                               StrokeThickness="1.75" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                         </Canvas>
                       </Viewbox>
@@ -189,7 +286,7 @@
                         <Grid HorizontalAlignment="Left">
                           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                           <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14.5" FontWeight="SemiBold"/>
-                          <Button Grid.Column="1" Margin="4,0,0,0" Width="23" MinHeight="23" Padding="0"
+                          <Button x:Name="RenameAction" Grid.Column="1" Margin="4,0,0,0" Width="23" MinHeight="23" Padding="0"
                               Command="{Binding DataContext.BeginRename,RelativeSource={RelativeSource AncestorType=Window}}"
                               CommandParameter="{Binding Id}" ToolTip="重命名 (F2)" AutomationProperties.AcceleratorKey="F2"
                               AutomationProperties.Name="{Binding Title,StringFormat=重命名 {0}}">
@@ -199,22 +296,19 @@
                           </Button>
                         </Grid>
                       </DockPanel>
-                      <DockPanel Margin="0,4,0,0" TextElement.FontSize="12" TextElement.Foreground="{DynamicResource Secondary}">
-                        <TextBlock x:Name="IdleKind" DockPanel.Dock="Left" Text="{Binding Kind,StringFormat='{}{0}  ·  '}"
-                            Visibility="Collapsed"/>
-                        <TextBlock DockPanel.Dock="Left" Text="{Binding Detail}" ToolTip="{Binding Detail}"/>
-                        <TextBlock DockPanel.Dock="Left" Text="·  已隐藏" Margin="5,0,0,0"
-                            Visibility="{Binding Hidden,Converter={StaticResource Show}}"/>
-                        <TextBlock x:Name="ChargeCaption" Text="{Binding CompactCharge,StringFormat='·  {0}'}" Margin="5,0,0,0" ToolTip="{Binding Charge}"
-                            Visibility="{Binding ShowCharge,Converter={StaticResource Show}}"/>
-                      </DockPanel>
+                      <TextBlock x:Name="ReadingTime" Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource Secondary}"
+                                 Text="{Binding CardDetail}" ToolTip="{Binding CardDetail}"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <StackPanel x:Name="ReadingColumn" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
                       <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                           HorizontalAlignment="Right" Style="{StaticResource StatusText}" ToolTip="{Binding Value}"
-                          Visibility="{Binding Online,Converter={StaticResource Show}}"/>
-                      <TextBlock x:Name="StateLabel" Text="{Binding Status}" FontSize="12" HorizontalAlignment="Right" Style="{StaticResource StatusText}"
-                          ToolTip="{Binding Explanation}"/>
+                          Visibility="{Binding ShowValue,Converter={StaticResource Show}}"/>
+                      <StackPanel x:Name="StateLine" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Path Data="M4,0 H8 L5,5 H8 L1,13 L3,7 H0 Z" Fill="{DynamicResource Bolt}"
+                              Visibility="{Binding Charging,Converter={StaticResource Show}}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                        <TextBlock x:Name="StateLabel" Text="{Binding Status}" FontSize="12" Style="{StaticResource StatusText}"
+                            ToolTip="{Binding Explanation}"/>
+                      </StackPanel>
                     </StackPanel>
                     <ItemsControl x:Name="PartTiles" Grid.Row="1" Grid.ColumnSpan="3" Margin="-3,11,-60,0"
                         Style="{StaticResource HeadsetParts}" ItemsSource="{Binding Parts}"
@@ -234,7 +328,7 @@
                         <MultiDataTrigger>
                           <MultiDataTrigger.Conditions>
                             <Condition Binding="{Binding IsMouseOver,ElementName=CardButton}" Value="True"/>
-                            <Condition Binding="{Binding DataContext.Manage,RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                            <Condition Binding="{Binding DataContext.Grouped,RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
                           </MultiDataTrigger.Conditions>
                           <Setter Property="Visibility" Value="Visible"/>
                         </MultiDataTrigger>
@@ -242,7 +336,7 @@
                     </Style>
                   </Path.Style>
                 </Path>
-                <Button x:Name="DriverAction" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
+                <local:DriverButton x:Name="DriverAction" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
                     Width="51" MinHeight="30" Padding="4,4" FontSize="12"
                     ToolTip="{Binding DriverHint}" AutomationProperties.Name="{Binding DriverHint}"
                     Command="{Binding DataContext.OpenDriver,RelativeSource={RelativeSource AncestorType=Window}}"
@@ -251,8 +345,8 @@
                     <Style TargetType="Button" BasedOn="{StaticResource Quiet}">
                       <Style.Triggers>
                         <DataTrigger Binding="{Binding HasDriver}" Value="False">
-                          <Setter Property="Background" Value="{DynamicResource Surface}"/>
-                          <Setter Property="BorderBrush" Value="{DynamicResource Rule}"/>
+                          <Setter Property="Background" Value="Transparent"/>
+                          <Setter Property="FontWeight" Value="Normal"/>
                           <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
                         </DataTrigger>
                       </Style.Triggers>
@@ -265,11 +359,39 @@
                         StrokeThickness="1.25" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                         Data="{Binding DriverGlyph}"/>
                   </StackPanel>
-                </Button>
+                </local:DriverButton>
                 </Grid>
                 <DataTemplate.Triggers>
+                  <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                      <Condition SourceName="Card" Property="IsMouseOver" Value="False"/>
+                      <Condition SourceName="Card" Property="IsKeyboardFocusWithin" Value="False"/>
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="RenameAction" Property="Opacity" Value="0"/>
+                    <Setter TargetName="RenameAction" Property="IsHitTestVisible" Value="False"/>
+                  </MultiTrigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding HasDriver}" Value="False"/>
+                      <Condition Binding="{Binding HasReleasedChannel}" Value="False"/>
+                      <Condition Binding="{Binding IsMouseOver,ElementName=Card}" Value="False"/>
+                      <Condition Binding="{Binding IsKeyboardFocusWithin,ElementName=Card}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="DriverAction" Property="Opacity" Value="0"/>
+                    <Setter TargetName="DriverAction" Property="IsHitTestVisible" Value="False"/>
+                  </MultiDataTrigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding DataContext.Grouped,RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+                      <Condition Binding="{Binding Status}" Value="已连接"/>
+                      <Condition Binding="{Binding HasReading}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="StateLine" Property="Visibility" Value="Collapsed"/>
+                  </MultiDataTrigger>
+                  <DataTrigger Binding="{Binding ShowInlineStatus}" Value="True">
+                    <Setter TargetName="ReadingColumn" Property="Visibility" Value="Collapsed"/>
+                  </DataTrigger>
                   <DataTrigger Binding="{Binding Online}" Value="False">
-                    <Setter TargetName="IdleKind" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="DeviceBadge" Property="Grid.RowSpan" Value="1"/>
                   </DataTrigger>
                   <DataTrigger Binding="{Binding HasParts}" Value="True">
@@ -282,7 +404,6 @@
                     <Setter TargetName="DeviceBadge" Property="Margin" Value="0,0,9,0"/>
                     <Setter TargetName="DeviceBadge" Property="Width" Value="34"/>
                     <Setter TargetName="DeviceBadge" Property="Height" Value="34"/>
-                    <Setter TargetName="ChargeCaption" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="PartTiles" Property="Margin" Value="-3,10,-39,0"/>
                     <Setter TargetName="DriverAction" Property="Width" Value="31"/>
                     <Setter TargetName="DriverCaption" Property="Visibility" Value="Collapsed"/>
@@ -310,14 +431,31 @@
                       Visibility="{Binding HasHeader,Converter={StaticResource Show}}"
                       IsChecked="{Binding Expanded,Mode=TwoWay}" AutomationProperties.Name="{Binding Header}"
                       ToolTip="点击展开或收起。按住卡片可在同组内拖动排序，也可聚焦卡片后按 Alt + ↑ 或 ↓。"/>
-                  <TextBlock Text="{Binding EmptyText}" Visibility="{Binding ShowEmpty,Converter={StaticResource Show}}"
-                      Margin="20,1,0,7" Foreground="{DynamicResource Secondary}" FontSize="12"/>
                   <ItemsControl x:Name="Cards" ItemsSource="{Binding Rows}" HorizontalContentAlignment="Stretch"
                       ItemContainerStyle="{StaticResource CardContainer}"/>
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Border x:Name="HiddenGuideCard" Margin="0,16,0,6" Padding="14" CornerRadius="12"
+                  Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Rule}" BorderThickness="1"
+                  Visibility="{Binding ShowHiddenGuide,Converter={StaticResource Show}}">
+            <StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <Path Style="{StaticResource LineIcon}" Stroke="{DynamicResource Accent}" Margin="0,0,8,0"
+                      Data="M2,8 A6,6 0 1,0 14,8 A6,6 0 1,0 2,8 M12,12 L18,18 M5,8 H11 M8,5 V11"/>
+                <TextBlock Text="查找外设" FontWeight="SemiBold" FontSize="15"/>
+              </StackPanel>
+              <TextBlock Text="{Binding HiddenGuide}" Style="{StaticResource Body}" Margin="0,7,0,10"/>
+              <WrapPanel>
+                <Button Content="{Binding EmptyAction}" Command="{Binding Do}" CommandParameter="{Binding EmptyCommand}"
+                        Style="{StaticResource Quiet}" Margin="0,0,6,0"/>
+                <Button Content="查询兼容性 ↗" Command="{Binding Do}" CommandParameter="compatibility-guide"
+                        ToolTip="用默认浏览器离线查找型号或硬件 ID"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          </StackPanel>
         </ScrollViewer>
         <Border x:Name="DropIndicator" Grid.Row="1" IsHitTestVisible="False" Visibility="Collapsed"
             VerticalAlignment="Top" HorizontalAlignment="Left" Height="3" CornerRadius="1.5" Background="{DynamicResource Accent}"/>
@@ -336,12 +474,20 @@
             <StackPanel Visibility="{Binding Empty,Converter={StaticResource Show}}">
               <TextBlock Text="{Binding EmptyTitle}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center"/>
               <TextBlock Text="{Binding EmptyHint}" Margin="0,6,0,16" Style="{StaticResource Body}" TextAlignment="Center"/>
-              <Button Content="{Binding EmptyAction}" HorizontalAlignment="Center" Style="{StaticResource Quiet}"
-                  Command="{Binding Do}" CommandParameter="{Binding EmptyCommand}"/>
+              <WrapPanel HorizontalAlignment="Center">
+                <Button x:Name="EmptyUsb" Content="查找 USB" Style="{StaticResource Primary}" Margin="0,0,7,0"
+                        Visibility="{Binding ShowDiscoveryActions,Converter={StaticResource Show}}" Click="OnFindUsb"
+                        ToolTip="通过插拔查找有线设备或 2.4G 接收器"/>
+                <Button Content="{Binding EmptyAction}" Style="{StaticResource Quiet}"
+                        Command="{Binding Do}" CommandParameter="{Binding EmptyCommand}"/>
+              </WrapPanel>
+              <Button Content="设备诊断" HorizontalAlignment="Center" Margin="0,7,0,0" FontSize="12"
+                      Foreground="{DynamicResource Secondary}" Visibility="{Binding ShowDiscoveryActions,Converter={StaticResource Show}}"
+                      Command="{Binding Do}" CommandParameter="diagnostic-settings"/>
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
-        <Border Grid.Row="2" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Padding="9,8" Margin="0,5,0,0" Background="{DynamicResource Surface}" CornerRadius="0,0,17,17">
+        <Border Grid.Row="2" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Padding="9,8" Margin="0,3,0,0" Background="{DynamicResource Surface}" CornerRadius="0,0,17,17">
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Button HorizontalAlignment="Left" Command="{Binding Do}" CommandParameter="manage" Foreground="{DynamicResource Accent}"

@@ -1,0 +1,124 @@
+{
+  "schema": 4,
+  "sort": "Custom",
+  "theme": "Chestnut",
+  "transparentTaskbar": true,
+  "taskbar": {
+    "display": null,
+    "position": 750,
+    "density": "Compact",
+    "style": "Ring",
+    "showPercentage": false
+  },
+  "checkUpdatesOnStartup": false,
+  "preferGitee": false,
+  "pinned": "old-bt.1.-.-",
+  "devices": {
+    "old-bt.1.-.-": {
+      "alias": "\u684C\u9762\u952E\u76D8",
+      "order": 13,
+      "hidden": false,
+      "paused": false,
+      "muted": false,
+      "low": 23,
+      "critical": 7,
+      "snoozeUntil": null,
+      "driverUrl": "https://example.org/keyboard",
+      "showOnTaskbar": true,
+      "taskbarColor": 8149186,
+      "chargeTarget": 80,
+      "taskbarRank": 0,
+      "isValid": true
+    },
+    "old-wire.3.-.-": {
+      "alias": "\u72EC\u7ACB\u7EBF\u7F06",
+      "order": 12,
+      "hidden": false,
+      "paused": false,
+      "muted": false,
+      "low": 20,
+      "critical": 10,
+      "snoozeUntil": null,
+      "driverUrl": null,
+      "showOnTaskbar": false,
+      "chargeTarget": 0,
+      "taskbarRank": null,
+      "isValid": true
+    },
+    "old-radio.2.1.-": {
+      "alias": "\u4E0D\u663E\u793A",
+      "order": 100,
+      "hidden": true,
+      "paused": true,
+      "muted": false,
+      "low": 20,
+      "critical": 10,
+      "snoozeUntil": null,
+      "driverUrl": null,
+      "showOnTaskbar": false,
+      "chargeTarget": 0,
+      "taskbarRank": null,
+      "isValid": true
+    }
+  },
+  "panelPositions": {
+    "old-bt.1.-.-": {
+      "connected": 0,
+      "disconnected": 3,
+      "hidden": null
+    }
+  },
+  "groups": {
+    "old-wire.3.-.-": "old-bt.1.-.-",
+    "old-bt.1.-.-": "old-bt.1.-.-"
+  },
+  "previouslySeparate": [],
+  "bindings": {},
+  "offlineLevels": {},
+  "alerts": {
+    "old-bt.1.-.-/main": "Low"
+  },
+  "last": {
+    "old-bt.1.-.-": [
+      {
+        "value": {
+          "part": "main",
+          "percent": 19,
+          "tier": null,
+          "source": "Gatt",
+          "readAt": "2026-06-01T10:10:00+00:00",
+          "sampledAt": "2026-06-01T10:10:00+00:00",
+          "charge": "Discharging",
+          "power": "Unknown",
+          "volts": null,
+          "position": "Unspecified",
+          "isValid": true
+        },
+        "evidenceAt": "2026-06-01T10:10:00+00:00",
+        "supersededWindowsPercent": null
+      }
+    ],
+    "old-ears.1.-.-": [
+      {
+        "value": {
+          "part": "case",
+          "percent": 60,
+          "tier": null,
+          "source": "Gatt",
+          "readAt": "2026-06-01T10:00:00+00:00",
+          "sampledAt": "2026-06-01T10:00:00+00:00",
+          "charge": "Unknown",
+          "power": "Unknown",
+          "volts": null,
+          "position": "Case",
+          "isValid": true
+        },
+        "evidenceAt": "2026-06-01T10:00:00+00:00",
+        "supersededWindowsPercent": null
+      }
+    ]
+  },
+  "historyEnabled": true,
+  "historyPaused": false,
+  "historyDays": 30
+}

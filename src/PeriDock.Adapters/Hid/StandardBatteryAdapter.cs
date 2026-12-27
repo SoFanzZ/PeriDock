@@ -1,0 +1,97 @@
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+public readonly record struct BatteryFeatureSample(uint Level, BatterySignals On = BatterySignals.None);
+
+// There is deliberately no report ID, arbitrary buffer, input stream or output operation on this port.
+public interface IStandardBatteryReader
+{
+    BatteryFeatureSample ReadBattery(Endpoint endpoint, CancellationToken token);
+}
+
+public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimeProvider time) : IDeviceAdapter
+{
+    public string Protocol => "hid-battery-strength";
+
+    public static Endpoint Identify(Endpoint device)
+    {
+        if (device.PreviewProtocol || Select(device) is not { } port) return device;
+        return device with
+        {
+            StandardBatteryPreview = true, PreviewProtocol = true, BatteryProtocol = "StandardHid",
+            // A fallback for a known but inconsistent product still needs a manual decision.
+            AutoReadCandidate = device is { UsbMatch: UsbMatch.Unknown, Link: LinkKind.Usb,
+                UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing, PollSensitive: false } &&
+                port is not { Vid: 0x19f5, Pid: 0x1030 or 0x2620 or 0x3247 }
+        };
+    }
+
+    public static HidInterface? Select(Endpoint device)
+    {
+        if (device is not { Link: LinkKind.Usb or LinkKind.Cable, SystemPercent: null,
+                Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None,
+                Kind: DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Gamepad or DeviceKind.Headset,
+                Interfaces: { Count: > 0 } all } || device.Key.Slot != null ||
+            HidCatalog.NamedReceiver(device.Name) || HidCatalog.Match(device) != null) return null;
+        var first = all[0];
+        HidInterface? match = null;
+        foreach (var item in all)
+        {
+            if (item.Vid != first.Vid || item.Pid != first.Pid || item.Revision != first.Revision) return null;
+            var function = HidCatalog.FunctionOf(item);
+            if (function != DeviceKind.Other && function != device.Kind) return null;
+            if (item.BatteryFeature == null) continue;
+            if (match != null || !SupportsFeature(item)) return null;
+            match = item;
+        }
+        return match;
+    }
+
+    internal static bool SupportsFeature(HidInterface item) =>
+        item.BatteryFeature is { IsValid: true } feature && item.FeatureLength is >= 2 and <= 65 &&
+        item.FeatureLength >= feature.MinimumBytes && SupportedCollection(item.Page, item.Usage);
+
+    public static bool SupportedCollection(ushort page, ushort usage) =>
+        (page, usage) is (1, 2 or 4 or 5 or 6) or (6, 1) or (0x0b, 5) or (0x0c, 1);
+
+    public bool Matches(Endpoint endpoint) =>
+        endpoint.PreviewProtocol && endpoint.StandardBatteryPreview && Select(endpoint) != null;
+
+    public Capability Capabilities(Endpoint endpoint)
+    {
+        if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview ||
+            Select(endpoint)?.BatteryFeature is not { } feature) return Capability.None;
+        var level = feature.Field == BatteryField.RelativeStateOfCharge ? Capability.Percent : Capability.Percent | Capability.Tier;
+        return feature.Signals == BatterySignals.None ? level : level | Capability.Charging;
+    }
+
+    public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview || Select(endpoint)?.BatteryFeature is not { } feature)
+            return Task.FromResult(Observation.Fault(Failure.Unsupported));
+        var (raw, on) = reader.ReadBattery(endpoint, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (raw > int.MaxValue || BatteryScale.FromRange((int)raw, feature.Minimum, feature.Maximum) is not { } level)
+            return Task.FromResult(Observation.Fault(feature.HasNull ? Failure.Unavailable : Failure.InvalidReport));
+        if ((on & ~feature.Signals) != 0 || !Enum.IsDefined(on) ||
+            on == BatterySignals.Full && raw != feature.Maximum)
+            return Task.FromResult(Observation.Fault(Failure.InvalidReport));
+        var charge = on switch
+        {
+            BatterySignals.Charging => ChargeState.Charging,
+            BatterySignals.Discharging => ChargeState.Discharging,
+            BatterySignals.Full => ChargeState.Full,
+            _ when (feature.Signals & BatterySignals.Charging) != 0 => ChargeState.NotCharging,
+            _ => ChargeState.Unknown
+        };
+        var now = time.GetUtcNow();
+        return Task.FromResult(Observation.Report(new Cell(Cell.Main, level.Percent, level.Tier, Origin.StandardHid, now, now, charge)
+        {
+            Steps = level.Tier.HasValue ? new((int)raw - feature.Minimum, feature.Maximum - feature.Minimum) : null
+        }));
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

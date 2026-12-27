@@ -10,6 +10,75 @@ public sealed class EvidenceTests
     private readonly Clock time = new();
 
     [Fact]
+    public void RepeatedViewsShareImmutableEvidenceButAlwaysReevaluateFreshness()
+    {
+        var samples = new Telemetry(time: time);
+        ChannelView Read(bool paused = false) => samples.View(Radio, paused, time.GetUtcNow());
+        samples.Apply(Observation.Report(time.Cell(65)), time.GetUtcNow());
+        var first = Read();
+        Assert.Same(first.Last, Read().Last);
+        Assert.Same(first.Last, first.Current);
+        Assert.Throws<NotSupportedException>(() => ((IList<RecordedCell>)first.Current).Clear());
+        Assert.Empty(Read(true).Current);
+        Assert.Equal(65, Read().Percent);
+        time.Advance(11);
+        Assert.True(Read().Stale);
+        Assert.Empty(Read().Current);
+        Assert.Same(first.Last, Read().Last);
+        samples.Apply(Observation.Report(time.Cell(55)), time.GetUtcNow());
+        Assert.Equal(55, Read().Percent);
+        Assert.NotSame(first.Last, Read().Last);
+        Assert.Equal(65, first.Percent);
+        samples.Invalidate(LinkState.Offline, Failure.Disconnected);
+        Assert.Empty(Read().Current);
+    }
+
+    [Fact]
+    public void PartialSnapshotCanExcludeAnyCombinationOfEarlierCells()
+    {
+        var samples = new Telemetry(time: time);
+        string[] parts = ["left", "right", "case"];
+        void Publish(int mask)
+        {
+            time.Advance();
+            var values = parts.Where((_, i) => (mask & (1 << i)) != 0)
+                .Select(p => time.Cell(65, p, source: Origin.Gatt)).ToArray();
+            samples.Apply(Observation.Report(values) with { IsSnapshot = true }, time.GetUtcNow());
+        }
+        Publish(7);
+        var baseline = samples.Last;
+        for (int mask = 1; mask <= 7; mask++)
+        {
+            Publish(mask);
+            var view = samples.View(Radio, false, time.GetUtcNow());
+            Assert.Equal(parts, view.Last.Select(c => c.Value.Part));
+            Assert.Equal(parts.Where((_, i) => (mask & (1 << i)) != 0), view.Current.Select(c => c.Value.Part));
+            Assert.Throws<NotSupportedException>(() => ((IList<RecordedCell>)view.Current).Clear());
+        }
+        Assert.All(baseline, item => Assert.Equal(time.GetUtcNow().AddMinutes(-7), item.EvidenceAt));
+    }
+
+    [Fact]
+    public void SystemCacheAndChargeChangesReplaceEvidenceWithoutRefreshingTheGauge()
+    {
+        var samples = new Telemetry(time: time);
+        samples.RememberCache(68, time.GetUtcNow());
+        var cache = samples.Last;
+        samples.RememberCache(61, time.GetUtcNow());
+        Assert.Equal(68, Assert.Single(cache).Value.Percent);
+        Assert.Equal(61, Assert.Single(samples.Last).Value.Percent);
+        var first = time.Cell(59, source: Origin.Windows);
+        samples.Apply(Observation.Report(first), time.GetUtcNow());
+        var live = samples.Last;
+        time.Advance(2);
+        samples.Apply(Observation.Report(time.Cell(59, charge: ChargeState.Charging, source: Origin.Windows)), time.GetUtcNow());
+        Assert.Equal(ChargeState.NotCharging, Assert.Single(live).Value.Charge);
+        var mark = Assert.Single(samples.Last);
+        Assert.Equal(ChargeState.Charging, mark.Value.Charge);
+        Assert.Equal(first.ReadAt, mark.EvidenceAt);
+    }
+
+    [Fact]
     public async Task TheTrayAndRemindersShareOneFreshnessDecision()
     {
         var adapter = new TestBrand((_, _) => Task.FromResult(Observation.Report(time.Cell(7))));

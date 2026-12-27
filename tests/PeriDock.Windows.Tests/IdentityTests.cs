@@ -22,6 +22,125 @@ public sealed class IdentityTests
         return new(endpoint.Id, endpoint.Name, new(), view, [view], false);
     }
 
+    private static DeviceCard MouseRoute(string name, DeviceKind kind, LinkKind link,
+        LinkState state, Failure error, DeviceSettings? settings = null)
+    {
+        var endpoint = new Endpoint(new(name, link), name, kind, state);
+        var view = new ChannelView(endpoint, state, error, [], [], false);
+        return new(endpoint.Id, settings?.Alias ?? name, settings ?? new(), view, [view], false);
+    }
+
+    [Fact]
+    public void OldReceiverAppearsOnlyInBindingChoicesAndCanOwnTheNewCable()
+    {
+        var cable = MouseRoute("测试鼠标", DeviceKind.Mouse, LinkKind.Cable, LinkState.Online, Failure.None);
+        var saved = new DeviceSettings("常用鼠标", Low: 25, ShowOnTaskbar: true, TaskbarColor: 0x001122);
+        var receiver = MouseRoute("无线接收器", DeviceKind.Other, LinkKind.Receiver,
+            LinkState.Offline, Failure.Disconnected, saved);
+        var headset = Headset("BT", LinkKind.Bluetooth);
+        var panel = new PanelViewModel();
+        panel.Display([headset, cable], DateTimeOffset.UtcNow, false, [receiver]);
+        panel.Navigate(manage: true);
+        Assert.Equal(2, panel.Rows.Count);
+        panel.Navigate(settings: true);
+        Assert.DoesNotContain(panel.TaskbarChoices, row => row.Id == receiver.Id);
+        panel.Open(cable.Id);
+        var first = panel.Others[0];
+        Assert.Equal(receiver.Id, first.Id);
+        Assert.Equal("2.4G", first.Link);
+        Assert.Equal("未连接 · 历史记录", first.Status);
+        Assert.False(panel.HasMergeTarget);
+        Assert.False(panel.HasSuggestion);
+        panel.MergeId = first.Id;
+        Assert.True(panel.CanChooseSettings && panel.UseOtherSettings);
+        Assert.Contains("共用「常用鼠标」（2.4G）", panel.BindingNote);
+        Assert.Contains("低电 25%", panel.BindingNote);
+        Assert.Contains("任务栏显示", panel.BindingNote);
+        Assert.Contains("#001122", panel.BindingNote);
+        Assert.DoesNotContain("紧急", panel.BindingNote);
+        Assert.Equal(new ConnectionBinding(receiver.Id, cable.Id, saved), panel.PrepareBinding(cable));
+        panel.UseOtherSettings = false;
+        Assert.Contains("共用「测试鼠标」（有线）", panel.BindingNote);
+        Assert.Contains("低电 20%", panel.BindingNote);
+        Assert.Contains("任务栏不显示", panel.BindingNote);
+        Assert.Equal(new ConnectionBinding(cable.Id, receiver.Id, cable.Options), panel.PrepareBinding(cable));
+        panel.UseOtherSettings = true;
+        panel.Alias = "本页刚刚编辑";
+        Assert.Contains("一并保存", panel.BindingNote);
+        Assert.Contains("本页刚刚编辑", panel.BindingNote);
+        Assert.DoesNotContain("常用鼠标", panel.BindingNote);
+        Assert.False(panel.UseOtherSettings || panel.CanChooseSettings);
+        var edited = panel.PrepareBinding(cable);
+        Assert.Equal(cable.Id, edited?.Primary);
+        Assert.Equal(panel.Alias, edited?.Keep.Alias);
+        panel.Low = "0";
+        Assert.Contains("请先检查", panel.BindingNote);
+        Assert.False(panel.HasErrors);
+        Assert.Null(panel.PrepareBinding(cable));
+    }
+
+    [Fact]
+    public void BindingKeepsAnExplicitSelectionThroughReplugAndDropsAnExpiredChoice()
+    {
+        var receiver = MouseRoute("接收器", DeviceKind.Mouse, LinkKind.Receiver, LinkState.Offline, Failure.Disconnected);
+        var cable = MouseRoute("鼠标", DeviceKind.Mouse, LinkKind.Cable, LinkState.Unknown,
+            Failure.Unsupported, new(Hidden: true));
+        var panel = new PanelViewModel();
+        panel.Display([receiver, cable], DateTimeOffset.UtcNow, false, [cable]);
+        panel.Open(receiver.Id);
+        var choice = Assert.Single(panel.Others);
+        Assert.Equal("有线", choice.Link);
+        Assert.Equal("暂未适配 · 已隐藏", choice.Status);
+        panel.MergeId = choice.Id;
+        Assert.False(panel.UseOtherSettings);
+        panel.Display([receiver], DateTimeOffset.UtcNow, false, [cable]);
+        Assert.Equal(choice.Id, panel.MergeId);
+        Assert.Contains("历史记录", Assert.Single(panel.Others).Status);
+        var live = MouseRoute("鼠标", DeviceKind.Mouse, LinkKind.Cable, LinkState.Online, Failure.None);
+        panel.Display([receiver, live], DateTimeOffset.UtcNow, false);
+        Assert.Equal(choice.Id, panel.MergeId);
+        Assert.Equal("已连接", Assert.Single(panel.Others).Status);
+        panel.Display([receiver], DateTimeOffset.UtcNow, false);
+        Assert.Null(panel.MergeId);
+        Assert.False(panel.CanMerge);
+        Assert.Null(panel.PrepareBinding(receiver));
+    }
+
+    [Fact]
+    public void ConfirmationExpiresWhenTheTargetOrDetectedTypeChanges()
+    {
+        var cable = MouseRoute("M1", DeviceKind.Mouse, LinkKind.Cable, LinkState.Online, Failure.None);
+        DeviceCard Option(string id, DeviceKind kind) =>
+            MouseRoute(id, kind, LinkKind.Receiver, LinkState.Offline, Failure.Disconnected, new("相同别名"));
+        var first = Option("first", DeviceKind.Other);
+        var second = Option("second", DeviceKind.Keyboard);
+        var panel = new PanelViewModel();
+        panel.Display([cable, first, second], DateTimeOffset.UtcNow, false);
+        panel.Open(cable.Id);
+        panel.MergeId = first.Id;
+        Assert.True(panel.CanBind && panel.UseOtherSettings);
+        first = Option("first", DeviceKind.Keyboard);
+        panel.Display([cable, first, second], DateTimeOffset.UtcNow, false);
+        Assert.True(panel.HasKindConflict);
+        Assert.False(panel.CanBind || panel.UseOtherSettings);
+        Assert.Null(panel.PrepareBinding(cable));
+        panel.KindConfirmed = true;
+        panel.UseOtherSettings = true;
+        Assert.True(panel.CanBind);
+        Assert.NotNull(panel.PrepareBinding(cable)?.Confirmation);
+        Assert.Equal(first.Id, panel.PrepareBinding(cable)?.Primary);
+        panel.MergeId = second.Id;
+        Assert.False(panel.CanBind || panel.KindConfirmed);
+        panel.KindConfirmed = true;
+        panel.Display([cable, first, Option("second", DeviceKind.Headset)], DateTimeOffset.UtcNow, false);
+        Assert.False(panel.CanBind || panel.KindConfirmed);
+        Assert.Contains("耳机", panel.KindWarning);
+        panel.KindConfirmed = true;
+        panel.Navigate();
+        panel.Open(cable.Id);
+        Assert.False(panel.HasMergeTarget || panel.KindConfirmed || panel.CanBind);
+    }
+
     [Fact]
     public void MatchingByRadioOffersAChoiceWithoutCombiningChannelsOrLeakingTheHint()
     {
@@ -35,7 +154,8 @@ public sealed class IdentityTests
         vm.Open(ble.Id);
         Assert.True(vm.HasSuggestion);
         Assert.Null(vm.MergeId);
-        vm.SelectSuggestion();
+        Assert.Contains(classic.Title, vm.AssociationHint);
+        vm.Target = Assert.Single(vm.Others);
         Assert.Equal(classic.Id, vm.MergeId);
         Assert.False(vm.Selected!.Combined);
         var report = DiagnosticReport.Create(cards, new(10, 0), Failure.None, Failure.None,
@@ -81,29 +201,29 @@ public sealed class IdentityTests
     public void AnExactIdentityWinsEvenInASharedContainer()
     {
         var snapshot = new LevelSnapshot([new(First, Container, 0), new(Second, Container, 80)], Failure.None);
-        Assert.Equal((0, Failure.None), BluetoothInventory.MatchLevel(First.ToLowerInvariant(), Container, snapshot));
-        Assert.Equal((80, Failure.None), BluetoothInventory.MatchLevel(Second, null, snapshot));
-        Assert.Equal((null, Failure.InvalidReport), BluetoothInventory.MatchLevel(null, Container, snapshot));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(0, Failure.None), BluetoothInventory.MatchLevel(First.ToLowerInvariant(), Container, snapshot));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(80, Failure.None), BluetoothInventory.MatchLevel(Second, null, snapshot));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.InvalidReport), BluetoothInventory.MatchLevel(null, Container, snapshot));
     }
 
     [Fact]
     public void AContainerCannotOverrideConflictingAddressesOrResolveDisagreement()
     {
         var other = new LevelSnapshot([new(Second, Container, 70)], Failure.None);
-        Assert.Equal((null, Failure.InvalidReport), BluetoothInventory.MatchLevel(First, Container, other));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.InvalidReport), BluetoothInventory.MatchLevel(First, Container, other));
         var shared = new LevelSnapshot([new(Second, Container, 70), new(First, Container, 70)], Failure.None);
-        Assert.Equal((null, Failure.InvalidReport), BluetoothInventory.MatchLevel(null, Container, shared));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.InvalidReport), BluetoothInventory.MatchLevel(null, Container, shared));
         var split = new LevelSnapshot([new(First, Container, 41), new(First, Container, 42)], Failure.None);
-        Assert.Equal((null, Failure.InvalidReport), BluetoothInventory.MatchLevel(First, Container, split));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.InvalidReport), BluetoothInventory.MatchLevel(First, Container, split));
     }
 
     [Fact]
     public void AUniqueUnaddressedNodeAndAZeroRemainUsable()
     {
         var single = new LevelSnapshot([new(null, Container, 0), new(null, Container, 0)], Failure.None);
-        Assert.Equal((0, Failure.None), BluetoothInventory.MatchLevel(First, Container, single));
-        Assert.Equal((null, Failure.None), BluetoothInventory.MatchLevel(First, Guid.Empty, single));
-        Assert.Equal((null, Failure.Timeout), BluetoothInventory.MatchLevel(First, Container, single with { Error = Failure.Timeout }));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(0, Failure.None), BluetoothInventory.MatchLevel(First, Container, single));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.None), BluetoothInventory.MatchLevel(First, Guid.Empty, single));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.Timeout), BluetoothInventory.MatchLevel(First, Container, single with { Error = Failure.Timeout }));
     }
 
     [Theory]
@@ -114,6 +234,6 @@ public sealed class IdentityTests
     public void APlaceholderIsNeverAnAddressMatch(string invalid)
     {
         var levels = new LevelSnapshot([new(invalid, null, 15)], Failure.None);
-        Assert.Equal((null, Failure.None), BluetoothInventory.MatchLevel(invalid, null, levels));
+        Assert.Equal(new BluetoothInventory.BatteryMatch(null, Failure.None), BluetoothInventory.MatchLevel(invalid, null, levels));
     }
 }

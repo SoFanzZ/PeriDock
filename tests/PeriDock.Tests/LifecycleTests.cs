@@ -149,8 +149,11 @@ public sealed class LifecycleTests
         Assert.Equal(51, Assert.Single(monitor.Snapshot()).Percent);
         inventory.Items = [second];
         await monitor.RefreshAsync();
+        var removed = Assert.Single(monitor.Snapshot()).Channels.Single(c => c.Device.Id == first.Id);
+        Assert.False(removed.Discovered || removed.PreviewEnabled);
         inventory.Items = [first, second];
         await monitor.RefreshAsync(true);
+        Assert.All(Assert.Single(monitor.Snapshot()).Channels, c => Assert.True(c.Discovered));
         Assert.Single(reads);
         Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
     }
@@ -183,12 +186,16 @@ public sealed class LifecycleTests
         var stopped = monitor.Snapshot().Single(c => c.Id == candidate.Id);
         Assert.False(stopped.Active.PreviewEnabled);
         Assert.Equal(Failure.PreviewDisabled, stopped.Active.Error);
+        Assert.Equal(PreviewStop.Watcher, stopped.Active.InterruptedBy);
         Assert.Null(stopped.Percent);
         Assert.Equal(40, monitor.Snapshot().Single(c => c.Id == known.Id).Percent);
     }
 
-    [Fact]
-    public async Task AWatcherGapRevokesUnverifiedProtocolAccess()
+    [Theory]
+    [InlineData(PauseCause.ScreenLock, PreviewStop.ScreenLock)]
+    [InlineData(PauseCause.Sleep, PreviewStop.Sleep)]
+    [InlineData(PauseCause.User, PreviewStop.Pause)]
+    public async Task AWatcherGapRevokesUnverifiedProtocolAccess(PauseCause cause, PreviewStop expected)
     {
         int calls = 0;
         var candidate = Mouse with { PreviewProtocol = true };
@@ -202,13 +209,15 @@ public sealed class LifecycleTests
         monitor.SetPreview(candidate.Id, true);
         await monitor.RefreshAsync(true);
         Assert.Equal(1, calls);
-        monitor.Suspend();
+        monitor.Suspend(cause);
         monitor.SetPreview(candidate.Id, true);
         await monitor.ResumeAsync();
         Assert.Equal(1, calls);
         Assert.Equal(Failure.PreviewDisabled, Assert.Single(monitor.Snapshot()).Active.Error);
+        Assert.Equal(expected, Assert.Single(monitor.Snapshot()).Active.InterruptedBy);
         monitor.SetPreview(candidate.Id, true);
         await monitor.RefreshAsync(true);
+        Assert.Equal(PreviewStop.None, Assert.Single(monitor.Snapshot()).Active.InterruptedBy);
         Assert.Equal(2, calls);
     }
 

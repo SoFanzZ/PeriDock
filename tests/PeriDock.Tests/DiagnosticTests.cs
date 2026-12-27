@@ -8,12 +8,74 @@ namespace PeriDock.Tests;
 public sealed class DiagnosticTests
 {
     [Fact]
+    public void CurrentCompatibilityReportOmitsOtherConnectionsAndUserOrPhysicalIdentifiers()
+    {
+        var endpoint = HidReplay.At(0x046d, 0xc548) with
+        {
+            Name = "private-name", Key = new("private-path", LinkKind.Receiver, 4, "private-binding"),
+            ContainerHint = "private-container", RadioHint = "private-radio"
+        };
+        var active = new ChannelView(endpoint, LinkState.Unknown, Failure.InvalidReport, [], [], false);
+        var second = active with { Device = HidReplay.At(0x373b, 0x10c9) };
+        var card = new DeviceCard("private-id", "private-alias", new(), active, [active, second], false);
+        var json = DiagnosticReport.CurrentUsb(card, new(10, 0), Failure.None, Failure.None,
+            DateTimeOffset.UnixEpoch, DiagnosticProblem.NoReading);
+        Assert.DoesNotContain("private-", json);
+        Assert.DoesNotContain("373B:10C9", json);
+        using var doc = JsonDocument.Parse(json);
+        var route = Assert.Single(doc.RootElement.GetProperty("devices")[0].GetProperty("connections").EnumerateArray());
+        Assert.Equal("Preview", route.GetProperty("usbMatch").GetString());
+        Assert.Equal(4, route.GetProperty("slot").GetInt32());
+        Assert.Equal(6, route.GetProperty("slotCount").GetInt32());
+        var normal = DiagnosticReport.Create([card], new(10, 0), Failure.None, Failure.None, DateTimeOffset.UnixEpoch);
+        foreach (var key in new[] { "046D:C548", "usbMatch", "slot", "private-" }) Assert.DoesNotContain(key, normal);
+        Assert.True(DriverAddress.TryParse(DiagnosticReport.FeedbackUrl, out var target));
+        Assert.Equal("https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml", target.AbsoluteUri);
+    }
+
+    [Fact]
     public void PackageVersionIsIdentifiableWithoutSourceRevision()
     {
         string label = typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion.Split('+')[0];
         Assert.Equal(label, AppVersion.Current);
         Assert.Matches(@"^\d+\.\d+\.\d+(-preview\.\d+)?$", AppVersion.Current);
+    }
+
+    [Fact]
+    public void InterfaceSummaryIsExplicitLimitedAndContainsNoReportOrIdentifiers()
+    {
+        var collection = new HidInterface("private-pipe", 0x1234, 0x5566, 0x55, 2, 1, 6, 9, 2, 65)
+        {
+            BatteryFeature = new(123, 456, 8, 0, 100, false)
+        };
+        var usb = new Endpoint(new("private-key", LinkKind.Usb), "private-name", DeviceKind.Keyboard,
+            LinkState.Unknown, Interfaces: Enumerable.Repeat(collection, 41).ToArray())
+            { UsbProperty = UsbBatteryProperty.Conflicting };
+        var card = Assert.Single(DeviceLayout.Cards([new(usb, LinkState.Unknown, Failure.Unsupported, [], [], false)], new()));
+        string Generate(bool include) => DiagnosticReport.Create([card], new(10, 0), Failure.None, Failure.None,
+            DateTimeOffset.UnixEpoch, DiagnosticProblem.NoReading, include);
+        var normal = Generate(false);
+        foreach (string field in new[] { "hardware", "usbProperty", "collections", "1234:5566", "private-" })
+            Assert.DoesNotContain(field, normal);
+        var extra = Generate(true);
+        Assert.DoesNotContain("private-", extra);
+        Assert.DoesNotContain("reportId", extra, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("456", extra);
+        using var doc = JsonDocument.Parse(extra);
+        var connection = doc.RootElement.GetProperty("devices")[0].GetProperty("connections")[0];
+        Assert.Equal("Conflicting", connection.GetProperty("usbProperty").GetString());
+        var hardware = connection.GetProperty("hardware")[0];
+        Assert.Equal("1234:5566", hardware.GetProperty("usb").GetString());
+        Assert.Equal("0055", hardware.GetProperty("revision").GetString());
+        Assert.True(hardware.GetProperty("truncated").GetBoolean());
+        var descriptors = hardware.GetProperty("collections");
+        Assert.Equal(32, descriptors.GetArrayLength());
+        var item = descriptors[0];
+        Assert.Equal(2, item.GetProperty("number").GetInt32());
+        Assert.Equal("0006", item.GetProperty("usage").GetString());
+        Assert.Equal(65, item.GetProperty("featureBytes").GetInt32());
+        Assert.True(item.GetProperty("batteryField").GetBoolean());
     }
 
     [Fact]

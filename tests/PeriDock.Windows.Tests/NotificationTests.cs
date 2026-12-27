@@ -17,15 +17,25 @@ public sealed class NotificationTests
     public void OnlyAdvertisedDeliveryModesAreEnabled(GattCharacteristicProperties flags, Mode expected) =>
         Assert.Equal(expected, GattBatteryService.SubscriptionMode(flags));
 
-    [Fact]
-    public void StatusIndicationsAreOnlyUsedWhenLevelNotificationsAreUnavailable()
+    [Theory]
+    [InlineData(GattCommunicationStatus.Success)]
+    [InlineData(GattCommunicationStatus.AccessDenied)]
+    [InlineData(GattCommunicationStatus.ProtocolError)]
+    public async Task OptionalStatusIsListenedToAlongsideTheLevelWithoutLosingItOnRefusal(GattCommunicationStatus result)
     {
-        Assert.True(GattBatteryService.UseStatusNotifications(GattCharacteristicProperties.Read,
-            GattCharacteristicProperties.Indicate));
-        Assert.False(GattBatteryService.UseStatusNotifications(GattCharacteristicProperties.Notify,
-            GattCharacteristicProperties.Indicate));
-        Assert.False(GattBatteryService.UseStatusNotifications(GattCharacteristicProperties.Read,
-            GattCharacteristicProperties.Read));
+        var lease = new Lease();
+        var modes = new List<Mode>();
+        var entries = new[] { (1, GattCharacteristicProperties.Notify), (2, GattCharacteristicProperties.Indicate) };
+        var subscribed = await GattBatteryService.ConfigureAsync(lease, entries, (id, mode, _) =>
+        {
+            modes.Add(mode);
+            return Task.FromResult(id == 1 ? GattCommunicationStatus.Success : result);
+        }, CancellationToken.None, id => id == 2);
+        Assert.Equal([Mode.Notify, Mode.Indicate], modes);
+        Assert.Same(lease, subscribed);
+        Assert.Equal(0, lease.Closed);
+        await lease.DisposeAsync();
+        Assert.Equal(1, lease.Closed);
     }
 
     private sealed class Lease : IAsyncDisposable
@@ -100,11 +110,11 @@ public sealed class NotificationTests
     {
         var original = DateTimeOffset.UnixEpoch.AddDays(2);
         var corrected = original.AddHours(-2);
-        var decoded = BatteryServiceCodec.Parse([39], Cell.Main, corrected)!;
+        var target = new GattBatteryComponent(Cell.Main, default, null);
         var age = TimeSpan.FromMinutes(5);
-        Assert.Null(GattBatteryService.Notification(decoded, original, age));
-        Assert.Null(GattBatteryService.Notification(decoded, corrected.AddMinutes(-6), age));
-        Assert.Equal(corrected, GattBatteryService.Notification(decoded, corrected, age)?.SampledAt);
+        Assert.Null(target.Notification([39], false, original, corrected, age));
+        Assert.Null(target.Notification([39], false, corrected.AddMinutes(-6), corrected, age));
+        Assert.Equal(corrected, target.Notification([39], false, corrected, corrected, age)?.Cells.Single().SampledAt);
     }
 
     [Fact]
@@ -112,10 +122,10 @@ public sealed class NotificationTests
     {
         var now = DateTimeOffset.UnixEpoch.AddDays(5);
         var age = TimeSpan.FromHours(1);
-        var decoded = BatteryServiceCodec.Parse([17], Cell.Main, now)!;
-        Assert.Null(GattBatteryService.Notification(decoded, now.Subtract(age).AddSeconds(-1), age));
-        Assert.Null(GattBatteryService.Notification(decoded, now.AddSeconds(1), age));
-        var notified = GattBatteryService.Notification(decoded, now.AddMinutes(-12), age);
+        var target = new GattBatteryComponent(Cell.Main, default, null);
+        Assert.Null(target.Notification([17], false, now.Subtract(age).AddSeconds(-1), now, age));
+        Assert.Null(target.Notification([17], false, now.AddSeconds(1), now, age));
+        var notified = target.Notification([17], false, now.AddMinutes(-12), now, age)?.Cells.Single();
         Assert.NotNull(notified);
         Assert.Equal(now, notified.ReadAt);
         Assert.Equal(now.AddMinutes(-12), notified.SampledAt);

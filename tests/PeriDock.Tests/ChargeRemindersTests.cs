@@ -28,6 +28,7 @@ public sealed class ChargeRemindersTests
             monitor.ReviewReminders(sink);
         }
         await Read(target, ChargeState.Charging);
+        Assert.True(Assert.Single(monitor.Snapshot()).Active.ChargeStartedAtTarget);
         await Read(target - 1, ChargeState.Charging);
         await Read(target, ChargeState.Charging);
         Assert.Empty(sink.Sent);
@@ -36,6 +37,7 @@ public sealed class ChargeRemindersTests
             await Read(60, ChargeState.Discharging);
             await Read(target - 2, ChargeState.Charging);
             await Read(target + 1, ChargeState.Charging);
+            Assert.False(Assert.Single(monitor.Snapshot()).Active.ChargeStartedAtTarget);
             await Read(target - 1, ChargeState.Charging);
             await Read(target + 1, ChargeState.Charging);
             await Read(100, ChargeState.Full);

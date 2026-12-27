@@ -4,12 +4,17 @@ using Windows.Devices.Enumeration;
 
 namespace PeriDock.Windows.Discovery;
 
-public sealed class WindowsDiscovery : IDiscovery
+public sealed class WindowsDiscovery : IDiscovery, IGamepadDiscovery
 {
     private readonly InventorySources sources;
     private readonly QueryRunner scanRunner;
     private readonly QueryRunner propertyRunner;
     private readonly DeviceWatches watchers;
+    private readonly TimeProvider clock;
+    private volatile object? gamepadEpoch;
+    private IDisposable? gamepadEvents;
+    private PollDelay retryGamepadEvents;
+    private volatile bool watching;
     private volatile Dictionary<string, string> hidPaths = new();
     private volatile Dictionary<string, string> bluetoothPaths = new();
     private volatile bool disposed;
@@ -19,12 +24,14 @@ public sealed class WindowsDiscovery : IDiscovery
     public WindowsDiscovery() : this(TimeProvider.System) { }
     internal WindowsDiscovery(TimeProvider time) : this(new(), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3), time) { }
 
-    internal WindowsDiscovery(InventorySources sources, TimeSpan timeout, TimeSpan propertyTimeout, TimeProvider? time = null)
+    internal WindowsDiscovery(InventorySources sources, TimeSpan timeout, TimeSpan propertyTimeout, TimeProvider? time = null,
+        Func<WatchSource, IDeviceWatch>? createWatch = null)
     {
         this.sources = sources;
         scanRunner = new QueryRunner(timeout, time);
         propertyRunner = new QueryRunner(propertyTimeout, time);
-        watchers = new(time ?? TimeProvider.System, CreateWatch);
+        clock = time ?? TimeProvider.System;
+        watchers = new(clock, createWatch ?? CreateWatch);
     }
 
     internal string ResolveBluetooth(string key) => bluetoothPaths.TryGetValue(key, out var value)
@@ -32,11 +39,70 @@ public sealed class WindowsDiscovery : IDiscovery
     internal string ResolveHid(string key) => hidPaths.TryGetValue(key, out var value)
         ? value : throw new DeviceException(Failure.Disconnected);
 
-    public bool StartWatching() => !disposed && watchers.Start();
-    public bool MaintainWatchers() => !disposed && watchers.Maintain();
+    // Watch lifetimes, including the optional source switch, are owned by the dispatcher.
+    public bool GamepadsEnabled
+    {
+        get => gamepadEpoch != null;
+        set
+        {
+            if (disposed || GamepadsEnabled == value) return;
+            gamepadEpoch = value ? new object() : null;
+            if (!value) StopGamepadEvents();
+            else if (watching) MaintainGamepadEvents();
+        }
+    }
+
+    private bool MaintainGamepadEvents()
+    {
+        if (gamepadEpoch is not { } epoch || gamepadEvents != null) return true;
+        if (!retryGamepadEvents.Due) return false;
+        try
+        {
+            gamepadEvents = sources.Gamepads.Subscribe(
+                () => { if (gamepadEpoch == epoch && watching) Changed?.Invoke(); },
+                lost => { if (gamepadEpoch == epoch && watching) Removed?.Invoke(lost); });
+            return true;
+        }
+        catch (Exception)
+        {
+            retryGamepadEvents = new(clock, TimeSpan.FromMinutes(1));
+            return false;
+        }
+    }
+
+    private void StopGamepadEvents()
+    {
+        var previous = gamepadEvents;
+        gamepadEvents = null;
+        retryGamepadEvents = default;
+        try { previous?.Dispose(); }
+        catch (Exception) { /* Failed teardown must not keep the other watchers subscribed. */ }
+    }
+
+    internal Observation ReadGamepad(Endpoint device, TimeProvider time, CancellationToken token)
+    {
+        if (gamepadEpoch is not { } epoch) return Observation.Fault(Failure.Unsupported);
+        var result = sources.Gamepads.Read(device, time, token);
+        return gamepadEpoch == epoch ? result : Observation.Fault(Failure.Disconnected, LinkState.Offline);
+    }
+
+    public bool StartWatching()
+    {
+        if (disposed) return false;
+        watching = true;
+        return watchers.Start() & MaintainGamepadEvents();
+    }
+
+    public bool MaintainWatchers() => !disposed && watching && (watchers.Maintain() & MaintainGamepadEvents());
     public bool HidWatchReady => !disposed && watchers.HidReady;
     public WatchReadiness WatchState => disposed ? default : watchers.Readiness;
-    public void StopWatching() => watchers.Stop();
+    public void StopWatching()
+    {
+        watching = false;
+        if (GamepadsEnabled) gamepadEpoch = new object();
+        StopGamepadEvents();
+        watchers.Stop();
+    }
 
     private NativeWatch CreateWatch(WatchSource source)
     {
@@ -44,14 +110,14 @@ public sealed class WindowsDiscovery : IDiscovery
         {
             NativeDevices.HidD_GetHidGuid(out var hid);
             return new NativeWatch(this, DeviceInformation.CreateWatcher($"System.Devices.InterfaceClassGuid:=\"{{{hid}}}\"",
-                [], DeviceInformationKind.DeviceInterface));
+                [], DeviceInformationKind.DeviceInterface), notifyReady: true);
         }
         return new NativeWatch(this, DeviceInformation.CreateWatcher(
             BluetoothInventory.Selector(source == WatchSource.LowEnergy),
             BluetoothInventory.Properties, DeviceInformationKind.AssociationEndpoint));
     }
 
-    private sealed class NativeWatch(WindowsDiscovery owner, DeviceWatcher watcher) : IDeviceWatch
+    private sealed class NativeWatch(WindowsDiscovery owner, DeviceWatcher watcher, bool notifyReady = false) : IDeviceWatch
     {
         private volatile bool stopped;
         public DeviceWatcherStatus Status => watcher.Status;
@@ -61,12 +127,20 @@ public sealed class WindowsDiscovery : IDiscovery
             watcher.Added += Added;
             watcher.Removed += Removed;
             watcher.Updated += Updated;
+            if (notifyReady) watcher.EnumerationCompleted += Enumerated;
             watcher.Start();
+        }
+
+        // Initial Added events are intentionally ignored. Request one debounced inventory
+        // once removal events can protect the entire lifetime of a HID read.
+        private void Enumerated(DeviceWatcher sender, object args)
+        {
+            if (!stopped) owner.WatcherChanged(sender);
         }
 
         private void Added(DeviceWatcher sender, DeviceInformation item)
         {
-            if (!stopped) owner.Added(sender, item);
+            if (!stopped) owner.WatcherChanged(sender);
         }
 
         private void Updated(DeviceWatcher sender, DeviceInformationUpdate update)
@@ -86,6 +160,7 @@ public sealed class WindowsDiscovery : IDiscovery
             TryDetach(() => watcher.Added -= Added);
             TryDetach(() => watcher.Removed -= Removed);
             TryDetach(() => watcher.Updated -= Updated);
+            if (notifyReady) TryDetach(() => watcher.EnumerationCompleted -= Enumerated);
             TryDetach(() =>
             {
                 if (Status is DeviceWatcherStatus.Started or DeviceWatcherStatus.EnumerationCompleted)
@@ -100,7 +175,7 @@ public sealed class WindowsDiscovery : IDiscovery
         }
     }
 
-    private void Added(DeviceWatcher watcher, DeviceInformation _)
+    private void WatcherChanged(DeviceWatcher watcher)
     {
         if (!disposed && Status(watcher) == DeviceWatcherStatus.EnumerationCompleted) Changed?.Invoke();
     }
@@ -149,14 +224,21 @@ public sealed class WindowsDiscovery : IDiscovery
         var usb = CollectAsync("hid", sources.Hid, cancellationToken);
         var classic = CollectAsync("classic", (paths, ct) => sources.Bluetooth(false, levels, paths, ct), cancellationToken);
         var le = CollectAsync("ble", (paths, ct) => sources.Bluetooth(true, levels, paths, ct), cancellationToken);
+        var epoch = gamepadEpoch;
+        var gamepads = epoch == null ? null : CollectAsync("gamepads",
+            (_, ct) => Task.FromResult(gamepadEpoch == epoch ? sources.Gamepads.Discover(ct) : []), cancellationToken);
         await Task.WhenAll(usb, classic, le).ConfigureAwait(false);
+        var pads = gamepads == null ? null : await gamepads.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var a = await classic.ConfigureAwait(false);
         var b = await le.ConfigureAwait(false);
         var c = await usb.ConfigureAwait(false);
         bluetoothPaths = a.Paths.Concat(b.Paths).ToDictionary();
         hidPaths = c.Paths;
-        return new ScanResult([.. a.Items, .. b.Items, .. c.Items], a.Error, c.Error, b.Error);
+        if (pads == null || gamepadEpoch != epoch)
+            return new ScanResult([.. a.Items, .. b.Items, .. c.Items], a.Error, c.Error, b.Error);
+        return new ScanResult([.. a.Items, .. b.Items, .. c.Items, .. pads.Items], a.Error, c.Error, b.Error)
+            { GamepadError = pads.Error };
     }
 
     // A blocked PnP property provider must not hide paired devices or prevent independent GATT reads.
@@ -189,6 +271,9 @@ public sealed class WindowsDiscovery : IDiscovery
     public ValueTask DisposeAsync()
     {
         disposed = true;
+        watching = false;
+        gamepadEpoch = null;
+        StopGamepadEvents();
         watchers.Dispose();
         return ValueTask.CompletedTask;
     }

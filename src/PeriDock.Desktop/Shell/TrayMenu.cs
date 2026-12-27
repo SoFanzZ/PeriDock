@@ -24,6 +24,8 @@ internal sealed class TrayMenu : Forms.ContextMenuStrip
         this.canRefresh = canRefresh;
         AddItem("打开 PeriDock", "open");
         AddItem("管理设备", "all");
+        AddItem("任务栏电量", "taskbar-settings");
+        AddItem("设备诊断", "diagnostic-settings");
         AddItem("设置", "settings");
         Items.Add(new Forms.ToolStripSeparator());
         refresh = AddItem("刷新设备", "refresh");
@@ -145,6 +147,17 @@ internal sealed class TrayMenuRenderer(ThemePalette theme, bool paused) : Forms.
                     g.DrawRoundedRectangle(p, new RectangleF(1, 4, 9, 8), new SizeF(1.5f, 1.5f));
                     g.DrawLine(p, 4, 9, 7, 9);
                     g.DrawRoundedRectangle(p, new RectangleF(12, 3, 3, 10), new SizeF(1.5f, 1.5f));
+                    break;
+                case "taskbar-settings":
+                    g.DrawRoundedRectangle(p, new RectangleF(1, 4, 12, 8), new SizeF(1.5f, 1.5f));
+                    g.DrawLine(p, 15, 7, 15, 9);
+                    g.DrawLine(p, 4, 7, 4, 9); g.DrawLine(p, 7, 7, 7, 9);
+                    break;
+                case "diagnostic-settings":
+                    g.DrawEllipse(p, 1, 1, 10, 10);
+                    g.DrawLine(p, 9.7f, 9.7f, 14, 14);
+                    g.DrawLine(p, 4, 6, 8, 6);
+                    g.DrawLine(p, 6, 4, 6, 8);
                     break;
                 case "settings":
                     g.DrawLine(p, 2, 5, 8, 5); g.DrawLine(p, 12, 5, 14, 5); g.DrawEllipse(p, 8, 3, 4, 4);
