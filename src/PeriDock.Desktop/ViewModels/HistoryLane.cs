@@ -32,24 +32,35 @@ public sealed class HistoryLane : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(string.Empty));
     }
 
+    internal static Trend Archive(BatteryHistory book, HistoryConnectionChoice route, DeviceCard card,
+        DateTimeOffset now, int days, string? part)
+    {
+        var plot = Trend.FromArchive(book, route, card.Device.Kind, now, days, part) ??
+            new Trend(Cell.Main, false, days == 7, now.AddDays(-days).ToUnixTimeSeconds(), now.ToUnixTimeSeconds(),
+                [], "这条连接还没有实测记录。可选择“全部连接”查看其他模式的历史。", Kind: card.Device.Kind)
+            {
+                Days = days, Archived = true, ChannelId = route.Key, Connection = route.Link,
+                Heading = route.ModeName + " · 历史记录"
+            };
+        return plot with { LowThreshold = card.Options.Low };
+    }
+
     internal static IReadOnlyList<HistoryLane> Build(BatteryHistory book, IReadOnlyList<HistoryConnectionChoice> routes,
-        DeviceKind kind, DateTimeOffset now, int days)
+        DeviceCard card, DateTimeOffset now, int days)
     {
         List<HistoryLane> result = [];
         foreach (var route in routes)
         {
+            if (route.Key == Trend.CombinedKey) continue;
             var parts = book.RecordedParts(route.Key);
             if (parts.Count == 0)
             {
-                // The active connection may have just switched or have no direct meter.
-                result.Add(new(route.ModeName, new Trend(Cell.Main, false, days == 7, now.AddDays(-days).ToUnixTimeSeconds(),
-                    now.ToUnixTimeSeconds(), [], "", Kind: kind)
-                    { Days = days, Archived = true, ChannelId = route.Key, Connection = route.Link }));
+                result.Add(new(route.ModeName, Archive(book, route, card, now, days, null)));
                 continue;
             }
             foreach (var part in parts)
             {
-                if (Trend.FromArchive(book, route, kind, now, days, part.Key) is not { } plot) continue;
+                var plot = Archive(book, route, card, now, days, part.Key);
                 var label = parts.Count > 1 || plot.ShowSingleLabel ? route.ModeName + " · " + plot.PartLabel : route.ModeName;
                 result.Add(new(label, plot));
             }
@@ -81,7 +92,7 @@ public sealed partial class PanelViewModel
         if (!CanChooseHistoryConnection || Chart == null) comparing = false;
         if (!comparing && Timeline.Count == 0) return;
         IReadOnlyList<HistoryLane> next = comparing && history != null && Selected is { } row ?
-            HistoryLane.Build(history, HistoryConnections, row.Card.Device.Kind, renderedAt, rangeDays) : [];
+            HistoryLane.Build(history, HistoryConnections, row.Card, renderedAt, rangeDays) : [];
         // Do not destroy the user's focused plot on routine background repaints.
         if (next.Count == Timeline.Count && next.Select((lane, i) => Timeline[i].SameRow(lane)).All(match => match))
         {

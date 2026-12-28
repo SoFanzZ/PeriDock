@@ -77,7 +77,11 @@ public sealed partial class PanelViewModel
     public string RetentionLabel => $"保留 {Duration(retentionDays)}";
     public string HistoryOffer => HistoryFilePending ? "记录已关闭。请先到“设置 → 设备与历史”清空以前的本机历史。" :
         $"开启后仅在本机记录所有设备的实测电量，{RetentionLabel}。";
-    public bool ShowOverview => !MonitoringPaused && Selected is { ShowValue: true };
+    // An unplugged group can still have useful records. Keep the live header
+    // empty and do not offer to collect data from an offline device.
+    public bool ShowOverview => !MonitoringPaused && Selected is { Paused: false } row &&
+        (row.ShowValue || HistoryEnabled && history is { } book && row.Card.CanSplit &&
+            row.Card.BoundConnections.Any(mode => book.HasRecordedParts(mode.Id)));
     public bool ShowHistoryOffer => !HistoryEnabled && ShowOverview;
     public bool HistoryUnavailable => HistoryEnabled && history == null && ShowOverview;
     public string HistoryRangeHint => AllowMonth ? "" : "查看更长历史，请在“设置 → 设备与历史”延长保留时间。";
@@ -99,7 +103,7 @@ public sealed partial class PanelViewModel
     internal void ParkHistory()
     {
         if (Chart is not { } plot || HistoryBusy) return;
-        parked = (plot.ChannelId, plot.Part);
+        parked = (HistoryConnection, plot.Part);
         Timeline = [];
         Raise(nameof(Timeline)); Raise(nameof(ShowTimeline)); Raise(nameof(ShowSingleChart));
         Chart = null;
@@ -111,7 +115,7 @@ public sealed partial class PanelViewModel
         get
         {
             if (Selected is not { HasReading: true } row) return "";
-            if (!ShowTimeline && Chart is not { Archived: true }) return row.MinimumPart;
+            if (!ShowTimeline && Chart?.Archived != true && Chart?.Combined != true) return row.MinimumPart;
             string mode = HistoryConnections.FirstOrDefault(c => c.Key == row.Card.Device.Id)?.ModeName ?? row.Link;
             return "当前 · " + mode + (row.HasParts ? " · " + row.MinimumPart : "");
         }
@@ -151,7 +155,7 @@ public sealed partial class PanelViewModel
     public bool CanChooseHistoryConnection => HistoryConnections.Count > 1;
     public string? HistoryConnection
     {
-        get => Chart?.ChannelId ?? parked?.Channel;
+        get => Chart is { Combined: true } ? Trend.CombinedKey : Chart?.ChannelId ?? parked?.Channel;
         set
         {
             if (value == null || value == HistoryConnection || !HistoryConnections.Any(c => c.Key == value)) return;
@@ -161,37 +165,52 @@ public sealed partial class PanelViewModel
 
     private List<HistoryConnectionChoice> ConnectionsForHistory(DeviceCard card, BatteryHistory book)
     {
-        // Preserve duplicate-mode numbers from the binding list, including modes
-        // which have no recorded samples and therefore aren't in this picker.
-        var choices = new List<HistoryConnectionChoice>();
+        // Keep mode numbers in sync with the binding panel, including connections
+        // with no meter. An empty filter must never fall back to another device.
+        var choices = new List<HistoryConnectionChoice>(BoundModes.Count + 1);
         var active = card.Device.Id;
         foreach (var mode in BoundModes)
         {
-            if (mode.Id == active) choices.Insert(0, new(mode.Id, mode.Link, $"{mode.Name} · 当前连接") { ModeName = mode.Name });
-            else if (book.HasRecordedParts(mode.Id)) choices.Add(new(mode.Id, mode.Link, $"{mode.Name} · 历史记录") { ModeName = mode.Name });
+            var status = mode.Id == active && card.Online ? "当前连接" :
+                book.HasRecordedParts(mode.Id) ? "历史记录" : "暂无记录";
+            var choice = new HistoryConnectionChoice(mode.Id, mode.Link, $"{mode.Name} · {status}") { ModeName = mode.Name };
+            if (mode.Id == active) choices.Insert(0, choice);
+            else choices.Add(choice);
         }
         if (choices.Count < 2 || choices[0].Key != active) choices.Clear();
+        else choices.Insert(0, new(Trend.CombinedKey, card.Device.Link, "全部连接") { ModeName = "全部连接" });
         return choices;
     }
 
     private void DrawHistory(string? preferredPart = null, string? preferredConnection = null)
     {
-        // A real mode switch returns to the current connection. Keep an explicit
-        // archive selection across repaints and period changes only while still bound.
-        IReadOnlyList<HistoryConnectionChoice> connections = [];
+        // Opening or forming a group selects its unified history. Keep explicit
+        // filters through switches and repaints only while the connection belongs
+        // to this group. Never use a group ID as an archive key.
+        List<HistoryConnectionChoice> connections = [];
         Trend? next = null;
         if (HistoryEnabled && ShowOverview && Selected is { } row && history != null)
         {
             var card = row.Card;
             if (card.CanSplit) connections = ConnectionsForHistory(card, history);
-            if (HistoryConnections.Count > 0 && HistoryConnections[0].Key == card.Device.Id)
-                preferredConnection ??= HistoryConnection;
-            var archive = connections.FirstOrDefault(c => c.Key == preferredConnection && c.Key != card.Device.Id);
-            if (HistoryConnection == (archive?.Key ?? card.Device.Id))
-                preferredPart ??= HistoryPart;
-            if (archive != null)
-                next = Trend.FromArchive(history, archive, card.Device.Kind, renderedAt, rangeDays, preferredPart);
-            next ??= Trend.Create(history, row, renderedAt, rangeDays, archive == null ? preferredPart : null);
+            if (CanChooseHistoryConnection) preferredConnection ??= HistoryConnection;
+            var choice = connections.Count == 0 ? null :
+                connections.FirstOrDefault(c => c.Key == preferredConnection) ?? connections[0];
+            if (HistoryConnection == (choice?.Key ?? card.Device.Id) && preferredPart == null)
+            {
+                // A part withdrawn by a new live snapshot no longer owns the
+                // default selection. Its earlier measurements remain selectable.
+                bool withdrawn = choice == null && Chart is { Combined: false, Archived: false } prior &&
+                    prior.Choices.Any(c => c.Key == prior.Part && !c.Historical) &&
+                    !card.Active.Last.Any(c => c.Value.Part == prior.Part);
+                if (!withdrawn) preferredPart = HistoryPart;
+            }
+            if (choice?.Key == Trend.CombinedKey)
+                next = Trend.ForDevice(history, card, renderedAt, rangeDays, preferredPart);
+            else if (choice != null && (choice.Key != card.Device.Id || !row.ShowValue))
+                next = HistoryLane.Archive(history, choice, card, renderedAt, rangeDays, preferredPart);
+            else
+                next = Trend.Create(history, row, renderedAt, rangeDays, preferredPart);
         }
         parked = null;
         Chart = next;

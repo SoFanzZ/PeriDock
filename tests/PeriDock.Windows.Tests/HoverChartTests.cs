@@ -26,6 +26,31 @@ public sealed partial class DesktopTests
     }
 
     [Fact]
+    public void HoverUsesAllBoundMeasurementsButTheTileMustStillMatchTheLiveChannel()
+    {
+        var history = new BatteryHistory(null, Now);
+        var current = HoverCard(Now, 68);
+        var earlier = Now.AddMinutes(-45);
+        var before = HoverCard(earlier, 55, charging: true);
+        var wired = before.Device with { Key = new("data-cable", LinkKind.Cable) };
+        var prefs = new Preferences { Groups = { [wired.Id] = current.Device.Id, [current.Device.Id] = current.Device.Id } };
+        prefs.Devices[current.Device.Id] = current.Options;
+        history.Observe(DeviceLayout.Cards([before.Active with { Device = wired }], prefs), earlier);
+        history.Observe([current], Now);
+        var merged = Assert.Single(DeviceLayout.Cards([current.Active], prefs));
+        var tile = Assert.Single(TaskbarDevices.Select([merged], false));
+        var chart = Assert.IsType<Trend>(Trend.ForHover(history, merged, tile, Now));
+        Assert.True(chart.Combined);
+        Assert.Equal([LinkKind.Cable, LinkKind.BluetoothLE], chart.PointLinks);
+        Assert.Equal(68, chart.CurrentPercent);
+        Assert.True(chart.SwitchAt(1));
+        Assert.True(chart.Points[1].BreakBefore);
+        Assert.Null(Trend.ForHover(history, merged, tile with { HistoryChannel = wired.Id }, Now));
+        var split = Assert.Single(DeviceLayout.Cards([current.Active], new()));
+        Assert.Null(Trend.ForHover(history, split with { Options = current.Options }, tile, Now));
+    }
+
+    [Fact]
     public void HoverRequiresTwoRealSamplesOfTheVisibleChannelAndMatchingPart()
     {
         var record = new BatteryHistory(null, Now);

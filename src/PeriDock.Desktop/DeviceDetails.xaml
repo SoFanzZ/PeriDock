@@ -151,6 +151,19 @@
       <Setter Property="Height" Value="16"/>
       <Setter Property="TextAlignment" Value="Right"/>
     </Style>
+    <Style x:Key="HistoryDetail" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+      <Setter Property="Margin" Value="0,3,0,0"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Chart.HasSamples}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SampleInspection" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+      <Setter Property="TextTrimming" Value="None"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+    </Style>
   </UserControl.Resources>
   <Grid>
     <Grid.RowDefinitions>
@@ -223,7 +236,7 @@
                         Visibility="{Binding ShowSingleChart,Converter={StaticResource Show}}"
                   SelectedValuePath="Key" SelectedValue="{Binding HistoryConnection,Mode=TwoWay}"
                   DisplayMemberPath="Label" IsSynchronizedWithCurrentItem="False" MinHeight="28" FontSize="12"
-                  AutomationProperties.Name="历史记录的连接方式" ToolTip="仅查看所选连接的历史，顶部电量始终来自当前连接"/>
+                  AutomationProperties.Name="历史记录的连接方式" ToolTip="查看全部或单条连接的历史，顶部电量始终来自当前连接"/>
             </DockPanel>
             <ListBox x:Name="HistoryRange" SelectedIndex="{Binding HistoryRangeIndex,Mode=TwoWay}"
                 AutomationProperties.Name="历史时间范围" Background="Transparent" BorderThickness="0" Padding="0"
@@ -299,7 +312,7 @@
                           <local:HistoryChart x:Name="Lane" Data="{Binding Series}" Height="69"
                                     AutomationProperties.Name="{Binding AccessibleName}"
                                     AutomationProperties.HelpText="上下界为百分之百和零。左右键查看记录"
-                                    Stroke="{DynamicResource Accent}" ChargingStroke="{DynamicResource Charging}"
+                                    Stroke="{DynamicResource Bolt}" ChargingStroke="{DynamicResource Charging}"
                                     OtherStroke="{DynamicResource Secondary}" Guide="{DynamicResource Rule}"/>
                           <Grid Margin="9,0">
                             <TextBlock Text="{Binding Source}" FontSize="11" Foreground="{DynamicResource Secondary}">
@@ -312,8 +325,7 @@
                                 </Style>
                               </TextBlock.Style>
                             </TextBlock>
-                            <TextBlock Text="{Binding Inspection,ElementName=Lane}" HorizontalAlignment="Center"
-                                       Style="{StaticResource Body}" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock Text="{Binding Inspection,ElementName=Lane}" Style="{StaticResource SampleInspection}"/>
                           </Grid>
                         </StackPanel>
                       </StackPanel>
@@ -321,7 +333,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="各行电量范围为 0–100%。虚线表示充电，空白表示无记录。只在单条曲线中估算续航。"
+              <TextBlock Text="各行电量范围为 0–100%。虚线表示充电，空白表示无记录。续航估算使用当前连接的实测数据。"
                          Style="{StaticResource Body}" Margin="0,8,0,0"/>
             </StackPanel>
             <StackPanel Visibility="{Binding ShowSingleChart,Converter={StaticResource Show}}" x:Name="SingleChart">
@@ -374,7 +386,7 @@
                 <TextBlock Text="0%" VerticalAlignment="Bottom" Style="{StaticResource HistoryAxis}"/>
                 <local:HistoryChart x:Name="Plot" Grid.Column="1" Data="{Binding Chart}" AutomationProperties.Name="{Binding Chart.PlotName}"
                     AutomationProperties.HelpText="在曲线上移动鼠标或使用左右方向键逐条查看记录"
-                    Stroke="{DynamicResource Accent}" ChargingStroke="{DynamicResource Charging}"
+                    Stroke="{DynamicResource Bolt}" ChargingStroke="{DynamicResource Charging}"
                     OtherStroke="{DynamicResource Secondary}" Guide="{DynamicResource Rule}"/>
                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Chart.StartLabel}" Style="{StaticResource HistoryAxis}"
                     HorizontalAlignment="Left" Margin="6,0,0,0"/>
@@ -389,24 +401,38 @@
                     HorizontalAlignment="Right" Margin="0,0,6,0"/>
               </Grid>
               <Grid Margin="0,2,0,0" MinHeight="20">
-                <TextBlock Text="{Binding Inspection,ElementName=Plot}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
-                    FontWeight="SemiBold" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                  <StackPanel.Style>
-                    <Style TargetType="StackPanel">
+                <TextBlock Text="{Binding Inspection,ElementName=Plot}" Style="{StaticResource SampleInspection}" FontWeight="SemiBold"/>
+                <WrapPanel HorizontalAlignment="Center">
+                  <WrapPanel.Style>
+                    <Style TargetType="WrapPanel">
                       <Setter Property="Visibility" Value="Collapsed"/>
                       <Style.Triggers>
                         <DataTrigger Binding="{Binding Inspection,ElementName=Plot}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
                       </Style.Triggers>
                     </Style>
-                  </StackPanel.Style>
-                  <Line X2="18" Stroke="{DynamicResource Accent}" StrokeThickness="2" VerticalAlignment="Center"/>
-                  <TextBlock Text="放电" Margin="6,0,20,0" Style="{StaticResource Body}"/>
-                  <Line X2="18" Stroke="{DynamicResource Charging}" StrokeThickness="2" StrokeDashArray="2 2" VerticalAlignment="Center"/>
-                  <TextBlock Text="充电" Margin="6,0,20,0" Style="{StaticResource Body}"/>
-                  <Line X2="18" Stroke="{DynamicResource Secondary}" StrokeThickness="1.5" VerticalAlignment="Center"/>
-                  <TextBlock Text="其他" Margin="6,0,0,0" Style="{StaticResource Body}" ToolTip="已满、外接电源或充放电状态未知"/>
-                </StackPanel>
+                  </WrapPanel.Style>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,9,0">
+                    <Line X2="13" Stroke="{DynamicResource Bolt}" StrokeThickness="2" VerticalAlignment="Center"/>
+                    <TextBlock Text="放电" Margin="4,0,0,0" Style="{StaticResource Body}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,9,0">
+                    <Line X2="13" Stroke="{DynamicResource Charging}" StrokeThickness="2" StrokeDashArray="2 2" VerticalAlignment="Center"/>
+                    <TextBlock Text="充电" Margin="4,0,0,0" Style="{StaticResource Body}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,0,9,0">
+                    <Line X2="13" Stroke="{DynamicResource LowPower}" StrokeThickness="2" VerticalAlignment="Center"/>
+                    <TextBlock Text="低电" Margin="4,0,0,0" Style="{StaticResource Body}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" ToolTip="已满、外接电源或充放电状态未知">
+                    <Line X2="13" Stroke="{DynamicResource Secondary}" StrokeThickness="1.5" VerticalAlignment="Center"/>
+                    <TextBlock Text="其他" Margin="4,0,0,0" Style="{StaticResource Body}"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="10,0,0,0" ToolTip="相邻两条记录来自不同连接，切换时间以实测为准"
+                              Visibility="{Binding Chart.Combined,Converter={StaticResource Show}}">
+                    <Path Data="M0,0 H8 L4,5 Z" Fill="{DynamicResource Secondary}" VerticalAlignment="Center"/>
+                    <TextBlock Text="切换" Margin="4,0,0,0" Style="{StaticResource Body}"/>
+                  </StackPanel>
+                </WrapPanel>
               </Grid>
             </StackPanel>
             <TextBlock Text="{Binding Chart.Coverage}" Margin="0,5,0,0">
@@ -419,11 +445,11 @@
               </TextBlock.Style>
             </TextBlock>
             <TextBlock Text="{Binding Chart.Caption}" Style="{StaticResource Body}" Margin="0,7,0,0" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
-            <TextBlock Text="{Binding Chart.Statistics}" Style="{StaticResource Body}" Margin="0,3,0,0"
-                Visibility="{Binding Chart.HasSamples,Converter={StaticResource Show}}"/>
+            <TextBlock Text="{Binding Chart.Statistics}" Style="{StaticResource HistoryDetail}"/>
+            <TextBlock Text="{Binding Chart.ChargeSummary}" Style="{StaticResource HistoryDetail}" x:Name="ChargeSummary"/>
             <WrapPanel Margin="0,7,0,3" IsEnabled="{Binding HistoryIdle}">
               <Button Style="{StaticResource Quiet}" Content="导出 CSV" Command="{Binding Do}" CommandParameter="history-csv"
-                  IsEnabled="{Binding Chart.HasSamples}" ToolTip="仅导出所选连接、部件及时段，不含设备名称或编号"/>
+                  IsEnabled="{Binding Chart.HasSamples}" ToolTip="导出图中记录及各自的连接方式，不含设备名称或编号"/>
               <Button Content="清除本设备历史" Command="{Binding Do}" CommandParameter="history-clear"
                   ToolTip="包括已关联连接和所有电池部件" Margin="4,0,0,0"/>
             </WrapPanel>

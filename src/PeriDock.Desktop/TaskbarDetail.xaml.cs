@@ -110,7 +110,7 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
             TrendTitle.Text = part.Length == 0 ? "近 24 小时" : $"{part} · 近 24 小时";
             TrendRange.Text = trend.MinimumLabel == trend.MaximumLabel ? $"记录均为 {trend.MinimumLabel}" :
                 $"{trend.MinimumLabel} – {trend.MaximumLabel}";
-            TrendPlot.Stroke = device;
+            TrendPlot.Stroke = (SolidColorBrush)Resources["Bolt"];
             TrendPlot.Data = trend;
             TrendPanel.Visibility = Visibility.Visible;
         }

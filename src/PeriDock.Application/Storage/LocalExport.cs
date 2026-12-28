@@ -7,19 +7,24 @@ public static class LocalExport
 {
     // Only fixed enum names and numbers enter the spreadsheet. Never interpolate
     // a device name, alias, URL, identifier or untrusted part description.
-    public static string HistoryCsv(IReadOnlyList<HistoryPoint> points, LinkKind link, BatteryPosition position)
+    public static string HistoryCsv(IReadOnlyList<HistoryPoint> points, LinkKind link, BatteryPosition position,
+        IReadOnlyList<LinkKind>? pointLinks = null)
     {
-        if (!Enum.IsDefined(link) || !Enum.IsDefined(position) || points.Count > BatteryHistory.MaxPointsPerSeries)
+        int limit = BatteryHistory.MaxPointsPerSeries * (pointLinks == null ? 1 : BatteryHistory.MaxSeries);
+        if (!Enum.IsDefined(link) || !Enum.IsDefined(position) || points.Count > limit ||
+            pointLinks != null && pointLinks.Count != points.Count)
             throw new InvalidDataException();
         var rows = new StringBuilder("time_utc,battery_percent,state,source,connection,position,break_before\r\n");
-        foreach (var point in points)
+        for (int i = 0; i < points.Count; i++)
         {
-            if (point.Percent > 100 || !Enum.IsDefined(point.Source) || point.Source == Origin.Windows ||
+            var point = points[i];
+            var mode = pointLinks?[i] ?? link;
+            if (!Enum.IsDefined(mode) || point.Percent > 100 || !Enum.IsDefined(point.Source) || point.Source == Origin.Windows ||
                 !Enum.IsDefined(point.Phase) || point.Second < 0 ||
                 point.Second > DateTimeOffset.MaxValue.ToUnixTimeSeconds()) throw new InvalidDataException();
             var when = DateTimeOffset.FromUnixTimeSeconds(point.Second);
             rows.Append(FormattableString.Invariant(
-                $"{when:yyyy-MM-ddTHH:mm:ssZ},{point.Percent},{point.Phase},{point.Source},{link},{position},{(point.BreakBefore ? 1 : 0)}\r\n"));
+                $"{when:yyyy-MM-ddTHH:mm:ssZ},{point.Percent},{point.Phase},{point.Source},{mode},{position},{(point.BreakBefore ? 1 : 0)}\r\n"));
         }
         return rows.ToString();
     }

@@ -3,7 +3,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Desktop.ViewModels;
 
-public sealed record HistoryPartChoice(string Key, string Label);
+public sealed record HistoryPartChoice(string Key, string Label, bool Historical = false);
 
 internal readonly record struct CardEstimate(TimeSpan Minimum, TimeSpan Maximum, bool UntilFull)
 {
@@ -34,6 +34,12 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     DeviceKind Kind = DeviceKind.Other)
 {
     public int Days { get; init; } = Week ? 7 : 1;
+    public const string CombinedKey = "all-connections";
+    public bool Combined { get; init; }
+    public int LowThreshold { get; init; } = 20;
+    public IReadOnlyList<LinkKind> PointLinks { get; init; } = [];
+    public LinkKind LinkAt(int index) => Combined && PointLinks.Count == Points.Count ? PointLinks[index] : Connection;
+    public bool SwitchAt(int index) => Combined && index > 0 && LinkAt(index) != LinkAt(index - 1);
     private string Duration => Days == 1 ? "24 小时" : $"{Days} 天";
     public string RangeLabel => $"近 {Duration}";
     public string StartLabel => $"{Duration}前";
@@ -59,7 +65,8 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             return $"首末记录相隔 {text}，空白处无记录。";
         }
     }
-    public string PartLabel => DeviceRow.PartName(Part, Position, Kind);
+    public string PartLabel => Combined ? Choices.FirstOrDefault(choice => choice.Key == Part)?.Label ?? "电池" :
+        DeviceRow.PartName(Part, Position, Kind);
     internal string? ChannelId { get; init; }
     internal IReadOnlyList<HistoryPartChoice> Choices { get; init; } = [];
     public bool ShowSingleLabel => !MultipleParts && Kind == DeviceKind.Headset &&
@@ -72,7 +79,8 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     public bool Archived { get; init; }
     public string MetricTitle => !Archived ? "当前" : HasSamples ? "末次记录" : "暂无记录";
     public string MetricValue => Archived && HasSamples ? $"{Points[^1].Percent}%" : CurrentLabel;
-    public string PlotName => $"{DeviceRow.LinkName(Connection)}{(Archived ? "历史记录" : "当前连接")}电量曲线";
+    public string PlotName => Combined ? "全部连接电量曲线" :
+        $"{DeviceRow.LinkName(Connection)}{(Archived ? "历史记录" : "当前连接")}电量曲线";
     public string MinimumLabel => HasSamples ? $"{Points.Min(p => p.Percent)}%" : "—";
     public string MaximumLabel => HasSamples ? $"{Points.Max(p => p.Percent)}%" : "—";
     public string ChangeLabel => Points.Count < 2 ? "—" : $"{Points[^1].Percent - Points[0].Percent:+0;-0;0} 点";
@@ -89,6 +97,20 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     };
     public string ChargingLabel => Analysis.LastCharging is { } charged ?
         $"上次记录到充电  {charged.ToLocalTime():MM/dd HH:mm}" : "所选时段内未记录到充电";
+    public string ChargeSummary
+    {
+        get
+        {
+            if (Analysis.LastCharging == null || BatteryHistory.LastCharge(Points) is not { } run) return "";
+            var start = DateTimeOffset.FromUnixTimeSeconds(run.Start).ToLocalTime();
+            var end = DateTimeOffset.FromUnixTimeSeconds(run.End).ToLocalTime();
+            var elapsed = end - start;
+            string duration = elapsed.TotalMinutes < 1 ? "不足 1 分钟" : elapsed.TotalHours < 1 ?
+                $"{elapsed.Minutes} 分钟" : $"{(int)elapsed.TotalHours} 小时" + (elapsed.Minutes == 0 ? "" : $" {elapsed.Minutes} 分钟");
+            string through = end.Date == start.Date ? $"{end:HH:mm}" : $"{end:MM/dd HH:mm}";
+            return $"最近充电记录  {start:MM/dd HH:mm}–{through}\n观测 {duration}  ·  增加 {run.Gain} 个百分点";
+        }
+    }
     public string Statistics
     {
         get
@@ -96,6 +118,8 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             if (Archived && HasSamples && Analysis.LastCharging?.ToUnixTimeSeconds() == Points[^1].Second)
                 return "末次采样时正在充电";
             string discharge = string.Join("  ·  ", new[] { RateLabel, SpanLabel }.Where(x => x.Length != 0));
+            if (Combined && discharge.Length > 0) discharge = $"{DeviceRow.LinkName(Connection)}  ·  {discharge}";
+            if (ChargeSummary.Length != 0) return discharge;
             return discharge.Length == 0 ? ChargingLabel : $"{discharge}\n{ChargingLabel}";
         }
     }
@@ -110,7 +134,7 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         if (history == null || !card.Online || card.Active.DisplayReading is not { } sample ||
             !card.Active.IsMeasuredAt(sample, now) || sample.Value.Percent is not > 0 ||
             BatteryHistory.StateOf(sample.Value) is not (Phase.Discharging or Phase.Charging)) return null;
-        var analysis = history.AnalyzeLive(card.Device.Id, sample, now);
+        var analysis = history.AnalyzeDeviceLive(card, sample, now);
         return analysis.Remaining is { } duration ? new(duration, duration, false) : RangeEstimate(analysis);
     }
 
@@ -125,9 +149,24 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             current.Part != tile.HistoryPart || current.Percent != tile.Percent || current.Charge != tile.Charge ||
             (HeadsetLevels.From(card)?.PositionOf(current) ?? BatteryPosition.Unspecified) != tile.Position ||
             at > now || !history.CanAnalyze(card.Device.Id, at)) return null;
-        var result = Create(history, card, now, 1, current.Part);
+        var result = card.CanSplit ? ForDevice(history, card, now, 1, null) : Create(history, card, now, 1, current.Part);
         return result.CurrentPercent == tile.Percent && result.Points.Count >= 2 &&
+            (!result.Combined || result.Points[^1].Percent == tile.Percent) &&
             result.Points[^1].Second <= result.End ? result : null;
+    }
+
+    internal static Trend ForDevice(BatteryHistory history, DeviceCard card, DateTimeOffset now, int days, string? preferredPart)
+    {
+        if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
+        var series = history.ForDevice(card, now.AddDays(-days), now, preferredPart);
+        var choices = series.Choices.Select(component =>
+        {
+            var name = DeviceRow.PartName(component.Part, component.Position, card.Device.Kind);
+            if (component.SeparateLink is { } link) name += $" · {DeviceRow.LinkName(link)}";
+            return new HistoryPartChoice(component.Key, name);
+        }).ToArray();
+        return Plot(history, card, now, days, choices, series.Selected.Key, series.Selected.Position,
+            series.ActivePart, series.Points, series);
     }
 
     private static Trend Create(BatteryHistory history, DeviceCard card, DateTimeOffset now, int days, string? preferredPart)
@@ -135,34 +174,52 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         if (!BatteryHistory.SupportsRetention(days)) throw new ArgumentOutOfRangeException(nameof(days));
         var active = card.Active;
         // Position comes from the device. Only presentation order is changed here.
-        var parts = active.Last.Where(c => c.Value.Source != Origin.Windows)
-            .OrderBy(c => c.Value.Position switch
+        var available = active.Last.Where(c => c.Value.Source != Origin.Windows)
+            .Select(c => new RecordedPart(c.Value.Part, c.Value.Position))
+            .Concat(history.RecordedParts(active.Device.Id)).DistinctBy(c => c.Key)
+            .OrderBy(c => c.Position switch
             {
                 BatteryPosition.Left => 0, BatteryPosition.Right => 1, BatteryPosition.Case => 2, _ => 3
             })
-            .ThenBy(c => c.Value.Part, StringComparer.Ordinal)
-            .Select(c => new HistoryPartChoice(c.Value.Part,
-                DeviceRow.PartName(c.Value.Part, c.Value.Position, active.Device.Kind))).ToArray();
+            .ThenBy(c => c.Key, StringComparer.Ordinal).ToArray();
+        var parts = available.Select(c =>
+        {
+            bool historical = !active.Last.Any(x => x.Value.Part == c.Key && x.Value.Source != Origin.Windows);
+            var label = DeviceRow.PartName(c.Key, c.Position, active.Device.Kind);
+            return new HistoryPartChoice(c.Key, historical ? label + " · 历史" : label, historical);
+        }).ToArray();
         var currentPart = card.ConfirmedBattery?.Part;
         var part = parts.FirstOrDefault(c => c.Key == preferredPart)?.Key ??
             parts.FirstOrDefault(c => c.Key == currentPart)?.Key ?? parts.FirstOrDefault()?.Key ?? Cell.Main;
+        var points = history.For(active.Device.Id, part, now.AddDays(-days), now);
+        return Plot(history, card, now, days, parts, part, available.FirstOrDefault(p => p.Key == part).Position,
+            part, points, null);
+    }
+
+    private static Trend Plot(BatteryHistory history, DeviceCard card, DateTimeOffset now, int days,
+        HistoryPartChoice[] parts, string part, BatteryPosition position, string? activePart,
+        IReadOnlyList<HistoryPoint> points, DeviceHistory? series)
+    {
+        var active = card.Active;
         var start = now.AddDays(-days);
-        var points = history.For(active.Device.Id, part, start, now);
         // Current is a live measurement for this part. Never substitute the last historical point.
         var live = card.Online && active.Error == Failure.None && !active.BusReleased
-            ? active.Current.FirstOrDefault(x => x.Value.Part == part && active.IsMeasuredAt(x, now)) : null;
+            ? active.Current.FirstOrDefault(x => x.Value.Part == activePart && active.IsMeasuredAt(x, now)) : null;
         var current = live?.Value;
-        var analysis = history.AnalyzeLive(active.Device.Id, live, now, points);
+        var analysis = history.AnalyzeDeviceLive(card, live, now, points);
         // A few hours of data must not look like a week/month forecast. Keep
         // the measured rate and let the 24-hour view show a qualified estimate.
-        if (days > 1 && analysis.Remaining != null && points.Count > 1 &&
-            points[^1].Second - points[0].Second < 86400)
-            analysis = analysis with { Remaining = null, Status = EstimateStatus.SparseRange };
+        long span = series?.ActiveSpanSeconds ?? (points.Count > 1 ? points[^1].Second - points[0].Second : 0);
+        if (days > 1 && span < 86400 && (analysis.Remaining != null || analysis.Status == EstimateStatus.DischargeRange))
+            analysis = analysis with { Remaining = null, Range = null, CrossMode = false, Status = EstimateStatus.SparseRange };
         string caption = history.Paused ? "已暂停记录。恢复后从新的实测读数开始。" : Describe(analysis, current);
-        var position = active.Last.FirstOrDefault(x => x.Value.Part == part)?.Value.Position ?? BatteryPosition.Unspecified;
+        if (series is { Conflicts: > 0 })
+            caption = (points.Count == 0 ? "" : caption + "\n") +
+                $"有 {series.Conflicts} 处同时上报的读数不一致，已留空。可按连接查看原记录。";
         return new(part, parts.Length > 1, days == 7, start.ToUnixTimeSeconds(), now.ToUnixTimeSeconds(), points, caption,
             position, active.Device.Kind)
         { Days = days, CurrentPercent = current?.Percent, Connection = active.Device.Link, Analysis = analysis,
+            LowThreshold = card.Options.Low, Combined = series != null, PointLinks = series?.Links ?? [],
             ChannelId = active.Device.Id, Choices = parts,
             IsLow = current is { Charge: not (ChargeState.Full or ChargeState.Charging) } && current.Percent <= card.Options.Low,
             IsCritical = current is { Charge: not (ChargeState.Full or ChargeState.Charging) } && current.Percent <= card.Options.Critical };
@@ -197,6 +254,7 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         if (current == null) return "暂无当前实测电量，无法估算续航。";
         if (RangeEstimate(analysis) is { } estimate)
             return estimate.UntilFull ? $"{estimate.Label}，临近充满时速度可能放慢。" :
+                analysis.CrossMode ? $"{estimate.Label}，参考耗电速度相近的两段无线放电记录。" :
                 analysis.BetweenDrops ? $"{estimate.Label}，参考近 7 天内 {analysis.Runs} 段放电记录的下降间隔。" :
                 $"{estimate.Label}，参考近 7 天内 {analysis.Runs} 段放电记录。";
         switch (BatteryHistory.StateOf(current))
@@ -211,7 +269,7 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
             {
                 EstimateStatus.FewSamples => "需在一次连续放电中记录至少 6 个采样点。",
                 EstimateStatus.ShortPeriod => "连续放电不足 2 小时，暂不估算续航。",
-                EstimateStatus.SparseRange => "记录不足一天，可切换到 24 小时查看近期变化。",
+                EstimateStatus.SparseRange => "当前连接记录不足一天，可切换到 24 小时查看近期变化。",
                 EstimateStatus.SmallDrop => "需观测到至少 3 次下降，累计下降 5 个百分点。",
                 EstimateStatus.TooLong => "推算结果超过 30 天，暂不显示。",
                 EstimateStatus.Coarse => $"这段放电共下降 {analysis.Drops} 次，每次至少 {analysis.MinimumFall} 点。读数跨度大，暂不估算续航。",

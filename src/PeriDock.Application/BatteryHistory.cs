@@ -168,6 +168,29 @@ public sealed partial class BatteryHistory
                     components[key] = (channel, new(value.Part, value.Position));
             }
         }
+        // The latest reading can disappear when an interface is reclassified.
+        // Resolve only reserved, exact keys on known channels. Never infer the
+        // position of an opaque BAS service from its handle or from a sibling.
+        foreach (var (channel, info) in settings.KnownConnections)
+        {
+            void Restore(string part, BatteryPosition position)
+            {
+                var key = Key(channel, part);
+                if (history.ContainsKey(key) && (!owners.TryGetValue(key, out var owner) || owner == OwnerKey(channel)))
+                    components.TryAdd(key, (channel, new(part, position)));
+            }
+            if (info.Kind is DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Gamepad)
+                Restore(Cell.Main, BatteryPosition.Unspecified);
+            else if (info.Kind == DeviceKind.Headset)
+            {
+                // A headset can report a single aggregate before it starts
+                // reporting individual buds. Retain the old aggregate lane.
+                Restore(Cell.Main, BatteryPosition.Main);
+                Restore("left", BatteryPosition.Left);
+                Restore("right", BatteryPosition.Right);
+                Restore("case", BatteryPosition.Case);
+            }
+        }
     }
 
     public bool HasRecordedParts(string channel) => components.Values.Any(record => record.Channel == channel);
@@ -487,4 +510,5 @@ public readonly record struct HistoryAnalysis(EstimateStatus Status, DateTimeOff
     public ForecastRange? Range { get; init; }
     public int Runs { get; init; }
     public bool BetweenDrops { get; init; }
+    public bool CrossMode { get; init; }
 }

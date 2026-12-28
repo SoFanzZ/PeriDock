@@ -179,6 +179,7 @@ public partial class App
                         return;
                     }
                     ExpireBinding();
+                    taskbar?.HistoryChanged(clear: true);
                     model.RefreshAssociationPrompts(monitor.Settings);
                     DisplayPanel(monitor.Capture());
                     model.Navigate(manage: true);
@@ -291,6 +292,7 @@ public partial class App
                         return;
                     }
                     ExpireBinding();
+                    taskbar?.HistoryChanged(clear: true);
                     model.RefreshAssociationPrompts(monitor.Settings);
                     if (model.Selected?.Id == owner) model.Navigate(manage: true);
                     DisplayPanel(monitor.Capture());
@@ -465,6 +467,7 @@ public partial class App
                         model.Message("连接已变化，请重新选择要绑定的设备。");
                         return;
                     }
+                    taskbar?.HistoryChanged(clear: true);
                     DisplayPanel(monitor.Capture());
                     model.Open(binding.Primary, connections: true);
                     bindingExpiry.Stop();
@@ -482,6 +485,7 @@ public partial class App
                         return;
                     }
                     ExpireBinding();
+                    taskbar?.HistoryChanged(clear: true);
                     model.RefreshAssociationPrompts(monitor.Settings);
                     model.Navigate(manage: true);
                     await RefreshAsync();

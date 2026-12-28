@@ -34,9 +34,18 @@ public sealed partial class DesktopTests
         vm.HistoryRangeIndex = 0;
         details.DetailsScroll.ScrollToTop();
         layout("history-live-link", 1, 345);
-        Assert.Equal(2, details.HistoryConnectionPicker.Items.Count);
-        Assert.Equal(current.Device.Id, details.HistoryConnectionPicker.SelectedValue);
+        Assert.Equal(3, details.HistoryConnectionPicker.Items.Count);
+        Assert.Equal(Trend.CombinedKey, details.HistoryConnectionPicker.SelectedValue);
+        Assert.True(vm.Chart!.Combined);
+        Assert.Equal("50%", details.CurrentLevel.Text);
+        Assert.Equal("当前 · 2.4G", details.LiveSource.Text);
+        Assert.Equal(13, vm.Chart.Points.Count);
+        Assert.Equal(Visibility.Visible, details.ChargeSummary.Visibility);
+        Assert.NotEmpty(details.ChargeSummary.Text);
+        Assert.True(details.ChargeSummary.ActualWidth <= details.HistorySection.ActualWidth);
         Assert.True(details.Plot.Step(Key.Home));
+        Assert.Contains("有线", details.Plot.Inspection);
+        layout("history-combined-inspection", 1, 345);
         details.HistoryConnectionPicker.SetCurrentValue(ComboBox.SelectedValueProperty, cable.Id);
         layout("history-former-link", 1, 345);
         Assert.Empty(details.Plot.Inspection);
@@ -296,6 +305,55 @@ public sealed partial class HistoryViewTests
     }
 
     [Fact]
+    public void OlderBoundCableCannotStretchARecentWirelessEstimateIntoAWeek()
+    {
+        var book = new BatteryHistory(null, Now);
+        var cable = Mouse with { Key = new("earlier", LinkKind.Cable) };
+        var prefs = new Preferences { Groups = { [cable.Id] = Mouse.Id, [Mouse.Id] = Mouse.Id } };
+        var older = Now.AddDays(-3);
+        book.Observe(DeviceLayout.Cards([Card(older, 92).Active with { Device = cable }], prefs), older);
+        for (int i = 0; i <= 8; i++)
+        {
+            var at = Now.AddMinutes((i - 8) * 30);
+            book.Observe([Card(at, 70 - i)], at);
+        }
+        var current = Assert.Single(DeviceLayout.Cards([Card(Now, 62).Active], prefs));
+        var week = Trend.ForDevice(book, current, Now, 7, null);
+        Assert.Equal(10, week.Points.Count);
+        Assert.Equal(EstimateStatus.SparseRange, week.Analysis.Status);
+        Assert.Null(week.Analysis.Remaining);
+        Assert.NotNull(Trend.ForDevice(book, current, Now, 1, null).Analysis.Remaining);
+    }
+
+    [Fact]
+    public void OldWirelessCorroborationDoesNotExtendCoverageOfANewConnection()
+    {
+        var book = new BatteryHistory(null, Now);
+        var peer = Mouse with { Key = new("earlier-wireless", LinkKind.NearLink) };
+        var prefs = new Preferences { Groups = { [peer.Id] = Mouse.Id, [Mouse.Id] = Mouse.Id } };
+        prefs.KnownConnections[peer.Id] = new(DeviceKind.Mouse, Vendor.Other, null);
+        for (int i = 8; i >= 0; i--)
+        {
+            var at = Now.AddDays(-2).AddMinutes(-15 * i);
+            var sample = Card(at, 75 + (i + 1) / 2 * 5).Active with { Device = peer };
+            book.Observe(DeviceLayout.Cards([sample], prefs), at);
+        }
+        GaugeRun(book, Now, 50);
+        var current = Assert.Single(DeviceLayout.Cards([Card(Now, 50).Active], prefs));
+        var day = Trend.ForDevice(book, current, Now, 1, null);
+        Assert.True(day.Analysis.CrossMode);
+        Assert.NotNull(day.Analysis.Range);
+        foreach (int days in new[] { 7, 30 })
+        {
+            var plot = Trend.ForDevice(book, current, Now, days, null);
+            Assert.Equal(18, plot.Points.Count);
+            Assert.Equal(EstimateStatus.SparseRange, plot.Analysis.Status);
+            Assert.Null(plot.Analysis.Range);
+            Assert.DoesNotContain("预计", plot.Caption);
+        }
+    }
+
+    [Fact]
     public void ArchivedRoutesAreSelectedExplicitlyAndCannotSupplyLiveLevelsOrForecasts()
     {
         var wired = Mouse with { Key = new("other-transport", LinkKind.Cable) };
@@ -314,12 +372,13 @@ public sealed partial class HistoryViewTests
         vm.Display(cards, Now, false);
         vm.SetHistory(history, true, 7);
         vm.Open(Mouse.Id);
-        Assert.Equal(2, vm.HistoryConnections.Count);
-        Assert.Equal(Mouse.Id, vm.HistoryConnection);
+        Assert.Equal(3, vm.HistoryConnections.Count);
+        Assert.Equal("全部连接", vm.HistoryConnections[0].Label);
+        Assert.Equal(Trend.CombinedKey, vm.HistoryConnection);
         Assert.True(vm.CanChooseHistoryConnection);
         Assert.Equal("80%", vm.Chart!.CurrentLabel);
         vm.HistoryConnection = "unbound";
-        Assert.Equal(Mouse.Id, vm.HistoryConnection);
+        Assert.Equal(Trend.CombinedKey, vm.HistoryConnection);
         vm.HistoryConnection = wired.Id;
         Assert.True(vm.Chart.Archived);
         Assert.Empty(vm.Chart.Points);
@@ -363,12 +422,92 @@ public sealed partial class HistoryViewTests
         Assert.Empty(vm.HistoryConnections);
         Assert.Empty(vm.LiveCaption);
         vm.SetPaused(false);
-        Assert.False(vm.Chart!.Archived);
+        Assert.True(vm.Chart!.Combined);
         vm.HistoryConnection = Mouse.Id;
         var offline = switched[0].Active with { State = LinkState.Offline, Current = [] };
         vm.Display(DeviceLayout.Cards([offline], prefs), Now.AddMinutes(4), false);
-        Assert.Null(vm.Chart);
-        Assert.Empty(vm.HistoryConnections);
+        Assert.True(vm.Chart!.Archived);
+        Assert.Null(vm.Chart.CurrentPercent);
+        Assert.Empty(vm.LiveCaption);
+        vm.HistoryConnection = Trend.CombinedKey;
+        Assert.True(vm.Chart.Combined);
+        Assert.Null(vm.Chart.CurrentPercent);
+        Assert.Null(vm.Chart.Analysis.Remaining);
+        Assert.Equal(10, vm.Chart.Points.Count);
+        Assert.False(vm.Selected!.ShowValue);
+        Assert.Empty(vm.LiveCaption);
+    }
+
+    [Fact]
+    public void ReturningToAnUnmeteredKeyboardModeRetainsOnlyTheTimelineAndNeverTheOldLevel()
+    {
+        var vm = new PanelViewModel();
+        var history = new BatteryHistory(null, Now);
+        var bluetooth = KeyboardModes.Node75Radio(Now, bluetooth: true);
+        history.Observe([bluetooth], Now);
+        vm.SetHistory(history, true, 7);
+        vm.Display([bluetooth], Now, false);
+        vm.Open(bluetooth.Id);
+        Assert.Equal(Trend.CombinedKey, vm.HistoryConnection);
+        Assert.Equal("72%", vm.Chart!.CurrentLabel);
+        var receiver = KeyboardModes.Node75Radio(Now.AddMinutes(5));
+        vm.Display([receiver], Now.AddMinutes(5), false);
+        Assert.True(vm.ShowHistory);
+        Assert.Empty(vm.Selected!.Value);
+        Assert.Empty(vm.LiveCaption);
+        Assert.Equal("—", vm.Chart.CurrentLabel);
+        Assert.Equal(72, Assert.Single(vm.Chart.Points).Percent);
+        Assert.Equal(LinkKind.BluetoothLE, vm.Chart.LinkAt(0));
+        Assert.Null(vm.Chart.Analysis.Remaining);
+        vm.HistoryConnection = receiver.Device.Id;
+        Assert.Empty(vm.Chart.Points);
+        Assert.Null(vm.Chart.CurrentPercent);
+        vm.Display([KeyboardModes.WiredOnly()], Now.AddMinutes(6), false);
+        Assert.True(vm.Chart.Combined);
+        Assert.Equal("—", vm.Chart.CurrentLabel);
+        Assert.Equal(72, Assert.Single(vm.Chart.Points).Percent);
+        vm.HistoryConnection = KeyboardModes.Ble.Id;
+        Assert.True(vm.Chart.Archived);
+        Assert.Equal("72%", vm.Chart.MetricValue);
+        Assert.Null(vm.Chart.CurrentPercent);
+        Assert.Empty(vm.Selected.Value);
+    }
+
+    [Fact]
+    public void BindingAndUnbindingChangesTheViewWithoutRewritingEitherChannel()
+    {
+        var cable = Mouse with { Key = new("view-cable", LinkKind.Cable) };
+        var history = new BatteryHistory(null, Now);
+        var vm = new PanelViewModel();
+        var earlier = Now.AddHours(-1);
+        var wired = Card(earlier, 78, ChargeState.Charging).Active with { Device = cable };
+        var current = Card(Now, 76);
+        history.Observe(DeviceLayout.Cards([wired], new()), earlier);
+        history.Observe([current], Now);
+        string original = System.Text.Json.JsonSerializer.Serialize(history.Snapshot());
+        var bound = DeviceLayout.Cards([current.Active], new Preferences
+            { Groups = { [Mouse.Id] = Mouse.Id, [cable.Id] = Mouse.Id } });
+        vm.SetHistory(history, true, 7);
+        vm.Display([current], Now, false);
+        vm.Open(Mouse.Id);
+        Assert.Equal(76, Assert.Single(vm.Chart!.Points).Percent);
+        for (int i = 0; i < 2; i++)
+        {
+            vm.Display(bound, Now, false);
+            Assert.True(vm.Chart.Combined);
+            Assert.Equal([78, 76], vm.Chart.Points.Select(p => (int)p.Percent));
+            vm.ParkHistory();
+            Assert.Equal(Trend.CombinedKey, vm.HistoryConnection);
+            vm.Display(bound, Now, false);
+            Assert.True(vm.Chart!.Combined);
+            vm.HistoryConnection = cable.Id;
+            Assert.Equal(78, Assert.Single(vm.Chart.Points).Percent);
+            vm.Display([current], Now, false);
+            Assert.False(vm.Chart.Combined);
+            Assert.Equal(76, Assert.Single(vm.Chart.Points).Percent);
+            Assert.False(vm.CanChooseHistoryConnection);
+            Assert.Equal(original, System.Text.Json.JsonSerializer.Serialize(history.Snapshot()));
+        }
     }
 
     [Fact]
@@ -387,10 +526,17 @@ public sealed partial class HistoryViewTests
         vm.SetHistory(history, true, 7);
         vm.Open(second.Id);
         Assert.Equal(3, vm.BoundModes.Count);
-        Assert.Equal(2, vm.HistoryConnections.Count);
-        Assert.Equal("蓝牙 2 · 当前连接", vm.HistoryConnections[0].Label);
-        Assert.Equal("蓝牙 3 · 历史记录", vm.HistoryConnections[1].Label);
-        Assert.Equal(third.Id, vm.HistoryConnections[1].Key);
+        Assert.Equal(4, vm.HistoryConnections.Count);
+        Assert.Equal("全部连接", vm.HistoryConnections[0].Label);
+        Assert.Equal("蓝牙 2 · 当前连接", vm.HistoryConnections[1].Label);
+        Assert.Equal("蓝牙 1 · 暂无记录", vm.HistoryConnections[2].Label);
+        Assert.Equal("蓝牙 3 · 历史记录", vm.HistoryConnections[3].Label);
+        Assert.Equal(third.Id, vm.HistoryConnections[3].Key);
+        vm.HistoryConnection = first.Id;
+        Assert.True(vm.Chart!.Archived);
+        Assert.Empty(vm.Chart.Points);
+        Assert.Null(vm.Chart.CurrentPercent);
+        Assert.Contains("还没有", vm.Chart.Caption);
         vm.HistoryConnection = third.Id;
         Assert.Equal("当前 · 蓝牙 2", vm.LiveCaption);
         Assert.Equal("蓝牙 3 · 末次记录", vm.Chart!.Heading);
@@ -415,6 +561,11 @@ public sealed partial class HistoryViewTests
         vm.SetHistory(book, true, 7);
         vm.Display(current, Now, false);
         vm.Open(Mouse.Id);
+        Assert.True(vm.Chart!.Combined);
+        Assert.Equal(25, vm.Chart.Points.Count);
+        Assert.Equal(2, Enumerable.Range(1, 24).Count(vm.Chart.SwitchAt));
+        Assert.Equal("62%", vm.Chart.CurrentLabel);
+        Assert.NotEmpty(vm.Chart.ChargeSummary);
         vm.ToggleTimeline();
         Assert.True(vm.ShowTimeline);
         var series = vm.Timeline.Select(x => x.Series).ToArray();
@@ -465,7 +616,7 @@ public sealed partial class HistoryViewTests
         vm.SetHistory(history, true, 7);
         vm.Display(cards, Now, false);
         vm.Open(present.Id);
-        Assert.Equal(3, vm.HistoryConnections.Select(c => c.Label).Distinct().Count());
+        Assert.Equal(4, vm.HistoryConnections.Select(c => c.Label).Distinct().Count());
         Assert.DoesNotContain("one", vm.HistoryConnections[1].ToString());
         vm.ToggleTimeline();
         Assert.Equal(5, vm.Timeline.Count);
@@ -492,13 +643,16 @@ public sealed partial class HistoryViewTests
         Assert.Equal("49%", vm.Chart.MetricValue);
         Assert.Equal(4, history.ClearDevice(cards[0], options, Now));
         vm.SetHistory(history, true, 7);
-        Assert.False(vm.CanChooseHistoryConnection);
+        Assert.True(vm.CanChooseHistoryConnection);
+        Assert.Empty(vm.Chart.Points);
+        Assert.Equal("—", vm.Chart.CurrentLabel);
+        vm.HistoryConnection = Trend.CombinedKey;
         Assert.Empty(vm.Chart.Points);
         Assert.Equal("28%", vm.Chart.CurrentLabel);
     }
 
     [Fact]
-    public void OpeningDetailsDoesNotStartRecordingAndOfflineDevicesNeverShowHistory()
+    public void OpeningDetailsDoesNotStartRecordingAndSingleOfflineDevicesKeepTheirExistingLayout()
     {
         var vm = new PanelViewModel();
         var card = Card(Now, 38);
@@ -606,6 +760,11 @@ public sealed partial class HistoryViewTests
         Display([left, box], [left, box]);
         Assert.Equal(left.Value.Part, vm.HistoryPart);
         Assert.Equal("6%", vm.Chart.CurrentLabel);
+        vm.HistoryPart = right.Value.Part;
+        Assert.Equal("—", vm.Chart.CurrentLabel);
+        Assert.Equal(70, Assert.Single(vm.Chart.Points).Percent);
+        Display([left, box], [left, box]);
+        Assert.Equal(right.Value.Part, vm.HistoryPart);
     }
 
     [Fact]

@@ -369,6 +369,18 @@ public sealed partial class DeviceMonitor
 
     public void Split(string id) => TrySplit(id, null);
 
+    // A confirmation dialog can span a replug, a receiver handover or an
+    // automatic binding. Freeze exactly the group that was shown to the user.
+    public Preferences? GetHistoryClearSettings(DeviceCard shown)
+    {
+        lock (sync)
+        {
+            if (disposed || suspended || Snapshot().FirstOrDefault(c => c.Id == shown.Id) is not { } current ||
+                !ConnectionBinding.StillCurrent(shown, current)) return null;
+            return preferences.Copy();
+        }
+    }
+
     public bool TrySplit(DeviceCard shown) => TrySplit(shown.Id, shown);
 
     private bool TrySplit(string id, DeviceCard? shown)

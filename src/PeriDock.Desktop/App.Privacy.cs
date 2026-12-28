@@ -186,8 +186,14 @@ public partial class App
     {
         if (history == null || writer == null || model.HistoryBusy || model.Selected?.Id != card.Id || !model.ShowHistory ||
             !AskHistoryChange($"确定清除“{card.Title}”所有已关联连接和部件的本机电量历史吗？此操作无法撤销。")) return;
+        if (stopping || history == null || model.HistoryBusy || !model.ShowHistory || model.Selected?.Id != card.Id ||
+            monitor.GetHistoryClearSettings(card) is not { } reviewed)
+        {
+            model.Message("设备或连接已变化，未清除历史。请重新核对。");
+            return;
+        }
         var next = history.CopyForEdit();
-        int count = next.ClearDevice(card, monitor.Settings, DateTimeOffset.UtcNow);
+        int count = next.ClearDevice(card, reviewed, DateTimeOffset.UtcNow);
         if (count == 0) { model.Message("本设备没有可清除的记录。"); return; }
         await CommitHistoryAsync(next.Snapshot(), written =>
         {
@@ -208,12 +214,13 @@ public partial class App
         if (panel == null || model.HistoryBusy || model.Chart is not { HasSamples: true } chart) return;
         var dialog = new SaveFileDialog
         {
-            Title = $"导出{ViewModels.DeviceRow.LinkName(chart.Connection)}{chart.RangeLabel}的所选部件记录", FileName = "PeriDock-history.csv",
+            Title = $"导出{(chart.Combined ? "全部连接" : ViewModels.DeviceRow.LinkName(chart.Connection))}{chart.RangeLabel}的所选部件记录", FileName = "PeriDock-history.csv",
             Filter = "电量记录 (*.csv)|*.csv", AddExtension = true, DefaultExt = ".csv", OverwritePrompt = true
         };
         if (dialog.ShowDialog(panel) != true) return;
         // Freeze the visible selection even if a newer sample arrives while the dialog is open.
-        await SaveExportAsync(dialog.FileName, LocalExport.HistoryCsv(chart.Points, chart.Connection, chart.Position));
+        await SaveExportAsync(dialog.FileName, LocalExport.HistoryCsv(chart.Points, chart.Connection, chart.Position,
+            chart.Combined ? chart.PointLinks : null));
     }
 
     private async Task SaveExportAsync(string path, string text)
