@@ -6,6 +6,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Tests;
 
+[Collection(nameof(BlockingWorkerFixtures))]
 public sealed class AdapterSelectionTests
 {
     private sealed class NoIo : IStatusTransport, IPassiveHidTransport, IStandardBatteryReader
