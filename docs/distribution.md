@@ -88,6 +88,12 @@
 - 历史发行包保持原布局。安装器根据已知文件清单处理旧版平铺文件。升级、卸载和回退应在隔离 Windows 环境测试，避免影响现用程序。
 - 更新厂商规则后，依次运行 `./eng/Update-HidCatalog.ps1` 和 `./eng/Update-DeviceList.ps1`，同步两份 README 中的分类统计和品牌链接。`./eng/Test-Documentation.ps1` 会校验当前目录。
 
+## 本机桌面快捷方式
+
+在 Windows 上，可用 `./eng/Sync-DesktopShortcut.ps1 -Package $zip -ExpectedSha256 $sha -Create` 为当前工作区启用一次。请使用已核实的便携包及对应的 SHA-256。已有的其他同名快捷方式会保留。
+
+之后本机通过 `eng/Publish-Portable.ps1` 成功打包时，脚本会校验新包及解压结果，并同步桌面上的 `PeriDock.lnk`。同一版本重新打包也可切换。旧版本、校验失败和普通编译均不改变入口。若使用 GitHub 上的构建，下载并核对后运行同一同步脚本，省略 `-Create`。删除快捷方式即可停止同步。清理目录时保留当前链接目标所在的 `artifacts/desktop` 子目录。
+
 ## 制作发布文件
 
 在 Windows x64 的 PowerShell 7 中执行，安装 .NET 10 SDK。先提交代码并使用干净工作树，核对 `Directory.Build.props` 的版本与 `docs/release.md` 首行。以下过程不运行桌面程序或安装包。

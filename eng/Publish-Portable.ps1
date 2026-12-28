@@ -161,6 +161,14 @@ try {
         Write-Output "SHA256 $sha"
     }
     & "$PSScriptRoot/Limit-PreviewHistory.ps1"
+    # Only enrolled local checkouts have this directory. CI never manages user shortcuts.
+    if (!$env:CI -and $IsWindows -and (Test-Path -LiteralPath "$artifacts/desktop" -PathType Container)) {
+        try {
+            & "$PSScriptRoot/Sync-DesktopShortcut.ps1" -Package $zip -ExpectedSha256 $sha
+        } catch {
+            Write-Warning "Package built, desktop shortcut unchanged. $($_.Exception.Message)"
+        }
+    }
 } finally {
     if ($certificate) { $certificate.Dispose() }
     Pop-Location
