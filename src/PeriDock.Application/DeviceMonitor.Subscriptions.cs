@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -6,9 +7,24 @@ public sealed partial class DeviceMonitor
 {
     private sealed class Registration
     {
-        public Queue<Observation>? Early = new();
+        public NotificationBuffer? Early = new(Observation.MaxParts);
         public bool RetryOnRequest;
         public PollDelay RetryAfter;
+        private DateTimeOffset? lastPassiveBreak;
+
+        // Silence and radio loss invalidate the previous reading without ending
+        // the stream. A queued sample from before that break cannot wake it.
+        public bool PredatesPassiveBreak(Observation update, DateTimeOffset now)
+        {
+            if (update.State != LinkState.Online || update.Error != Failure.None)
+            {
+                lastPassiveBreak = now;
+                return false;
+            }
+            if (lastPassiveBreak > now) lastPassiveBreak = null; // system clock moved backwards
+            return lastPassiveBreak is { } at && update.Cells is [{ Source: Origin.PassiveHid } cell]
+                && (cell.SampledAt ?? cell.ReadAt) < at;
+        }
     }
 
     private async Task SubscribeAsync(Route route, Session active, Endpoint endpoint,
@@ -41,7 +57,7 @@ public sealed partial class DeviceMonitor
                         active.SnapshotDeadline = route.Poll;
                         if (attempt.Early is { } buffer)
                         {
-                            foreach (var update in buffer)
+                            foreach (var update in buffer.Items)
                             {
                                 if (!IsActive(route, active)) break;
                                 if (route.Samples.SupersededNotification(update, time.GetUtcNow())) continue;
@@ -60,7 +76,7 @@ public sealed partial class DeviceMonitor
                 }
                 // A failed setup must be undone before handing the bus to another connection.
                 if (!accepted) await ReleaseAsync(lease).ConfigureAwait(false);
-                if (changed) Changed?.Invoke();
+                if (changed) PublishChange();
                 return accepted;
             }, token).ConfigureAwait(false);
         }
@@ -108,7 +124,18 @@ public sealed partial class DeviceMonitor
                 route.ReadCooldown = route.Poll;
             Track(CloseSubscriptionAsync(route.Device.BusId, stream));
         }
-        Changed?.Invoke();
+        PublishChange();
+    }
+
+    // A pipe can terminate before Windows reports a USB removal. Preserve the
+    // backoff for repeated scans of a broken pipe, but let the new listener
+    // attach immediately after an actual removal and fresh authorization.
+    private static void RetireBrokenPipeDelay(Route route, Failure removalError)
+    {
+        if (removalError == Failure.None && route.Device is { ListenOnly: true, PollSensitive: false } &&
+            route.Session.Subscription == null && route.Samples.Error == Failure.Disconnected &&
+            route.Mode is ReadingMode.Automatic or ReadingMode.Remembered)
+            route.ReadCooldown = default;
     }
 
     private void Received(Route route, Session active, Registration attempt, Observation update)
@@ -116,16 +143,16 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             if (active.Registration != attempt || !IsActive(route, active)) return;
+            var now = time.GetUtcNow();
+            if (route.Device.ListenOnly && attempt.PredatesPassiveBreak(update, now)) return;
             if (attempt.Early is { } buffer)
             {
                 // A notification may precede the CCCD acknowledgement. Keep a bounded provisional queue.
-                if (buffer.Count == Observation.MaxParts) buffer.Dequeue();
-                buffer.Enqueue(update);
+                buffer.Add(update);
                 return;
             }
             // Delivery order need not match the sensor timestamp. An event
             // sampled before the poll cannot reserve that part over a fresh read.
-            var now = time.GetUtcNow();
             if (active.Subscription == null || route.Samples.SupersededNotification(update, now)) return;
             if (active.AwaitingBatteryRead && update.State == LinkState.Online && update.Error == Failure.None &&
                 update.IsValidUpdate(now))
@@ -135,14 +162,12 @@ public sealed partial class DeviceMonitor
                     return;
                 // Resolve the race under the same lock as the read. Do not publish
                 // a provisional low alert before a pending disconnect arrives.
-                var pending = active.PendingNotifications ??= new();
-                if (pending.Count == Observation.MaxParts * 2) pending.Dequeue();
-                pending.Enqueue(update);
+                (active.PendingNotifications ??= new(Observation.MaxParts * 2)).Add(update);
                 return;
             }
             Accept(route, update);
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     private Dictionary<string, DateTimeOffset>? FinishNotifications(Route route, Session active, bool disconnected,
@@ -150,7 +175,7 @@ public sealed partial class DeviceMonitor
     {
         power = null;
         active.AwaitingBatteryRead = false;
-        var pending = active.PendingNotifications;
+        var pending = active.PendingNotifications?.Items;
         active.PendingNotifications = null;
         if (pending == null || disconnected) return null;
         Dictionary<string, DateTimeOffset>? recent = null;

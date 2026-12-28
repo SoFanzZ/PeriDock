@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "publisher": "offline-lab",
+  "id": "fixture-headset",
+  "version": 1,
+  "behavior": 1,
+  "evidence": "synthetic-test-only",
+  "protocol": "AulaG9",
+  "templatePid": "0030",
+  "vid": "38A6",
+  "pid": "FF14",
+  "revision": "9004",
+  "name": "Synthetic headset",
+  "link": "Receiver",
+  "collection": {
+    "number": 2,
+    "page": "FFAB",
+    "usage": "0000",
+    "input": 64,
+    "output": 0,
+    "feature": 0
+  },
+  "positive": {
+    "report": "AB474D86040150000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "percent": 80,
+    "charge": "Unknown"
+  },
+  "invalidReport": "AB474D86040165000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+}

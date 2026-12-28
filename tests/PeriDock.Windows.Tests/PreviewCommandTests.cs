@@ -179,8 +179,8 @@ public sealed partial class DesktopTests
             vm.SetAutomaticReading(true, writable: false);
             ArrangeDetails(345);
             Assert.Equal("仅本次试读", Assert.Single(Descendants<PreviewButton>(view.MemberReadingControls)).Content);
-            var calls = new List<(string, string?)>();
-            vm.Requested += (command, id) => calls.Add((command, id));
+            var calls = new List<DriverIntent>();
+            vm.DriverRequested += calls.Add;
             vm.Navigate();
             vm.Display(WithCableInUse(ReadingRadio(ReadingMode.Remembered, true)), Now, false);
             vm.OpenDriver.Execute(KeyboardModes.Radio.Id);
@@ -193,22 +193,22 @@ public sealed partial class DesktopTests
                 button.CommandParameter is DriverInterface c && c.ChannelId == KeyboardModes.Radio.Id);
             var old = picked.CommandParameter;
             Click(picked);
-            Assert.Contains(("driver-interface", KeyboardModes.Radio.Id), calls);
+            Assert.Equal(new DriverIntent(DriverAction.Open, vm.Selected!.Card, KeyboardModes.Radio.Id), Assert.Single(calls));
             calls.Clear();
             vm.Display(WithCableInUse(disabled), Now, false);
             vm.OpenDriverInterface.Execute(old);
-            Assert.DoesNotContain(calls, call => call.Item1 == "driver-interface");
+            Assert.Empty(calls);
             Assert.Contains("连接已变化", vm.Notice);
             vm.Message("");
             var direct = Assert.Single(Descendants<DriverButton>(ArrangeDetails(345).DriverSection),
-                button => button.CommandParameter as string == "driver");
+                button => button.Command == vm.OpenSelectedDriver);
             direct.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = Mouse.MouseDownEvent });
             var next = WithCableInUse(disabled);
             vm.Display([next[0] with { Options = new(DriverUrl: "https://changed.example/") }], Now, false);
             ArrangeDetails(345);
             Click(direct);
-            Assert.DoesNotContain(calls, call => call.Item1 == "driver");
+            Assert.Empty(calls);
             Assert.Contains("重新确认", vm.Notice);
             direct.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = Mouse.MouseUpEvent });

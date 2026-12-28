@@ -2,6 +2,8 @@
 
 欢迎反馈问题、补充设备实测和改进代码。请先查看[设备清单](docs/compatibility.md)与[已知问题](docs/known-issues.md)，再选择[问题、建议或设备适配表单](https://github.com/SoFanzZ/PeriDock/issues/new/choose)。涉及个人数据或安全风险时请先阅读[安全说明](SECURITY.md)。
 
+已有协议的硬件修订可先按[扩展契约试点](docs/extensions-v1.md)准备正反样例，运行离线校验。工具不会安装规则，也不会访问外设。
+
 ## 本地开发
 
 在 Windows x64 上使用 PowerShell 7 及 .NET 10 SDK。SDK 起始版本及选择规则见 [global.json](global.json)。

@@ -19,6 +19,15 @@ public sealed partial class DeviceMonitor
                 stageRollback(LocalRestore.Capture(preferences, time.GetUtcNow()), alternate);
                 candidate = candidate with { AlternateRollback = alternate };
             }
+            if (candidate.Alerts.Count > Preferences.AlertLimit)
+            {
+                // Membership changes can expand one card-level latch into two.
+                // Keep the mapped owners even if their devices are unplugged.
+                var restored = preferences.BoundAlerts.Keys.Concat(candidate.BoundAlerts.Keys)
+                    .Select(key => key[..key.IndexOf('/')])
+                    .Select(channel => candidate.Groups.GetValueOrDefault(channel, channel));
+                PruneInactiveAlerts(keep: restored, candidate: candidate);
+            }
             writer.SaveImport(candidate);
 
             var previous = preferences;
@@ -35,7 +44,7 @@ public sealed partial class DeviceMonitor
                 ResetAfterBinding(route);
             }
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 }

@@ -14,7 +14,19 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
 
     private readonly object sync = new();
     private readonly Dictionary<string, Lane> gates = [];
+    internal const int MaxConcurrentReads = 8;
+    private SemaphoreSlim? capacity;
+    private TaskCompletionSource? idle;
     public int ActiveBuses { get { lock (sync) return gates.Count; } }
+
+    // Called after the monitor has stopped admitting work. A timed-out caller
+    // can be gone while its native query still owns the adapter and bus.
+    internal Task WhenIdleAsync()
+    {
+        lock (sync)
+            return gates.Count == 0 ? Task.CompletedTask :
+                (idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+    }
 
     public async Task<T> RunAsync<T>(string bus, Func<CancellationToken, Task<T>> work, CancellationToken session)
     {
@@ -70,7 +82,7 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
                         await resource.DisposeAsync().ConfigureAwait(false);
                 }
                 finally { await draining.ConfigureAwait(false); }
-            }, token).ConfigureAwait(false);
+            }, token, limitReads: true).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -80,19 +92,28 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
         }
     }
 
-    internal async Task SerializeAsync(string bus, Func<Task> work, CancellationToken token)
+    internal async Task SerializeAsync(string bus, Func<Task> work, CancellationToken token, bool limitReads = false)
     {
         Lane lane;
+        SemaphoreSlim? pool;
         lock (sync)
         {
             if (!gates.TryGetValue(bus, out lane!)) gates.Add(bus, lane = new());
             lane.Users++;
+            pool = limitReads ? capacity ??= new(MaxConcurrentReads, MaxConcurrentReads) : null;
         }
-        bool entered = false;
+        bool entered = false, acquired = false;
         try
         {
             await lane.Signal.WaitAsync(token).ConfigureAwait(false);
             entered = true;
+            // Wait for our own bus first. A queue behind one slow receiver must
+            // not reserve the whole pool. Subscription teardown bypasses it.
+            if (pool != null)
+            {
+                await pool.WaitAsync(token).ConfigureAwait(false);
+                acquired = true;
+            }
             await Task.Run(work, token).ConfigureAwait(false);
         }
         finally
@@ -101,11 +122,19 @@ public sealed class QueryRunner(TimeSpan timeout, TimeProvider? time = null)
             // can complete and report the lane as busy before the previous owner decrements Users.
             lock (sync)
             {
+                if (acquired) pool!.Release();
                 if (entered) lane.Signal.Release();
                 if (--lane.Users == 0)
                 {
                     gates.Remove(bus);
                     lane.Dispose();
+                    if (gates.Count == 0)
+                    {
+                        capacity?.Dispose();
+                        capacity = null;
+                        idle?.TrySetResult();
+                        idle = null;
+                    }
                 }
             }
         }

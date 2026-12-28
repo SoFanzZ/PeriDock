@@ -23,7 +23,9 @@ public sealed class StandardCollectionTests
     [InlineData(1, 4, DeviceKind.Gamepad)]
     [InlineData(1, 5, DeviceKind.Gamepad)]
     [InlineData(1, 6, DeviceKind.Keyboard)]
+    [InlineData(1, 7, DeviceKind.Keyboard)]
     [InlineData(0x0b, 5, DeviceKind.Headset)]
+    [InlineData(0x0c, 5, DeviceKind.Headset)]
     public void StandardFeatureAloneCanIdentifyADirectFunction(ushort page, ushort usage, DeviceKind expected)
     {
         var port = Power.Info with { Page = page, Usage = usage };
@@ -38,6 +40,72 @@ public sealed class StandardCollectionTests
             port with { BatteryFeature = null }, port with { Page = 0x0c, Usage = 1 },
             port with { BatteryFeature = port.BatteryFeature! with { Maximum = 0 } }
         }) Assert.False(Assemble([Power with { Info = invalid }]).AutoReadCandidate);
+    }
+
+    [Theory]
+    [InlineData(1, 2, DeviceKind.Mouse)]
+    [InlineData(1, 4, DeviceKind.Gamepad)]
+    [InlineData(1, 5, DeviceKind.Gamepad)]
+    [InlineData(1, 6, DeviceKind.Keyboard)]
+    [InlineData(1, 7, DeviceKind.Keyboard)]
+    [InlineData(0x0b, 5, DeviceKind.Headset)]
+    [InlineData(0x0c, 5, DeviceKind.Headset)]
+    public void WindowsBatteryOnOneStatusOnlyFunctionNeedsNoFeatureProbe(ushort page, ushort usage, DeviceKind kind)
+    {
+        var node = Power with { BatteryPercent = 42, Charging = 1,
+            Info = Power.Info with { Page = page, Usage = usage, BatteryFeature = null } };
+        var consumer = node with { BatteryPercent = null, Charging = null,
+            Info = node.Info with { HandleKey = "media", Page = 0x0c, Usage = 1 } };
+        var device = Assemble([node, consumer]);
+        Assert.Equal(kind, device.Kind);
+        Assert.Equal(42, device.SystemPercent);
+        Assert.True(device.SystemCharging);
+        Assert.False(device.PreviewProtocol || device.AutoReadCandidate);
+        Assert.Null(StandardBatteryAdapter.Select(device));
+        Assert.Null(Assemble([node with { Product = "Wireless Dongle" }]).SystemPercent);
+        Assert.Null(Assemble([node with { BatteryPercent = null }, consumer with { BatteryPercent = 42 }]).SystemPercent);
+        Assert.Null(Assemble([node, consumer with { BatteryPercent = 42 }]).SystemPercent);
+        Assert.Null(Assemble([node, node with { Info = node.Info with { HandleKey = "dup" } }]).SystemPercent);
+        Assert.Null(Assemble([node with { BatteryPercent = 255 }]).SystemPercent);
+    }
+
+    [Fact]
+    public void KnownVendorAndWindowsRoutesNeverAlsoSelectTheStandardFeature()
+    {
+        foreach (var profile in HidCatalog.Profiles.Where(p => p.Protocol is HidProtocol.NinjaStatus or HidProtocol.NinjaPower))
+        {
+            var shape = profile.Channel;
+            var vendor = Power with { Product = profile.Products[0], Info = new("status", profile.Vid, profile.Pid, 1,
+                shape.Interface ?? 1, shape.Page, shape.Usage, shape.Input ?? 0, shape.Output ?? 0, shape.Feature ?? 0) };
+            var mouse = vendor with { Info = new HidInterface("mouse", profile.Vid, profile.Pid, 1, 0, 1, 2, 5, 0, 2)
+                { BatteryFeature = new(3, 0, 7, 0, 100, true) } };
+            var classified = Assemble([vendor, mouse]);
+            Assert.Equal(profile.Link, classified.Link);
+            Assert.False(classified.StandardBatteryPreview);
+            Assert.Null(StandardBatteryAdapter.Select(classified));
+            var withLevel = Assemble([mouse with { BatteryPercent = 57 }, vendor]);
+            if (profile.Link == LinkKind.Cable)
+            {
+                Assert.False(withLevel.PreviewProtocol);
+                Assert.Equal(57, withLevel.SystemPercent);
+            }
+            else Assert.Null(withLevel.SystemPercent);
+            Assert.False(withLevel.StandardBatteryPreview);
+            Assert.Null(StandardBatteryAdapter.Select(withLevel));
+        }
+    }
+
+    [Fact]
+    public void AnUnrelatedKeypadOrHeadphoneNeverAcquiresAnotherDevicesPercentage()
+    {
+        var keypad = Power with { Info = Power.Info with { Page = 1, Usage = 7 } };
+        var headset = Power with { Info = Power.Info with { HandleKey = "c", Page = 0x0c, Usage = 5 } };
+        Assert.False(Assemble([keypad, headset]).StandardBatteryPreview);
+        Assert.False(Assemble([Body, headset]).StandardBatteryPreview);
+        Assert.False(Assemble([keypad, Power with { Info = Power.Info with { HandleKey = "d" } }]).AutoReadCandidate);
+        var wired = Assemble([keypad with { BatteryPercent = 70 }]);
+        Assert.Equal(70, wired.SystemPercent);
+        Assert.False(wired.PreviewProtocol);
     }
 
     [Theory]
@@ -121,6 +189,102 @@ public sealed class StandardCollectionTests
         Assert.Null(direct.SystemCharging);
         Assert.Equal(36, Assemble([Body, shared]).SystemPercent);
         Assert.True(Assemble([Body, shared]).SystemCharging);
+    }
+
+    [Fact]
+    public void RadioAdapterNamesAloneCannotAuthorizeAStandardBatteryFeature()
+    {
+        foreach (var name in new[] { "2.4G USB Adapter", "2.4 GHz Adaptor", "无线适配器", "Transceiver" })
+        {
+            var adapter = Assemble([Power with { Product = name, BatteryPercent = 12, Charging = 1 }]);
+            Assert.Equal(DeviceKind.Receiver, adapter.Kind);
+            Assert.Null(adapter.SystemPercent);
+            Assert.Null(adapter.SystemCharging);
+            Assert.Equal(UsbMatch.Unknown, adapter.UsbMatch);
+            Assert.False(Assemble([Power with { Product = name }]).StandardBatteryPreview);
+        }
+        Assert.True(Assemble([Power with { Product = "Wireless Keyboard" }]).AutoReadCandidate);
+    }
+
+    [Fact]
+    public void ASecondKeyboardCannotLendItsWindowsPropertiesOrStandardFeature()
+    {
+        var other = Power with { Product = "Another Keyboard", Info = Power.Info with { InputLength = 9 } };
+        var battery = other with { BatteryPercent = 28, Charging = 1 };
+        foreach (var ports in new Collection[][]
+        {
+            [Body, other], [battery, Body], [Body with { BatteryPercent = 28 }, battery],
+            [Body, Power with { Product = "Another Keyboard" }], [Body, Power with { Product = "2.4G USB Adapter" }]
+        })
+        {
+            var mixed = Assemble(ports);
+            Assert.Null(mixed.SystemPercent);
+            Assert.Null(mixed.SystemCharging);
+            Assert.False(mixed.AutoReadCandidate);
+            Assert.False(mixed.StandardBatteryPreview);
+            Assert.Null(StandardBatteryAdapter.Select(mixed));
+        }
+        var same = other with { Product = Body.Product.ToLowerInvariant() };
+        Assert.True(Assemble([Body, same]).AutoReadCandidate);
+        Assert.Equal(28, Assemble([Body, same with { BatteryPercent = 28 }]).SystemPercent);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(36)]
+    public void CompositeOwnerIsUniqueWithoutALimitOnSiblingCount(int count)
+    {
+        var group = new List<Collection> { Body with { BatteryPercent = 0, Charging = 0 } };
+        for (int i = 1; i < count; i++)
+            group.Add(Body with { Info = Body.Info with { HandleKey = "part-" + i, Page = 0x0c, Usage = 1 } });
+        var valid = Assemble(group);
+        Assert.Equal(0, valid.SystemPercent);
+        Assert.False(valid.SystemCharging);
+        group[^1] = group[^1] with { Info = group[^1].Info with { HandleKey = Body.Info.HandleKey } };
+        var collision = Assemble(group);
+        Assert.True(collision.ConflictingUsbIdentity);
+        Assert.Null(collision.Interfaces);
+        Assert.Null(collision.SystemPercent);
+        Assert.Null(collision.SystemCharging);
+    }
+
+    [Theory]
+    [InlineData("bus")]
+    [InlineData("container")]
+    [InlineData("absent")]
+    [InlineData("vid")]
+    [InlineData("pid")]
+    [InlineData("revision")]
+    [InlineData("handle")]
+    [InlineData("empty")]
+    public void MixedPortSnapshotsCannotLendPropertiesOrFeatures(string change)
+    {
+        var port = change switch
+        {
+            "bus" => Power with { Bus = new string('C', 32) },
+            "container" => Power with { ContainerHint = new string('C', 32) },
+            "absent" => Power with { ContainerHint = null },
+            "vid" => Power with { Info = Power.Info with { Vid = 7 } },
+            "pid" => Power with { Info = Power.Info with { Pid = 19 } },
+            "revision" => Power with { Info = Power.Info with { Revision = 9 } },
+            "handle" => Power with { Info = Power.Info with { HandleKey = Body.Info.HandleKey } },
+            _ => Power with { Info = Power.Info with { HandleKey = "" } }
+        };
+        foreach (var source in new[] { port, port with { BatteryPercent = 0, Charging = 1 } })
+        foreach (var group in new Collection[][] { [Body, source], [source, Body] })
+        {
+            var endpoint = Assemble(group);
+            Assert.Null(endpoint.SystemPercent);
+            Assert.Null(endpoint.SystemCharging);
+            Assert.True(endpoint.ConflictingUsbIdentity);
+            Assert.False(endpoint.AutoReadCandidate || endpoint.PreviewProtocol);
+            Assert.Null(StandardBatteryAdapter.Select(endpoint));
+            Assert.Null(HidCatalog.Match(endpoint));
+        }
+        Assert.Equal(0, Assemble([Body, Power with { BatteryPercent = 0 }]).SystemPercent);
+        Assert.True(Assemble([Body, Power]).AutoReadCandidate);
     }
 
     [Fact]

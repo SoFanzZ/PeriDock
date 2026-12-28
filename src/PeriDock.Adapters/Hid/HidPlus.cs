@@ -30,6 +30,37 @@ internal static class HidPlus
     private const ushort Type = 0x0005;
     private static int sequence;
 
+    internal static HidInterface? NotificationPort(Endpoint receiver)
+    {
+        if (receiver is not { PreviewProtocol: true, UsbMatch: UsbMatch.Preview, PollSensitive: false,
+                ListenOnly: false, FixedReceiverRoles: false, Link: LinkKind.Receiver, Key.Slot: >= 1 and <= 6,
+                ReceiverSlots: >= 2 and <= 6 } || receiver.Key.Slot > receiver.ReceiverSlots ||
+            HidCatalog.Match(receiver) is not { Protocol: HidProtocol.HidPlus, RequiresPreview: true,
+                Link: LinkKind.Receiver, Collection: { } first, Companion: { } second } target ||
+            target.Slots != receiver.ReceiverSlots || first.Interface != second.Interface ||
+            first.HandleKey == second.HandleKey) return null;
+        var port = first.InputLength == 7 ? first : second;
+        return port is { Vid: 0x046d, Pid: 0xc548 or 0xc52b or 0xc532 or 0xc534,
+            Page: 0xff00, Usage: 1, InputLength: 7, OutputLength: 7, FeatureLength: 0 } ? port : null;
+    }
+
+    // Short HID++ device connection notification (sub-ID 41). Only interpret
+    // the radio link flag. Do not retain the WPID or infer sleep vs power-off.
+    internal static ReceiverSlotLink? DecodeLink(ushort product, ReadOnlySpan<byte> frame)
+    {
+        if (frame.Length != 7 || frame[0] != 0x10 || frame[1] is < 1 or > 6 || frame[2] != 0x41 ||
+            (frame[4] & 15) is not (1 or 2) || BinaryPrimitives.ReadUInt16LittleEndian(frame[5..]) is 0 or 0xffff)
+            return null;
+        bool matches = product switch
+        {
+            0xc548 => frame[3] == 0x10,
+            0xc52b or 0xc532 => frame[3] == 0x04,
+            0xc534 => frame[1] <= 2 && frame[3] is 0x03 or 0x06 or 0x0a,
+            _ => false
+        };
+        return matches ? new ReceiverSlotLink(frame[1], (frame[4] & 0x40) == 0) : null;
+    }
+
     internal sealed class Request
     {
         internal ReadOnlyMemory<byte> Data { get; }
@@ -46,6 +77,13 @@ internal static class HidPlus
             packet[2] = feature;
             var next = unchecked((uint)Interlocked.Increment(ref sequence));
             packet[3] = (byte)((function << 4) | (int)(1 + next % 15));
+            // Some 1.x connection sub-IDs overlap the 2.x feature index space.
+            // Keep our reply ID distinct on both the query and observer handles.
+            if (feature == 0x41 && function == 0)
+            {
+                ReadOnlySpan<byte> safeIds = [1, 2, 5, 7, 8, 9, 11, 12, 13, 14, 15];
+                packet[3] = safeIds[(int)(next % (uint)safeIds.Length)];
+            }
             BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(4), value);
             packet[6] = nonce;
             Data = packet;

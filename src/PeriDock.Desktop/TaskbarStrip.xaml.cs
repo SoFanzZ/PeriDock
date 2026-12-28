@@ -67,7 +67,8 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         var surface = ink?.Background is int rgb ? TaskbarInk.FromRgb(rgb) : ((SolidColorBrush)Resources["CanvasBrush"]).Color;
         bool highContrast = palette.HighContrast || ink is { Background: null } || SystemParameters.HighContrast;
         foreach (var tile in tiles)
-            tile.Accent = TaskbarInk.DeviceBrush(tile.Device.TaskbarColor, automatic, surface, highContrast);
+            tile.Accent = tile.Device.WaitingForLink ? (SolidColorBrush)Resources["Secondary"] :
+                TaskbarInk.DeviceBrush(tile.Device.TaskbarColor, automatic, surface, highContrast);
     }
 
     private sealed record Tile(TaskbarDevice Device, string ShortName, TaskbarPlacement Layout, bool Divider,
@@ -91,6 +92,7 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         public bool Ring => Measured && Layout.Style == TaskbarStyle.Ring;
         public bool Bar => Measured && !Ring;
         public bool ShowPercentage => Layout.ShowPercentage;
+        public double TileOpacity => Device.WaitingForLink && !SystemParameters.HighContrast ? 0.68 : 1;
         public bool ShowValue => !Device.ChargeOnly && (ShowPercentage || !Measured);
         public bool HasReading => Bar || ShowValue;
         public Orientation ReadingDirection => ShowValue ? Orientation.Horizontal : Orientation.Vertical;
@@ -111,10 +113,11 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
             new(Compact ? (Marked ? 3 : 5) : (Marked ? 4 : 6), 0, 0, 0);
         public string Glyph => DeviceRow.GlyphFor(Device.DisplayIcon);
         public double GlyphStroke => Ring ? Device.DisplayIcon == DeviceIcon.Keyboard ? 2 : 2.15 : 1.9;
-        public string Value => ShowPercentage ? DeviceRow.FormatValue(Device).Replace(" V", "V", StringComparison.Ordinal) :
+        public string Value => Device.WaitingForLink ? "–" :
+            ShowPercentage ? DeviceRow.FormatValue(Device).Replace(" V", "V", StringComparison.Ordinal) :
         Measured || Device.ChargeOnly ? "" : Device.Tier is { } tier ? DeviceRow.CompactTier(tier) : "V";
         public string AccessibleName => $"{Device.Title} {DeviceRow.FormatValue(Device)}，{TaskbarDetail.Status(Device)}" +
-            (Remainder is { } other ? $"，另有 {other.Count} 台，{other.Lowest.Title} {DeviceRow.FormatValue(other.Lowest)}" : "");
+            (Remainder is { } other ? $"，另有 {other.Count} 台，{other.Lowest.Title} {TaskbarDetail.RemainderValue(other.Lowest)}" : "");
         public bool Warning => Device.Warning;
         public bool CriticalWarning => Device.CriticalWarning;
         public bool OtherWarning => Device.OtherWarning != null;

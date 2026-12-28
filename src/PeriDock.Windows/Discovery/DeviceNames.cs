@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using PeriDock.Adapters.Hid;
 using PeriDock.Core;
 
 namespace PeriDock.Windows.Discovery;
@@ -7,17 +8,42 @@ namespace PeriDock.Windows.Discovery;
 internal static class DeviceNames
 {
     private static readonly string[] HeadsetWords =
-        ["FREEBUDS", "FREECLIP", "HEADSET", "BUDS", "AIRPODS", "耳机", "HEADPHONE", "EARBUD", "EARPHONE", "耳麦", "TWS", "WF-1000", "WH-1000"];
+        ["FREEBUDS", "FREECLIP", "HEADSET", "BUDS", "AIRPODS", "AIR PODS", "POWERBEATS", "耳机", "耳塞",
+            "HEADPHONE", "EARBUD", "EARPHONE", "耳麦", "TWS", "WF-1000", "WH-1000",
+            "BEATSX", "BEATS FIT", "BEATS SOLO", "BEATS STUDIO", "BEATS FLEX"];
     private static readonly string[] KeyboardWords = ["KEYBOARD", "NUPHY", "NODE 75", "NODE 100", "键盘", "WH80"];
 
     // Do not persist raw instance paths, addresses, or serials.
     public static string Key(string value) => OpaqueKey(value.ToUpperInvariant());
-    internal static string OpaqueKey(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PeriDock/v1/" + value)))[..32];
+
+    internal static string? InputSourceAlias(string path, ushort page, ushort usage)
+    {
+        if (page != 1 || usage is not (2 or 6)) return null;
+        const string hid = "#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        var suffix = usage == 6 ? @"\KBD" : @"\MOUSE";
+        return path.EndsWith(hid + suffix, StringComparison.OrdinalIgnoreCase)
+            ? Key(path[..^suffix.Length]) : null;
+    }
+
+    internal static string OpaqueKey(string value)
+    {
+        // Keep the v1 byte sequence and uppercase hex output stable across upgrades.
+        // Bound the stack even for unusually long instance paths or non-ASCII names.
+        ReadOnlySpan<byte> prefix = "PeriDock/v1/"u8;
+        int length = checked(prefix.Length + Encoding.UTF8.GetByteCount(value));
+        Span<byte> bytes = length <= 512 ? stackalloc byte[length] : new byte[length];
+        prefix.CopyTo(bytes);
+        Encoding.UTF8.GetBytes(value, bytes[prefix.Length..]);
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(bytes, digest);
+        return Convert.ToHexString(digest[..16]);
+    }
+
+    private static readonly Guid SystemContainer = new("00000000-0000-0000-FFFF-FFFFFFFFFFFF");
+    private static readonly Guid InvalidContainer = new("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
 
     public static bool ValidContainer(Guid? id) => id is { } value && value != Guid.Empty &&
-        value != new Guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF") &&
-        value != new Guid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
+        value != SystemContainer && value != InvalidContainer;
 
     public static string? ContainerHint(Guid? id) => ValidContainer(id) ? Key($"container:{id:D}") : null;
 
@@ -50,7 +76,7 @@ internal static class DeviceNames
             _ => DeviceKind.Other
         } : (major, minor) switch
         {
-            (4, 1 or 6) => DeviceKind.Headset,
+            (4, 1 or 2 or 6) => DeviceKind.Headset,
             (5, 2) => DeviceKind.Gamepad,
             (5, 0x10) => DeviceKind.Keyboard,
             (5, 0x20) => DeviceKind.Mouse,
@@ -65,7 +91,7 @@ internal static class DeviceNames
         if (HeadsetWords.Any(n.Contains)) return DeviceKind.Headset;
         if (KeyboardWords.Any(n.Contains)) return DeviceKind.Keyboard;
         if (n.Contains("MOUSE") || n.Contains("鼠标")) return DeviceKind.Mouse;
-        if (n.Contains("DONGLE") || n.Contains("RECEIVER") || n.Contains("接收器")) return DeviceKind.Receiver;
+        if (HidCatalog.NamedReceiver(name)) return DeviceKind.Receiver;
         if (n.Contains("GAMEPAD") || n.Contains("XBOX WIRELESS CONTROLLER") ||
             n.Contains("DUALSENSE") || n.Contains("游戏手柄")) return DeviceKind.Gamepad;
         return DeviceKind.Other;

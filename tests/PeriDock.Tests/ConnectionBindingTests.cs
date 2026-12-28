@@ -15,6 +15,139 @@ public sealed class ConnectionBindingTests
     private Observation Reading(Endpoint device) => Observation.Report(device.Link == LinkKind.Cable
         ? clock.Cell(64, charge: ChargeState.Charging) : clock.Cell(59));
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task BindingRejectsAReplacedSessionOrEditedSettingsOnEitherSide(bool primary, bool replug)
+    {
+        var inventory = new Inventory(Cable, Radio);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        DeviceCard Card(Endpoint device) => monitor.Snapshot().Single(c => c.Id == device.Id);
+        var request = new ConnectionBinding(Card(Cable), Card(Radio), new("old choice"));
+        var target = primary ? Cable : Radio;
+        if (replug)
+        {
+            inventory.Remove(new(target.BusId));
+            await monitor.RefreshAsync();
+        }
+        else monitor.Configure(target.Id, new("new preference"));
+        int saves = 0;
+        monitor.SaveRequested += _ => saves++;
+        Assert.False(monitor.TryMerge(request));
+        Assert.Equal(0, saves);
+        Assert.Equal(2, monitor.Snapshot().Count);
+        Assert.Equal(replug ? null : "new preference", Card(target).Options.Alias);
+        Assert.True(monitor.TryMerge(new ConnectionBinding(Card(Cable), Card(Radio), Card(target).Options)));
+        Assert.Single(monitor.Snapshot());
+        Assert.Equal(1, saves);
+    }
+
+    [Fact]
+    public async Task ANewReadingDoesNotInvalidateAReviewedBinding()
+    {
+        int level = 81;
+        var adapter = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(level))));
+        await using var monitor = new DeviceMonitor(new Inventory(Cable, Radio), [adapter], new(), clock);
+        await monitor.RefreshAsync();
+        var first = monitor.Snapshot();
+        var request = new ConnectionBinding(first[0], first[1], new("shared"));
+        level = 76;
+        clock.Advance(5);
+        await monitor.RefreshAsync(force: true);
+        Assert.All(monitor.Snapshot(), c => Assert.Equal(76, c.Percent));
+        Assert.True(monitor.TryMerge(request));
+        Assert.Equal("shared", Assert.Single(monitor.Snapshot()).Options.Alias);
+    }
+
+    [Fact]
+    public async Task AStaleGroupCannotDetachOrSplitTheUsersNewSelection()
+    {
+        var ble = new Endpoint(new("ble", LinkKind.BluetoothLE), "mouse", DeviceKind.Mouse, LinkState.Online);
+        var inventory = new Inventory(Cable, Radio, ble);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        Assert.True(monitor.TryMerge(Cable.Id, Radio.Id));
+        var pair = monitor.Snapshot().Single(c => c.Id == Cable.Id);
+        Assert.True(monitor.TryMerge(Cable.Id, ble.Id));
+        Assert.False(monitor.TrySplit(pair));
+        var three = Assert.Single(monitor.Snapshot());
+        inventory.Remove(new(Radio.BusId));
+        await monitor.RefreshAsync();
+        Assert.False(monitor.TryDetach(three, Radio.Id));
+        Assert.False(monitor.TrySplit(three));
+        var current = Assert.Single(monitor.Snapshot());
+        Assert.True(monitor.TryDetach(current, Radio.Id));
+        Assert.True(monitor.TrySplit(monitor.Snapshot().Single(c => c.CanSplit)));
+        Assert.Equal(3, monitor.Snapshot().Count);
+    }
+
+    [Fact]
+    public async Task DismissalIsBoundedPairScopedAndSurvivesRestartWithoutSavingTheIdentityHint()
+    {
+        string hint = new('C', 32);
+        var cable = Cable with { ContainerHint = hint };
+        var peer = new Endpoint(new("other", LinkKind.BluetoothLE), "Same alias", DeviceKind.Mouse,
+            LinkState.Online, Vendor.Atk) { ContainerHint = hint };
+        var directory = Directory.CreateTempSubdirectory("PeriDock-association-");
+        try
+        {
+            var store = new JsonSettings(directory.FullName);
+            var settings = new Preferences();
+            const int maxPairs = 128;
+            for (int i = 0; i < maxPairs; i++)
+                settings.DismissedAssociations.Add(DeviceAssociations.SuggestionKey("prior", $"other-{i}"));
+            await using var monitor = new DeviceMonitor(new Inventory(cable, peer), [], settings, clock);
+            monitor.SaveRequested += store.Save;
+            await monitor.RefreshAsync();
+            Assert.False(monitor.DismissAssociation(cable.Id, "missing"));
+            Assert.True(monitor.DismissAssociation(cable.Id, peer.Id));
+            Assert.True(monitor.DismissAssociation(peer.Id, cable.Id));
+            var after = store.Load().Value;
+            string key = DeviceAssociations.SuggestionKey(peer.Id, cable.Id);
+            Assert.Equal(maxPairs, after.DismissedAssociations.Count);
+            Assert.Equal(key, after.DismissedAssociations[^1]);
+            Assert.DoesNotContain(key, settings.DismissedAssociations);
+            Assert.DoesNotContain(settings.DismissedAssociations[0], after.DismissedAssociations);
+            Assert.DoesNotContain(hint, File.ReadAllText(store.FilePath), StringComparison.Ordinal);
+            Assert.Empty(after.Groups);
+            Assert.Throws<InvalidDataException>(() => store.Save(after with { DismissedAssociations = [key, key] }));
+            Assert.Throws<InvalidDataException>(() => store.Save(after with { DismissedAssociations = [cable.Id] }));
+            Assert.Throws<InvalidDataException>(() => store.Save(after with
+                { DismissedAssociations = [.. after.DismissedAssociations, settings.DismissedAssociations[0]] }));
+            await using var next = new DeviceMonitor(new Inventory(cable, peer), [], after, clock);
+            await next.RefreshAsync();
+            Assert.True(next.TryMerge(peer.Id, cable.Id));
+            Assert.True(next.TryUndoBinding(out _));
+            Assert.Contains(key, next.Settings.DismissedAssociations);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SuggestedMergeRechecksBothDirectionsAtConfirmation()
+    {
+        string hint = new('C', 32), radio = new('D', 32);
+        var cable = Cable with { ContainerHint = hint };
+        var ble = new Endpoint(new("ble", LinkKind.BluetoothLE), "First", DeviceKind.Mouse,
+            LinkState.Online, Vendor.Atk) { ContainerHint = hint, RadioHint = radio };
+        var classic = ble with { Key = new("classic", LinkKind.Bluetooth), ContainerHint = null };
+        var inventory = new Inventory(cable, ble);
+        await using var monitor = new DeviceMonitor(inventory, [], new(), clock);
+        await monitor.RefreshAsync();
+        var cards = monitor.Snapshot();
+        Assert.Equal(ble.Id, DeviceAssociations.Suggest(cards.Single(c => c.Id == cable.Id), cards)?.Id);
+        inventory.Items = [cable, ble, classic];
+        await monitor.RefreshAsync();
+        Assert.False(monitor.TryMerge(cable.Id, ble.Id, requireSuggestion: true));
+        Assert.False(monitor.TryMerge(ble.Id, cable.Id, requireSuggestion: true));
+        Assert.False(monitor.DismissAssociation(cable.Id, ble.Id));
+        Assert.Empty(monitor.Settings.Groups);
+        Assert.True(monitor.TryMerge(cable.Id, ble.Id));
+    }
+
     [Fact]
     public async Task ConfirmedMismatchIsLimitedToTheReviewedPairAndKindsRegardlessOfSettingsOwner()
     {
@@ -66,8 +199,9 @@ public sealed class ConnectionBindingTests
                 Assert.Empty(old.Active.Current);
                 Assert.Equal(LinkKind.Receiver, old.Device.Link);
                 Assert.Equal(custom, old.Options);
-                Assert.Equal(Cable.Id, Assert.Single(wired.Snapshot()).Id);
-                Assert.True(wired.TryMerge(primary, keepRadio ? Cable.Id : Radio.Id, choice));
+                var live = Assert.Single(wired.Snapshot());
+                Assert.Equal(Cable.Id, live.Id);
+                Assert.True(wired.TryMerge(new ConnectionBinding(keepRadio ? old : live, keepRadio ? live : old, choice)));
                 Assert.Null(Assert.Single(wired.Snapshot()).ConfirmedBattery);
                 await wired.RefreshAsync();
                 var joined = Assert.Single(wired.Snapshot());

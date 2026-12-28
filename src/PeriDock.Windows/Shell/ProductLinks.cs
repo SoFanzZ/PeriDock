@@ -9,8 +9,17 @@ public static class ProductLinks
     public static string DataFolder { get; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PeriDock");
 
-    internal static string GuidePath(string installation) => Path.Combine(installation, "guide.html");
-    internal static string CompatibilityPath(string installation) => Path.Combine(installation, "compatibility.html");
+    // AppContext.BaseDirectory follows the managed DLL, not the native launcher.
+    internal static string GuidePath(string directory) => Path.Combine(Manuals(directory), "guide.html");
+    internal static string CompatibilityPath(string directory) => Path.Combine(Manuals(directory), "compatibility.html");
+
+    private static string Manuals(string directory)
+    {
+        var folder = new DirectoryInfo(directory);
+        return folder.Name.Equals("runtime", StringComparison.OrdinalIgnoreCase) && folder.Parent is { } root
+            ? Path.Combine(root.FullName, "docs")
+            : directory;
+    }
 
     public static void OpenReleases() => Open(Releases);
 

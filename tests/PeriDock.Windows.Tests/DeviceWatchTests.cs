@@ -37,6 +37,121 @@ public sealed class DeviceWatchTests
         }
     }
 
+    private static WindowsDiscovery Discovery(Clock clock, Dictionary<WatchSource, Watch> active) =>
+        new(new(), TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3), clock,
+            source => active[source] = new Watch { State = DeviceWatcherStatus.Started });
+
+    [Fact]
+    public async Task OnlyLiveConnectionUpdatesPrecedeTheExistingScan()
+    {
+        var active = new Dictionary<WatchSource, Watch>();
+        await using var discovery = Discovery(new Clock(), active);
+        var log = new List<string>();
+        discovery.Changed += () => log.Add("scan");
+        discovery.BluetoothConnected += key => log.Add(key);
+        Assert.True(discovery.StartWatching());
+        var old = active[WatchSource.Classic];
+        discovery.StopWatching();
+        Assert.True(discovery.StartWatching());
+        discovery.OnWatchEvent(old, update: true, connectedKey: "old");
+        foreach (var source in new[] { WatchSource.Classic, WatchSource.LowEnergy })
+        {
+            var sender = active[source];
+            sender.State = DeviceWatcherStatus.EnumerationCompleted;
+            discovery.OnWatchEvent(sender, update: false, connectedKey: "initial");
+            discovery.OnWatchEvent(sender, update: true);
+            discovery.OnWatchEvent(sender, update: true, connectedKey: "peer");
+            Assert.Equal(["scan", "scan", "peer", "scan"], log);
+            log.Clear();
+        }
+    }
+
+    [Fact]
+    public async Task EachSourceReconcilesAfterInitialAddsAndForwardsLiveChanges()
+    {
+        var active = new Dictionary<WatchSource, Watch>();
+        await using var discovery = Discovery(new Clock(), active);
+        var events = new List<string>();
+        discovery.Changed += () => events.Add("scan");
+        discovery.Removed += item => events.Add(item.Key);
+        Assert.True(discovery.StartWatching());
+        foreach (var source in new[] { WatchSource.Hid, WatchSource.LowEnergy, WatchSource.Classic })
+        {
+            var sender = active[source];
+            events.Clear();
+            // Paired devices from the initial enumeration must not cause a scan per entry.
+            for (int i = 0; i < 10; i++) discovery.OnWatchEvent(sender, update: false);
+            Assert.Empty(events);
+            sender.State = DeviceWatcherStatus.EnumerationCompleted;
+            discovery.OnWatchEvent(sender, update: false);
+            Assert.Equal(["scan"], events);
+            discovery.OnWatchEvent(sender, update: true, new DeviceRemoval("lost", source == WatchSource.Hid));
+            discovery.OnWatchEvent(sender, update: true); // Connected again, no removal.
+            discovery.OnWatchEvent(sender, update: false); // Live Added.
+            Assert.Equal(["scan", "lost", "scan", "scan", "scan"], events);
+        }
+    }
+
+    [Fact]
+    public async Task OldDisconnectsCannotInvalidateAReconnectedDeviceAfterRetryOrResume()
+    {
+        var active = new Dictionary<WatchSource, Watch>();
+        var clock = new Clock();
+        await using var discovery = Discovery(clock, active);
+        int scans = 0, removals = 0;
+        discovery.Changed += () => scans++;
+        discovery.Removed += _ => removals++;
+        Assert.True(discovery.StartWatching());
+        var old = active[WatchSource.LowEnergy];
+        old.State = DeviceWatcherStatus.Aborted;
+        Assert.False(discovery.MaintainWatchers());
+        clock.Advance(30);
+        Assert.True(discovery.MaintainWatchers());
+        var current = active[WatchSource.LowEnergy];
+        Assert.NotSame(old, current);
+        // A callback that already read the old watcher's status crosses the restart.
+        old.State = current.State = DeviceWatcherStatus.EnumerationCompleted;
+        discovery.OnWatchEvent(old, update: true, new DeviceRemoval("radio"));
+        discovery.OnWatchEvent(old, update: false);
+        discovery.OnWatchEvent(current, update: false);
+        Assert.Equal(1, scans);
+        Assert.Equal(0, removals);
+
+        discovery.StopWatching();
+        discovery.OnWatchEvent(current, update: true, new DeviceRemoval("radio"));
+        Assert.True(discovery.StartWatching());
+        discovery.OnWatchEvent(current, update: true, new DeviceRemoval("radio"));
+        var resumed = active[WatchSource.LowEnergy];
+        // A genuine disconnect while the new watcher is still starting is urgent.
+        discovery.OnWatchEvent(resumed, update: true, new DeviceRemoval("radio"));
+        Assert.Equal(2, scans);
+        Assert.Equal(1, removals);
+        resumed.FailStatus = true;
+        discovery.OnWatchEvent(resumed, update: true, new DeviceRemoval("radio"));
+        Assert.Equal(2, scans);
+        Assert.Equal(1, removals);
+    }
+
+    [Fact]
+    public async Task RemovingAClosedTransportStillRescansUnlessMonitoringStopped()
+    {
+        var active = new Dictionary<WatchSource, Watch>();
+        await using var discovery = Discovery(new Clock(), active);
+        Assert.True(discovery.StartWatching());
+        int scans = 0;
+        discovery.Changed += () => scans++;
+        discovery.Removed += lost =>
+        {
+            if (lost.Key == "suspend") discovery.StopWatching();
+            throw new ObjectDisposedException("closed transport");
+        };
+        var sender = active[WatchSource.Hid];
+        discovery.OnWatchEvent(sender, update: true, new DeviceRemoval("lost", true));
+        Assert.Equal(1, scans);
+        discovery.OnWatchEvent(sender, update: true, new DeviceRemoval("suspend", true));
+        Assert.Equal(1, scans);
+    }
+
     [Fact]
     public void FailedStartupIsReleasedAndRetriesAreIsolatedAndBounded()
     {

@@ -6,6 +6,23 @@ namespace PeriDock.Tests;
 
 public sealed class BatteryPositionTests
 {
+    [Fact]
+    public void CachedBatteryStatusLabelsMustAgreeWithEveryExplicitHeadsetRole()
+    {
+        var roles = BatteryServiceCodec.HeadsetRoles([
+            ("a", null, "Battery Level", "Left Earbud Battery Level Status"),
+            ("b", 0x010e, "右耳", "Right Battery Level Status"),
+            ("c", null, null, "Charging Case Battery Level Status")]);
+        Assert.Equal(BatteryPosition.Left, roles["a"]);
+        Assert.Equal(BatteryPosition.Right, roles["b"]);
+        Assert.Equal(BatteryPosition.Case, roles["c"]);
+        Assert.Empty(BatteryServiceCodec.HeadsetRoles([("a", null, "left", "right")]));
+        Assert.Empty(BatteryServiceCodec.HeadsetRoles([("a", 0x010e, null, "left")]));
+        Assert.Empty(BatteryServiceCodec.HeadsetRoles([("a", null, null, "case"), ("b", null, "case", null)]));
+        Assert.Equal(BatteryPosition.Unspecified, BatteryServiceCodec.HeadsetRoles(
+            [("a", null, null, "probably left")])["a"]);
+    }
+
     private readonly Clock clock = new();
 
     [Theory]
@@ -33,6 +50,31 @@ public sealed class BatteryPositionTests
         Assert.Empty(BatteryServiceCodec.Positions([("a", left), ("a", 0x010e)]));
         Assert.Empty(BatteryServiceCodec.Positions(Enumerable.Range(1, Observation.MaxParts + 1)
             .Select(i => ($"test-{i}", (ushort?)i))));
+    }
+
+    [Theory]
+    [InlineData(0x0111)]
+    [InlineData(0x1000)]
+    [InlineData(0xffff)]
+    public void UnassignedStatusIdentifiersCannotSupplyAValueOrRemoval(ushort id)
+    {
+        var now = clock.GetUtcNow();
+        byte lo = (byte)id, hi = (byte)(id >> 8);
+        Assert.Null(BatteryServiceCodec.ReadStatus([3, 0x41, 0, lo, hi, 47]));
+        Assert.Null(BatteryServiceCodec.StatusNotification([1, 0, 0, lo, hi], "a", now, now));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", id, "right")]));
+        Assert.Empty(BatteryServiceCodec.Positions([("a", id)]));
+    }
+
+    [Fact]
+    public void CachedPositionAndStandardDescriptionMustAgreeEvenWhenWireIdMatches()
+    {
+        Assert.Null(BatteryServiceCodec.ReadStatus([1, 0x41, 0, 0x0e, 1], BatteryPosition.Left, 0x010e));
+        Assert.Null(BatteryServiceCodec.ReadStatus([0, 0, 0], BatteryPosition.Left, 0x010e));
+        Assert.NotNull(BatteryServiceCodec.ReadStatus([1, 0x41, 0, 1, 0], BatteryPosition.Left, 1));
+        Assert.NotNull(BatteryServiceCodec.ReadStatus([1, 0x41, 0, 0x10, 1], BatteryPosition.Case, 0x0110));
+        Assert.Empty(BatteryServiceCodec.HeadsetPositions([("a", 0, "right")]));
+        Assert.Empty(BatteryServiceCodec.Positions([("a", 0)]));
     }
 
     [Fact]

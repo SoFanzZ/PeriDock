@@ -10,6 +10,48 @@ namespace PeriDock.Windows.Tests;
 
 public sealed partial class DesktopTests
 {
+    [Fact]
+    public void SearchTracksUrgentEarWhileTheLowerCaseIsCharging()
+    {
+        var vm = new PanelViewModel();
+        var headset = Fixture().Single(c => c.Device.Kind == DeviceKind.Headset).Active;
+        void Show(ChargeState right, bool offline = false)
+        {
+            RecordedCell[] cells =
+            [
+                new(new("case", 3, null, Origin.Gatt, Now, Now, ChargeState.Charging, Position: BatteryPosition.Case), Now),
+                new(new("right", 7, null, Origin.Gatt, Now, Now, right, Position: BatteryPosition.Right), Now)
+            ];
+            var channel = headset with
+            {
+                Current = offline ? [] : cells, Last = cells,
+                State = offline ? LinkState.Offline : LinkState.Online,
+                Error = offline ? Failure.Disconnected : Failure.None
+            };
+            vm.Display(DeviceLayout.Cards([channel], new()), Now, false);
+        }
+        Show(ChargeState.Discharging);
+        Assert.True(vm.BeginSearch());
+        foreach (string query in new[] { "紧急", "低电量 充电中", "右耳 紧急", "充电盒 右耳 电量紧急" })
+        {
+            vm.SearchText = query;
+            var row = Assert.Single(vm.Rows);
+            Assert.True(row.IsCritical);
+            Assert.Equal("充电盒充电中", row.Status);
+        }
+        vm.SearchText = "紧急";
+        Show(ChargeState.Charging);
+        Assert.Empty(vm.Rows);
+        Show(ChargeState.Full);
+        Assert.Empty(vm.Rows);
+        Show(ChargeState.Discharging);
+        Assert.Single(vm.Rows);
+        Show(ChargeState.Discharging, offline: true);
+        Assert.Empty(vm.Rows);
+        vm.SearchText = "右耳";
+        Assert.Empty(vm.Rows);
+    }
+
     [Theory]
     [InlineData(LinkState.Unknown)]
     [InlineData(LinkState.NoResponse)]

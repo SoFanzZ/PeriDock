@@ -71,8 +71,6 @@ public sealed class ConnectionChoice : INotifyPropertyChanged
     public override string ToString() => Caption;
 }
 
-internal sealed record ConnectionBinding(string Primary, string Secondary, DeviceSettings Keep, BindingConflict? Confirmation = null);
-
 // A mode remains detachable when its dongle is unplugged. It never inherits another mode's reading.
 public sealed record BoundModeRow(string Id, string Name, string Model, string Status, bool Current, bool CanDetach, LinkKind Link)
 {
@@ -164,7 +162,7 @@ public sealed partial class PanelViewModel
     internal Func<IReadOnlyList<DeviceCard>>? ReadRememberedConnections { get; set; }
     public IReadOnlyList<BoundModeRow> BoundModes { get; private set; } = [];
     public string ConnectionHeading => BoundModes.Count > 1 ? $"已绑定 {BoundModes.Count} 条连接" : "绑定连接";
-    public string AddConnectionLabel => Selected?.Combined == true ? "继续添加" : "绑定";
+    public string AddConnectionLabel => fromSuggestion ? "确认绑定" : Selected?.Combined == true ? "继续添加" : "绑定";
     public string SplitLabel => BoundModes.Count > 2 ? "全部解除" : "解除绑定";
     public bool MixedKinds => Selected?.Combined == true && DeviceAssociations.KnownKinds(Selected.Card).Count > 1;
     public string ConnectionHelp => Selected switch
@@ -179,7 +177,7 @@ public sealed partial class PanelViewModel
     private readonly ObservableCollection<ConnectionChoice> choices = [];
     public IReadOnlyList<ConnectionChoice> Others => choices;
     public bool CanMerge => Others.Count > 0;
-    public bool ShowBindShortcut => CanMerge && Selected is { Combined: false, Card.Active.Error: Failure.Unsupported };
+    public bool ShowBindShortcut => !HasSuggestion && CanMerge && Selected is { Combined: false, Card.Active.Error: Failure.Unsupported };
     public bool HasMergeTarget => MergeId != null;
     public ConnectionChoice? Target
     {
@@ -196,6 +194,12 @@ public sealed partial class PanelViewModel
             if (field == value) return;
             var other = Others.FirstOrDefault(c => c.Id == value);
             field = other?.Id;
+            if (fromSuggestion)
+            {
+                fromSuggestion = false;
+                Raise(nameof(AddConnectionLabel));
+            }
+            if (field != null) ClearSuggestion();
             KindConfirmed = false;
             UpdateConflict();
             UseOtherSettings = other is { Options.Hidden: false, Options.Paused: false } &&
@@ -311,10 +315,61 @@ public sealed partial class PanelViewModel
         Raise(nameof(CanBind));
     }
 
+    private readonly HashSet<string> offeredPairs = new(StringComparer.Ordinal);
+    private readonly HashSet<string> existingModes = new(StringComparer.Ordinal);
     private DeviceCard? suggestion;
+    private string? suggestedOwner;
+    private bool fromSuggestion;
+
+    // Loaded once, before the first scan. Discovery can then remember the new
+    // mode without suppressing the offer before its details have been opened.
+    internal void InitializeAssociationPrompts(Preferences settings)
+    {
+        existingModes.UnionWith(settings.KnownConnections.Keys);
+        existingModes.UnionWith(settings.Groups.Keys);
+        offeredPairs.UnionWith(settings.DismissedAssociations);
+    }
+
+    internal string? SuggestedPeer => suggestion?.Id;
     public bool HasSuggestion => suggestion != null;
     public string AssociationHint => suggestion is not { } other ? "" :
-        $"可能是同一台外设  ·  {other.Title}（{DeviceRow.LinkName(other.Device.Link)}）";
+        $"可能是同一台外设 · {other.Title}（{DeviceRow.LinkName(other.Device.Link)}）";
+
+    internal bool SelectSuggestedConnection()
+    {
+        if (suggestion is not { } peer || suggestedOwner != Selected?.Id ||
+            !Others.Any(choice => choice.Id == peer.Id)) return false;
+        MergeId = peer.Id;
+        fromSuggestion = true;
+        Raise(nameof(AddConnectionLabel));
+        return true;
+    }
+
+    internal void ClearSuggestion()
+    {
+        if (suggestion == null) return;
+        suggestion = null;
+        suggestedOwner = null;
+        Raise(nameof(HasSuggestion)); Raise(nameof(AssociationHint)); Raise(nameof(ShowBindShortcut));
+    }
+
+    private void UpdateSuggestion(DeviceCard? owner, DeviceCard[] cards, HashSet<string> candidates)
+    {
+        var peer = owner is { Options.Hidden: false, Paused: false } ? DeviceAssociations.Suggest(owner, cards) : null;
+        if (peer is not { Options.Hidden: false, Paused: false } || !candidates.Contains(peer.Id)) peer = null;
+        if (fromSuggestion && (peer == null || MergeId != peer.Id)) MergeId = null;
+        if (owner == null || peer == null || MergeId != null ||
+            existingModes.Contains(owner.Id) && existingModes.Contains(peer.Id) ||
+            (suggestedOwner != owner.Id || suggestion?.Id != peer.Id) &&
+            !offeredPairs.Add(DeviceAssociations.SuggestionKey(owner.Id, peer.Id)))
+        {
+            ClearSuggestion();
+            return;
+        }
+        suggestedOwner = owner.Id;
+        suggestion = peer;
+        Raise(nameof(HasSuggestion)); Raise(nameof(AssociationHint));
+    }
 
     // Retain only the last picker snapshot, scoped to the open details page.
     // A battery tick can reorder the home list without changing any match.
@@ -382,9 +437,6 @@ public sealed partial class PanelViewModel
             .DistinctBy(c => c.Id).ToArray();
         pendingReceiver = cards.Any(c => c.NeedsReceiverIdentity);
         Raise(nameof(ConnectionHelp));
-        suggestion = device == null ? null : DeviceAssociations.Suggest(device, cards);
-        Raise(nameof(HasSuggestion)); Raise(nameof(AssociationHint));
-
         // Stable order across battery-driven reorders. Keep hidden and unrecognised routes selectable.
         var sorted = device == null ? [] : DeviceAssociations.ExplainCandidates(device, cards);
         var ids = sorted.Select(c => c.Card.Id).ToHashSet(StringComparer.Ordinal);
@@ -413,6 +465,7 @@ public sealed partial class PanelViewModel
         }
         Raise(nameof(CanCheckConnections)); Raise(nameof(ConnectionCheckText));
         if (Target == null) MergeId = null;
+        UpdateSuggestion(device, cards, ids);
         UpdateConflict();
         if (!CanChooseSettings) UseOtherSettings = false;
         Raise(nameof(CanMerge)); Raise(nameof(Target)); Raise(nameof(CanChooseSettings));
@@ -441,8 +494,9 @@ public sealed partial class PanelViewModel
         }
         // When adding a third mode from its own card, preserve an existing group's
         // identity even if both sets of options are identical and the switch is hidden.
+        var shown = Selected.Card;
         if (KeepTarget(current, other))
-            return new(other.Id, current.Id, other.Options, check);
-        return TryEdit(current.Options, out var keep) ? new(current.Id, other.Id, keep, check) : null;
+            return new(other.Card, shown, other.Options, check, fromSuggestion);
+        return TryEdit(current.Options, out var keep) ? new(shown, other.Card, keep, check, fromSuggestion) : null;
     }
 }

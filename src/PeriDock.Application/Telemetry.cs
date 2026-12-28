@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -9,13 +10,18 @@ public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt, int? S
     [System.Text.Json.Serialization.JsonIgnore]
     internal DateTimeOffset? PowerObservedAt { get; init; }
 
-    // Session evidence only. A short charge can start and end entirely between
-    // two UI renders, without a new gauge reading.
+    // A short charge or loss of discharge confirmation can occur entirely
+    // between two UI renders, without a new gauge reading.
     [System.Text.Json.Serialization.JsonIgnore]
-    internal DateTimeOffset? LastPoweredAt { get; init; }
+    internal DateTimeOffset? LastDischargeBreak { get; init; }
+
+    // Kept only in the live session. The dispatcher may never see the
+    // intervening fault, absent component or change of discharge phase.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal long HistoryRun { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool AwaitingDischargeSample => LastPoweredAt > Value.SampledAt &&
+    public bool AwaitingDischargeSample => LastDischargeBreak > Value.SampledAt &&
         Value.Charge is ChargeState.Discharging or ChargeState.NotCharging;
 
     public bool IsFresh(DateTimeOffset now, TimeSpan maxAge) =>
@@ -31,6 +37,8 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     Capability Capabilities = Capability.None)
 {
     public bool BusReleased { get; init; }
+    public bool AdapterConflict { get; init; }
+    public Failure DirectReadError { get; init; }
     public PreviewStop InterruptedBy { get; init; }
     public ReadingMode ReadingMode { get; init; }
     public bool CanRememberReading { get; init; }
@@ -38,7 +46,9 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     // A remembered endpoint can outlive its USB connection. A present receiver
     // may in turn report an offline child, so this is independent of State.
     public bool Discovered { get; init; } = true;
+    public bool ReceiverReportsOffline { get; init; }
     public bool WaitingAfterCharge { get; init; }
+    public bool WaitingForWindowsLevel { get; init; }
     // Only the monitor can vouch for first-owner continuity. Never infer it
     // from a repeated model name, or persist it across receiver sessions.
     [System.Text.Json.Serialization.JsonIgnore]
@@ -46,6 +56,9 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     public bool ChargeStartedAtTarget { get; init; }
     public int EnabledSlots { get; init; }
     internal long PreviewSession { get; init; }
+    internal long Handoff { get; init; }
+    // A sibling's change invalidates combined picker actions but not this transport.
+    internal long TransportSession { get; init; }
     // No persistent identifier. A removal, even followed immediately by a
     // reconnect on the same path, invalidates an in-progress user action.
     public bool SameConnection(ChannelView other) =>
@@ -54,68 +67,41 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     {
         0 => null, 1 => Last[0].EvidenceAt, _ => Last.Select(x => x.EvidenceAt).Max()
     };
-    public bool CanUseReadings => Discovered && !Paused && !BusReleased &&
-        State == LinkState.Online && Error == Failure.None;
-
-    // Pick the same live cell for the card, shell, history and first detail.
-    // Equal percentages can arrive in different orders on consecutive BLE pushes.
-    // Prefer a discharging cell to a powered one in that tie, never borrowing
-    // a charge flag, timestamp or part name from another measurement.
-    public RecordedCell? DisplayReading
-    {
-        get
-        {
-            if (!CanUseReadings) return null;
-            RecordedCell? best = null;
-            for (int i = 0; i < Current.Count; i++)
-            {
-                var sample = Current[i];
-                if (sample.EvidenceAt == null || !sample.Value.IsValid) continue;
-                if (best == null || Prefer(sample.Value, best.Value)) best = sample;
-            }
-            return best;
-        }
-    }
+    public bool CanUseReadings => ReadingPolicy.IsLive(this);
+    public RecordedCell? DisplayReading => ReadingPolicy.Select(this);
     public int? Percent => DisplayReading?.Value.Percent;
 
-    private static bool Prefer(Cell candidate, Cell current)
-    {
-        if (candidate.Percent != current.Percent)
-            return (candidate.Percent ?? 101) < (current.Percent ?? 101);
-        if (candidate.Percent == null) return false;
-        static int PowerOrder(ChargeState state) => state switch
-        {
-            ChargeState.Discharging or ChargeState.NotCharging => 0,
-            ChargeState.Unknown => 1,
-            _ => 2
-        };
-        int power = PowerOrder(candidate.Charge).CompareTo(PowerOrder(current.Charge));
-        if (power != 0) return power < 0;
-        if (candidate.Position != current.Position) return candidate.Position < current.Position;
-        return string.CompareOrdinal(candidate.Part, current.Part) < 0;
-    }
+    // History views may be built from a frame captured before a dispatcher delay.
+    // An OS property and a live but non-numeric reading cannot anchor a trend.
+    public bool IsMeasuredAt(RecordedCell sample, DateTimeOffset now) =>
+        sample.Value is { Source: not Origin.Windows, Percent: not null, SampledAt: not null } &&
+        ReadingPolicy.FreshAt(this, sample, now) && Current.Contains(sample);
 
     public bool Stale => !Paused && !WaitingAfterCharge && State == LinkState.Online && Error == Failure.None &&
         Last.Count > 0 && Current.Count == 0;
 }
 
 /// <summary>Only touched by the monitor under its state lock. Failed samples never overwrite accepted data.</summary>
-public sealed class Telemetry
+public sealed partial class Telemetry
 {
     // Elapsed time is process-local and never serialized. Keep one counter per accepted battery part,
     // including across a reconnect that repeats the same Windows property.
     private readonly TimeProvider clock;
-    private readonly Dictionary<string, (long Start, TimeSpan InitialAge)> ages = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EvidenceAge> ages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RecordedCell> accepted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> pendingZeros = new(StringComparer.Ordinal);
     private Dictionary<string, DateTimeOffset>? absent;
     private Dictionary<string, BatteryStatusUpdate>? status;
-    private Dictionary<string, DateTimeOffset>? powered;
+    // A 2A19 gauge has no power bits. It can supersede a percentage, but
+    // cannot end the charging interval established by an earlier 2BED.
+    private readonly record struct GattPhase(DateTimeOffset At, bool Charging, DateTimeOffset? DischargeBreak);
+    private Dictionary<string, GattPhase>? gattPhases;
     private Dictionary<string, DateTimeOffset>? waitingAfterCharge;
+    private bool waitingWindows;
     // A sibling's notification resets the ordinary poll delay. Keep the
     // one-shot request separate so an active right ear cannot starve the left.
     private bool postChargeRead;
-    internal bool NeedsPostChargeRead => postChargeRead && waitingAfterCharge is { Count: > 0 };
+    internal bool NeedsPostChargeRead => postChargeRead && (waitingWindows || waitingAfterCharge is { Count: > 0 });
     internal void StartingRead() => postChargeRead = false;
     private DateTimeOffset? lastGattSnapshot;
     private HashSet<string>? sampledBeforeSnapshotEnd;
@@ -127,6 +113,7 @@ public sealed class Telemetry
     internal bool MultipleParts => accepted.Count > 1 || HasAbsentParts;
     internal bool HasPendingZero => pendingZeros.Count != 0;
     internal bool HasLiveEvidence => live.Count != 0;
+    internal bool HasLiveBroadcast => live.Count > 0 && live.All(part => accepted[part].Value.Source == Origin.BluetoothAdvert);
     private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;
     private DeviceFeatures? features;
@@ -161,6 +148,8 @@ public sealed class Telemetry
         if (!sameSession)
         {
             waitingAfterCharge = null;
+            waitingWindows = false;
+            gattPhases = null;
             if (next != LinkState.Online)
             {
                 absent = null;
@@ -177,31 +166,71 @@ public sealed class Telemetry
         live.Clear();
     }
 
+    private void RecordGattPhase(string part, DateTimeOffset at, ChargeState charge, PowerSource power)
+    {
+        gattPhases ??= new(StringComparer.Ordinal);
+        var prior = gattPhases.GetValueOrDefault(part);
+        bool unknown = charge == ChargeState.Unknown && power != PowerSource.External;
+        bool charging = charge is ChargeState.Charging or ChargeState.Full ||
+            charge == ChargeState.Unknown && power == PowerSource.External;
+        bool interrupted = BatteryHistory.StateOf(charge, power) != Phase.Discharging;
+        gattPhases[part] = unknown && prior.At != default
+            ? prior with { DischargeBreak = at }
+            : new(at, charging, interrupted ? at : prior.DischargeBreak);
+    }
+
+    private DateTimeOffset? DischargeBreak(string part, DateTimeOffset now) =>
+        gattPhases?.GetValueOrDefault(part).DischargeBreak is { } at && at <= now ? at : null;
+
+    // A delayed charge may precede a newer level-only push or an inconclusive
+    // status. Only the last confirmed phase can bound that interval. Never
+    // overlay an old flag, revive an absent part or change the poll schedule.
+    private void RememberEarlierCharge(string part, DateTimeOffset at, ChargeState charge, DateTimeOffset now)
+    {
+        if (charge is not (ChargeState.Charging or ChargeState.Full) || !live.Contains(part) ||
+            accepted[part] is not { Value.Source: Origin.Gatt, EvidenceAt: { } level } sample ||
+            level > now || gattPhases == null || !gattPhases.TryGetValue(part, out var phase) ||
+            phase.At >= at || waitingAfterCharge?.ContainsKey(part) == true) return;
+        if (status?.GetValueOrDefault(part) is { } overlay && overlay.ObservedAt >= level && overlay.ObservedAt <= now)
+        {
+            if (at >= overlay.ObservedAt || overlay.Charge != ChargeState.Unknown || overlay.Power == PowerSource.External)
+                return;
+        }
+        else if (at >= level || sample.Value.Charge != ChargeState.Unknown) return;
+        gattPhases[part] = new(at, true, phase.DischargeBreak ?? at);
+    }
+
     // 2BED may omit the percentage. Overlay its power state only on a live
     // measurement of this component in this session. Do not mutate Last, the
     // age counter or the stored reading just because a charger was connected.
     internal bool ApplyStatus(BatteryStatusUpdate change, DateTimeOffset now)
     {
-        if (!live.Contains(change.Part) ||
-            accepted[change.Part] is not { Value.Source: Origin.Gatt, EvidenceAt: { } evidence } ||
-            change.ObservedAt < evidence || change.ObservedAt > now ||
-            status?.GetValueOrDefault(change.Part) is { } previous &&
-                previous.ObservedAt <= now && previous.ObservedAt > change.ObservedAt) return false;
+        if (accepted.GetValueOrDefault(change.Part) is not { Value.Source: Origin.Gatt, EvidenceAt: { } evidence } ||
+            change.ObservedAt > now) return false;
+        if (change.ObservedAt < evidence || status?.GetValueOrDefault(change.Part) is { } previous &&
+            previous.ObservedAt <= now && previous.ObservedAt > change.ObservedAt)
+        {
+            RememberEarlierCharge(change.Part, change.ObservedAt, change.Charge, now);
+            return false;
+        }
+        bool available = live.Contains(change.Part);
+        GattPhase phase = default;
+        bool tracked = gattPhases != null && gattPhases.TryGetValue(change.Part, out phase);
+        if (!available && !tracked || phase.At <= now && phase.At > change.ObservedAt) return false;
         // A status-only unplug is not a new level. Retain the original sample
         // for history, but never notify or display it as the post-charge level.
         // Repeated state reports cannot keep moving the fence or force polling.
-        var priorCharge = status?.GetValueOrDefault(change.Part)?.Charge ?? accepted[change.Part].Value.Charge;
-        if (change.Charge is ChargeState.Discharging or ChargeState.NotCharging &&
-            (priorCharge is ChargeState.Charging or ChargeState.Full ||
-                priorCharge == ChargeState.Unknown && powered?.GetValueOrDefault(change.Part) >= evidence))
+        if (change.Charge is ChargeState.Discharging or ChargeState.NotCharging && phase.Charging)
         {
             waitingAfterCharge ??= new(StringComparer.Ordinal);
             postChargeRead |= !waitingAfterCharge.ContainsKey(change.Part);
             waitingAfterCharge[change.Part] = change.ObservedAt;
         }
+        RecordGattPhase(change.Part, change.ObservedAt, change.Charge, change.Power);
+        // A failed poll hid the gauge but did not cancel the subscription.
+        // The unplug above still fences out delayed pre-unplug measurements.
+        if (!available) return false;
         (status ??= new(StringComparer.Ordinal))[change.Part] = change;
-        if (change.Charge is ChargeState.Charging or ChargeState.Full || change.Power == PowerSource.External)
-            (powered ??= new(StringComparer.Ordinal))[change.Part] = change.ObservedAt;
         return true;
     }
 
@@ -232,10 +261,21 @@ public sealed class Telemetry
     internal bool SupersededNotification(Observation report, DateTimeOffset now)
     {
         if (report is not { State: LinkState.Online, Error: Failure.None, IsSnapshot: false }) return false;
+        if (NotificationBuffer.SingleEvent(report) && report.Absent is [])
+        {
+            if (report is { Status: { Part: not null } change, Cells: [] } &&
+                status?.GetValueOrDefault(change.Part) == change && change.ObservedAt <= now) return true;
+            if (report is { Status: null, Cells: [{ Part: not null } repeated] } && repeated.ReadAt <= now &&
+                live.Contains(repeated.Part) && NotificationBuffer.SameMeasurement(accepted[repeated.Part].Value, repeated))
+                return true;
+        }
         if (report is { Cells: [], Absent: [{ Part: not null } missing] })
             return Superseded(missing.Part, missing.ObservedAt, now, withdrawal: true);
-        return report is { Cells: [{ Source: Origin.Gatt, Part: not null, SampledAt: { } whenSeen } cell], Absent: [] } &&
-            Superseded(cell.Part, whenSeen, now);
+        if (report is not { Cells: [{ Source: Origin.Gatt, Part: not null, SampledAt: { } whenSeen } cell], Absent: [] } ||
+            !Superseded(cell.Part, whenSeen, now)) return false;
+        if (cell.Charge is ChargeState.Charging or ChargeState.Full && report.IsValidUpdate(now))
+            RememberEarlierCharge(cell.Part, whenSeen, cell.Charge, now);
+        return true;
     }
 
     // Removal only affects this connection. A delayed value from before the removal
@@ -243,17 +283,21 @@ public sealed class Telemetry
     private bool Withdraw(AbsentBattery part, DateTimeOffset now)
     {
         var last = accepted.GetValueOrDefault(part.Part);
-        if (last is { Value.Source: not (Origin.Gatt or Origin.Windows) } ||
+        if (last is { Value.Source: not (Origin.Gatt or Origin.Windows or Origin.BluetoothAdvert) } ||
             Superseded(part.Part, part.ObservedAt, now, withdrawal: true)) return false;
         absent ??= new(StringComparer.Ordinal);
-        if (absent.Count >= Observation.MaxParts && !absent.ContainsKey(part.Part)) return false;
         absent[part.Part] = part.ObservedAt;
         waitingAfterCharge?.Remove(part.Part);
+        gattPhases?.Remove(part.Part);
         status?.Remove(part.Part);
         live.Remove(part.Part);
         if (pendingZeros.GetValueOrDefault(part.Part) <= part.ObservedAt) pendingZeros.Remove(part.Part);
         if (accepted.GetValueOrDefault(Cell.Main)?.Value.Source == Origin.Windows)
             live.Remove(Cell.Main);
+        // The BAS part name may differ from the broadcast name. The radio
+        // cannot supply older siblings after an explicit withdrawal.
+        live.RemoveWhere(p => accepted[p].Value.Source == Origin.BluetoothAdvert &&
+            accepted[p].EvidenceAt <= part.ObservedAt);
         return true;
     }
 
@@ -270,8 +314,7 @@ public sealed class Telemetry
                 sameSession: report.State != LinkState.Offline && report.Error != Failure.Disconnected);
             return false;
         }
-        if (!report.IsValidUpdate(now) ||
-            accepted.Count + report.Cells.Count(c => !accepted.ContainsKey(c.Part)) > Observation.MaxParts)
+        if (!report.IsValidUpdate(now) || !CanFit(report, out var retired) || !PrepareWithdrawals(report, now))
         {
             ClearReadings(report.State, Failure.InvalidReport, sameSession: true);
             return false;
@@ -302,10 +345,15 @@ public sealed class Telemetry
         var aggregate = accepted.GetValueOrDefault(Cell.Main);
         foreach (var cell in report.Cells)
         {
-            if ((HasAbsentParts || waitingAfterCharge?.Count > 0) && cell.Source == Origin.Windows) continue;
+            if ((HasAbsentParts || waitingAfterCharge?.Count > 0) &&
+                cell.Source is Origin.Windows or Origin.BluetoothAdvert) continue;
             if (cell.Source == Origin.Gatt)
             {
-                if (Superseded(cell.Part, cell.SampledAt ?? cell.ReadAt, now)) continue;
+                if (Superseded(cell.Part, cell.SampledAt ?? cell.ReadAt, now))
+                {
+                    RememberEarlierCharge(cell.Part, cell.SampledAt ?? cell.ReadAt, cell.Charge, now);
+                    continue;
+                }
                 absent?.Remove(cell.Part);
             }
             var last = accepted.GetValueOrDefault(cell.Part);
@@ -332,7 +380,8 @@ public sealed class Telemetry
             waitingAfterCharge?.Remove(cell.Part);
             var evidence = cell.SampledAt ?? cell.ReadAt;
             if (status?.GetValueOrDefault(cell.Part) is { } power &&
-                (power.ObservedAt < evidence || power.ObservedAt > now || cell.Source != Origin.Gatt))
+                (power.ObservedAt < evidence || power.ObservedAt > now ||
+                    cell.Source != Origin.Gatt || last?.Value.Source != Origin.Gatt))
                 status.Remove(cell.Part);
             if (cell.Percent == 0 && last?.Value.Percent > 20 && cell.Charge != ChargeState.Charging)
             {
@@ -346,9 +395,32 @@ public sealed class Telemetry
                 if (cell.SampledAt == null) evidence = first;
             }
             pendingZeros.Remove(cell.Part);
-            live.Add(cell.Part);
+            bool wasLive = !live.Add(cell.Part);
             bool switched = cell.Source == Origin.Windows && offlineLevel.HasValue && cell.Percent != offlineLevel;
-            if (!switched && cell.SampledAt is null && last?.Value.Source == cell.Source &&
+            // The system exposes two independent properties and no measurement
+            // timestamp. Preserve the original charging evidence across retries
+            // and restarts. A different level or a direct sample can confirm it.
+            // At the upper bound a completed charge cannot raise the gauge.
+            bool capacityChanged = cell.Gauge?.ChangedCapacity(last?.Value.Gauge) == true;
+            if (!switched && !capacityChanged && cell is { Source: Origin.Windows, Percent: < 100 } &&
+                last is { Value: { Source: Origin.Windows, Charge: ChargeState.Charging }, EvidenceAt: { } seen } &&
+                cell.Percent == last.Value.Percent && cell.Charge != ChargeState.Charging)
+            {
+                if (cell.Charge == ChargeState.Unknown && !waitingWindows)
+                {
+                    // A temporarily missing bit cannot end a charge. Show
+                    // unknown without losing the last confirmed power state.
+                    (status ??= new(StringComparer.Ordinal))[cell.Part] =
+                        new(cell.Part, evidence, ChargeState.Unknown, cell.Power);
+                    if (seen <= now) ages.TryAdd(cell.Part, new(clock.GetTimestamp(), now - seen));
+                    continue;
+                }
+                postChargeRead |= !waitingWindows;
+                waitingWindows = true;
+                continue;
+            }
+            waitingWindows = false;
+            if (!switched && !capacityChanged && cell.SampledAt is null && last?.Value.Source == cell.Source &&
                 cell.Percent == last.Value.Percent && cell.Tier == last.Value.Tier && cell.Volts == last.Value.Volts &&
                 cell.Steps == last.Value.Steps && cell.ChargeOnly == last.Value.ChargeOnly &&
                 last.EvidenceAt is { } firstSeen &&
@@ -356,30 +428,40 @@ public sealed class Telemetry
             {
                 // A charger state is independent of the age of an unchanged system
                 // percentage. Update the mark without extending the evidence clock.
-                if (cell.Charge != last.Value.Charge || cell.Power != last.Value.Power)
+                bool powerChanged = cell.Charge != last.Value.Charge || cell.Power != last.Value.Power;
+                if (powerChanged || cell.Gauge != last.Value.Gauge)
                 {
                     Remember(last with
                     {
-                        Value = last.Value with { Charge = cell.Charge, Power = cell.Power }
+                        Value = last.Value with
+                        {
+                            Charge = cell.Charge, Power = cell.Power, Gauge = cell.Gauge,
+                            ReadAt = cell.Gauge == last.Value.Gauge ? last.Value.ReadAt : cell.ReadAt
+                        }
                     });
-                    changed = true;
+                    // A new comparison baseline is session-only. Its presence
+                    // alone cannot justify a settings write or a new sample.
+                    changed |= powerChanged;
                 }
                 if (firstSeen > now) live.Remove(cell.Part);
-                else ages.TryAdd(cell.Part, (clock.GetTimestamp(), now - firstSeen));
+                else ages.TryAdd(cell.Part, new(clock.GetTimestamp(), now - firstSeen));
                 continue;
             }
             // A Windows property has a first observation time but no sensor sampling timestamp.
             int? shadow = cell.Source != Origin.Gatt ? null : systemPercent ??
                 (aggregate?.Value.Source == Origin.Windows ? aggregate.Value.Percent : last?.SupersededWindowsPercent);
             if (last?.EvidenceAt != evidence || !ages.ContainsKey(cell.Part))
-                ages[cell.Part] = (clock.GetTimestamp(), now - evidence);
-            if (cell.SampledAt.HasValue && (cell.Charge is ChargeState.Charging or ChargeState.Full ||
-                cell.Power == PowerSource.External))
-                (powered ??= new(StringComparer.Ordinal))[cell.Part] = evidence;
+                ages[cell.Part] = new(clock.GetTimestamp(), now - evidence);
+            if (cell.Source != Origin.Gatt) gattPhases?.Remove(cell.Part);
+            else if (status?.GetValueOrDefault(cell.Part) is not { } overlay || overlay.ObservedAt < evidence)
+                RecordGattPhase(cell.Part, evidence, cell.Charge, cell.Power);
+            long run = last?.HistoryRun ?? 0;
+            if (last != null && (!wasLive || cell.Source != last.Value.Source ||
+                BatteryHistory.StateOf(cell) != BatteryHistory.StateOf(last.Value))) run++;
             Remember(new(cell, evidence, shadow)
             {
-                LastPoweredAt = powered != null && powered.TryGetValue(cell.Part, out var lastPower) &&
-                    lastPower <= now ? lastPower : null
+                HistoryRun = run,
+                LastDischargeBreak = DischargeBreak(cell.Part, now)
             });
             changed = true;
         }
@@ -389,64 +471,19 @@ public sealed class Telemetry
             return false;
         }
         if (report.IsSnapshot) RetireMissing(report, now);
+        if (retired != null) MakeRoom(retired);
         if (report.Cells.Any(c => c.Source == Origin.Gatt && c.Part != Cell.Main))
             live.Remove(Cell.Main);
         if (report.Cells.Any(c => c.Source == Origin.Windows))
-            live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source == Origin.Gatt);
+            live.RemoveWhere(part => part != Cell.Main && accepted[part].Value.Source is Origin.Gatt or Origin.BluetoothAdvert);
+        // A standard service push can arrive between advertisements. Do not
+        // combine a fresh direct measurement with old broadcast siblings.
+        if (report.Cells.Any(c => c.Source == Origin.Gatt))
+            live.RemoveWhere(part => accepted[part].Value.Source == Origin.BluetoothAdvert);
         if (changed) features = report.Features;
         state = LinkState.Online;
         error = LiveError;
         return changed;
-    }
-
-    private Failure LiveError => live.Count != 0 ? Failure.None : HasPendingZero ? Failure.Pending :
-        HasAbsentParts ? Failure.Unavailable : Failure.None;
-
-    internal Failure? CompleteConcurrentSnapshot(Observation report, DateTimeOffset now, IReadOnlyDictionary<string, DateTimeOffset> pushed)
-    {
-        if (state != LinkState.Online || error is not (Failure.None or Failure.Pending or Failure.Unavailable))
-            return null;
-        RetireMissing(report, now, pushed);
-        if (error == LiveError) return null;
-        error = LiveError;
-        return error;
-    }
-
-    // Call only with the original, validated full result. A missing part is
-    // unavailable, not an explicit "absent" signal. Its earlier read stays in
-    // Last but notifications sampled before this snapshot cannot revive it.
-    private void RetireMissing(Observation report, DateTimeOffset now, IReadOnlyDictionary<string, DateTimeOffset>? pushed = null)
-    {
-        var through = report.Cells.Count == 0 ? DateTimeOffset.MinValue : report.Cells.Max(c => c.ReadAt);
-        foreach (var item in report.Absent) if (item.ObservedAt > through) through = item.ObservedAt;
-        if (report.Cells.All(c => c.Source == Origin.Gatt) &&
-            (lastGattSnapshot == null || lastGattSnapshot > now || through >= lastGattSnapshot))
-        {
-            lastGattSnapshot = through;
-            // A complete read fences off parts it omitted. An explicit reading or
-            // withdrawal already has its own timestamp, often earlier than the last
-            // sibling. Use that timestamp when a return notification arrives late.
-            sampledBeforeSnapshotEnd?.Clear();
-            foreach (var cell in report.Cells)
-                if ((cell.SampledAt ?? cell.ReadAt) < through)
-                    (sampledBeforeSnapshotEnd ??= new(StringComparer.Ordinal)).Add(cell.Part);
-            foreach (var part in report.Absent)
-                if (part.ObservedAt < through)
-                    (sampledBeforeSnapshotEnd ??= new(StringComparer.Ordinal)).Add(part.Part);
-        }
-        bool Missing(string part) => pushed?.ContainsKey(part) != true &&
-            !report.Cells.Any(c => c.Part == part) && !report.Absent.Any(a => a.Part == part);
-        live.RemoveWhere(part => accepted[part].Value.ReadAt <= through && Missing(part));
-        if (waitingAfterCharge != null)
-            foreach (var part in waitingAfterCharge.Keys)
-                if (!live.Contains(part) && Missing(part) && through > waitingAfterCharge[part])
-                    waitingAfterCharge.Remove(part);
-        if (status != null)
-            foreach (var part in status.Keys)
-                if (!live.Contains(part)) status.Remove(part);
-        if (pendingZeros.Count == 0) return;
-        foreach (var part in pendingZeros.Where(p => p.Value <= through && Missing(p.Key)).Select(p => p.Key).ToArray())
-            pendingZeros.Remove(part);
     }
 
     // Only the current route can confirm a sample. Do not use a persisted level or
@@ -477,20 +514,30 @@ public sealed class Telemetry
             Current(endpoint, now).Count == 0;
     }
 
+    private bool StillFresh(RecordedCell item, DateTimeOffset now, long timestamp, TimeSpan maxAge)
+    {
+        if (item.EvidenceAt is not { } observed || !ages.TryGetValue(item.Value.Part, out var age) || age.Expired)
+            return false;
+        var checkedAge = age.Check(clock, timestamp, now - observed, maxAge);
+        if (!checkedAge.Expired) return item.IsFresh(now, maxAge);
+        // Retain the historical value. Repeating a Windows percentage or
+        // overlaying a charge bit must not undo an observed expiration.
+        ages[item.Value.Part] = checkedAge;
+        return false;
+    }
+
     private IReadOnlyList<RecordedCell> Current(Endpoint endpoint, DateTimeOffset now)
     {
-        if (state != LinkState.Online || error != Failure.None || live.Count == 0) return [];
-        var maxAge = endpoint.Kind == DeviceKind.Keyboard ? TimeSpan.FromMinutes(35) : TimeSpan.FromMinutes(10);
+        if (state != LinkState.Online || error != Failure.None || live.Count == 0 || waitingWindows) return [];
         var timestamp = clock.GetTimestamp();
         var last = Last;
         List<RecordedCell>? subset = null;
         for (int i = 0; i < last.Count; i++)
         {
             var item = last[i];
+            var maxAge = ReadingPolicy.MaxAge(endpoint.Kind, item.Value.Source);
             if (live.Contains(item.Value.Part) && waitingAfterCharge?.ContainsKey(item.Value.Part) != true &&
-                item.IsFresh(now, maxAge) &&
-                ages.TryGetValue(item.Value.Part, out var age) &&
-                clock.GetElapsedTime(age.Start, timestamp) <= maxAge - age.InitialAge)
+                StillFresh(item, now, timestamp, maxAge))
             {
                 if (status?.GetValueOrDefault(item.Value.Part) is { } change && change.ObservedAt <= now &&
                     change.ObservedAt >= item.EvidenceAt)
@@ -504,8 +551,7 @@ public sealed class Telemetry
                     {
                         Value = item.Value with { Charge = change.Charge, Power = change.Power },
                         PowerObservedAt = change.ObservedAt,
-                        LastPoweredAt = powered != null && powered.TryGetValue(item.Value.Part, out var lastPower) &&
-                            lastPower <= now ? lastPower : null
+                        LastDischargeBreak = DischargeBreak(item.Value.Part, now)
                     };
                 }
                 subset?.Add(item);
@@ -523,10 +569,12 @@ public sealed class Telemetry
     public ChannelView View(Endpoint endpoint, bool paused, DateTimeOffset now)
     {
         var current = paused ? [] : Current(endpoint, now);
+        bool waiting = !paused && current.Count == 0 && state == LinkState.Online && error == Failure.None &&
+            (waitingWindows || waitingAfterCharge is { Count: > 0 } && waitingAfterCharge.Keys.Any(live.Contains));
         return new(endpoint, state, error, Last, current, paused, Features: current.Count > 0 ? features : null)
         {
-            WaitingAfterCharge = !paused && current.Count == 0 && state == LinkState.Online && error == Failure.None &&
-                waitingAfterCharge is { Count: > 0 } && waitingAfterCharge.Keys.Any(live.Contains)
+            WaitingAfterCharge = waiting,
+            WaitingForWindowsLevel = waiting && waitingWindows
         };
     }
 }

@@ -49,8 +49,12 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         deadline.CancelAfter(TimeSpan.FromMilliseconds(timeout));
         var ct = deadline.Token;
         bool listen = request.Exchange == HidExchange.Listen && request.FollowUp == null;
-        using var handle = OpenChecked(discovery.ResolveHid(iface.HandleKey), iface, endpoint.Name, readOnly: listen,
+        var path = discovery.ResolveHid(iface.HandleKey);
+        if (!MatchesFeaturePath(path, iface)) throw new DeviceException(Failure.Unsupported);
+        using var handle = OpenChecked(path, iface, endpoint.Name, readOnly: listen, metadataOnly: request.FeatureLayout.HasValue,
             expectedStatusReport: request.ExpectedReport, reports: target.Reports);
+        if (request.FeatureLayout is { } required && !NativeDevices.HasFeatureLayout(handle, required))
+            throw new DeviceException(Failure.Unsupported);
         ct.ThrowIfCancellationRequested();
         void CheckWatch()
         {
@@ -60,11 +64,19 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
 
         try
         {
-            CheckWatch();
+            ReadOnlyMemory<byte> reply;
             if (request.Exchange == HidExchange.Feature)
-                return await FeatureAsync(handle, request, ct).ConfigureAwait(false);
-            await using var stream = new FileStream(handle, listen ? FileAccess.Read : FileAccess.ReadWrite, 1, isAsync: true);
-            var reply = await TransferAsync(stream, iface, request, CheckWatch, ct, target.Reports).ConfigureAwait(false);
+            {
+                using var cancel = ct.Register(() => CancelIoEx(handle, 0));
+                reply = await TransferFeatureAsync(iface, request, (data, send) => TransferFeature(handle, data, send),
+                    CheckWatch, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                CheckWatch();
+                await using var stream = new FileStream(handle, listen ? FileAccess.Read : FileAccess.ReadWrite, 1, isAsync: true);
+                reply = await TransferAsync(stream, iface, request, CheckWatch, ct, target.Reports).ConfigureAwait(false);
+            }
             ct.ThrowIfCancellationRequested();
             CheckWatch();
             return reply;
@@ -75,10 +87,17 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         }
     }
 
+    internal static bool MatchesFeaturePath(string path, HidInterface port) =>
+        port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c, Page: 0xffa0, Usage: 1 } ||
+        path.StartsWith($@"\\?\hid#vid_1915&pid_{port.Pid:x4}&mi_01&col04#", StringComparison.OrdinalIgnoreCase);
+
     internal static bool Fits(HidInterface iface, StatusRequest request) => request.ReplyLength > 0 &&
         (request.ExpectedReport is not byte id || request.Payload.Length > 0 && request.Payload[0] == id) &&
         request.Exchange switch
         {
+            HidExchange.Feature when request.FeatureLayout is { } feature =>
+                feature.Fits(iface.FeatureLength) && request.Payload.Length == feature.Length &&
+                request.ReplyLength == feature.Length && request.Payload[0] == feature.Id,
             HidExchange.Feature => request.Payload.Length == iface.FeatureLength && request.ReplyLength == iface.FeatureLength,
             HidExchange.Listen => request.Payload.Length == 0 && request.ReplyLength == iface.InputLength,
             HidExchange.Output or HidExchange.SetOutput => request.Payload.Length > 0 &&
@@ -157,20 +176,42 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         }
     }
 
-    private static async Task<ReadOnlyMemory<byte>> FeatureAsync(SafeFileHandle handle, StatusRequest request, CancellationToken token)
+    internal static async Task<ReadOnlyMemory<byte>> TransferFeatureAsync(HidInterface port, StatusRequest request,
+        Action<byte[], bool> transfer, Action checkWatch, CancellationToken token)
     {
-        using var cancel = token.Register(() => CancelIoEx(handle, 0));
+        if (request.Exchange != HidExchange.Feature || !Fits(port, request))
+            throw new DeviceException(Failure.Unsupported);
         token.ThrowIfCancellationRequested();
-        // Only the catalogue's read-status request is written to the feature mailbox.
-        TransferFeature(handle, request.Payload, send: true);
-        for (var i = 0; i < 6; i++)
+        checkWatch();
+        // HidD_*Feature takes the collection's FeatureReportByteLength even
+        // when the selected ID is shorter. Only ID 05 and its status payload
+        // are copied for a short mailbox. ID 04 is never requested.
+        var outgoing = request.Payload;
+        if (outgoing.Length < port.FeatureLength)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(20), token).ConfigureAwait(false);
-            byte[] reply = new byte[request.ReplyLength];
-            reply[0] = request.Payload[0];
-            TransferFeature(handle, reply, send: false);
-            if (request.IsReply(reply)) return reply;
+            outgoing = new byte[port.FeatureLength];
+            request.Payload.CopyTo(outgoing, 0);
         }
+        transfer(outgoing, true);
+        // Never resend the command on an empty reply. Allow a delayed mailbox
+        // update using GET_FEATURE only and keep existing legacy timings.
+        int reads = request.FeatureLayout.HasValue ? 3 : 6;
+        int delay = request.FeatureLayout?.Id == 6 ? 30 : 20;
+        ReadOnlyMemory<byte> provisional = default;
+        for (var i = 0; i < reads; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(delay), token).ConfigureAwait(false);
+            checkWatch();
+            byte[] reply = new byte[port.FeatureLength];
+            reply[0] = request.Payload[0];
+            transfer(reply, false);
+            token.ThrowIfCancellationRequested();
+            var message = reply.AsMemory(0, request.ReplyLength);
+            if (!request.IsReply(message)) continue;
+            if (request.ProvisionalReply?.Invoke(message) != true) return message;
+            provisional = message;
+        }
+        if (!provisional.IsEmpty) return provisional;
         throw new DeviceException(Failure.Timeout);
     }
 

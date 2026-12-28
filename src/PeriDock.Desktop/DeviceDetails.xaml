@@ -470,7 +470,7 @@
             <TextBlock Text="{Binding Selected.ReminderNote}" Style="{StaticResource Body}" Margin="0,5,0,0"
                        Visibility="{Binding Selected.ShowReminderNote,Converter={StaticResource Show}}"/>
             <Button Content="读取固件版本" Visibility="{Binding Selected.CanReadFirmware,Converter={StaticResource Show}}"
-                ToolTip="仅访问已连接设备的标准蓝牙设备信息服务" Command="{Binding Do}" CommandParameter="firmware"
+                ToolTip="仅访问已连接设备的标准蓝牙设备信息服务" Command="{Binding ReadFirmware}" CommandParameter="{Binding Selected}"
                 HorizontalAlignment="Left" Margin="0,9,0,0"/>
             <TextBlock x:Name="ReadingPolicy" Text="{Binding ReadingHint}" Style="{StaticResource Body}" Margin="0,5,0,0"
                        Visibility="{Binding ShowReadingHint,Converter={StaticResource Show}}" AutomationProperties.LiveSetting="Polite"/>
@@ -544,19 +544,37 @@
               <Button x:Name="BindingShortcut" Click="OnBindingShortcut" Content="绑定其他连接" Padding="8,4"
                   Visibility="{Binding ShowBindShortcut,Converter={StaticResource Show}}"
                   ToolTip="前往显示与绑定，可选择已离线的连接"/>
+              <Button Click="OnBindingShortcut" Content="查看绑定建议" Padding="8,4"
+                  Visibility="{Binding HasSuggestion,Converter={StaticResource Show}}" ToolTip="{Binding AssociationHint}"/>
               <Button Command="{Binding Do}" CommandParameter="official" Content="{Binding Selected.ToolLabel}" Foreground="{DynamicResource Accent}"
                   Visibility="{Binding Selected.ShowOtherTool,Converter={StaticResource Show}}"/>
             </WrapPanel>
+            <Border Visibility="{Binding Selected.CanInspectEarbuds,Converter={StaticResource Show}}" Margin="0,10,0,0"
+                    Background="{DynamicResource CanvasBrush}" CornerRadius="9" Padding="10">
+              <StackPanel>
+                <DockPanel>
+                  <Button x:Name="InspectEarbuds" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Padding="9,4"
+                          Command="{Binding InspectNearby}" CommandParameter="{Binding Selected}" Content="{Binding EarbudAction}"
+                          ToolTip="仅被动监听附近的耳机。附近可能有同型号外设，不会自动绑定。"/>
+                  <TextBlock Text="{Binding Selected.EarbudTitle}" TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,5,0"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Body}" Text="{Binding Selected.EarbudHelp}" Margin="0,4,0,0"/>
+                <TextBlock x:Name="EarbudReadings" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"
+                    AutomationProperties.LiveSetting="Polite" Text="{Binding EarbudResult}" LineHeight="18"
+                    Visibility="{Binding ShowingEarbuds,Converter={StaticResource Show}}"/>
+              </StackPanel>
+            </Border>
             <StackPanel Visibility="{Binding Selected.HasReleasedChannel,Converter={StaticResource Show}}" Margin="0,10,0,0">
               <TextBlock Text="关闭官方工具后，选择要恢复的接口。共享该接口的其他设备也会恢复，单独暂停的设备除外。" Style="{StaticResource Body}"/>
               <ItemsControl ItemsSource="{Binding Selected.ReleasedInterfaces}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Button Command="{Binding DataContext.RestoreInterface,RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                    <local:DriverButton Command="{Binding DataContext.RestoreInterface,RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                             CommandParameter="{Binding}" Margin="0,5,0,0" HorizontalContentAlignment="Left"
                             Style="{StaticResource Quiet}" AutomationProperties.Name="{Binding Caption}">
                       <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Caption}"/>
-                    </Button>
+                    </local:DriverButton>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -693,7 +711,7 @@
         <Border Style="{StaticResource Box}" x:Name="DriverSection">
           <StackPanel>
             <DockPanel>
-              <local:DriverButton DockPanel.Dock="Right" Style="{StaticResource Quiet}" Command="{Binding Do}" CommandParameter="driver"
+              <local:DriverButton DockPanel.Dock="Right" Style="{StaticResource Quiet}" Command="{Binding OpenSelectedDriver}"
                   Visibility="{Binding Selected.OpenDriverDirectly,Converter={StaticResource Show}}"
                   Content="打开 ↗" Padding="10,4" MinHeight="28" IsEnabled="{Binding CanOpenDriver}"
                   ToolTip="使用默认浏览器打开当前网址" AutomationProperties.Name="打开网页驱动"/>
@@ -787,6 +805,7 @@
             <CheckBox IsChecked="{Binding Muted}" Content="静音此设备" HorizontalAlignment="Left" Margin="0,9,0,6"/>
             <TextBlock Style="{StaticResource Body}" Text="电量回升到低电阈值以上 5 个百分点后，低电提醒重新计数。"/>
             <Border Height="1" Background="{DynamicResource Rule}" Margin="0,11,0,7"/>
+            <TextBlock Style="{StaticResource Body}" Text="临时操作 · 立即生效" Margin="0,0,0,6"/>
             <WrapPanel>
               <Button Content="{Binding Selected.SnoozeLabel}" Command="{Binding Do}" Margin="0,3,6,0"
                       CommandParameter="{Binding Selected.SnoozeAction}" Style="{StaticResource Quiet}"
@@ -795,7 +814,6 @@
                       IsEnabled="{Binding Selected.CanQuietDischarge}" CommandParameter="{Binding Selected.QuietAction}"
                       ToolTipService.ShowOnDisabled="True" ToolTip="{Binding Selected.QuietHint}"/>
             </WrapPanel>
-            <TextBlock Style="{StaticResource Body}" Text="以上两个操作立即生效。" Margin="0,6,0,0"/>
             <TextBlock Style="{StaticResource Body}" Text="{Binding Selected.QuietHint}" Foreground="{DynamicResource Accent}"
                        Margin="0,5,0,0" Visibility="{Binding Selected.DischargeQuieted,Converter={StaticResource Show}}"/>
           </StackPanel>
@@ -920,8 +938,19 @@
                        Foreground="{DynamicResource Accent}" Visibility="{Binding CheckingConnection,Converter={StaticResource Show}}"
                        AutomationProperties.LiveSetting="Polite"/>
             <StackPanel Visibility="{Binding CanMerge,Converter={StaticResource Show}}">
-              <TextBlock Text="{Binding AssociationHint}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
-                  Margin="0,6,0,0" Visibility="{Binding HasSuggestion,Converter={StaticResource Show}}"/>
+              <Border Padding="10,8" Margin="0,8,0,0" Background="{DynamicResource AccentSoft}" CornerRadius="8"
+                      Visibility="{Binding HasSuggestion,Converter={StaticResource Show}}">
+                <StackPanel>
+                  <TextBlock Text="{Binding AssociationHint}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
+                             AutomationProperties.LiveSetting="Polite"/>
+                  <WrapPanel Margin="0,6,0,0">
+                    <Button x:Name="UseSuggestion" Content="绑定" Click="OnUseSuggestion" Padding="10,4"
+                            ToolTip="选中建议的连接，核对共用设置后再确认"/>
+                    <Button Content="不再提示此组合" Command="{Binding Do}" CommandParameter="dismiss-association"
+                            Style="{StaticResource Quiet}" Padding="8,4" Margin="6,0,0,0"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
               <Grid Margin="0,8,0,0">
                 <ComboBox x:Name="MergeTarget" ItemsSource="{Binding Others}" SelectedValuePath="Id"
                     SelectedItem="{Binding Target,Mode=TwoWay}" MaxDropDownHeight="230"

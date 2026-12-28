@@ -57,7 +57,7 @@ internal static class PanelBenchmark
         return DeviceLayout.Cards(routes, settings).ToArray();
     }
 
-    internal static void Run(bool render, bool bound, bool usb, bool details)
+    internal static void Run(bool render, bool bound, bool usb, bool details, bool lifecycle = false)
     {
         var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
@@ -80,7 +80,8 @@ internal static class PanelBenchmark
                 if (details) Console.WriteLine("Editing a three-mode device with a second member eligible for manual reading.");
                 else if (bound) Console.WriteLine("Each row has three bound transports, one online, one offline, one absent.");
                 if (usb) Console.WriteLine("Recreate identical USB descriptor arrays every frame.");
-                Measure(vm, (FrameworkElement)window.Content, target, bound, usb, details);
+                if (lifecycle) MeasureLifecycle(vm, (FrameworkElement)window.Content, target!);
+                else Measure(vm, (FrameworkElement)window.Content, target, bound, usb, details);
             }
             finally
             {
@@ -89,6 +90,40 @@ internal static class PanelBenchmark
             }
         }
         finally { app.Shutdown(); }
+    }
+
+    private static void MeasureLifecycle(PanelViewModel vm, FrameworkElement root, RenderTargetBitmap target)
+    {
+        var frames = Enumerable.Range(0, 120).Select(i => Frame(i, true, false, false)
+            .Select(c => c with { Options = c.Options with { ShowOnTaskbar = true } }).ToArray()).ToArray();
+        var presence = new TaskbarPresence();
+        using var process = Process.GetCurrentProcess();
+        Console.WriteLine("Simulated foreground and hidden refresh paths. Shared selection only, no shell or device I/O.");
+        Console.WriteLine("phase,snapshots,cpuMs,allocatedMiB,workingSetMiB,privateMiB,handles");
+        foreach (string phase in new[] { "warmup", "foreground", "hidden", "reopened", "hidden" })
+        {
+            process.Refresh();
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            var cpu = process.TotalProcessorTime;
+            for (int i = 0; i < frames.Length; i++)
+            {
+                if (presence.Select(frames[i], false, true, Environment.TickCount64).Count != 5)
+                    throw new InvalidOperationException("Unexpected selection.");
+                if (phase == "hidden") continue;
+                vm.Display(frames[i], Start.AddSeconds(i * 30), false);
+                root.Measure(new Size(430, 570));
+                root.Arrange(new Rect(0, 0, 430, 570));
+                root.UpdateLayout();
+                root.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                target.Clear();
+                target.Render(root);
+            }
+            process.Refresh();
+            var elapsed = process.TotalProcessorTime - cpu;
+            long delta = GC.GetAllocatedBytesForCurrentThread() - bytes;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{phase},{frames.Length},{elapsed.TotalMilliseconds:F1},{delta / 1048576.0:F3},{process.WorkingSet64 / 1048576.0:F1},{process.PrivateMemorySize64 / 1048576.0:F1},{process.HandleCount}"));
+        }
     }
 
     private static void Measure(PanelViewModel vm, FrameworkElement root, RenderTargetBitmap? target, bool bound, bool usb, bool details)

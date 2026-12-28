@@ -16,11 +16,20 @@ internal static class Program
                 case ["--retention"]:
                     RetentionBenchmark.Run();
                     return 0;
+                case ["--layout"]:
+                    LayoutBenchmark.Run();
+                    return 0;
+                case ["--selection"]:
+                    CatalogBenchmark.SelectionAsync().GetAwaiter().GetResult();
+                    return 0;
                 case ["--catalog"]:
                     CatalogBenchmark.Run();
                     return 0;
                 case ["--settings"]:
                     SettingsBurst.RunAsync().GetAwaiter().GetResult();
+                    return 0;
+                case ["--panel", "--lifecycle"]:
+                    PanelBenchmark.Run(true, true, false, false, lifecycle: true);
                     return 0;
                 case ["--panel"]:
                 case ["--panel", "--render"]:
@@ -49,7 +58,7 @@ internal static class Program
                     WorkersAsync(args.Length == 1 ? 8 : 41).GetAwaiter().GetResult();
                     return 0;
                 default:
-                    Console.WriteLine("PeriDock.Benchmarks --catalog | --retention | --panel [--bound|--details] [--render] | --panel --usb | --taskbar off|idle|hover [--five-minutes] | --settings | --workers [--hour] | --soak [--real-time] | --handoff [--stress]");
+                    Console.WriteLine("PeriDock.Benchmarks --catalog | --selection | --layout | --retention | --panel [--bound|--details] [--render] | --panel --usb | --panel --lifecycle | --taskbar off|idle|hover [--five-minutes] | --settings | --workers [--hour] | --soak [--real-time] | --handoff [--stress]");
                     return args is [] or ["--help"] ? 0 : 2;
             }
         }

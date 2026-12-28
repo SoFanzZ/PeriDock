@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -77,7 +78,7 @@ public sealed record DischargeQuiet(DateTimeOffset Since, int ResumeAt, string C
     {
         if (!CanBegin(card)) return null;
         var parts = card.Active.Current.Where(c => c.Value.Charge is not (ChargeState.Charging or ChargeState.Full)
-            && c.EvidenceAt <= now && c.Value.IsValid && c.Value.Percent != null).ToArray();
+            && ReadingPolicy.FreshAt(card.Active, c, now) && c.Value.Percent != null).ToArray();
         int? minimum = parts.Min(c => c.Value.Percent);
         return minimum.HasValue ? new(now, Math.Max(minimum.Value, card.Options.Low) + 5, Signature(parts)) : null;
     }
@@ -86,8 +87,7 @@ public sealed record DischargeQuiet(DateTimeOffset Since, int ResumeAt, string C
     {
         if (!Eligible(card)) return this;
         var parts = OriginalParts(card.Active.Current);
-        if (parts.Count == 0 || parts.Any(c => !c.Value.IsValid || c.Value.ReadAt > now ||
-            c.EvidenceAt is not { } t || t > now)) return this;
+        if (parts.Count == 0 || parts.Any(c => !ReadingPolicy.FreshAt(card.Active, c, now))) return this;
         // A live charging signal can replace the gauge entirely. A bare
         // cable, old Windows property or another component cannot do this.
         if (parts.All(c => c.EvidenceAt > Since && c.Value.Percent >= ResumeAt ||
@@ -118,7 +118,7 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { Reminders = value };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 
@@ -134,7 +134,7 @@ public sealed partial class DeviceMonitor
             preferences.SetDevice(id, card.Options with { QuietDischarge = quiet });
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 
@@ -146,7 +146,7 @@ public sealed partial class DeviceMonitor
         var options = preferences.For(id);
         var change = lastBinding is { Expires.Due: false } undo && undo.Primary == id ? undo : null;
         if (options.ChargeTarget == 0 && options.QuietDischarge == null &&
-            preferences.Alerts.Count == 0 && change == null) return false;
+            preferences.Alerts.Count == 0 && preferences.BoundAlerts.Count == 0 && change == null) return false;
 
         // An independent device can use its own immutable view. In a group,
         // only the route that wins the real display selection may rearm it.
@@ -164,7 +164,7 @@ public sealed partial class DeviceMonitor
         if (!view.CanUseReadings) return false;
         bool changed = false;
         chargeReminders.Observe(id, view, options);
-        if (preferences.Alerts.Count != 0 || change != null)
+        if (preferences.Alerts.Count != 0 || preferences.BoundAlerts.Count != 0 || change != null)
         {
             foreach (var sample in view.Current)
             {
@@ -172,6 +172,7 @@ public sealed partial class DeviceMonitor
                 if (sample.EvidenceAt is not { } evidence || evidence > now || !cell.IsValid || !cell.Percent.HasValue)
                     continue;
                 change?.RecordAlert(id, view.Device.Id, cell, AlertSeverity.None);
+                changed |= BindingAlerts.Recover(preferences, view.Device.Id, cell);
                 if (cell.Percent >= options.Low + 5 && preferences.Alerts.Count != 0)
                     changed |= preferences.Alerts.Remove(id + "/" + cell.Part);
             }

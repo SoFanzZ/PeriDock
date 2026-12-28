@@ -29,6 +29,80 @@ public class LocalRestoreTests
     };
 
     [Fact]
+    public async Task LocalRestoreRepairsDuplicateSlotsWithoutRestarting()
+    {
+        var source = new Preferences();
+        foreach (var id in new[] { Cable, Radio })
+        {
+            source.Devices[id] = new(ShowOnTaskbar: true, TaskbarRank: 2);
+            source.PanelPositions[id] = new(Connected: 3);
+        }
+        var plan = LocalRestore.Preview(LocalRestore.Capture(source, Now), new());
+        await using var monitor = new DeviceMonitor(new Inventory(), [], new(), new Clock());
+        await using var writer = new SettingsWriter(new Store { Fail = false });
+        Assert.True(monitor.RestoreLocal(plan, writer, null));
+        Assert.Equal([2, 3], monitor.Settings.Devices.Values.Select(x => x.TaskbarRank).Order());
+        Assert.Equal([3, 4], monitor.Settings.PanelPositions.Values.Select(x => x.Connected).Order());
+    }
+
+    [Fact]
+    public async Task RestoringSeparateMembersAtAlertCapacityPreservesBothLatchesAcrossRestart()
+    {
+        var live = new Preferences { Groups = { [Bluetooth] = Bluetooth, [Radio] = Bluetooth } };
+        live.Alerts[Bluetooth + "/main"] = AlertSeverity.Critical;
+        live.BoundAlerts[Bluetooth + "/main"] = live.BoundAlerts[Radio + "/main"] = AlertSeverity.Critical;
+        for (int i = 0; i < 1999; i++) live.Alerts[$"inactive-{i}/main"] = AlertSeverity.Low;
+        var folder = Directory.CreateTempSubdirectory("PeriDock-restore-alerts-");
+        try
+        {
+            var store = new JsonSettings(folder.FullName);
+            var plan = LocalRestore.Preview(LocalRestore.Capture(new(), Now), live);
+            // Both channels are absent while restoring. Neither should be
+            // evicted just because the split creates a second card-level key.
+            await using (var monitor = new DeviceMonitor(new Inventory(), [], live, new Clock()))
+            await using (var writer = new SettingsWriter(store))
+                Assert.True(monitor.RestoreLocal(plan, writer, null));
+            var saved = store.Load();
+            Assert.Equal(LoadStatus.Loaded, saved.Status);
+            Assert.Empty(saved.Value.BoundAlerts);
+            Assert.Equal(2000, saved.Value.Alerts.Count);
+            Assert.Equal(AlertSeverity.Critical, saved.Value.Alerts[Bluetooth + "/main"]);
+            Assert.Equal(AlertSeverity.Critical, saved.Value.Alerts[Radio + "/main"]);
+            var clock = new Clock();
+            var devices = new Inventory(
+                new(new("ghi", LinkKind.BluetoothLE), "蓝牙", DeviceKind.Mouse, LinkState.Online),
+                new(new("def", LinkKind.Receiver), "无线", DeviceKind.Mouse, LinkState.Online));
+            await using var restarted = new DeviceMonitor(devices,
+                [new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(8))))], saved.Value, clock);
+            await restarted.RefreshAsync(true);
+            var sink = new Notifications();
+            var cards = restarted.ReviewReminders(sink).Cards;
+            Assert.Equal(2, cards.Count);
+            Assert.All(cards, card => Assert.Equal(8, card.Percent));
+            Assert.Empty(sink.Sent);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task RestoringBindingsProjectsLiveAlertsWithoutExportingTheirOrigins()
+    {
+        var live = new Preferences { Alerts = { [Radio + "/main"] = AlertSeverity.Critical } };
+        var join = LocalRestore.Preview(LocalRestore.Capture(Saved(), Now), live);
+        await using var monitor = new DeviceMonitor(new Inventory(), [], live, new Clock());
+        await using var writer = new SettingsWriter(new Store { Fail = false });
+        Assert.True(monitor.RestoreLocal(join, writer, null));
+        var grouped = monitor.Settings;
+        Assert.Equal(Bluetooth + "/main", Assert.Single(grouped.Alerts).Key);
+        Assert.Equal(Radio + "/main", Assert.Single(grouped.BoundAlerts).Key);
+        Assert.DoesNotContain("BoundAlerts", Encoding.UTF8.GetString(LocalRestore.Capture(grouped, Now)));
+        var split = LocalRestore.Preview(LocalRestore.Capture(new(), Now), grouped);
+        Assert.True(monitor.RestoreLocal(split, writer, null));
+        Assert.Equal(Radio + "/main", Assert.Single(monitor.Settings.Alerts).Key);
+        Assert.Empty(monitor.Settings.BoundAlerts);
+    }
+
+    [Fact]
     public async Task RestoreGroupsAndPersistentOptionsOnlyAndNeverMatchNames()
     {
         var bytes = LocalRestore.Capture(Saved(), Now);

@@ -177,9 +177,9 @@ public sealed class DevicePresentationTests
         var row = Assert.Single(model.Rows);
         Assert.Equal("恢复", row.CardAction);
         string? requested = null;
-        model.Requested += (action, _) => requested = action;
+        model.DriverRequested += intent => requested = intent.Action.ToString();
         model.OpenDriver.Execute(row.Id);
-        Assert.Equal("restore-card", requested);
+        Assert.Equal(nameof(DriverAction.Restore), requested);
         model.Display([original], Now, false);
         Assert.Equal("驱动", row.CardAction);
     }
@@ -221,7 +221,7 @@ public sealed class DevicePresentationTests
             Assert.Equal("rename", action);
             Assert.NotNull(id);
             Assert.Equal(card.Id, id);
-            Assert.True(vm.CommitRename(id, current, settings.Devices.Add));
+            Assert.True(vm.CommitRename(id, current, settings.Devices.TryAdd));
         };
         draft.Save.Execute(null);
         Assert.Equal(card.Id, vm.Rows[1].Id);
@@ -236,7 +236,7 @@ public sealed class DevicePresentationTests
         vm.Navigate();
         vm.BeginRename.Execute(saved.Id);
         vm.Rows[0].Rename!.Text = "   ";
-        Assert.True(vm.CommitRename(saved.Id, saved, (key, value) => settings.Devices[key] = value));
+        Assert.True(vm.CommitRename(saved.Id, saved, (key, value) => { settings.Devices[key] = value; return true; }));
         Assert.Equal(current.Options, settings.For(card.Id));
         Assert.Equal(card.Title, Assert.Single(DeviceLayout.Cards(card.Channels, settings)).Title);
     }
@@ -244,7 +244,7 @@ public sealed class DevicePresentationTests
     [Fact]
     public void RenameCannotWriteUntouchedInvalidCancelledOrRemovedDevices()
     {
-        static void NeverSave(string id, DeviceSettings options) => Assert.Fail("Unexpected write");
+        static bool NeverSave(string id, DeviceSettings options) => throw new InvalidOperationException("Unexpected write");
         var vm = new PanelViewModel();
         var card = Card();
         vm.Display([card], Now, false);
@@ -260,6 +260,12 @@ public sealed class DevicePresentationTests
             Assert.False(vm.CommitRename(card.Id, card, NeverSave));
             Assert.Same(draft, row.Rename);
         }
+        draft.Text = "新名称";
+        Assert.False(vm.CommitRename(card.Id, card with { Options = new(Alias: "其他更新") }, NeverSave));
+        Assert.Same(draft, row.Rename);
+        Assert.False(vm.CommitRename(card.Id, card, (_, _) => false));
+        Assert.Same(draft, row.Rename);
+        Assert.Contains("已变化", vm.Notice);
         draft.Cancel.Execute(null);
         Assert.Null(row.Rename);
         Assert.False(vm.HasNotice);
@@ -334,7 +340,7 @@ public sealed class DevicePresentationTests
         var b = Card(LinkKind.BluetoothLE, Vendor.NuPhy);
         vm.Display([a, b], Now, false);
         (string, string?) last = default;
-        vm.Requested += (action, id) => last = (action, id);
+        vm.DriverRequested += intent => last = (intent.Action.ToString(), intent.Shown.Id);
         vm.OpenDriver.Execute(a.Id);
         Assert.Same(vm.Rows[0], vm.Selected);
         Assert.True(vm.FocusDriver);
@@ -351,9 +357,9 @@ public sealed class DevicePresentationTests
         Assert.Equal(WindowsIntegration.OfficialUrl(Vendor.NuPhy), vm.Rows[0].DriverUrl);
         Assert.Equal(Address, vm.Rows[1].DriverUrl);
         vm.OpenDriver.Execute(b.Id);
-        Assert.Equal(("driver", b.Id), last);
+        Assert.Equal((nameof(DriverAction.Open), b.Id), last);
         vm.OpenDriver.Execute(a.Id);
-        Assert.Equal(("driver", a.Id), last);
+        Assert.Equal((nameof(DriverAction.Open), a.Id), last);
         Assert.True(vm.Home);
         vm.Open(a.Id);
         Assert.Equal(Address, vm.DriverUrl);
@@ -404,14 +410,27 @@ public sealed class DevicePresentationTests
         Assert.False(DriverAddress.TryParse(Address + new string('x', DriverAddress.MaxLength), out _));
     }
 
+    private sealed class TestLease(Action restore, Func<bool>? check = null) : IDriverLease
+    {
+        public bool StillHeld => check?.Invoke() ?? true;
+        public void Restore() => restore();
+    }
+
+    private static Func<DeviceCard, ChannelView, Task<IDriverLease?>> Release(List<string> actions, Func<bool>? check = null) =>
+        (_, target) =>
+        {
+            var bus = target.Device.BusId;
+            actions.Add("release:" + bus);
+            return Task.FromResult<IDriverLease?>(new TestLease(() => actions.Add("restore:" + bus), check));
+        };
+
     [Fact]
     public async Task WebDriverHandsOffOnlyItsBusAndRollsBackOnlyItsOwnFailure()
     {
         var actions = new List<string>();
         var card = Card();
         bool fail = false;
-        var launcher = new DriverLauncher(bus => { actions.Add("release:" + bus); return Task.FromResult(true); },
-            bus => actions.Add("restore:" + bus), url =>
+        var launcher = new DriverLauncher(Release(actions), url =>
             {
                 actions.Add(url);
                 if (fail) throw new System.ComponentModel.Win32Exception();
@@ -441,12 +460,13 @@ public sealed class DevicePresentationTests
         var radio = new ChannelView(KeyboardModes.Radio with { PreviewProtocol = true, ListenOnly = true },
             LinkState.Unknown, Failure.Pending, [], [], false, true);
         var card = bt with { Channels = [bt.Active, radio] };
-        var launcher = new DriverLauncher(bus => { actions.Add("release:" + bus); return Task.FromResult(true); },
-            bus => actions.Add("restore:" + bus), actions.Add);
+        bool held = true;
+        var launcher = new DriverLauncher(Release(actions, () => held), actions.Add);
         Assert.Contains("已让出", await launcher.OpenAsync(card, Address, () => true));
         Assert.Equal(["release:radio", Address], actions);
         actions.Clear();
-        Assert.Contains("连接已变化", await launcher.OpenAsync(card, Address, () => true, stillHeld: _ => false));
+        held = false;
+        Assert.Contains("连接已变化", await launcher.OpenAsync(card, Address, () => true));
         Assert.Equal(["release:radio", "restore:radio"], actions);
         foreach (var skip in new[] { radio with { Discovered = false }, radio with { PreviewEnabled = false },
             radio with { BusReleased = true }, radio with { Paused = true },
@@ -469,9 +489,8 @@ public sealed class DevicePresentationTests
         var second = radio with { Device = radio.Device with { Key = new("radio", LinkKind.Receiver, 2) } };
         var wired = radio with { Device = KeyboardModes.Cable with { UsbMatch = UsbMatch.VerifiedPath }, PreviewEnabled = false };
         var card = bt with { Channels = [bt.Active, radio, second, wired] };
-        var launcher = new DriverLauncher(bus => { actions.Add("release:" + bus); return Task.FromResult(true); },
-            bus => actions.Add("restore:" + bus), _ => throw new System.IO.IOException());
-        Assert.Equal(2, DriverLauncher.Targets(card).Length);
+        var launcher = new DriverLauncher(Release(actions), _ => throw new System.IO.IOException());
+        Assert.Equal(2, DriverHandoff.Targets(card).Length);
         Assert.Contains("选择", await launcher.OpenAsync(card, Address, () => true));
         Assert.Contains("连接已变化", await launcher.OpenAsync(card, Address, () => true, bt.Device.Id));
         Assert.Empty(actions);
@@ -491,13 +510,13 @@ public sealed class DevicePresentationTests
             Label = "模拟键盘 K", Kind = DeviceKind.Keyboard, ContainerHint = "same" };
         var held = shown.Active with { BusReleased = true, Paused = true,
             Device = device with { Label = "共享接收器 · 键盘" } };
-        Assert.True(DriverLauncher.StillHeld(held, device));
-        Assert.False(DriverLauncher.StillHeld(held with { Discovered = false }, device));
-        Assert.False(DriverLauncher.StillHeld(held, device with { Key = new("other", LinkKind.Receiver) }));
-        Assert.False(DriverLauncher.StillHeld(held, device with { ContainerHint = "other" }));
-        Assert.False(DriverLauncher.StillHeld(held, device with { BatteryProtocol = "other" }));
-        Assert.False(DriverLauncher.StillHeld(held with { BusReleased = false }, device));
-        Assert.False(DriverLauncher.StillHeld(held with { Device = shown.Device }, shown.Device with { Label = "other" }));
+        Assert.True(DriverHandoff.StillHeld(held, device));
+        Assert.False(DriverHandoff.StillHeld(held with { Discovered = false }, device));
+        Assert.False(DriverHandoff.StillHeld(held, device with { Key = new("other", LinkKind.Receiver) }));
+        Assert.False(DriverHandoff.StillHeld(held, device with { ContainerHint = "other" }));
+        Assert.False(DriverHandoff.StillHeld(held, device with { BatteryProtocol = "other" }));
+        Assert.False(DriverHandoff.StillHeld(held with { BusReleased = false }, device));
+        Assert.False(DriverHandoff.StillHeld(held with { Device = shown.Device }, shown.Device with { Label = "other" }));
     }
 
     [Fact]
@@ -521,11 +540,12 @@ public sealed class DevicePresentationTests
     {
         var wait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         int restored = 0;
-        var launcher = new DriverLauncher(_ => wait.Task, _ => restored++, _ => Assert.Fail("Unexpected browser"));
+        var launcher = new DriverLauncher(async (_, _) => await wait.Task ? new TestLease(() => restored++) : null, _ => Assert.Fail("Unexpected browser"));
         var first = launcher.OpenAsync(Card(), Address, () => true);
         Assert.Contains("正在打开", await launcher.OpenAsync(Card(), Address, () => true));
         wait.SetResult(false);
         Assert.Contains("尚未释放", await first);
-        Assert.Equal(1, restored);
+        // No lease was acquired. Rolling back an unowned bus could steal a newer release.
+        Assert.Equal(0, restored);
     }
 }

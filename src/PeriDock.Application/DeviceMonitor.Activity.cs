@@ -1,0 +1,92 @@
+using PeriDock.Core;
+
+namespace PeriDock.Application;
+
+// Valid only for this live session. No native path, input content or durable identity.
+public readonly record struct ReceiverWakeTarget(DeviceKind Kind, string InterfaceKey, long Session,
+    string? AlternateInterfaceKey = null)
+{
+    public bool Matches(DeviceKind kind, string source) => kind == Kind && !string.IsNullOrEmpty(source) &&
+        (InterfaceKey == source || AlternateInterfaceKey == source);
+}
+
+public sealed partial class DeviceMonitor
+{
+    public IReadOnlyList<ReceiverWakeTarget> ReceiverActivityTargets()
+    {
+        lock (sync)
+        {
+            // Retain the current session's hint during an unrelated rescan. CheckReceiverLinksAsync
+            // cannot issue I/O until the new inventory is ready and the same session still matches.
+            if (disposed || suspended || !inventoryReady && removedWhileScanning == null) return [];
+            List<ReceiverWakeTarget>? targets = null;
+            foreach (var route in routes.Values)
+                if (route.Session.WakeTarget == null && ActivityTarget(route) is { } target)
+                    (targets ??= []).Add(target);
+            return targets is null ? [] : targets;
+        }
+    }
+
+    // Wake hints can only advance an already-authorized read. Neither a VID/PID
+    // nor an alias, binding, or general desktop activity identifies the source.
+    private ReceiverWakeTarget? ActivityTarget(Route route)
+    {
+        var session = route.Session;
+        var device = route.Device;
+        if (session.ActivityUsed || session.ReadingDetails || session.Adapter == null || session.Subscription != null ||
+            session.Watch?.RetryBattery == true || !route.Present || !route.ReadCooldown.Due ||
+            route.Samples.Error is not (Failure.Disconnected or Failure.Timeout or Failure.Pending) ||
+            route.Samples.HasPendingZero || route.Samples.NeedsWakeConfirmation || route.Samples.HasLiveEvidence ||
+            device is not { Link: LinkKind.Receiver or LinkKind.NearLink, Kind: DeviceKind.Mouse or DeviceKind.Keyboard,
+                UsbMatch: UsbMatch.VerifiedPath or UsbMatch.Preview, BatteryProtocol.Length: > 0,
+                Interfaces: { Count: > 0 } ports, ListenOnly: false, PollSensitive: false, ReceiverSlots: 0,
+                FixedReceiverRoles: false, DiscoveryError: Failure.None } ||
+            device.ConflictingUsbIdentity || device.PreviewProtocol && !route.PreviewEnabled ||
+            !ReadingReady(route) || Paused(route) || OtherModeActive(route)) return null;
+        if (route.Samples.Error == Failure.Pending &&
+            route.Samples.View(device, false, time.GetUtcNow()).State != LinkState.NoResponse) return null;
+        string? key = null, alternate = null;
+        int usage = device.Kind == DeviceKind.Mouse ? 2 : 6;
+        foreach (var port in ports)
+        {
+            if (port.Page != 1 || port.Usage != usage || port.InputLength <= 0) continue;
+            if (string.IsNullOrEmpty(port.HandleKey)) return null;
+            var source = port.InputSourceAlias ?? port.HandleKey;
+            if (key == null) key = source;
+            // The verified single-mouse receiver exposes both a primary and a
+            // secondary collection. They share one session and one read budget.
+            else if (device.UsbMatch == UsbMatch.VerifiedPath && alternate == null &&
+                key != source && session.Watch is { Link.Online: false }) alternate = source;
+            else return null;
+        }
+        if (key == null) return null;
+        var target = new ReceiverWakeTarget(device.Kind, key, session.PreviewId, alternate);
+        foreach (var peer in routes.Values)
+        {
+            if (peer == route || !peer.Present) continue;
+            if (peer.Device.BusId == device.BusId ||
+                peer.Device.Interfaces?.Any(p => target.Matches(device.Kind, p.InputSourceAlias ?? p.HandleKey)) == true)
+                return null;
+        }
+        return target;
+    }
+
+    public bool RequestReceiverWake(ReceiverWakeTarget target)
+    {
+        lock (sync)
+        {
+            if (disposed || suspended || !inventoryReady && removedWhileScanning == null) return false;
+            foreach (var route in routes.Values)
+            {
+                var active = route.Session;
+                if (active.PreviewId != target.Session || active.WakeTarget != null || active.Running ||
+                    ActivityTarget(route) != target) continue;
+                // Let the radio settle. A burst of input cannot postpone this deadline.
+                active.WakeTarget = target;
+                active.WakeDelay = new(time, TimeSpan.FromMilliseconds(450));
+                return true;
+            }
+            return false;
+        }
+    }
+}

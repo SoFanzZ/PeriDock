@@ -27,7 +27,7 @@ public sealed class LocalRestore
         if (type.Type != typeof(Preferences)) return;
         foreach (var field in type.Properties.Where(p => p.Name is
             nameof(Preferences.AutomaticReading) or nameof(Preferences.ReadingChoices) or
-            nameof(Preferences.AlternateRollback)).ToArray())
+            nameof(Preferences.AlternateRollback) or nameof(Preferences.BoundAlerts)).ToArray())
             type.Properties.Remove(field);
     }
 
@@ -118,12 +118,15 @@ public sealed class LocalRestore
     {
         if (priorRollback != current.AlternateRollback || !baseline.AsSpan().SequenceEqual(Encode(Profile(current)))) return null;
         var saved = Profile(document.Profile);
-        return current.Copy() with
+        var result = current.Copy() with
         {
             Theme = saved.Theme, Sort = saved.Sort, Expansion = saved.Expansion, Pinned = saved.Pinned,
             TransparentTaskbar = saved.TransparentTaskbar, Taskbar = saved.Taskbar, Reminders = saved.Reminders,
             PanelPositions = saved.PanelPositions, Devices = saved.Devices, Groups = saved.Groups,
             PreviouslySeparate = saved.PreviouslySeparate, KnownConnections = saved.KnownConnections
         };
+        BindingAlerts.RestoreMembership(result, current);
+        DeviceOrder.RepairDuplicates(result);
+        return result;
     }
 }

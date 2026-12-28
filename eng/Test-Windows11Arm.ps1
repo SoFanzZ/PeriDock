@@ -31,7 +31,7 @@ $checked = & $verify @inputs -Directory $root
 if (!$checked.ProductVersion.EndsWith("+$ExpectedCommit", [StringComparison]::OrdinalIgnoreCase)) {
     throw 'The published package belongs to a different commit.'
 }
-$probe = Join-Path $root 'PeriDock.Probe.exe'
+$probe = Join-Path $root 'tools/PeriDock.Probe.exe'
 $platform = & $probe --platform
 if ($LASTEXITCODE -ne 0) { throw 'Probe could not start.' }
 $platform

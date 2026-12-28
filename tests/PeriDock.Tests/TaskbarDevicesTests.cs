@@ -193,6 +193,67 @@ public sealed class TaskbarDevicesTests
     }
 
     [Fact]
+    public async Task ReturningReceiverRestoresTheSamePinnedReadingWithoutWaitingForOtherDevices()
+    {
+        var radio = View("radio", 54, LinkKind.Receiver).Device with { Connection = LinkState.Unknown };
+        var cable = View("usb", 99, LinkKind.Cable).Device;
+        var keys = View("keys", 41).Device with { Kind = DeviceKind.Keyboard };
+        var settings = new Preferences
+        {
+            Groups = { [radio.Id] = "pair", [cable.Id] = "pair" },
+            Devices =
+            {
+                ["pair"] = new("鼠标", ShowOnTaskbar: true, TaskbarRank: 1, TaskbarColor: 0x123456),
+                [keys.Id] = new(ShowOnTaskbar: true, TaskbarRank: 2)
+            }
+        };
+        var keyboard = new TaskCompletionSource<Observation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mouse = new TaskCompletionSource<Observation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool asleep = false, waking = false;
+        var adapter = new TestBrand((device, token) =>
+        {
+            if (waking) return (device == radio ? mouse : keyboard).Task.WaitAsync(token);
+            return Task.FromResult(device == radio && asleep
+                ? Observation.Fault(Failure.Disconnected, LinkState.Offline)
+                : Observation.Report(clock.Cell(device == radio ? 54 : 41)));
+        });
+        await using var monitor = new DeviceMonitor(new Inventory(radio, keys), [adapter], settings, clock);
+        IReadOnlyList<TaskbarDevice> Tiles() => TaskbarDevices.Select(monitor.Capture().Cards, false);
+        await monitor.RefreshAsync();
+        var before = Tiles();
+        Assert.Equal(["pair", keys.Id], before.Select(t => t.Id));
+        clock.AdvanceSeconds(75);
+        asleep = true;
+        await monitor.RefreshAsync(true, "pair");
+        Assert.Equal(keys.Id, Assert.Single(Tiles()).Id);
+
+        // The mouse wakes with an unchanged percentage. Render from Changed,
+        // before the slower keyboard allows the refresh to finish.
+        clock.AdvanceSeconds(2);
+        waking = true;
+        var restored = new TaskCompletionSource<IReadOnlyList<TaskbarDevice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        monitor.Changed += () =>
+        {
+            var tiles = Tiles();
+            if (tiles.Count == 2) restored.TrySetResult(tiles);
+        };
+        var refresh = monitor.RefreshAsync(true);
+        try
+        {
+            Assert.False(restored.Task.IsCompleted);
+            mouse.SetResult(Observation.Report(clock.Cell(54)));
+            var after = await restored.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.False(refresh.IsCompleted);
+            Assert.Equal(before, after);
+        }
+        finally
+        {
+            keyboard.TrySetResult(Observation.Report(clock.Cell(41)));
+            await refresh;
+        }
+    }
+
+    [Fact]
     public void ExpiredReadingsDisappearWithoutRemovingTheSelection()
     {
         var device = View("A", 25).Device;
@@ -327,12 +388,13 @@ public sealed class TaskbarDevicesTests
         b = b with { Device = b.Device with { ConfirmedIdentity = "unit" } };
         var settings = new Preferences();
         var group = DeviceLayout.GroupOf(a.Device, settings);
-        settings.Devices[group] = new(ShowOnTaskbar: true, TaskbarColor: 0x123456);
+        settings.Devices[group] = new(ShowOnTaskbar: true, TaskbarColor: 0x123456, TaskbarRank: 1);
         DeviceLayout.Split(settings, Assert.Single(DeviceLayout.Cards([a, b], settings)));
         var split = DeviceLayout.Cards([a, b], settings);
         Assert.Equal(2, split.Count);
         Assert.Equal(group, Assert.Single(TaskbarDevices.Select(split, false)).Id);
         Assert.Equal(0x123456, Assert.Single(split, c => c.Id == group).Options.TaskbarColor);
         Assert.Null(Assert.Single(split, c => c.Id != group).Options.TaskbarColor);
+        Assert.Null(Assert.Single(split, c => c.Id != group).Options.TaskbarRank);
     }
 }

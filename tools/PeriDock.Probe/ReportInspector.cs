@@ -46,6 +46,16 @@ internal static class ReportInspector
             var output = new StringBuilder();
             output.AppendLine(CultureInfo.InvariantCulture, $"USB {vid:X4}:{pid:X4} · REV {revision:X4} · {all.Count} 个集合");
             output.AppendLine(Describe(all));
+            if (link.TryGetProperty("adapterConflict", out var conflict) && conflict.GetBoolean())
+                output.AppendLine("多个同级候选无法区分，已停止冲突查询。");
+            if (link.TryGetProperty("batteryMethod", out var method))
+                switch (method.GetString())
+                {
+                    case nameof(BatteryMethod.StandardFeature): output.AppendLine("电池字段独立读取，档位保留原有精度。"); break;
+                    case nameof(BatteryMethod.StatusReport): output.AppendLine("支持单次状态查询，仍需核对授权。"); break;
+                    case nameof(BatteryMethod.StatusSequence): output.AppendLine("使用专用会话或分步查询，具体步骤由协议决定。"); break;
+                    case nameof(BatteryMethod.PassiveReport): output.AppendLine("仅监听专用状态报告，不发送查询。"); break;
+                }
             if (standard) output.AppendLine("报告含标准电池字段。仍需检查集合限制、字段范围及实际读数。");
             if (link.TryGetProperty("usbProperty", out var property))
                 switch (property.GetString())

@@ -74,6 +74,49 @@ internal static class KeyboardModes
 
 public sealed class ConnectionModeTests
 {
+    private sealed class KeyboardInventory : IDiscovery
+    {
+        public event Action? Changed { add { } remove { } }
+        public event Action<DeviceRemoval>? Removed;
+        public void Replug() => Removed?.Invoke(new(KeyboardModes.Cable.BusId));
+        public Task<ScanResult> ScanAsync(CancellationToken token) =>
+            Task.FromResult(new ScanResult([KeyboardModes.Ble, KeyboardModes.Cable]));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PickerBindsOnlyTheTwoConnectionsThatWereOnScreen(bool startOnCable)
+    {
+        var inventory = new KeyboardInventory();
+        var prefs = new Preferences();
+        prefs.Devices[KeyboardModes.Ble.Id] = new("shared keyboard", Low: 36);
+        await using var monitor = new DeviceMonitor(inventory, [], prefs, TimeProvider.System);
+        await monitor.RefreshAsync();
+        var panel = new PanelViewModel();
+        var source = startOnCable ? KeyboardModes.Cable : KeyboardModes.Ble;
+        var peer = startOnCable ? KeyboardModes.Ble : KeyboardModes.Cable;
+        void Display() => panel.Display(monitor.Snapshot(), DateTimeOffset.UtcNow, false);
+        Display();
+        panel.Open(source.Id, connections: true);
+        panel.MergeId = peer.Id;
+        panel.UseOtherSettings = startOnCable;
+        Assert.True(panel.CanBind);
+        inventory.Replug();
+        await monitor.RefreshAsync();
+        ConnectionBinding Confirm() => Assert.IsType<ConnectionBinding>(
+            panel.PrepareBinding(monitor.Snapshot().Single(c => c.Id == source.Id)));
+        Assert.False(monitor.TryMerge(Confirm()));
+        Assert.Equal(2, monitor.Snapshot().Count);
+        Display();
+        Assert.Equal(peer.Id, panel.MergeId);
+        Assert.True(monitor.TryMerge(Confirm()));
+        var joined = Assert.Single(monitor.Snapshot());
+        Assert.Equal("shared keyboard", joined.Title);
+        Assert.Equal(36, joined.Options.Low);
+    }
+
     [Fact]
     public void EachModeUsesItsOwnNameEvenWithASharedAliasAndAnUnpluggedMember()
     {
@@ -215,14 +258,14 @@ public sealed class ConnectionModeTests
         Assert.Equal("继续添加", vm.AddConnectionLabel);
         vm.MergeId = third.Id;
         Assert.Contains($"共用「{pair.Title}」", vm.BindingNote);
-        Assert.Equal(new ConnectionBinding(pair.Id, third.Id, pair.Options), vm.PrepareBinding(pair));
+        Assert.Equal(new ConnectionBinding(pair, third, pair.Options), vm.PrepareBinding(pair));
         vm.Navigate();
         vm.Display([third], now, false, [pair]);
         vm.Open(third.Id);
         vm.MergeId = pair.Id;
         Assert.False(vm.CanChooseSettings);
         Assert.Contains($"共用「{pair.Title}」", vm.BindingNote);
-        Assert.Equal(new ConnectionBinding(pair.Id, third.Id, pair.Options), vm.PrepareBinding(third));
+        Assert.Equal(new ConnectionBinding(pair, third, pair.Options), vm.PrepareBinding(third));
         vm.Alias = "保留输入";
         Assert.Equal(third.Id, vm.PrepareBinding(third)?.Primary);
         Assert.Equal(vm.Alias, vm.PrepareBinding(third)?.Keep.Alias);

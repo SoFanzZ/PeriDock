@@ -9,11 +9,13 @@ function Read-PeriDockManifest([IO.Compression.ZipArchive]$Zip, [string]$Name) {
 }
 
 function Assert-PeriDockRuntime([IO.Compression.ZipArchive]$Zip, [bool]$Bundled, [string]$Version) {
-    if ([bool]$Zip.GetEntry('PeriDock/coreclr.dll') -ne $Bundled) { throw 'Wrong runtime variant.' }
+    # Older portable archives are still compared in local retention checks.
+    $prefix = if ($Zip.GetEntry('PeriDock/runtime/PeriDock.dll')) { 'runtime/' } else { '' }
+    if ([bool]$Zip.GetEntry("PeriDock/${prefix}coreclr.dll") -ne $Bundled) { throw 'Wrong runtime variant.' }
     $frameworks = if ($Bundled) { 'includedFrameworks' } else { 'frameworks' }
     foreach ($entryPoint in 'PeriDock', 'PeriDock.Probe') {
-        $deps = Read-PeriDockManifest $Zip "$entryPoint.deps.json"
-        $options = (Read-PeriDockManifest $Zip "$entryPoint.runtimeconfig.json").runtimeOptions
+        $deps = Read-PeriDockManifest $Zip "$prefix$entryPoint.deps.json"
+        $options = (Read-PeriDockManifest $Zip "$prefix$entryPoint.runtimeconfig.json").runtimeOptions
         if ($deps.runtimeTarget.name -cnotmatch '/win-x64$' -or !$options.Contains($frameworks) -or
             $options.Contains('frameworks') -eq $options.Contains('includedFrameworks') -or
             'Microsoft.NETCore.App' -cnotin $options[$frameworks].name -or

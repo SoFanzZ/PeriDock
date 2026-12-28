@@ -73,11 +73,34 @@ internal static class RogDirect
             cable ? LinkKind.Cable : LinkKind.Receiver, HidProtocol.RogDirect,
             new(0xff01, 1, size, size, 0, port, DedicatedReport: 0), source,
             Capabilities: (tier ? Capability.Tier : Capability.Percent) |
-                (charge ? Capability.Charging : Capability.None));
+                (charge ? Capability.Charging : Capability.None))
+        {
+            ReviewedForAutomatic = cable && pid is 0x1a18 or 0x197d or 0x1a70 or 0x1b0a or 0x1a92 or 0x1b67 or
+                0x1b63 or 0x1c69 or 0x1a66 or 0x1b16 or 0x1c0c or 0x1d4c or 0x1977 or 0x1af3 or 0x1cd5 or
+                0x1947 or 0x18e3 or 0x195e or 0x1a57 or 0x1906
+        };
 
     private static HidProfile Board(ushort pid, string label, bool cable = false) =>
         new(0x0b05, pid, null, [label], label, DeviceKind.Keyboard, cable ? LinkKind.Cable : LinkKind.Receiver,
-            HidProtocol.RogDirect, new(0xff00, 1, 65, 65, 0, 1, DedicatedReport: 0), "rog-direct");
+            HidProtocol.RogDirect, new(0xff00, 1, 65, 65, 0, 1, DedicatedReport: 0), "rog-direct")
+        {
+            ReviewedForAutomatic = cable && pid is 0x1a83 or 0x1b3f or 0x1cef or 0x1c24 or
+                0x193c or 0x1b04 or 0x1aae or 0x1b78
+        };
+
+    // Models with a shorter cable report and the MD301 have their own exact
+    // layouts. Never fall back to another collection by length or page alone.
+    internal static bool IsReviewedLayout(HidProfile profile)
+    {
+        if (profile is not { Vid: 0x0b05, Companion: null, Reports: null, Source: "rog-direct" } ||
+            profile.Products[0] != profile.Model) return false;
+        if (profile.Kind == DeviceKind.Keyboard)
+            return profile.Channel == new HidShape(0xff00, 1, 65, 65, 0, 1, DedicatedReport: 0);
+        int size = profile.Pid is 0x1b63 or 0x1c69 or 0x1c0c or 0x1d4c ? 64 : 65;
+        int port = profile.Pid == 0x1cd5 ? 3 : 0;
+        return profile.Kind == DeviceKind.Mouse &&
+            profile.Channel == new HidShape(0xff01, 1, size, size, 0, port, DedicatedReport: 0);
+    }
 
     internal static StatusRequest Request(HidTarget target)
     {

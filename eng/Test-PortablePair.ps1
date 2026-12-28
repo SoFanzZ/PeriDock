@@ -25,12 +25,12 @@ try {
         # Framework binaries and their additional license files are full-build only.
         foreach ($entry in $full.Entries) {
             $name = $entry.FullName
-            if ($name -match '^PeriDock/(PeriDock\.[^/]+|Microsoft\.Windows\.SDK\.NET\.dll|.+\.(html|ps1|md))$' -and
+            if ($name -match '^PeriDock/((?:runtime/|tools/)?PeriDock\.[^/]+|(?:runtime/)?(?:Microsoft\.Windows\.SDK\.NET|WinRT\.Runtime)\.dll|.+\.(html|ps1|md))$' -and
                 !$lite.GetEntry($name)) { throw "Missing shared file $name" }
         }
         foreach ($entry in $lite.Entries) {
             $name = $entry.FullName
-            if ($name.EndsWith('/') -or $name -cmatch '^PeriDock/PeriDock(\.Probe)?\.(deps|runtimeconfig)\.json$') { continue }
+            if ($name.EndsWith('/') -or $name -cmatch '^PeriDock/(?:runtime/)?PeriDock(\.Probe)?\.(deps|runtimeconfig)\.json$') { continue }
             $peer = $full.GetEntry($name)
             if (!$peer -or $peer.Length -ne $entry.Length) { throw "Different shared file $name" }
             $first = $entry.Open()

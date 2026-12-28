@@ -16,6 +16,20 @@ public sealed class UsbInventoryTests
         return HidInventory.WithBatteryProperty(device, properties);
     }
 
+    [Theory]
+    [InlineData(UsbBatteryProperty.Missing)]
+    [InlineData(UsbBatteryProperty.Invalid)]
+    [InlineData(UsbBatteryProperty.Conflicting)]
+    public async Task ConflictingEvidenceCannotBeOverwrittenByAStalePercent(UsbBatteryProperty reason)
+    {
+        var mixed = Usb with { Connection = LinkState.Online, SystemPercent = 72, SystemCharging = true,
+            UsbMatch = UsbMatch.Ambiguous, UsbProperty = reason };
+        await using var adapter = new UsbPropertyAdapter(TimeProvider.System);
+        Assert.False(adapter.Matches(mixed));
+        Assert.Equal(Capability.None, adapter.Capabilities(mixed));
+        if (mixed.ConflictingUsbIdentity) Assert.Same(mixed, WithLevels(mixed, [28]));
+    }
+
     [Fact]
     public void AutomaticCableProfilesDoNotOverrideWindowsOrAmbiguousProperties()
     {
@@ -24,7 +38,10 @@ public sealed class UsbInventoryTests
             HidInterface Port(string key, HidShape shape) =>
                 new(key, profile.Vid, profile.Pid, 1, shape.Interface ?? 1, shape.Page, shape.Usage,
                     shape.Input ?? 0, shape.Output ?? 0, shape.Feature ?? 0);
-            var ports = new List<HidInterface> { Port("status", profile.Channel) with { DedicatedReport = profile.Reports?.Input } };
+            var ports = new List<HidInterface>
+            {
+                Port("status", profile.Channel) with { DedicatedReport = profile.Channel.DedicatedReport ?? profile.Reports?.Input }
+            };
             if (profile.Companion is { } other) ports.Add(Port("other", other));
             var candidate = HidCatalog.Classify(Usb with { Name = profile.Products[0], Interfaces = ports });
             Assert.True(candidate.AutoReadCandidate);

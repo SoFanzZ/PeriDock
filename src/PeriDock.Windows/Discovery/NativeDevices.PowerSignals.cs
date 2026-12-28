@@ -19,6 +19,8 @@ internal static partial class NativeDevices
         [FieldOffset(15)] public byte Absolute;
         [FieldOffset(56)] public ushort First;
         [FieldOffset(58)] public ushort Last;
+        [FieldOffset(68)] public ushort DataIndex;
+        [FieldOffset(70)] public ushort LastDataIndex;
     }
 
     [LibraryImport("hid.dll")]
@@ -45,6 +47,7 @@ internal static partial class NativeDevices
         Span<ushort> used = stackalloc ushort[256];
         used.Clear();
         BatterySignals scalar = default, flags = default;
+        BatterySignalWidths widths = default;
         foreach (ref readonly var entry in values)
         {
             if (entry.Report != feature.ReportId)
@@ -57,13 +60,20 @@ internal static partial class NativeDevices
             if (Measure(entry) != null) continue;
             var flag = Signal(entry.Usage);
             if (flag == 0 || (scalar & flag) != 0 || entry.Page != BatterySystem ||
-                entry.Collection != feature.Collection || entry.Absolute != 1 || (entry.Flags & 0x107) != 2 ||
-                entry.HasNull != 0 || entry.Count != 1 || entry.Minimum != 0 || entry.Maximum != 1 || entry.Bits != 8)
+                entry.Collection != feature.Collection || entry.Absolute != 1 || (entry.Flags & 0x147) != 2 ||
+                entry.Units != 0 || entry.UnitsExponent != 0 || entry.HasNull != 0 || entry.Count != 1 ||
+                entry.Minimum != 0 || entry.Maximum != 1 || entry.Bits is < 2 or > 32)
                 return null;
             scalar |= flag;
+            if (entry.Bits != 8)
+                widths = flag switch
+                {
+                    BatterySignals.Charging => widths with { Charging = (byte)entry.Bits },
+                    BatterySignals.Discharging => widths with { Discharging = (byte)entry.Bits },
+                    _ => widths with { Full = (byte)entry.Bits }
+                };
         }
 
-        int count = 0;
         foreach (ref readonly var entry in binary)
         {
             if (entry.IsAlias != 0 || entry.IsRange > 1 || entry.Absolute != 1 || (entry.Flags & 0x147) != 2) return null;
@@ -73,12 +83,15 @@ internal static partial class NativeDevices
             {
                 // FeatureIndices covers every report in the collection. Count independent,
                 // numbered controls without ever reading them or using them as power signals.
+                // A separate standard charge-status report may coexist with
+                // the gauge. Never fetch it or combine asynchronously sampled flags.
+                bool separateState = entry.Page == BatterySystem && entry.Collection == feature.Collection &&
+                    entry.First >= Charging && last <= FullyCharged;
                 if (feature.ReportId == 0 || entry.Report == 0 ||
-                    entry.Page is not (0x08 or 0x09 or 0x0c or >= 0xff00)) return null;
+                    !separateState && entry.Page is not (0x08 or 0x09 or 0x0c or >= 0xff00)) return null;
                 int width = last - entry.First + 1;
                 if (width > limit - used[entry.Report]) return null;
                 used[entry.Report] += (ushort)width;
-                count += width;
                 continue;
             }
             if (entry.Page != BatterySystem || entry.Collection != feature.Collection ||
@@ -88,12 +101,10 @@ internal static partial class NativeDevices
                 var flag = Signal(usage);
                 if (flag == 0 || ((flags | scalar) & flag) != 0) return null;
                 flags |= flag;
-                count++;
             }
         }
-        if (caps.FeatureIndices != values.Length + count) return null;
 
-        var result = feature with { ValueSignals = scalar, ButtonSignals = flags };
+        var result = feature with { ValueSignals = scalar, ButtonSignals = flags, SignalWidths = widths };
         return result.IsValid && caps.Feature >= result.MinimumBytes ? result : null;
     }
 

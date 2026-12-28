@@ -13,9 +13,11 @@ $root = (Resolve-Path "$PSScriptRoot/..").Path
 $artifacts = Join-Path $root 'artifacts'
 $output = Join-Path $artifacts 'distribution'
 $version = ([xml](Get-Content "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
-if ($version -notmatch '^(\d+\.\d+\.\d+)(?:-preview\.([1-9]\d{0,4}))?$') { throw 'Unsupported installer version.' }
-$revision = if ($Matches[2]) { [int]$Matches[2] } else { 65535 }
-if ($Matches[2] -and $revision -ge 65535) { throw 'Out of range preview number.' }
+if ($version -cnotmatch '^(\d+\.\d+\.\d+)(?:-(preview|beta)\.([1-9]\d{0,4}))?$') { throw 'Unsupported installer version.' }
+# The Windows installer compares numeric file versions. Leave stable at 65535.
+$revision = if ($Matches[2]) { [int]$Matches[3] } else { 65535 }
+if ($Matches[2] -ceq 'beta') { $revision += 10000 }
+if ($Matches[2] -and $revision -ge 65535) { throw 'Out of range prerelease number.' }
 $build = "$($Matches[1]).$revision"
 $base = "PeriDock-$version-win-x64"
 $certificate = $null
@@ -40,7 +42,8 @@ try {
     }
     $product = (Get-Item -LiteralPath "$app/PeriDock.exe").VersionInfo.ProductVersion
     if ($product.Split('+')[0] -cne $version) { throw 'Installer and application versions differ.' }
-    foreach ($file in 'coreclr.dll','guide.html','compatibility.html','PeriDock.dll','notices/dotnet-LICENSE.txt') {
+    foreach ($file in 'runtime/coreclr.dll','runtime/PeriDock.dll','docs/guide.html','docs/compatibility.html',
+                       'tools/PeriDock.Probe.exe','notices/dotnet-LICENSE.txt') {
         if (!(Test-Path -LiteralPath "$app/$file" -PathType Leaf)) { throw "Missing $file in the self-contained package." }
     }
 
@@ -95,6 +98,20 @@ try {
     @($guards.ToArray() + $removal.ToArray()) |
         Set-Content -LiteralPath "$stage/RemovePayload.nsh" -Encoding utf8BOM
     $folders | Set-Content -LiteralPath "$stage/RemoveFolders.nsh" -Encoding utf8BOM
+
+    # The flat v1 archives predate this layout. Freeze their reviewed paths here:
+    # neither a new SDK's files nor the user's extra files define legacy ownership.
+    $legacy = @(Get-Content -LiteralPath "$PSScriptRoot/LegacyPayload.txt" | Where-Object { !$_.StartsWith('#') })
+    $common = @($legacy | Where-Object { !$_.StartsWith('+') })
+    $additional = @($legacy | Where-Object { $_.StartsWith('+') } | ForEach-Object { $_.Substring(1) })
+    if ($common.Count -ne 296 -or $additional.Count -ne 7) { throw 'Incomplete legacy installer file list.' }
+    foreach ($name in $common + $additional) {
+        if ($name -cnotmatch '^(?:(?:notices|zh-Hans)\\)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$' -or $name -eq 'Uninstall.exe') {
+            throw "Unsupported legacy package path $name"
+        }
+    }
+    $common | ForEach-Object { 'Delete "$Tree\' + $_ + '"' } | Set-Content -LiteralPath "$stage/RemoveLegacy.nsh" -Encoding utf8BOM
+    $additional | ForEach-Object { 'Delete "$Tree\' + $_ + '"' } | Set-Content -LiteralPath "$stage/RemoveLegacy12.nsh" -Encoding utf8BOM
 
     $name = "$base-setup.exe"
     Push-Location -LiteralPath $stage

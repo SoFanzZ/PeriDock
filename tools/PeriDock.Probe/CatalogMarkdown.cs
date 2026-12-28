@@ -11,6 +11,9 @@ internal static class CatalogMarkdown
         int direct = rules.Count(p => !p.Preview);
         int automatic = rules.Count(p => p.AutoReadCandidate);
         int listeners = rules.Count(p => p.AutoReadCandidate && HidCatalog.IsListenOnly(p.Protocol));
+        int compX = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.CompX);
+        int asus = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect);
+        int ninja = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.NinjaStatus);
         var builder = new StringBuilder();
         void Line(string value = "") => builder.Append(value).Append('\n');
         Line("# 外设专用 HID 规则");
@@ -19,13 +22,38 @@ internal static class CatalogMarkdown
         Line();
         Line(FormattableString.Invariant($"共 {rules.Count} 条匹配规则，其中 A 级默认读取 {direct} 条，B 级自动读取候选 {automatic} 条，C 级需确认 {rules.Count - direct - automatic} 条。"));
         Line();
-        Line(FormattableString.Invariant($"- B 级可关闭。{listeners} 条仅监听专用状态上报，{automatic - listeners} 条有线 CompX 只发送固定电量请求。后者要求输入和输出都只使用报告 ID 08。"));
+        Line(FormattableString.Invariant($"- B 级可关闭。{listeners} 条仅监听专用状态上报。{compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求，输入和输出都必须符合对应的独立报告要求。"));
+        Line(FormattableString.Invariant($"- {ninja} 条有线 Ninjutso 规则要求独立的 32 字节 Feature 报告 05。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
         Line("- B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。");
         Line("- 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。");
         Line("- C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。");
         Line();
         Line("同一个型号可能有多条规则，多个型号也可能共用一条。此处不统计标准蓝牙、系统电量、Windows 手柄电池接口、标准 HID 字段或只识别连接的设备。");
         Line("分级说明桌面端如何开始读取。实际能否读到准确电量取决于固件、接口和连接状态。详见[实测台账](compatibility.md)与[协议依据](protocol-sources.md)。");
+        Line();
+        Line("**如何理解诊断中的读取方式**");
+        Line();
+        Line("仅在勾选硬件详情时提供 batteryMethod。以下按连接方式分类，同一协议的有线与接收器路径可能不同。字段表示接口能力，实际读取还需要授权和会话检查。");
+        Line();
+        var standard = BatteryProtocols.Standard;
+        Line($"- `{standard.Method}`（{standard.Name}）只读独立电池字段。档位保留原精度。");
+        foreach (var method in rules.GroupBy(p => BatteryProtocols.MethodOf(p.Protocol, p.Link))
+            .Where(group => group.Key != BatteryMethod.Unspecified).OrderBy(group => group.Key))
+        {
+            string paths = string.Join("、", method.Select(p => p.Protocol.ToString()).Distinct().Order(StringComparer.Ordinal));
+            string action = method.Key switch
+            {
+                BatteryMethod.PassiveReport => "监听专用状态报告，不发送查询",
+                BatteryMethod.StatusReport => "按已审查的状态报告查询一次",
+                BatteryMethod.StatusSequence => "按协议完成必要的身份确认、分步查询或专用会话",
+                _ => throw new InvalidOperationException()
+            };
+            Line($"- `{method.Key}`（{paths}）{action}。");
+        }
+        Line();
+        Line("若硬件详情显示 adapterConflict，多个同级候选无法区分，程序已停止冲突查询。");
+        Line();
+        Line("**按设备类型统计**");
         Line();
         Line(FormattableString.Invariant($"按 USB VID/PID 去重后共有 {rules.Select(p => (p.Vid, p.Pid)).Distinct().Count()} 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。"));
         Line();
@@ -77,6 +105,8 @@ internal static class CatalogMarkdown
                 var source = p.Source switch
                 {
                     "halo-618" => "[HaloBattery #618](https://github.com/HeyOkay/HaloBattery/issues/618)",
+                    "ninja-status" => "[Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251)",
+                    "ninja-power" => "[Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp)",
                 "rog-direct" => "[BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207)",
                 "vigil-pulsar" or "vigil-inphic" or "vigil-hecate" or "vigil-ganss" =>
                     $"[VigilWatt](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/{p.Source[6..]}.md)",

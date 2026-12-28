@@ -19,8 +19,11 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<string, string?>? Requested;
+    internal event Action<DriverIntent>? DriverRequested;
     internal event Action<PreviewIntent>? PreviewRequested;
     public ICommand ChangePreview { get; }
+    public ICommand InspectNearby { get; }
+    public ICommand ReadFirmware { get; }
     public ICommand DiscardTemplate { get; }
     public ICommand Do { get; }
     public TaskbarEditor TaskbarEditor { get; } = new();
@@ -29,6 +32,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     public ICommand SelectDevice { get; }
     public ICommand BeginRename { get; }
     public ICommand OpenDriver { get; }
+    public ICommand OpenSelectedDriver { get; }
     public ICommand OpenDriverInterface { get; }
     public ICommand OpenLowest { get; }
     public ICommand DismissNotice { get; }
@@ -41,6 +45,8 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         Updates = new(AppVersion.Current, updateClock);
         RestoreSections(new());
         Do = new ActionCommand(o => Requested?.Invoke(o as string ?? "", Selected?.Id));
+        InspectNearby = new ActionCommand(row => Inspect(InspectionKind.NearbyEarbuds, row));
+        ReadFirmware = new ActionCommand(row => Inspect(InspectionKind.Firmware, row));
         DiscardTemplate = new ActionCommand(_ => SetReminderDefaults(defaults));
         ChangePreview = new ActionCommand(o =>
         {
@@ -72,24 +78,30 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             if (!Home || o is not string id || all.FirstOrDefault(r => r.Id == id) is not { } row) return;
             if (row.HasReleasedChannel)
             {
-                if (row.ReleasedInterfaces.Take(2).Count() == 1) Requested?.Invoke("restore-card", row.Id);
+                if (row.ReleasedInterfaces.Take(2).Count() == 1) DriverRequested?.Invoke(new(DriverAction.Restore, row.Card));
                 else Open(row.Id);
             }
-            else if (row.HasDriver && row.OpenDriverDirectly) Requested?.Invoke("driver", row.Id);
+            else if (row.HasDriver && row.OpenDriverDirectly) DriverRequested?.Invoke(new(DriverAction.Open, row.Card));
             else Open(row.Id, editDriver: true);
+        });
+        OpenSelectedDriver = new ActionCommand(_ =>
+        {
+            if (CanOpenDriver && Selected is { } row && !row.ChooseDriverInterface)
+                DriverRequested?.Invoke(new(DriverAction.Open, row.Card));
         });
         OpenDriverInterface = new ActionCommand(o =>
         {
             if (o is DriverInterface choice && CanOpenDriver && Selected?.DriverInterfaces.Contains(choice) == true)
-                Requested?.Invoke("driver-interface", choice.ChannelId);
+                DriverRequested?.Invoke(new(DriverAction.Open, Selected.Card, choice.ChannelId));
             else Message("连接已变化，请重新选择接口。");
         });
         OpenLowest = new ActionCommand(_ => { if (Home && Lowest is { } row) Open(row.Id); });
         DismissNotice = new ActionCommand(_ => Message(""));
         RestoreInterface = new ActionCommand(o =>
         {
-            if (o is ReleasedInterface item && Selected?.ReleasedInterfaces.Any(x => x.ChannelId == item.ChannelId) == true)
-                Requested?.Invoke("restore-interface", item.ChannelId);
+            if (o is ReleasedInterface item && Selected?.ReleasedInterfaces.Contains(item) == true)
+                DriverRequested?.Invoke(new(DriverAction.Restore, Selected.Card, item.ChannelId));
+            else Message("连接已变化，请重新选择接口。");
         });
         DetachConnection = new ActionCommand(o =>
         {
@@ -101,11 +113,12 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     private List<DeviceRow> all = [];
     internal bool DriverCommandCurrent(DeviceCard current) =>
         all.FirstOrDefault(row => row.Id == current.Id) is { } shown &&
-        Shell.DriverLauncher.SameCommand(shown.Card, current);
+        DriverHandoff.SameCommand(shown.Card, current);
     private DeviceRow? renaming;
     private DeviceSection? renameSection;
     internal DeviceRow? Renaming => renaming;
     internal bool HasRenameDraft => renaming?.Rename is { } draft && draft.Text != draft.Original;
+    private const string RenameConflict = "设备或名称已变化，请取消后重新编辑。";
     private const string InvalidAlias = "别名最多 60 个字符，不能包含控制字符。";
     private const string FinishRename = "请先按 Enter 保存名称，或按 Esc 取消重命名。";
     public IReadOnlyList<DeviceRow> Rows { get; private set; } = [];
@@ -454,6 +467,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     {
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
+        RefreshCardEstimates();
         if (paused)
         {
             EndUsbSearch();
@@ -521,7 +535,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         bool refreshDetails = true;
         void UpdateRow(DeviceRow row, DeviceCard value)
         {
-            bool rebind = row.Update(value, now);
+            bool rebind = row.Update(value, now, CardHistory);
             if (row == previousSelection) refreshDetails = rebind;
         }
         if (cards.Count == all.Count && all.Select(r => r.Id).SequenceEqual(cards.Select(c => c.Id)))
@@ -547,7 +561,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
                     Selected = row;
                 }
                 if (row != null) UpdateRow(row, card);
-                else row = new DeviceRow(card, now)
+                else row = new DeviceRow(card, now, CardHistory)
                 {
                     TaskbarRequested = ChangeTaskbar,
                     TaskbarColorRequested = ChangeTaskbarColor
@@ -573,6 +587,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             Raise(nameof(CustomOrder));
             Raise(nameof(SortLabel));
         }
+        CheckEarbudSelection();
         // Home and settings have no live selection. Rebuilding the hidden bindings
         // on every monitor tick also wakes the history and connection editors.
         if (previousSelection == null && Selected == null) return;
@@ -703,6 +718,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         TaskbarEditor.Finish(false);
         MergeId = null;
         Selected = selected;
+        CheckEarbudSelection();
         RefreshNotificationBlock();
         comparing = false;
         Timeline = [];
@@ -754,10 +770,10 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (row != null) row.Rename = null;
         Raise(nameof(ShowSearchButton));
         Raise(nameof(CanFindUsb));
-        if (Notice is InvalidAlias or FinishRename) Message("");
+        if (Notice is InvalidAlias or FinishRename or RenameConflict) Message("");
     }
 
-    internal bool CommitRename(string id, DeviceCard? current, Action<string, DeviceSettings> save)
+    internal bool CommitRename(string id, DeviceCard? current, Func<string, DeviceSettings, bool> save)
     {
         if (renaming?.Id != id || renaming.Rename is not { } draft) return false;
         if (current?.Id != id)
@@ -778,7 +794,11 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             Message(InvalidAlias);
             return false;
         }
-        save(id, updated);
+        if (draft.OriginalAlias != current.Options.Alias || !save(id, updated))
+        {
+            Message(RenameConflict);
+            return false;
+        }
         CancelRename();
         return true;
     }
@@ -791,6 +811,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         if (!settings) Updates.CancelManualCheck();
         CancelRename();
         Selected = null;
+        CloseEarbudPreview();
         UpdateConnections();
         FocusDriver = false;
         FocusConnections = false;

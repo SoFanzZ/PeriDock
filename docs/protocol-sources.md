@@ -1,5 +1,39 @@
 # 外设协议来源与复用
 
+## 2.0 · 标准 HID 和蓝牙电池服务
+
+- 对照 [Bluetooth SIG Assigned Numbers §2.4.2.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html) 与 [Battery Service §3.2.1.3](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 核对部件标识。状态中的编号与同服务的有效格式描述必须一致。当前拒绝大于 0x0110 的保留值，0x010D、0x010E 可标记左右，0x0106 主电池和 0x0110 外部电池均不能单独证明是充电盒。
+- Windows HID 解析器的 [HIDP_VALUE_CAPS 布局](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/ns-hidpi-_hidp_value_caps)、[数值字段](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/value-capability-arrays)与[数据索引](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/data-indices)用于核对特性报告中的范围和位置。PeriDock 只接受有独立编号、完整索引、容量有效的旁路控制字段。只读取唯一电池报告。
+- Windows 手柄使用 [BatteryReport](https://learn.microsoft.com/en-us/uwp/api/windows.devices.power.batteryreport) 中剩余与完全充电容量的比值。不同控制器的[上报单位可能不同](https://learn.microsoft.com/en-us/uwp/api/windows.devices.power.batteryreport.fullchargecapacityinmilliwatthours)，因此只展示原始容量比，不自行标注能量单位。只有原始量程相同、分子发生变化时，才把相同的取整百分比视为新容量证据。
+- [Bluetooth SIG Battery Service 1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 第 3.1、3.2 节区分电量值、可选状态、部件归属和电池是否存在。仅在同一个服务内配对。一次收到的状态只有携带有效百分比时才能更新电量。
+
+## 1.2.1-preview.6 · 鼠标、标准 HID 和蓝牙音频
+
+先核对三款软件的识别顺序，再按 PeriDock 现有的设备、适配器与读数模型独立实现。三款参考项目均以 GPL-3.0 发布。本轮只参考协议事实和处理思路，未复制源码、设备定义文件、驱动、脚本或资源，未新增运行时依赖。
+
+| 参考实现 | 有价值的做法 | PeriDock 采用的边界 |
+| --- | --- | --- |
+| [BatteryHub v1.1.5](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/devices.cpp#L145-L208) | 先判断已知协议，结合设备属性和标准字段。[AirPods 路径](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/airpods.cpp)区分广播与专用驱动 | 复用系统信息和标准接口，仅解析公开广播字段，不安装驱动 |
+| [HaloBattery v2.1.1](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/Generic/GenericHidProtocolProvider.cs) | 同一协议族按设备定义复用，[蓝牙属性](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/BluetoothPnpProvider.cs#L260-L325)与[耳机广播](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/Vendors/Earbuds/AdvertBudsProvider.cs#L352-L400)分离 | 在静态规则中限定允许的状态命令。公开地址与配对连接匹配且无产品冲突时才可自动采用 |
+| [BatteryHub Taskbar v3.1](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/autodetect.rs#L1-L11) | 区分同族候选与明确命中，按[产品信息与广播](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/airpods.rs#L117-L178)判断耳机 | 未命中专用协议时仅走有证据的系统和标准路径。不向未知 HID 枚举试发命令 |
+
+- 鼠标协议参考 [C++](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp)、[HaloBattery 定义](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/Definitions/ninjutso_sprime.json)、[Rust](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L297)、[接口尺寸](https://github.com/wushuai0802/myfinder-device-battery/blob/43ea590cacabd3f365cf6c39f88ce43cf407ed07/docs/compatibility.md#L82)、[请求回显](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/252)及[双集合案例](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1198)。05/15 状态报告只解码 32 字节，04 只核对描述符。Windows [SetFeature](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidsdi/nf-hidsdi-hidd_setfeature) 和 [GetFeature](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidsdi/nf-hidsdi-hidd_getfeature) 的缓冲区长度取自集合能力。
+- [USB HID Usage Tables 1.6](https://usb.org/sites/default/files/hut1_6.pdf) 第 33、87、126 页与 [HIDP_VALUE_CAPS](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/ns-hidpi-_hidp_value_caps) 用于核对键盘、耳机、电池字段及位宽。独立集合不得混读按键，只有同报告且证据明确的标志才表示充电。
+- 端点和设备容器参见 [Windows 设备信息](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/device-information-properties)。耳机型号与电量布局另核对 [CAPod](https://github.com/d4rken-org/capod/tree/1c2bb94924bb742c25064cff54807483cf4c772b/app/src/main/java/eu/darken/capod/pods/core/apple/ble/devices) 和 [Google Fast Pair Battery Notification](https://developers.google.com/nearby/fast-pair/specifications/extensions/batterynotification)。解析不保留账户过滤数据、原始广播或蓝牙地址。
+
+## 1.2.1-preview.5 · 唤醒与显示
+
+- 参考 [BatteryHub 的接收器连接事件](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/hidpp_events.h#L2-L10)和 [Solaar 的通知处理](https://github.com/pwr-Solaar/Solaar/blob/master/lib/logitech_receiver/notifications.py#L189-L199)核对 HID++ 通知。限定四个接收器型号、FF00:0001 专用集合、7 字节短报告和已授权槽位。未写入开启通知的寄存器。
+- 参考 [HaloBattery 的系统蓝牙属性读取](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Providers/BluetoothPnpProvider.cs#L653-L686)和[轮询协调](https://github.com/HeyOkay/HaloBattery/blob/v2.1.1/src/HaloBattery.Core/Scheduling/PollingCoordinator.cs#L240-L281)，在现有 .NET 发现与调度中实现一次性补查和并发限制。
+- 参考 [BatteryHub Taskbar 的任务栏实现](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/bin/taskbar.rs#L8307-L8363)，沿用本项目独立的 WPF 渲染、空位验证与悬浮详情，加入示例预览、短时无读数留位和自动压缩。
+- 以上为行为和协议参考。本轮未引入这些项目的源码、可执行文件、图标或运行时依赖。
+
+## 1.2.1-preview.5 · 华硕有线键鼠自动试读
+
+- 核对 [BatteryTray 的只读命令和直连接口](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L5-L22)、[各型号有线编号与刻度](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207)、Battery Hub 的[鼠标报告长度](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L772-L805)与[键盘状态字段](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L1266-L1288)。沿用 PeriDock 的 RogDirect 解码器，逐条允许 20 条有线鼠标和 8 条有线键盘规则在满足 B 级条件时自动试读。
+- 仅允许独立的厂商集合，输入和输出都要明确为无编号报告。读取时再次核对报告 ID 00。鼠标只查 `12 07`，键盘只查 `12 01`。MD301 限 MI3，四款短报告鼠标只接受 64/64/0 布局。五款仅有四级电量的鼠标保留原始档位。无响应、零值和休眠回复均不显示 0%。无线接收器、Omni 和 SpeedNova 未扩大权限。
+- 仅完成软件回放。实际 USB 名称、接口布局和固件支持仍需实机确认。
+
 ## 1.2.0-preview.8 · 复核既有规则的读取条件
 
 - [SCYROX V6 的接口记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1930)与 [LAMZU THORN 的接口记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3456)给出对应有线编号和集合长度。结合 BatteryTray 的[设备表](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/oem_mouse.rs#L156-L162)、[有线传输类型](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/oem_mouse.rs#L98-L112)和[查询路径](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/oem_mouse.rs#L411-L450)，本项目仍使用自己的 CompX 解码器。额外要求本机描述符证明双向独占 ID 08，收到的电量报告须满足 17 字节、命令 04、长度和校验条件。产品名相近的其他型号不沿用。
@@ -97,7 +131,8 @@
 
 - 按 [USB-IF HID Usage Tables 1.6](https://www.usb.org/sites/default/files/hut1_6.pdf#page=380) 和 [Windows SDK 用途表](https://github.com/microsoft/win32metadata/blob/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/shared/hidusage.h)核对。原有 06/20 保留其描述符量程。新增 85/64 只接收 0–100 的相对剩余电量，排除设计容量百分比、原始剩余容量等字段。依据 [HID Power Devices 的字段定义](https://www.usb.org/sites/default/files/pdcv10_0.pdf#page=37)。
 - 顶层集合为 01/02、01/04、01/05、01/06、06/01、0B/05、0C/01。只读取独立的标准电池 Feature，无输出、无输入流。
-- [Windows SDK 电池状态用途](https://github.com/microsoft/win32metadata/blob/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/shared/hidusage.h#L420-L422)和[二值字段结构](https://github.com/microsoft/win32metadata/blob/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/shared/hidpi.h#L68-L105)用于核对 85/44–46。仅认可与电量字段同一报告和同一集合的二值状态或单字节 0/1 字段。[HidP_GetUsages](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/nf-hidpi-hidp_getusages) 只解析已获取的 Feature。状态矛盾、范围不明、重复字段或混入其他功能时拒读。
+- [Windows SDK 电池状态用途](https://github.com/microsoft/win32metadata/blob/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/shared/hidusage.h#L420-L422)和[二值字段结构](https://github.com/microsoft/win32metadata/blob/7c49607e21cdfa37d302f651bfa031beb7b81760/generation/WinSDK/RecompiledIdlHeaders/shared/hidpi.h#L68-L105)用于核对 85/44–46。仅认可与电量字段同一报告和同一集合的二值状态，或逻辑范围明确为 0–1、位宽 2–32、计数为 1 的独立标量。[HidP_GetUsages](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/nf-hidpi-hidp_getusages) 只解析已获取的 Feature。状态矛盾、范围不明、重复字段或混入其他功能时拒读。
+- 适配层按 [Data Indices](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/data-indices) 与 [HIDP_BUTTON_CAPS](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/ns-hidpi-_hidp_button_caps) 核对同一集合内全部 Feature 用途的索引和长度。标量由 [HidP_GetUsageValue](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidpi/nf-hidpi-hidp_getusagevalue) 从同一份电量报告提取。多位状态值必须为 0 或 1，其他值不能解释为充电。位宽和范围是本项目的保守读取条件，未验证具体固件。
 
 ## ATK、MCHOSE 和 Corsair 耳机
 

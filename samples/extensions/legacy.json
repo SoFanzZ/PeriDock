@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "publisher": "offline-lab",
+  "id": "fixture-legacy",
+  "version": 1,
+  "behavior": 1,
+  "evidence": "synthetic-test-only",
+  "protocol": "RapooLegacy",
+  "templatePid": "1205",
+  "vid": "24AE",
+  "pid": "FF15",
+  "revision": "9005",
+  "name": "Synthetic legacy",
+  "link": "Receiver",
+  "collection": {
+    "number": 1,
+    "page": "FF00",
+    "usage": "0002",
+    "input": 7,
+    "output": 7,
+    "feature": 0
+  },
+  "positive": {
+    "report": "BBB00000000131",
+    "percent": 49,
+    "charge": "Discharging"
+  },
+  "invalidReport": "BBB00000000165"
+}

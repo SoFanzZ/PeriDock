@@ -156,6 +156,10 @@ public sealed class IsolationTests
         await monitor.RefreshAsync();
         monitor.Merge(Receiver.Id, cable.Id);
         monitor.Configure(peer.Id, new(Paused: true));
+        // Binding retires both readings. Rediscover the actual driver interfaces
+        // through normal I/O before asking the desktop to yield them.
+        await monitor.RefreshAsync(true);
+        Assert.Equal(2, DriverHandoff.Targets(monitor.Snapshot().Single(c => c.Id == Receiver.Id)).Length);
         Assert.True(await monitor.ReleaseBusAsync(Receiver.BusId));
         Assert.True(await monitor.ReleaseBusAsync(cable.BusId));
         calls.Clear();
@@ -243,7 +247,7 @@ public sealed class IsolationTests
         finally { finish.TrySetResult(); }
         Assert.False(await handoff);
         await poll;
-        monitor.RestoreBus(Receiver.BusId);
+        Assert.DoesNotContain(monitor.Snapshot().SelectMany(c => c.Channels), c => c.BusReleased);
         await monitor.RefreshAsync(true);
         var now = Assert.Single(monitor.Snapshot());
         Assert.Equal(44, now.Percent);

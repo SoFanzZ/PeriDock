@@ -50,6 +50,8 @@ public sealed class JsonSettings(string directory) : ISettingsStore
             seconds.ShouldSerialize = static (_, value) => value is not GlanceDuration.Default;
             type.Properties.Single(p => p.Name == "reminders").ShouldSerialize =
                 static (_, value) => value is ReminderTemplate t && t != ReminderTemplate.Standard;
+            type.Properties.Single(p => p.Name == "boundAlerts").ShouldSerialize =
+                static (owner, _) => ((Preferences)owner).BoundAlerts.Count > 0;
             // Keep earlier schemas byte-compatible. In v9 both fields are
             // mandatory, so an omitted opt-out cannot turn into an opt-in.
             foreach (var field in type.Properties.Where(p => p.Name is "automaticReading" or "readingChoices"))
@@ -238,12 +240,14 @@ public sealed class JsonSettings(string directory) : ISettingsStore
                 if (value.Taskbar is not { IsValid: true }) value = value with { Taskbar = new() };
                 if (!ValidPositions(value.PanelPositions)) value = value with { PanelPositions = [] };
                 if (!ValidConnections(value.KnownConnections)) value = value with { KnownConnections = [] };
+                if (!ValidDismissals(value.DismissedAssociations)) value = value with { DismissedAssociations = [] };
                 // Discard only the invalid link, retaining aliases, history and other devices.
                 if (value.Devices is { Count: <= Preferences.DeviceLimit })
                     foreach (var (id, device) in value.Devices)
                         if (device?.DriverUrl is { } url && !DriverAddress.TryParse(url, out _))
                             value.Devices[id] = device with { DriverUrl = null };
                 if (!Validate(value)) throw new JsonException();
+                DeviceOrder.RepairDuplicates(value);
                 // A backup can predate an opt-out. Do not re-register global keys,
                 // contact the update server, discover controllers or record new history
                 // on the strength of the previous settings file alone.
@@ -333,7 +337,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         }
         if (declarations != 1 || version < 1 || (version == 1 && aliasMaps > 1) ||
             automaticReading != (version >= 9) || readingChoices != (version >= 9) ||
-            invalidRollback || rollback != (version >= 10)) throw new JsonException();
+            invalidRollback || rollback && version < 10 || !rollback && version == 10) throw new JsonException();
         return (version, aliases, namedShortcut);
     }
 
@@ -346,6 +350,11 @@ public sealed class JsonSettings(string directory) : ISettingsStore
     private static bool ValidPositions(Dictionary<string, PanelPositions>? positions) =>
         positions is { Count: <= PanelPositions.Limit } &&
         positions.All(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Value is { IsValid: true });
+
+    private static bool ValidDismissals(List<string>? items) =>
+        items is { Count: <= Preferences.SuggestionLimit } &&
+        items.All(id => id is { Length: 64 } && id.All(char.IsAsciiHexDigitUpper)) &&
+        items.Distinct(StringComparer.Ordinal).Count() == items.Count;
 
     private static bool ValidConnections(Dictionary<string, ConnectionInfo>? items) =>
         items is { Count: <= Preferences.DeviceLimit } && items.Values.All(c => c is { IsValid: true });
@@ -361,10 +370,12 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         && settings.PreviouslySeparate.All(id => !string.IsNullOrWhiteSpace(id) && settings.Groups.ContainsKey(id))
         && settings.Bindings is { Count: <= Preferences.DeviceLimit } && settings.Bindings.Values.All(x => x is { Length: 32 } && x.All(char.IsAsciiHexDigit))
         && ValidConnections(settings.KnownConnections)
+        && ValidDismissals(settings.DismissedAssociations)
         && settings.ReadingChoices is { Count: <= Preferences.DeviceLimit }
         && settings.ReadingChoices.All(p => ReadingChoice.ValidChannel(p.Key) && p.Value is { IsValid: true })
         && settings.OfflineLevels is { Count: <= Preferences.DeviceLimit } && settings.OfflineLevels.Values.All(p => p is >= 0 and <= 100)
         && settings.Alerts is { Count: <= Preferences.AlertLimit } && settings.Alerts.Values.All(a => a is AlertSeverity.None or AlertSeverity.Low or AlertSeverity.Critical)
+        && BindingAlerts.Valid(settings)
         && settings.Last is { Count: <= Preferences.DeviceLimit } && settings.Last.Values.All(cells => cells is { Count: <= Observation.MaxParts }
             && cells.All(x => x?.Value is { IsValid: true } v && !(x.EvidenceAt > v.ReadAt)
                 && x.SupersededWindowsPercent is null or (>= 0 and <= 100)));
@@ -390,7 +401,10 @@ public sealed class JsonSettings(string directory) : ISettingsStore
         bool needsV8 = value.GlanceSeconds != GlanceDuration.Default ||
             value.GlanceKey != GlanceShortcut.Disabled && GlanceShortcutConverter.PresetName(value.GlanceKey) == null;
         bool needsV9 = !value.AutomaticReading || value.ReadingChoices.Count != 0;
-        var persisted = value with { Schema = value.AlternateRollback.HasValue ? 10 : needsV9 ? 9 : needsV8 ? 8 : value.GlanceKey != GlanceShortcut.Disabled ? 7 :
+        // Older versions validate Origin and would quarantine settings containing
+        // a broadcast reading. Only require v11 when this new value is present.
+        bool needsV11 = value.Last.Values.Any(cells => cells.Any(c => c.Value.Source == Origin.BluetoothAdvert));
+        var persisted = value with { Schema = needsV11 ? 11 : value.AlternateRollback.HasValue ? 10 : needsV9 ? 9 : needsV8 ? 8 : value.GlanceKey != GlanceShortcut.Disabled ? 7 :
             needsV6 ? 6 : needsV5 ? 5 : needsV4 ? 4 : value.HistoryDays == 30 ? 3 : 2 };
         AtomicJson.Write(FilePath, BackupPath, persisted, Format, MaxBytes, Compact);
     }

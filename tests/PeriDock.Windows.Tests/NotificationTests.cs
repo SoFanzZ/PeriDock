@@ -38,6 +38,32 @@ public sealed class NotificationTests
         Assert.Equal(1, lease.Closed);
     }
 
+    [Fact]
+    public async Task AThrownDenialOfAnOptionalStatusDoesNotCancelAWorkingLevel()
+    {
+        var lease = new Lease();
+        var entries = new[] { (1, GattCharacteristicProperties.Notify), (2, GattCharacteristicProperties.Indicate) };
+        var result = await GattBatteryService.ConfigureAsync(lease, entries, (id, _, _) =>
+            id == 1 ? Task.FromResult(GattCommunicationStatus.Success) : throw new UnauthorizedAccessException(),
+            CancellationToken.None, id => id == 2);
+        Assert.Same(lease, result);
+        Assert.Equal(0, lease.Closed);
+        await lease.DisposeAsync();
+        Assert.Equal(1, lease.Closed);
+    }
+
+    [Fact]
+    public async Task AThrownDenialOfAMandatoryLevelClosesTheSession()
+    {
+        var lease = new Lease();
+        var entries = new[] { (1, GattCharacteristicProperties.Notify), (2, GattCharacteristicProperties.Indicate) };
+        var error = await Assert.ThrowsAsync<DeviceException>(() => GattBatteryService.ConfigureAsync(lease, entries,
+            (id, _, _) => id == 1 ? Task.FromResult(GattCommunicationStatus.Success) : throw new UnauthorizedAccessException(),
+            CancellationToken.None, _ => false).AsTask());
+        Assert.Equal(Failure.AccessDenied, error.Reason);
+        Assert.Equal(1, lease.Closed);
+    }
+
     private sealed class Lease : IAsyncDisposable
     {
         public int Closed { get; private set; }

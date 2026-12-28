@@ -81,6 +81,13 @@
 
 [本次发布作业](https://github.com/SoFanzZ/PeriDock/actions/runs/51029984966)仅在独立的 `publish/v0.4.0-preview.2` 分支上运行。它检查主分支提交、成功的构建编号和归档标识，重新下载原产物，核对文件数量、大小、散列及说明，创建草稿并复查 GitHub 返回的 9 个散列，再公开为 pre-release。发布后复核了标签指向、非草稿状态、预发布标记和附件内容。常规工作流继续保持仓库只读权限，推送主分支不会自动发布。复测时请从 Release 获取同一文件，后续构建的版本号可能相同。
 
+## 1.2.1-preview.2 起的程序目录
+
+- 便携版的 `PeriDock/` 只保留 `PeriDock.exe` 和四个子目录。安装版需要额外的 `Uninstall.exe`。用户设置与历史仍位于 `%LOCALAPPDATA%\PeriDock`。
+- `runtime/` 供桌面程序与探测工具共用。打包时由 .NET SDK 的 `CreateAppHost` 指定相对路径，无需自解压或后台启动器。`tools/` 包含探测工具与测量脚本，`docs/` 包含离线手册与型号索引，`notices/` 保存声明和许可。
+- 历史发行包保持原布局。安装器根据已知文件清单处理旧版平铺文件。升级、卸载和回退应在隔离 Windows 环境测试，避免影响现用程序。
+- 更新厂商规则后，依次运行 `./eng/Update-HidCatalog.ps1` 和 `./eng/Update-DeviceList.ps1`，同步两份 README 中的分类统计和品牌链接。`./eng/Test-Documentation.ps1` 会校验当前目录。
+
 ## 制作发布文件
 
 在 Windows x64 的 PowerShell 7 中执行，安装 .NET 10 SDK。先提交代码并使用干净工作树，核对 `Directory.Build.props` 的版本与 `docs/release.md` 首行。以下过程不运行桌面程序或安装包。

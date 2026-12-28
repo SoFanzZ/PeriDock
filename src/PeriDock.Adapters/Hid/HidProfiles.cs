@@ -7,12 +7,14 @@ namespace PeriDock.Adapters.Hid;
 // Null means a field that is not constrained by the protocol. A report length of zero
 // explicitly means that this collection must not provide that direction of transfer.
 internal readonly record struct HidShape(ushort Page, ushort Usage, int? Input, int? Output, int? Feature,
-    int? Interface = null, int? SiblingBytes = null, byte? DedicatedReport = null, int? AlternateInterface = null)
+    int? Interface = null, int? SiblingBytes = null, byte? DedicatedReport = null, int? AlternateInterface = null,
+    int? SiblingFeature = null)
 {
     internal HidInterface? Select(IReadOnlyList<HidInterface> all, out bool ambiguous, bool descriptorOnly = false)
     {
         ambiguous = false;
         HidInterface? found = null;
+        HidInterface? otherFeature = null;
         for (int i = 0; i < all.Count; i++)
         {
             var port = all[i];
@@ -26,9 +28,19 @@ internal readonly record struct HidShape(ushort Page, ushort Usage, int? Input, 
                 continue;
             if (SiblingBytes is int sibling && port.InputLength == sibling &&
                 port.OutputLength == sibling && port.FeatureLength == 0) continue;
+            // Some products expose another vendor feature at the same usage
+            // on the same interface. Exclude only the known, different size.
+            if (SiblingFeature == port.FeatureLength && port.Interface == Interface &&
+                port.InputLength == 0 && port.OutputLength == 0)
+            {
+                if (otherFeature != null) { ambiguous = true; return null; }
+                otherFeature = port;
+                continue;
+            }
             if (found != null) { ambiguous = true; return null; }
             found = port;
         }
+        if (found != null && found.HandleKey == otherFeature?.HandleKey) { ambiguous = true; return null; }
         return found != null && (Interface == null || found.Interface == Interface ||
             AlternateInterface != null && found.Interface == AlternateInterface) &&
             (DedicatedReport == null || found.DedicatedReport == DedicatedReport) && LengthsMatch(found)
@@ -67,7 +79,9 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     // automatic access. A shared report within one collection is still excluded.
     internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
     {
-        if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) && channel.DedicatedReport != Reports?.Input ||
+        if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
+            Protocol != HidProtocol.NinjaStatus &&
+            (channel.DedicatedReport is not byte id || id != (Channel.DedicatedReport ?? Reports?.Input)) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
         bool sibling = false;
@@ -92,13 +106,10 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             (HidProtocol.RapooLegacy, 0x24ae, 0x1205 or 0x1215 or 0x1233 or 0x1244, 10, 0xbb);
     }
 
-    // A single fixed 04 request on the same CompX layout used by the known cable.
-    // Exclude radio links, shared collections and missing report identifiers.
-    private bool IsReviewedCable => Protocol == HidProtocol.CompX && Link == LinkKind.Cable &&
-        Kind == DeviceKind.Mouse && (Channel == new HidShape(0xff02, 2, 17, 17, 0, 1) ||
-            Vid == 0x373b && Pid == 0x10c7 && Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
-        Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && Reports is { Output: 8, Input: 8 } &&
-        Products.Length == 1;
+    // Only single-request cable layouts. A positive match on an unnumbered
+    // collection (ID 00) is distinct from incomplete report metadata (null).
+    private bool IsReviewedCable => Link == LinkKind.Cable && Products.Length == 1 &&
+        BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true;
 
     internal bool HasName(string value)
     {
@@ -123,8 +134,9 @@ public static partial class HidCatalog
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy),
         X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
         .. MouseProfiles(),
-        .. KeyboardProfiles(),
+        .. NinjaForce.Profiles(),
         .. Rapoo.Profiles(),
+        .. KeyboardProfiles(),
         .. LogitechProfiles(),
         .. BoardStatus.Profiles(),
         .. HeadsetStatus.Profiles(),
@@ -175,20 +187,74 @@ public static partial class HidCatalog
 
     public static HidTarget? Match(Endpoint device) => Match(device, out _);
 
+    // Capability selection and discovery need only a validated layout. Keep it
+    // local to this lookup; never reuse an earlier match to authorize a transfer.
+    private readonly record struct Layout(HidProfile Profile, HidInterface Channel, HidInterface? Companion);
+    internal static HidProfile? ProfileFor(Endpoint device) => MatchCore(device, null, out _)?.Profile;
+
     internal static HidTarget? Match(Endpoint device, out UsbMatch result)
+    {
+        if (MatchCore(device, null, out result) is not { } match) return null;
+        var profile = match.Profile;
+        return new(profile.Protocol, match.Channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
+        {
+            RequiresPreview = profile.Preview,
+            AutoReadCandidate = profile.IsAutomaticMatch(match.Channel, device.Interfaces!),
+            PollSensitive = profile.PollSensitive,
+            Capabilities = profile.Capabilities,
+            StatusProduct = profile.StatusProduct,
+            Reports = profile.Reports,
+            Slots = profile.Slots,
+            Companion = match.Companion
+        };
+    }
+
+    // The offline reviewer uses the production matcher on one proposed revision.
+    // Return a verdict only. Never expose an executable target or change the catalog.
+    internal static UsbMatch ReviewProfile(Endpoint device, HidProfile proposal)
+    {
+        _ = MatchCore(device, [proposal], out var result);
+        return result;
+    }
+
+    private static bool ContainsGamepad(IReadOnlyList<HidInterface> all)
+    {
+        for (int i = 0; i < all.Count; i++)
+            if (FunctionOf(all[i]) == DeviceKind.Gamepad) return true;
+        return false;
+    }
+
+    private static Layout? MatchCore(Endpoint device, HidProfile[]? subset, out UsbMatch result)
     {
         result = UsbMatch.Unknown;
         if (device.IsBluetooth || device.IsSystemGamepad || device.Interfaces is not { Count: > 0 } all)
             return null;
+        // A layout alone cannot resolve conflicting input identities found by
+        // discovery. This also applies to verified paths that bypass preview.
+        if (device.ConflictingUsbIdentity)
+        {
+            result = UsbMatch.Ambiguous;
+            return null;
+        }
         var first = all[0];
-        if (!ByProduct.TryGetValue((first.Vid, first.Pid), out var subset)) return null;
+        if (BatteryProtocols.RefusedRevision(first.Vid, first.Pid, first.Revision)) return null;
+        if (subset == null)
+        {
+            if (!ByProduct.TryGetValue((first.Vid, first.Pid), out subset)) return null;
+        }
+        else if (subset.Length != 1 || subset[0].Vid != first.Vid || subset[0].Pid != first.Pid)
+        {
+            // Only the offline reviewer supplies a candidate outside the product index.
+            result = UsbMatch.LayoutMismatch;
+            return null;
+        }
         result = UsbMatch.LayoutMismatch;
-        for (int i = 0; i < all.Count; i++)
+        for (int i = 1; i < all.Count; i++)
         {
             var port = all[i];
             if (port.Vid != first.Vid || port.Pid != first.Pid || port.Revision != first.Revision) return null;
         }
-        HidTarget? target = null;
+        Layout? target = null;
         foreach (var profile in subset)
         {
             if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
@@ -199,7 +265,7 @@ public static partial class HidCatalog
             HidInterface? companion = null;
             if (profile.Companion is { } shape)
             {
-                if (profile.Protocol == HidProtocol.Retro87 && all.Any(i => FunctionOf(i) == DeviceKind.Gamepad)) continue;
+                if (profile.Protocol == HidProtocol.Retro87 && ContainsGamepad(all)) continue;
                 companion = shape.Select(all, out ambiguous, descriptorOnly: profile.Protocol == HidProtocol.Retro87);
                 if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
                 if (companion == null || companion.HandleKey == channel.HandleKey) continue;
@@ -214,19 +280,9 @@ public static partial class HidCatalog
                 if (device.Key.Slot == 2) companion = second;
             }
             if (target != null) { result = UsbMatch.Ambiguous; return null; }
-            target = new(profile.Protocol, channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
-            {
-                RequiresPreview = profile.Preview,
-                AutoReadCandidate = profile.IsAutomaticMatch(channel, all),
-                PollSensitive = profile.PollSensitive,
-                Capabilities = profile.Capabilities,
-                StatusProduct = profile.StatusProduct,
-                Reports = profile.Reports,
-                Slots = profile.Slots,
-                Companion = companion
-            };
+            target = new(profile, channel, companion);
         }
-        if (target != null) result = target.RequiresPreview ? UsbMatch.Preview : UsbMatch.VerifiedPath;
+        if (target is { } match) result = match.Profile.Preview ? UsbMatch.Preview : UsbMatch.VerifiedPath;
         return target;
     }
 }

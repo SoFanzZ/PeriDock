@@ -16,6 +16,6 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <ProjectReference Include="../PeriDock.Windows/PeriDock.Windows.csproj" />
-    <EmbeddedResource Include="../../docs/hardware-samples.csv" LogicalName="PeriDock.HardwareSamples" />
+    <ProjectReference Include="../PeriDock.Application/PeriDock.Application.csproj" />
   </ItemGroup>
 </Project>

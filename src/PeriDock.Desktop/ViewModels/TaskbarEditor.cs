@@ -47,11 +47,29 @@ public sealed class TaskbarEditor : INotifyPropertyChanged
     {
         get
         {
+            if (draft.MirrorDisplays) return Displays.Count - 1;
             for (int i = 0; i < Displays.Count; i++)
                 if (string.Equals(Displays[i].Name, draft.Display, StringComparison.OrdinalIgnoreCase)) return i;
             return 0;
         }
-        set { if (value >= 0 && value < Displays.Count) Change(draft with { Display = Displays[value].Name }); }
+        set
+        {
+            if (value < 0 || value >= Displays.Count) return;
+            bool mirror = Displays[value] == AllScreens;
+            Change(draft with { Display = mirror ? null : Displays[value].Name, MirrorDisplays = mirror });
+        }
+    }
+    private static readonly ScreenChoice AllScreens = new(null, "所有屏幕 · 同步显示");
+    internal TaskbarPreferences Draft => draft;
+    public bool KeepPosition
+    {
+        get => !saved.HideDisconnectedImmediately;
+        set => SetOptions(saved with { HideDisconnectedImmediately = !value });
+    }
+    public bool AutoShrink
+    {
+        get => !saved.KeepNumbers;
+        set => SetOptions(saved with { KeepNumbers = !value });
     }
     public int Density
     {
@@ -80,14 +98,15 @@ public sealed class TaskbarEditor : INotifyPropertyChanged
         Cancel = new ActionCommand(_ => Finish(false));
         Save = new ActionCommand(_ => Finish(true));
         Align = new ActionCommand(o => Position = o switch { "left" => 0, "center" => 500, "right" => 1000, _ => Position });
-        Reset = new ActionCommand(_ => Change(new(Style: saved.Style, ShowPercentage: saved.ShowPercentage)));
+        Reset = new ActionCommand(_ => Change(saved with
+            { Display = null, MirrorDisplays = false, Position = 1000, Density = TaskbarDensity.Auto }));
     }
 
     internal void RefreshDisplays()
     {
         if (!Editing) return;
-        Displays = ScreenChoices(Forms.Screen.AllScreens.Select(s =>
-            (s.DeviceName, s.Primary, s.Bounds.Width, s.Bounds.Height)), draft.Display);
+        Displays = [.. ScreenChoices(Forms.Screen.AllScreens.Select(s =>
+            (s.DeviceName, s.Primary, s.Bounds.Width, s.Bounds.Height)), draft.Display), AllScreens];
         Publish();
     }
 
@@ -123,12 +142,16 @@ public sealed class TaskbarEditor : INotifyPropertyChanged
         if (save) Committed?.Invoke(saved);
     }
 
-    private void SetAppearance(TaskbarStyle style, bool showPercentage)
+    private void SetAppearance(TaskbarStyle style, bool showPercentage) =>
+        SetOptions(saved with { Style = style, ShowPercentage = showPercentage });
+
+    private void SetOptions(TaskbarPreferences options)
     {
-        if (saved.Style == style && saved.ShowPercentage == showPercentage) return;
-        saved = saved with { Style = style, ShowPercentage = showPercentage };
+        if (saved == options) return;
+        saved = options;
         // A pending drag must still be previewed, but never written to disk here.
-        draft = draft with { Style = style, ShowPercentage = showPercentage };
+        draft = draft with { Style = saved.Style, ShowPercentage = saved.ShowPercentage,
+            KeepNumbers = saved.KeepNumbers, HideDisconnectedImmediately = saved.HideDisconnectedImmediately };
         Publish();
         Committed?.Invoke(saved);
     }

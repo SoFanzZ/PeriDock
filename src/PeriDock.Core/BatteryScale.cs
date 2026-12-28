@@ -12,11 +12,19 @@ public readonly record struct BatterySteps(int Value, int Maximum)
 // discrete steps. Only exact endpoints may produce 0% and 100%.
 public readonly record struct BatteryScale(int? Percent, BatteryTier? Tier)
 {
-    public static BatteryScale? FromRange(int value, int minimum, int maximum)
+    public static BatteryScale? FromRange(int value, int minimum, int maximum) =>
+        Decode(value, minimum, maximum, 4);
+
+    // A generic HID descriptor with only a handful of positions cannot
+    // establish whole-percent precision. Preserve its original step count.
+    public static BatteryScale? FromHidStrength(int value, int minimum, int maximum) =>
+        Decode(value, minimum, maximum, 99);
+
+    private static BatteryScale? Decode(int value, int minimum, int maximum, int lastDiscrete)
     {
         if (minimum < 0 || maximum <= minimum || value < minimum || value > maximum) return null;
         int left = value - minimum, full = maximum - minimum;
-        if (full <= 4)
+        if (full <= lastDiscrete)
             return new(null, left == 0 ? BatteryTier.Empty : 3 * left <= full ? BatteryTier.Low :
                 3 * left <= 2 * full ? BatteryTier.Medium : BatteryTier.High);
         int percent = left == 0 ? 0 : left == full ? 100 :

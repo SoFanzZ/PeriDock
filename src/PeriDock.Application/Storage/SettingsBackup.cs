@@ -194,13 +194,14 @@ public sealed class SettingsBackup
         else if (candidate.Pinned is { } previous && candidate.For(previous).Hidden)
             candidate = candidate with { Pinned = null };
         if (candidate.Pinned == null && current.Pinned != null) affected.Add(current.Pinned);
+        if (candidate.Devices.Count > Preferences.DeviceLimit || candidate.PanelPositions.Count > PanelPositions.Limit)
+            throw new InvalidDataException();
+        DeviceOrder.RepairDuplicates(candidate, affected);
         int changed = affected.Count(id => candidate.For(id) != current.For(id) ||
             current.PanelPositions.GetValueOrDefault(id) != candidate.PanelPositions.GetValueOrDefault(id) ||
             candidate.Pinned != current.Pinned && id == (candidate.Pinned ?? current.Pinned));
         int missed = entries.Length - targets.Count +
             (pinSkipped && !entries.Contains(archive.Pinned) ? 1 : 0);
-        if (candidate.Devices.Count > Preferences.DeviceLimit || candidate.PanelPositions.Count > PanelPositions.Limit)
-            throw new InvalidDataException();
         return new(current.Copy(), candidate, affected.Count, changed, missed, archive.IncludesAliases,
             affected.Count(id => candidate.For(id).Hidden), affected.Count(id => candidate.For(id).Muted), archive.Reminders)
         {

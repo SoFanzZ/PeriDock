@@ -52,12 +52,13 @@ if (!$PortableDirectory) {
     }
 }
 if ($PortableDirectory) {
-    # Check links in the actual flat package layout. Source-tree links can pass
+    # Check links in the actual package layout. Source-tree links can pass
     # in a checkout even when their target is not shipped.
     $root = (Resolve-Path -LiteralPath $PortableDirectory).Path
-    $pages = @(Get-ChildItem -LiteralPath $root,(Join-Path $root 'notices') -Filter '*.md' -File)
+    $manuals = if (Test-Path -LiteralPath "$root/docs" -PathType Container) { "$root/docs" } else { $root }
+    $pages = @(Get-ChildItem -LiteralPath $manuals,(Join-Path $root 'notices') -Filter '*.md' -File)
     if ('README.md' -cnotin $pages.Name -or
-        (Get-Content -LiteralPath "$root/release.md" -TotalCount 1 -Encoding utf8) -cne "# PeriDock $version") {
+        (Get-Content -LiteralPath "$manuals/release.md" -TotalCount 1 -Encoding utf8) -cne "# PeriDock $version") {
         throw 'Missing portable manual or stale release notes.'
     }
 } else {
@@ -122,12 +123,12 @@ if ($downloads.Count -ne $other.Count -or @($downloads | Where-Object { $_ -cnot
 }
 if ($downloads.Count) {
     $versions = foreach ($url in $downloads) {
-        if ($url -cnotmatch '^https://github\.com/SoFanzZ/PeriDock/releases/download/v(?<version>[\d.]+(?:-preview\.\d+)?)/PeriDock-\k<version>-win-x64-(?<asset>desktop-runtime\.zip|self-contained\.zip|setup\.exe|SHA256SUMS\.txt)$') {
+        if ($url -cnotmatch '^https://github\.com/SoFanzZ/PeriDock/releases/download/v(?<version>[\d.]+(?:-(?:preview|beta)\.\d+)?)/PeriDock-\k<version>-win-x64-(?<asset>desktop-runtime\.zip|self-contained\.zip|setup\.exe|SHA256SUMS\.txt)$') {
             throw "Unexpected package link $url"
         }
         $Matches.version
     }
-    if ($version -notmatch '-preview\.' -and @($versions | Where-Object { $_ -cne $version }).Count) {
+    if ($version -notmatch '-(?:preview|beta)\.' -and @($versions | Where-Object { $_ -cne $version }).Count) {
         throw 'Stable downloads must match the release version.'
     }
     if ($downloads.Count -ne 4 -or @($versions | Sort-Object -Unique).Count -ne 1) {

@@ -76,7 +76,7 @@ public partial class App
                     model.Theme = ThemePalette.For(current.Theme);
                     model.TransparentTaskbar = current.TransparentTaskbar;
                     model.TaskbarEditor.Load(current.Taskbar);
-                    Render();
+                    ProcessSnapshot();
                     model.Message(rollback ? "已回到上次恢复前的设置。" : "已恢复本机设置。需要撤销时请选择“回退”。");
                     break;
             }

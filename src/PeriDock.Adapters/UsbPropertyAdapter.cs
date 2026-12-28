@@ -6,10 +6,13 @@ namespace PeriDock.Adapters;
 public sealed class UsbPropertyAdapter(TimeProvider time) : IDeviceAdapter
 {
     public string Protocol => "windows-usb-property";
+    public AdapterSource Source => AdapterSource.WindowsUsbProperty;
     public bool Matches(Endpoint endpoint) => endpoint is
         { Link: LinkKind.Usb or LinkKind.Cable, Connection: LinkState.Online, PreviewProtocol: false,
+          Key.Slot: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Available,
           SystemPercent: >= 0 and <= 100, DiscoveryError: Failure.None,
           Kind: DeviceKind.Keyboard or DeviceKind.Mouse or DeviceKind.Headset or DeviceKind.Gamepad };
+    Capability IDeviceAdapter.Describe(Endpoint endpoint) => Capabilities(endpoint);
     public Capability Capabilities(Endpoint endpoint) => !Matches(endpoint) ? Capability.None :
         endpoint.SystemCharging.HasValue ? Capability.Percent | Capability.Charging : Capability.Percent;
 

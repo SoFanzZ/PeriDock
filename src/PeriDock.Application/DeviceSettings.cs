@@ -73,7 +73,7 @@ public sealed record Preferences
         Devices[id] = value;
     }
 
-    public const int CurrentSchema = 10;
+    public const int CurrentSchema = 11;
     public int Schema { get; init; } = CurrentSchema;
     public ListOrder Sort { get; init; }
     public PanelExpansion Expansion { get; init; } = new();
@@ -95,10 +95,15 @@ public sealed record Preferences
     public HashSet<string> PreviouslySeparate { get; init; } = [];
     public Dictionary<string, string> Bindings { get; init; } = [];
     public Dictionary<string, ConnectionInfo> KnownConnections { get; init; } = [];
+    internal const int SuggestionLimit = 128;
+    public List<string> DismissedAssociations { get; init; } = [];
     public bool AutomaticReading { get; init; } = true;
     public Dictionary<string, ReadingChoice> ReadingChoices { get; init; } = [];
     public Dictionary<string, int> OfflineLevels { get; init; } = [];
     public Dictionary<string, AlertSeverity> Alerts { get; init; } = [];
+    // Per-channel origins only while manually grouped. Alerts remains the live
+    // card-level latch, including for settings written by earlier versions.
+    public Dictionary<string, AlertSeverity> BoundAlerts { get; init; } = [];
     public Dictionary<string, IReadOnlyList<RecordedCell>> Last { get; init; } = [];
     public bool HistoryEnabled { get; init; }
     public bool GamepadsEnabled { get; init; }
@@ -117,9 +122,10 @@ public sealed record Preferences
     {
         Devices = new(Devices), PanelPositions = new(PanelPositions),
         Groups = new(Groups), PreviouslySeparate = new(PreviouslySeparate),
+        DismissedAssociations = [.. DismissedAssociations],
         Bindings = new(Bindings), KnownConnections = new(KnownConnections), ReadingChoices = new(ReadingChoices),
         OfflineLevels = new(OfflineLevels),
-        Alerts = new(Alerts), Last = new(Last)
+        Alerts = new(Alerts), BoundAlerts = new(BoundAlerts), Last = new(Last)
     };
 }
 
@@ -170,7 +176,7 @@ public static class DeviceLayout
 {
     // Only protocol-confirmed identity may join distinct transports automatically.
     public static string GroupOf(Endpoint endpoint, Preferences settings) =>
-        settings.Groups.GetValueOrDefault(endpoint.Id) ?? DefaultGroup(endpoint);
+        settings.Groups.Count == 0 ? DefaultGroup(endpoint) : settings.Groups.GetValueOrDefault(endpoint.Id) ?? DefaultGroup(endpoint);
 
     private static string DefaultGroup(Endpoint endpoint) =>
         endpoint.ConfirmedIdentity is { Length: > 0 } identity ? "confirmed-" + identity : endpoint.Id;
@@ -182,16 +188,13 @@ public static class DeviceLayout
         var cards = channels.GroupBy(c => GroupOf(c.Device, settings)).Select(group =>
         {
             var options = settings.For(group.Key);
-            var ordered = group.OrderByDescending(x => x.DisplayReading != null)
-                .ThenByDescending(x => x.Discovered && !x.Paused && x.State == LinkState.Online)
-                .ThenByDescending(x => x.State != LinkState.Offline)
-                .ThenByDescending(x => !x.Paused && x.Device.IsWired)
-                .ThenByDescending(x => x.Current.Any(c => c.Value.SampledAt.HasValue))
-                .ThenByDescending(x => x.LastSuccess)
-                .ThenBy(x => x.Device.Id, StringComparer.Ordinal).ToArray();
+            // A single connection has no priority contest. For multiple modes
+            // use the same stable ordering, comparing only until a tie breaks.
+            ChannelView[] ordered = group is IList<ChannelView> { Count: 1 } one
+                ? [one[0]] : group.Order(ConnectionPriority).ToArray();
             var active = ordered[0];
             var members = saved?[group.Key] ?? [];
-            var missing = members.Where(id => !ordered.Any(c => c.Device.Id == id)).ToArray();
+            string[] missing = saved == null ? [] : MissingConnections(members, ordered);
             BoundConnection[] bound = ordered.Length + missing.Length < 2
                 ? [] : DescribeConnections(ordered, missing, settings, group.Key);
             var notice = Alerts.ForExplanation(active, options, group.Key, settings.Alerts);
@@ -223,6 +226,43 @@ public static class DeviceLayout
             : cards.OrderBy(x => x.Percent ?? int.MaxValue))
             .ThenBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    private static readonly IComparer<ChannelView> ConnectionPriority =
+        Comparer<ChannelView>.Create(CompareConnections);
+
+    private static int CompareConnections(ChannelView a, ChannelView b)
+    {
+        static bool Live(ChannelView c) => c.Discovered && !c.Paused && c.State == LinkState.Online;
+        static bool Measured(ChannelView c)
+        {
+            for (int i = 0; i < c.Current.Count; i++)
+                if (c.Current[i].Value.SampledAt.HasValue) return true;
+            return false;
+        }
+
+        int order = (b.DisplayReading != null).CompareTo(a.DisplayReading != null);
+        if (order == 0) order = Live(b).CompareTo(Live(a));
+        if (order == 0) order = (b.State != LinkState.Offline).CompareTo(a.State != LinkState.Offline);
+        // An absent cable must never outrank a present but sleeping receiver.
+        if (order == 0) order = (b.Discovered && !b.Paused).CompareTo(a.Discovered && !a.Paused);
+        if (order == 0) order = (!b.Paused && b.Device.IsWired).CompareTo(!a.Paused && a.Device.IsWired);
+        if (order == 0) order = Measured(b).CompareTo(Measured(a));
+        if (order == 0) order = Nullable.Compare(b.LastSuccess, a.LastSuccess);
+        return order != 0 ? order : string.CompareOrdinal(a.Device.Id, b.Device.Id);
+    }
+
+    private static string[] MissingConnections(IEnumerable<string> members, ChannelView[] live)
+    {
+        List<string>? missing = null;
+        foreach (string id in members)
+        {
+            bool present = false;
+            foreach (var member in live)
+                if (member.Device.Id == id) { present = true; break; }
+            if (!present) (missing ??= []).Add(id);
+        }
+        return missing?.ToArray() ?? [];
     }
 
     private static BoundConnection[] DescribeConnections(ChannelView[] ordered, string[] missing,
@@ -306,7 +346,8 @@ public static class DeviceLayout
             if (original == device.Id || retained.Add(original)) continue;
             settings.Groups[device.Id] = device.Id;
             if (settings.Devices.TryGetValue(original, out var inherited))
-                settings.Devices.TryAdd(device.Id, inherited with { Alias = null, ShowOnTaskbar = false, TaskbarColor = null });
+                settings.Devices.TryAdd(device.Id, inherited with
+                    { Alias = null, ShowOnTaskbar = false, TaskbarColor = null, TaskbarRank = null });
         }
     }
 }

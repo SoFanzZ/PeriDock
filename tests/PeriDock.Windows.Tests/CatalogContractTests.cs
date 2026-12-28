@@ -50,7 +50,7 @@ public sealed partial class CatalogContractTests
             var device = HidCatalog.Classify(new(new("test", LinkKind.Usb), profile.Products[0], DeviceKind.Other,
                 LinkState.Unknown, Interfaces: ports));
             var target = HidCatalog.Match(device)!;
-            if (profile.Protocol is HidProtocol.RazerAudio or HidProtocol.RogAudio or HidProtocol.CloudClassic)
+            if (profile.Protocol is HidProtocol.RazerAudio or HidProtocol.RogAudio or HidProtocol.CloudClassic or HidProtocol.NinjaPower)
             {
                 var charge = HidCatalog.Request(target, StatusQuery.Charging);
                 Assert.True(WindowsHid.Fits(collection, charge), profile.Model);
@@ -78,7 +78,8 @@ public sealed partial class CatalogContractTests
             }
             if (target.Reports is { } ids && request.Exchange != HidExchange.Listen)
                 Assert.Equal(ids.Output, request.Payload[0]);
-            if (target.Link == LinkKind.Receiver && target.Protocol is HidProtocol.CompX or HidProtocol.CompXControl or HidProtocol.RogReceiver)
+            if (target.Link == LinkKind.Receiver && target.Protocol is HidProtocol.CompX or HidProtocol.CompXControl or
+                HidProtocol.RogReceiver or HidProtocol.NinjaPower)
                 Assert.True(WindowsHid.Fits(collection, HidCatalog.Request(target, StatusQuery.ReceiverLink)));
             else Assert.Throws<DeviceException>(() => HidCatalog.Request(target, StatusQuery.ReceiverLink));
         }

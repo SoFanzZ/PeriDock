@@ -6,6 +6,7 @@ public sealed record TaskbarDevice(string Id, string Title, DeviceKind Kind, int
     bool Low, bool Critical, LinkKind Link, int? TaskbarColor = null, HeadsetLevels? Parts = null)
 {
     public BatteryTier? Tier { get; init; }
+    public bool WaitingForLink { get; init; }
     public BatterySteps? Steps { get; init; }
     public bool ChargeOnly => Percent == null && Tier == null && Volts == null && Charging;
     public decimal? Volts { get; init; }
@@ -63,7 +64,8 @@ public static class TaskbarDevices
     public static IReadOnlyList<TaskbarDevice> ForGlance(IReadOnlyList<DeviceCard> cards, bool paused) =>
         SelectCore(cards, paused, allVisible: true);
 
-    private static TaskbarDevice[] SelectCore(IReadOnlyList<DeviceCard> cards, bool paused, bool allVisible)
+    internal static TaskbarDevice[] SelectCore(IReadOnlyList<DeviceCard> cards, bool paused, bool allVisible,
+        TaskbarPresence? presence = null, long now = 0)
     {
         if (paused) return [];
         List<(int Rank, int Order, TaskbarDevice Device)>? selected = null;
@@ -71,7 +73,18 @@ public static class TaskbarDevices
         {
             var options = card.Options;
             if ((allVisible ? card.PanelGroup == PanelGroup.Hidden : !options.ShowOnTaskbar) ||
-                options.Hidden || card.Paused || !card.Active.CanUseReadings) continue;
+                options.Hidden || card.Paused) continue;
+            if (!card.Active.CanUseReadings)
+            {
+                if (presence?.Wait(card, now) == true)
+                {
+                    selected ??= [];
+                    selected.Add((options.TaskbarRank ?? int.MaxValue, options.Order,
+                        new(card.Id, card.Title, card.Device.Kind, null, ChargeState.Unknown, false, false,
+                            card.Device.Link) { Icon = options.Icon, WaitingForLink = true }));
+                }
+                continue;
+            }
             var minimum = card.ConfirmedBattery;
             // No percentage is implied by a voltage or a discrete controller tier.
             // Only single-component readings have an unambiguous non-numeric tile.
@@ -79,6 +92,7 @@ public static class TaskbarDevices
                 Percent: null } single }] && (single.Tier.HasValue || single.ChargeOnly || single.Volts is >= 0.01m and < 100m))
                 minimum = single;
             if (minimum == null) continue;
+            presence?.Remember(card);
             int? percent = minimum.Percent;
             var parts = HeadsetLevels.From(card);
             selected ??= [];

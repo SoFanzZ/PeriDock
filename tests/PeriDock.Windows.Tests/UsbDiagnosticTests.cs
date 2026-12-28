@@ -100,6 +100,39 @@ public sealed partial class DesktopTests
         Assert.DoesNotContain("%", row.Check.ToString());
     }
 
+    [Fact]
+    public void UncertainOwnersHaveACheckableReasonInsteadOfARetryLoop()
+    {
+        var usb = UsbFixture(UsbBatteryProperty.Conflicting);
+        var channel = usb.Active with { Device = usb.Device with { UsbMatch = UsbMatch.Ambiguous } };
+        var row = new DeviceRow(usb with { Active = channel, Channels = [channel] }, Now);
+        Assert.Empty(row.Value);
+        Assert.Equal("电量归属待确认", row.Status);
+        Assert.Contains("查找 USB", row.Explanation);
+        Assert.Equal(row.Status, row.Check.Result);
+        Assert.False(row.CanRetry);
+        Assert.False(row.CanStartOrStopPreview);
+    }
+
+    [Fact]
+    public void DiagnosisDescribesOnlyTheCurrentWindowsFallback()
+    {
+        var ep = KeyboardModes.Ble with { Connection = LinkState.Online, SystemPercent = 62 };
+        RecordedCell[] current = [new(new(Cell.Main, 62, null, Origin.Windows, Now, null), Now)];
+        var channel = new ChannelView(ep, LinkState.Online, Failure.None, current, current, false)
+            { DirectReadError = Failure.AccessDenied };
+        var row = new DeviceRow(Assert.Single(DeviceLayout.Cards([channel], new())), Now);
+        Assert.Equal("62%", row.Value);
+        Assert.Equal("已收到百分比", row.Check.Result);
+        Assert.Contains("访问受限", row.Check.Next);
+        Assert.Contains("Windows", row.Check.Next);
+        row.Update(Assert.Single(DeviceLayout.Cards([channel with { DirectReadError = Failure.None }], new())), Now);
+        Assert.DoesNotContain("访问受限", row.Check.Next);
+        row.Update(Assert.Single(DeviceLayout.Cards([channel with { State = LinkState.Offline, Current = [] }], new())), Now);
+        Assert.Empty(row.Value);
+        Assert.DoesNotContain("访问受限", row.Check.Next);
+    }
+
     [Theory]
     [InlineData(UsbBatteryProperty.Invalid, "超出范围")]
     [InlineData(UsbBatteryProperty.Conflicting, "不一致")]
@@ -181,7 +214,9 @@ public sealed partial class DesktopTests
         Assert.IsType<DeviceCheck>(details.SelfCheck.Content);
         details.DetailsScroll.ScrollToVerticalOffset(details.SelfCheck.TranslatePoint(default, details.DetailSections).Y - 10);
         layout("node75-selfcheck", 1.5, 345);
-        Assert.Contains(Descendants<TextBlock>(details.SelfCheck), t => t.Text == "电量暂不可读");
+        Assert.Contains(Descendants<TextBlock>(details.SelfCheck), t => t.Text == "此修订未返回电量");
+        Assert.Contains("键盘点阵", ((DeviceCheck)details.SelfCheck.Content).Next);
+        Assert.False(vm.Selected!.CanRetry);
         Assert.Equal(3, details.ConnectionChecks.Items.Count);
         details.DetailsScroll.ScrollToVerticalOffset(details.ConnectionChecks.TranslatePoint(default, details.DetailSections).Y - 8);
         layout("node75-connections", 1.5, 345);

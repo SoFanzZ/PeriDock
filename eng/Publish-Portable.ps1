@@ -41,25 +41,37 @@ function New-PeriDockVariant([bool]$FrameworkDependent) {
     $variant = if ($FrameworkDependent) { 'desktop-runtime' } else { 'self-contained' }
     $work = Join-Path $stage $variant
     $app = Join-Path $work 'PeriDock'
-    $probe = Join-Path $work 'probe'
+    $runtime = Join-Path $app 'runtime'
+    $docs = Join-Path $app 'docs'
+    $tools = Join-Path $app 'tools'
+    $null = New-Item -ItemType Directory -Path $runtime,$docs,$tools -Force
     $options = @('-c','Release','-r','win-x64','--no-restore','--self-contained',(!$FrameworkDependent).ToString(),
+        "-p:CustomAfterMicrosoftCommonTargets=$PSScriptRoot\PortableHost.targets",
         "-p:PeriDockPublishRoot=$work\build",'-p:DebugType=none','-p:DebugSymbols=false','-p:SatelliteResourceLanguages=zh-Hans','-v:q')
-    Invoke-PeriDockSdk -Arguments (@('publish','src/PeriDock.Desktop','-o',$app) + $options)
-    Invoke-PeriDockSdk -Arguments (@('publish','tools/PeriDock.Probe','-o',$probe) + $options)
-    # Ship one copy of each identical dependency. Differing files must never be silently overwritten.
-    foreach ($item in Get-ChildItem -LiteralPath $probe -Recurse -File) {
-        $relative = [IO.Path]::GetRelativePath($probe, $item.FullName)
-        $target = Join-Path $app $relative
-        if (Test-Path -LiteralPath $target) {
-            if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $item.FullName).Hash) {
-                throw "Conflicting publish output $relative"
+    foreach ($project in 'src/PeriDock.Desktop','tools/PeriDock.Probe') {
+        $probe = $project -eq 'tools/PeriDock.Probe'
+        $published = Join-Path $work (Split-Path -Leaf $project)
+        $hostDir = if ($probe) { $tools } else { $app }
+        $relativeRuntime = if ($probe) { '..\runtime' } else { 'runtime' }
+        Invoke-PeriDockSdk -Arguments (@('publish',$project,'-o',$published,
+            "-p:PeriDockHostDir=$hostDir","-p:PeriDockRuntimePath=$relativeRuntime") + $options)
+        # The two SDK-generated launchers above replace the flat-layout hosts.
+        # Keep one shared runtime and reject differing copies of any dependency.
+        foreach ($item in Get-ChildItem -LiteralPath $published -Recurse -File) {
+            $relative = [IO.Path]::GetRelativePath($published, $item.FullName)
+            if ($relative -cin 'PeriDock.exe','PeriDock.Probe.exe') { continue }
+            $target = Join-Path $runtime $relative
+            if (Test-Path -LiteralPath $target) {
+                if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $item.FullName).Hash) {
+                    throw "Conflicting publish output $relative"
+                }
+            } else {
+                $null = New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force
+                Copy-Item -LiteralPath $item.FullName -Destination $target
             }
-        } else {
-            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force
-            Copy-Item -LiteralPath $item.FullName -Destination $target
         }
     }
-    $deps = Get-Content -LiteralPath "$app/PeriDock.deps.json" -Raw | ConvertFrom-Json -AsHashtable
+    $deps = Get-Content -LiteralPath "$runtime/PeriDock.deps.json" -Raw | ConvertFrom-Json -AsHashtable
     $assets = Get-Content -LiteralPath 'src/PeriDock.Desktop/obj/project.assets.json' -Raw | ConvertFrom-Json -AsHashtable
     $notices = Join-Path $app 'notices'
     $null = New-Item -ItemType Directory -Path $notices -Force
@@ -70,20 +82,20 @@ function New-PeriDockVariant([bool]$FrameworkDependent) {
     }
     Copy-Item -LiteralPath 'docs/references.md' -Destination $notices
     Copy-Item -LiteralPath 'eng/Protocol-LICENSES.txt' -Destination $notices
-    Copy-Item -LiteralPath 'docs/protocol-sources.md','docs/compatibility-work.md','docs/hid-catalog.md','docs/field-check.md' -Destination $app
-    Copy-Item -LiteralPath 'docs/portable.md' -Destination "$app/README.md"
-    & "$PSScriptRoot/New-UserGuide.ps1" -Source "$root/docs/portable.md" -Destination "$app/guide.html" -Version $version
-    & "$PSScriptRoot/New-CompatibilityGuide.ps1" -Destination "$app/compatibility.html" | Out-Host
-    Copy-Item -LiteralPath 'docs/compatibility.md','docs/known-issues.md','docs/validation.md','docs/references.md','docs/v1-progress.md','docs/distribution.md','docs/release.md' -Destination $app
-    Copy-Item -LiteralPath 'docs/acceptance.md' -Destination $app
+    Copy-Item -LiteralPath 'docs/protocol-sources.md','docs/compatibility-work.md','docs/hid-catalog.md','docs/field-check.md','docs/devices.md' -Destination $docs
+    Copy-Item -LiteralPath 'docs/beta-testing.md' -Destination $docs
+    Copy-Item -LiteralPath 'docs/portable.md' -Destination "$docs/README.md"
+    & "$PSScriptRoot/New-UserGuide.ps1" -Source "$root/docs/portable.md" -Destination "$docs/guide.html" -Version $version
+    & "$PSScriptRoot/New-CompatibilityGuide.ps1" -Destination "$docs/compatibility.html" | Out-Host
+    Copy-Item -LiteralPath 'docs/compatibility.md','docs/known-issues.md','docs/validation.md','docs/references.md','docs/v1-progress.md','docs/distribution.md','docs/release.md','docs/acceptance.md' -Destination $docs
     foreach ($script in 'Measure-PeriDock.ps1','Get-MeasurementReport.ps1','ProgramIdentity.ps1') {
         $source = [IO.File]::ReadAllText("$root/eng/$script")
-        [IO.File]::WriteAllText("$app/$script", ($source -replace '\r?\n', [Environment]::NewLine))
+        [IO.File]::WriteAllText("$tools/$script", ($source -replace '\r?\n', [Environment]::NewLine))
     }
     Copy-Item -LiteralPath 'eng/WinRT-LICENSE.txt' -Destination $notices
     & "$PSScriptRoot/Test-Documentation.ps1" -PortableDirectory $app
-    if (-not $FrameworkDependent -and !(Test-Path -LiteralPath "$app/coreclr.dll")) { throw 'Runtime is absent.' }
-    foreach ($file in 'PeriDock.exe','PeriDock.Probe.exe','PeriDock.Windows.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll') {
+    if (-not $FrameworkDependent -and !(Test-Path -LiteralPath "$runtime/coreclr.dll")) { throw 'Runtime is absent.' }
+    foreach ($file in 'PeriDock.exe','tools/PeriDock.Probe.exe','runtime/PeriDock.Windows.dll','runtime/WinRT.Runtime.dll','runtime/Microsoft.Windows.SDK.NET.dll') {
         if (!(Test-Path -LiteralPath "$app/$file")) { throw "Output missing $file" }
     }
     if (Get-ChildItem -LiteralPath $app -File -Recurse -Include '*.pdb','*.log','*.trx','settings.json*','history-v1.json*',
@@ -92,7 +104,7 @@ function New-PeriDockVariant([bool]$FrameworkDependent) {
     }
     # Check managed project outputs only. Framework runtime binaries carry their
     # own debugging records and are copied verbatim from Microsoft's runtime pack.
-    foreach ($dll in Get-ChildItem -LiteralPath $app -File -Filter 'PeriDock*.dll') {
+    foreach ($dll in Get-ChildItem -LiteralPath $runtime -File -Filter 'PeriDock*.dll') {
         $stream = [IO.File]::OpenRead($dll.FullName)
         try {
             $pe = [Reflection.PortableExecutable.PEReader]::new($stream)
@@ -109,7 +121,7 @@ function New-PeriDockVariant([bool]$FrameworkDependent) {
     [IO.Compression.ZipFile]::CreateFromDirectory($app, $temporaryZip, [IO.Compression.CompressionLevel]::Optimal, $true)
     $archive = [IO.Compression.ZipFile]::OpenRead($temporaryZip)
     try {
-        if (!$archive.GetEntry('PeriDock/PeriDock.exe') -or !$archive.GetEntry('PeriDock/PeriDock.Probe.exe')) {
+        if (!$archive.GetEntry('PeriDock/PeriDock.exe') -or !$archive.GetEntry('PeriDock/tools/PeriDock.Probe.exe')) {
             throw 'Archive verification failed.'
         }
         # The SDK can publish stale project references with -NoRestore after a version change.

@@ -110,7 +110,7 @@ public sealed partial class DeviceMonitor
                 anchor.Session.ExpirePreview();
             group = Group(target);
         }
-        Changed?.Invoke();
+        PublishChange();
         return group;
     }
 }

@@ -12,7 +12,7 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Grid Width="{Binding Width}" Height="{Binding Height}" AutomationProperties.Name="{Binding AccessibleName}">
+            <Grid Width="{Binding Width}" Height="{Binding Height}" Opacity="{Binding TileOpacity}" AutomationProperties.Name="{Binding AccessibleName}">
               <Border HorizontalAlignment="Left" Width="1" Height="15" Background="{DynamicResource Rule}"
                   Visibility="{Binding Divider,Converter={StaticResource Show}}"/>
               <StackPanel x:Name="TileContent" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"

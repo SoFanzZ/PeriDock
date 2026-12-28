@@ -40,6 +40,94 @@ public sealed class PassiveStatusTests
     }
 
     [Fact]
+    public async Task PassiveDataReceivedBeforeSilenceCannotRestoreTheCardAfterItWentQuiet()
+    {
+        var clock = new Clock();
+        var device = HidReplay.At(0x24ae, 0x1414);
+        var transport = new PassiveTransport();
+        await using var monitor = new DeviceMonitor(new Inventory(device), [new HidBatteryAdapter(transport, clock)],
+            new(), clock);
+        await monitor.RefreshAsync();
+        monitor.SetPreview(device.Id, true);
+        await monitor.RefreshAsync(true);
+        var send = transport.Send!;
+        send(Observation.Report(clock.Cell(60, source: Origin.PassiveHid)));
+        clock.AdvanceSeconds(5);
+        var delayed = Observation.Report(clock.Cell(4, source: Origin.PassiveHid));
+        clock.AdvanceSeconds(30);
+        send(Observation.Fault(Failure.Timeout, LinkState.NoResponse));
+        send(delayed);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        send(Observation.Report(clock.Cell(60, source: Origin.PassiveHid)));
+        Assert.Equal(60, Assert.Single(monitor.Snapshot()).Percent);
+        send(Observation.Fault(Failure.Disconnected, LinkState.Offline));
+        clock.AdjustClock(-45);
+        send(Observation.Report(clock.Cell(56, source: Origin.PassiveHid)));
+        Assert.Equal(56, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Single(transport.Pipes);
+        Assert.Equal(0, transport.Queries);
+    }
+
+    [Fact]
+    public async Task ReplugDoesNotBypassBusyReceiverCooldown()
+    {
+        var clock = new Clock();
+        var device = HidReplay.At(0x24ae, 0x1414);
+        device = device with { Key = device.Key with { Instance = new string('A', 32) }, ContainerHint = new string('B', 32) };
+        var inventory = new Inventory(device);
+        var transport = new PassiveTransport();
+        await using var monitor = new DeviceMonitor(inventory, [new HidBatteryAdapter(transport, clock)],
+            new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        var pipe = Assert.Single(transport.Pipes);
+        pipe.Finished.TrySetResult(Failure.Busy);
+        await pipe.Closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        for (int i = 0; i < 2; i++)
+        {
+            inventory.Remove(new(device.BusId));
+            clock.AdvanceSeconds(2);
+            await monitor.RefreshAsync(true);
+            Assert.Single(transport.Pipes);
+        }
+        clock.Advance();
+        await monitor.RefreshAsync();
+        Assert.Equal(2, transport.Pipes.Count);
+        Assert.Equal(0, transport.Queries);
+    }
+
+    [Fact]
+    public async Task ReplugRestoresAnAutomaticListenerWithoutReopeningAnUnchangedBrokenPipe()
+    {
+        var clock = new Clock();
+        var device = HidReplay.At(0x24ae, 0x1414);
+        device = device with { Key = device.Key with { Instance = new string('A', 32) }, ContainerHint = new string('B', 32) };
+        var inventory = new Inventory(device);
+        var transport = new PassiveTransport();
+        await using var monitor = new DeviceMonitor(inventory, [new HidBatteryAdapter(transport, clock)],
+            new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        var old = transport.Send!;
+        old(Observation.Report(clock.Cell(61, source: Origin.PassiveHid)));
+        var first = Assert.Single(transport.Pipes);
+        first.Finished.TrySetResult(Failure.Disconnected);
+        await first.Closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        clock.AdvanceSeconds(1);
+        await monitor.RefreshAsync(true);
+        Assert.Single(transport.Pipes);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+
+        inventory.Remove(new(device.BusId));
+        clock.AdvanceSeconds(1);
+        await monitor.RefreshAsync();
+        Assert.Equal(2, transport.Pipes.Count);
+        old(Observation.Report(clock.Cell(5, source: Origin.PassiveHid)));
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        transport.Send!(Observation.Report(clock.Cell(61, source: Origin.PassiveHid)));
+        Assert.Equal(61, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal(0, transport.Queries);
+    }
+
+    [Fact]
     public async Task DesktopListensWithoutQueryAndInvalidStreamStaysOffAfterReplug()
     {
         var clock = new Clock();

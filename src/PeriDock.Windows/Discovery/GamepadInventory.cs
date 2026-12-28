@@ -55,7 +55,11 @@ internal sealed class GamepadInventory
             _ => (ChargeState.NotCharging, PowerSource.Unknown)
         };
         return Observation.Report(new Cell(Cell.Main, level.Percent, level.Tier,
-            Origin.Windows, now, null, charge, source) { Steps = level.Tier.HasValue ? new(left, full) : null });
+            Origin.Windows, now, null, charge, source)
+        {
+            Steps = level.Tier.HasValue ? new(left, full) : null,
+            Gauge = new(GaugeKind.WindowsCapacity, left, 0, full)
+        });
     }
 
     // Windows can expose one controller through several projections. Walk the
@@ -67,7 +71,17 @@ internal sealed class GamepadInventory
         {
             try
             {
-                if (typed() is { } result) return result;
+                if (typed() is { } result)
+                {
+                    // Only a missing capacity warrants another projection. A missing
+                    // battery or a malformed value must not be masked by another read.
+                    if (result.Status == BatteryStatus.NotPresent || !Enum.IsDefined(result.Status) ||
+                        result.Remaining is < 0 || result.Full is <= 0 ||
+                        result.Remaining.HasValue && result.Full.HasValue)
+                        return result;
+                    // Raw is bound to the same controller. Never mix its denominator,
+                    // level or charge state with the partial typed report.
+                }
             }
             catch (NotSupportedException) { /* A raw controller may have no Gamepad view. */ }
         }

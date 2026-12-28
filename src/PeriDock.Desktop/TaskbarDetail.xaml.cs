@@ -40,6 +40,7 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
 
     internal static string Status(TaskbarDevice item)
     {
+        if (item.WaitingForLink) return "接收器仍在，等待设备回应";
         var charge = item.Charging ? "充电中" : item.Full ? "已充满" : "";
         string part = DeviceRow.HeadsetName(item.Position);
         if (item.ChargeOnly) return "暂未上报电量";
@@ -49,6 +50,15 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
             item.Warning ? "电量偏低" : "电量正常");
         if (item.OtherWarning is not { } warning) return primary;
         return $"{primary} · {DeviceRow.HeadsetName(warning.Position)} {warning.Percent}% {(warning.Critical ? "紧急" : "偏低")}";
+    }
+
+    internal static string RemainderValue(TaskbarDevice item)
+    {
+        string part = DeviceRow.HeadsetName(item.Position);
+        string severity = item.CriticalWarning ? "紧急" : item.Warning ? "低电" : "";
+        string value = DeviceRow.FormatValue(item);
+        if (part.Length == 0) return severity.Length > 0 ? $"{severity} {value}" : value;
+        return severity.Length > 0 ? $"{part} {value} {severity}" : $"{part} {value}";
     }
 
     internal static string CompactStatus(TaskbarDevice item)
@@ -71,9 +81,7 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         DeviceTitle.Text = item.Title;
         Remainder.Visibility = remainder == null ? Visibility.Collapsed : Visibility.Visible;
         OtherTitle.Text = remainder == null ? "" : $"另有 {remainder.Count} 台  ·  {remainder.Lowest.Title}";
-        OtherValue.Text = remainder == null ? "" :
-            (remainder.Lowest.CriticalWarning ? "紧急 " : remainder.Lowest.Warning ? "低电 " : "") +
-            DeviceRow.FormatValue(remainder.Lowest);
+        OtherValue.Text = remainder == null ? "" : RemainderValue(remainder.Lowest);
         OtherValue.SetResourceReference(ForegroundProperty, remainder?.Lowest.Warning == true ? "Critical" : "Secondary");
         DeviceIcon.Data = Glyph(DeviceRow.GlyphFor(item.DisplayIcon));
         Connection.Text = item.OtherWarning == null ? $"{DeviceRow.LinkName(item.Link)}  ·  {Status(item)}" : Status(item);
@@ -82,7 +90,8 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         Percentage.Text = DeviceRow.FormatValue(item);
         Percentage.Width = item.Volts.HasValue || item.ChargeOnly ? 94 : 60;
         RawLabel.Visibility = item.Percent == null ? Visibility.Visible : Visibility.Collapsed;
-        RawLabel.Text = item.ChargeOnly ? "电源状态" : item.Tier.HasValue ? "电量档位" : "电池电压";
+        RawLabel.Text = item.WaitingForLink ? "唤醒后自动更新" :
+            item.ChargeOnly ? "电源状态" : item.Tier.HasValue ? "电量档位" : "电池电压";
         PercentGauge.Visibility = item.Percent.HasValue ? Visibility.Visible : Visibility.Collapsed;
         var accent = (SolidColorBrush)Resources["Accent"];
         var surface = (SolidColorBrush)Resources["Surface"];

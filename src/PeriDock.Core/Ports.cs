@@ -39,12 +39,45 @@ public interface IGamepadDiscovery
     bool GamepadsEnabled { get; set; }
 }
 
+// The observer is shared by explicitly selected slots on one physical receiver.
+// A link hint is neither a battery reading nor evidence of the child's identity.
+public readonly record struct ReceiverSlotLink(int Slot, bool Online);
+
+public interface IReceiverSlotEvents
+{
+    IAsyncDisposable? ListenForSlotLinks(Endpoint receiver, Action<ReceiverSlotLink> publish,
+        CancellationToken cancellationToken);
+}
+
+// An explicit positive connection update, identified by the same opaque bus
+// key as DeviceRemoval. The following scan still has to confirm the route.
+public interface IBluetoothConnectionEvents
+{
+    event Action<string>? BluetoothConnected;
+}
+
+// A one-off Windows property snapshot, never a GATT connection or a transport scan.
+public interface IBluetoothPropertySnapshot
+{
+    Task<IReadOnlyList<Endpoint>> ReadBluetoothPropertiesAsync(bool classic, bool lowEnergy,
+        CancellationToken cancellationToken);
+}
+
 // Adapter instances are stateless or keep state per channel. Subscriptions belong to the caller.
+// Closed set of built-in evidence sources. A match describes capability only.
+// This is an internal product boundary, never a third-party execution contract.
+public enum AdapterSource { Fallback, WindowsUsbProperty, Bluetooth, WindowsGamepad, StandardHid, CatalogHid }
+
 public interface IDeviceAdapter : IAsyncDisposable
 {
     string Protocol { get; }
+    AdapterSource Source => AdapterSource.Fallback;
+    // Descriptor-only, side-effect free. The monitor evaluates these outside its state lock.
     bool Matches(Endpoint endpoint);
     Capability Capabilities(Endpoint endpoint);
+    // Adapters which validate the full descriptor in Capabilities can do this
+    // in one pass. Never cache the hardware target across admission or I/O.
+    Capability Describe(Endpoint endpoint) => Matches(endpoint) ? Capabilities(endpoint) : Capability.None;
     Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken);
     Task<Observation> ReadFreshAsync(Endpoint endpoint, CancellationToken cancellationToken) =>
         ReadAsync(endpoint, cancellationToken);
@@ -54,6 +87,15 @@ public interface IDeviceAdapter : IAsyncDisposable
     // Updates may arrive during setup. They are discarded unless a non-null lease is returned.
     ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update,
         CancellationToken cancellationToken) => ValueTask.FromResult<IAsyncDisposable?>(null);
+}
+
+// A validated receiver may report a child link independently of battery status.
+// An unchanged link is not a new sample. No button or pointer input is involved.
+public readonly record struct ReceiverLink(bool Online, string? Binding = null);
+
+public interface IReceiverLinkReader
+{
+    Task<Observation?> ReadLinkChangeAsync(Endpoint endpoint, ReceiverLink? previous, CancellationToken token);
 }
 
 public interface IFirmwareReader

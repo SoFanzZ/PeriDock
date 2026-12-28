@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using PeriDock.Application;
+using PeriDock.Application.Services;
 using PeriDock.Application.Storage;
 using PeriDock.Core;
 using PeriDock.Desktop.Shell;
@@ -18,6 +19,9 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private readonly DispatcherTimer poll = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer rescan = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private readonly DispatcherTimer confirmation = new(DispatcherPriority.Background);
+    private readonly DispatcherTimer receiverCheck = new(DispatcherPriority.Background);
+    private bool checkingReceivers;
+    private ReceiverWakeWindow? wakeWindow;
     private readonly DispatcherTimer bindingExpiry = new() { Interval = DeviceMonitor.UndoInterval };
     private SingleInstance? instance;
     private LocalLog? log;
@@ -27,10 +31,11 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private MainWindow? panel;
     private SettingsWriter? writer;
     private TrayService? tray;
-    private TaskbarService? taskbar;
+    private TaskbarGroup? taskbar;
     private readonly MonitoringGate gate = new();
     private bool stopping, degradedWatch;
-    private int refreshes, renderPending;
+    private int refreshes;
+    private readonly PendingSnapshots pendingSnapshots = new();
     private PollDelay nextScan;
     private bool smoke;
     private Measurement? measurement;
@@ -75,7 +80,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System,
                 automaticReadReady: smoke || measurement != null ? null : () => platform.Discovery.HidWatchReady);
-            drivers = new DriverLauncher(monitor.ReleaseBusAsync, monitor.RestoreBus, WindowsIntegration.OpenDriver);
+            drivers = new DriverLauncher(monitor.TryHandoffAsync, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
             model.ApplyContrast(ContrastColors.Current);
             model.TransparentTaskbar = loaded.Value.TransparentTaskbar;
@@ -84,6 +89,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             model.SetReminderDefaults(loaded.Value.Reminders);
             model.RestoreSections(loaded.Value.Expansion);
             model.ReadRememberedConnections = monitor.RememberedConnections;
+            model.InitializeAssociationPrompts(loaded.Value);
             model.UsbSearch = monitor;
             bindingExpiry.Tick += ExpireBinding;
             model.Updates.CheckOnStartup = loaded.Value.CheckUpdatesOnStartup;
@@ -99,14 +105,16 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             }
             if (!smoke && writer != null) InitializeHistory(loaded.Value);
             monitor.Fault += reason => log?.Write(LogEvent.Read, reason);
-            monitor.Changed += ScheduleRender;
+            monitor.SnapshotRequested += ScheduleSnapshot;
             model.Requested += Handle;
+            model.DriverRequested += HandleDriver;
             model.PreviewRequested += HandlePreview;
+            model.InspectionRequested += HandleInspection;
             tray = new TrayService(model.Theme, () => model.CanRefresh);
             if (!smoke)
             {
                 if (measurement == null) InitializeGlance(loaded.Value);
-                taskbar = new TaskbarService(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position,
+                taskbar = new TaskbarGroup(model.SetTaskbarStatus, position => model.TaskbarEditor.Position = position,
                     ReadHoverHistory);
                 model.TaskbarEditor.Preview += taskbar.SetPlacement;
                 model.TaskbarEditor.Committed += ApplyPlacement;
@@ -116,7 +124,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 model.TaskbarColorChanged += ApplyTaskbarColor;
                 model.IconChanged += ApplyDeviceIcon;
                 model.PanelOrderChanged += ApplyPanelOrder;
-                model.PanelExpansionChanged += monitor.SetPanelExpansion;
+                model.PanelExpansionChanged += monitor.DesktopSettings.SetPanelExpansion;
             }
             model.ThemeChanged += ApplyTheme;
             tray.Requested += Dispatch;
@@ -146,7 +154,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 if (gate.Paused || stopping) return;
                 MaintainDiscovery(start: false);
                 if (refreshes == 0 && (nextScan.Due || monitor.HasDueReads())) _ = RefreshAsync();
-                else ScheduleRender();
+                else ScheduleSnapshot();
             };
             rescan.Tick += (_, _) =>
             {
@@ -154,6 +162,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 if (!gate.Paused) _ = RefreshAsync();
             };
             confirmation.Tick += OnConfirmation;
+            receiverCheck.Tick += OnReceiverCheck;
             poll.Start();
             _ = RefreshAsync();
             // Only the owning desktop instance reaches this point, including login-to-tray starts.
@@ -180,24 +189,18 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     }
 
     private void ApplyTaskbarColor(string id, int? color) =>
-        ApplyDeviceAppearance(id, current => current with { TaskbarColor = color });
+        ApplyDeviceAppearance(id, DeviceEdit.Color(color));
 
     private void ApplyDeviceIcon(string id, DeviceIcon icon) =>
-        ApplyDeviceAppearance(id, current => current with { Icon = icon });
+        ApplyDeviceAppearance(id, DeviceEdit.Icon(icon));
 
-    private void ApplyDeviceAppearance(string id, Func<DeviceSettings, DeviceSettings> change)
+    private void ApplyDeviceAppearance(string id, DeviceEdit change)
     {
-        // The device or its settings can change while the palette is open.
         if (stopping) return;
-        var card = monitor.Snapshot().FirstOrDefault(c => c.Id == id);
-        if (card == null)
+        try
         {
-            model.Message("设备列表已更新，请重新选择设备。");
-            return;
+            if (!ApplyDeviceEdit(id, change)) return;
         }
-        var updated = change(card.Options);
-        if (card.Options == updated) return;
-        try { monitor.Configure(id, updated); }
         catch (DeviceCapacityException)
         {
             Dispatcher.InvokeAsync(() => { if (!stopping) model.RejectCapacity(id); });
@@ -208,20 +211,20 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
 
     private void ApplyPlacement(TaskbarPreferences value)
     {
-        monitor.SetTaskbar(value);
+        monitor.DesktopSettings.SetTaskbar(value);
         if (writer == null) model.Message("设置只读，本次任务栏调整仅在退出前有效。");
     }
 
     private void ApplyTaskbarStyle(bool transparent)
     {
         taskbar?.SetTransparent(transparent);
-        monitor.SetTaskbarTransparency(transparent);
+        monitor.DesktopSettings.SetTaskbarTransparency(transparent);
         if (writer == null) model.Message("设置文件只读，任务栏样式仅在本次运行有效。");
     }
 
     private void ApplyTheme(ThemePalette palette)
     {
-        monitor.SetTheme(palette.Id);
+        monitor.DesktopSettings.SetTheme(palette.Id);
         var cards = monitor.Snapshot();
         tray?.SetTheme(palette, cards, gate.Paused);
         taskbar?.Update(cards, gate.Paused, model.DisplayTheme);
@@ -231,7 +234,9 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void OnDisplaysChanged(object? sender, EventArgs e) =>
         Dispatcher.InvokeAsync(() =>
         {
-            if (!stopping) model.TaskbarEditor.RefreshDisplays();
+            if (stopping) return;
+            model.TaskbarEditor.RefreshDisplays();
+            taskbar?.RefreshDisplays();
         }, System.Windows.Threading.DispatcherPriority.ContextIdle);
 
     private void SystemAppearanceChanged(object sender, UserPreferenceChangedEventArgs e) =>
@@ -258,6 +263,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         try
         {
             panel = new MainWindow(model);
+            panel.IsVisibleChanged += (_, e) => { if (!(bool)e.NewValue) model.CloseEarbudPreview(); };
             _ = new System.Windows.Interop.WindowInteropHelper(panel).EnsureHandle();
             if (uiOnly)
             {
@@ -267,7 +273,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             else
             {
                 await monitor.RefreshAsync();
-                Render();
+                ProcessSnapshot();
                 LayoutSmoke((FrameworkElement)panel.Content, 430);
                 if (monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None) code = 2;
             }
@@ -305,14 +311,57 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             throw new InvalidOperationException($"Could not lay out {element.GetType().Name} ({width}).");
     }
 
-    private void ScheduleRender()
+    private void ScheduleSnapshot(SnapshotReason reason = SnapshotReason.Monitoring)
     {
-        if (Interlocked.Exchange(ref renderPending, 1) == 0)
-            Dispatcher.InvokeAsync(() =>
-            {
-                Interlocked.Exchange(ref renderPending, 0);
-                if (!stopping) Render();
-            }, DispatcherPriority.Background);
+        if (!pendingSnapshots.Request(reason)) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (pendingSnapshots.Take() is { } next && !stopping) ProcessSnapshot(next);
+        }, DispatcherPriority.Background);
+    }
+
+    private void UpdateWakeWindow()
+    {
+        var targets = !smoke && !stopping && !gate.Paused && measurement == null
+            ? monitor.ReceiverActivityTargets() : [];
+        if (targets.Count == 0)
+        {
+            wakeWindow?.Dispose();
+            wakeWindow = null;
+            return;
+        }
+        wakeWindow ??= ReceiverWakeWindow.Create(target => Dispatcher.InvokeAsync(() =>
+        {
+            if (stopping || gate.Paused) return;
+            if (monitor.RequestReceiverWake(target)) ScheduleReceiverCheck();
+            UpdateWakeWindow();
+        }));
+        wakeWindow?.Update(targets);
+    }
+
+    private void ScheduleReceiverCheck() => ScheduleReceiverCheck(monitor.NextReceiverCheckDelay());
+
+    private void ScheduleReceiverCheck(TimeSpan? remaining)
+    {
+        receiverCheck.Stop();
+        if (smoke || stopping || gate.Paused || checkingReceivers || remaining is not { } delay) return;
+        receiverCheck.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Math.Ceiling(delay.TotalMilliseconds)));
+        receiverCheck.Start();
+    }
+
+    private async void OnReceiverCheck(object? sender, EventArgs args)
+    {
+        receiverCheck.Stop();
+        if (stopping || gate.Paused || checkingReceivers) return;
+        checkingReceivers = true;
+        try { await monitor.CheckReceiverLinksAsync(WindowsIntegration.SessionIdle()); }
+        catch (Exception ex) { log?.Write(LogEvent.Scan, DeviceErrors.From(ex)); }
+        finally
+        {
+            checkingReceivers = false;
+            UpdateWakeWindow();
+            ScheduleReceiverCheck();
+        }
     }
 
     private async void OnConfirmation(object? sender, EventArgs args)
@@ -325,23 +374,33 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             await monitor.ConfirmPendingAsync();
         }
         catch (Exception ex) { log?.Write(LogEvent.Scan, DeviceErrors.From(ex)); }
-        finally { if (!stopping) ScheduleRender(); }
+        finally { if (!stopping) ScheduleSnapshot(); }
     }
 
-    private void Render()
+    private void ProcessSnapshot(SnapshotReason reason = SnapshotReason.Monitoring)
     {
-        var state = !smoke && !gate.Paused && tray is not null
-            ? monitor.ReviewReminders(tray.Notifications) : monitor.Capture();
-        var (now, cards, _, days) = state;
+        var result = SnapshotProcessor.Process(monitor, reason, !smoke && !gate.Paused,
+            tray?.Notifications, model.HistoryIdle ? history : null);
+        if (result.Schedule is { } schedule) ApplySchedule(schedule);
+        if (result.HistoryWrite is { } archive) PublishHistory(archive);
+        Present(result.State);
+    }
+
+    private void ApplySchedule(MonitorSchedule schedule)
+    {
+        UpdateWakeWindow();
+        ScheduleReceiverCheck(schedule.ReceiverCheck);
         confirmation.Stop();
-        if (!smoke && !gate.Paused && monitor.NextConfirmationDelay() is { } delay)
+        if (!smoke && !gate.Paused && schedule.Confirmation is { } delay)
         {
-            // Recompute remaining time on every snapshot so another device never
-            // pushes this deadline forward. WPF timers can fire a fraction early.
             confirmation.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Math.Ceiling(delay.TotalMilliseconds)));
             confirmation.Start();
         }
-        if (model.HistoryIdle && history != null && history.Observe(cards, now, days)) PublishHistory(history.Snapshot());
+    }
+
+    private void Present(DeviceSnapshot state)
+    {
+        var cards = state.Cards;
         if (smoke || panel?.IsVisible == true) DisplayPanel(state);
         tray?.Update(cards, gate.Paused);
         taskbar?.Update(cards, gate.Paused, model.DisplayTheme);
@@ -390,7 +449,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         {
             refreshes--;
             model.Working(refreshes > 0);
-            if (!stopping) ScheduleRender();
+            if (!stopping) ScheduleSnapshot();
         }
     }
 
@@ -406,7 +465,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 panel.IsVisibleChanged += (_, e) =>
                 {
                     metrics.SetPanelVisible((bool)e.NewValue);
-                    ScheduleRender();
+                    ScheduleSnapshot(SnapshotReason.Presentation);
                 };
         }
         bool opening = !panel.IsVisible;
@@ -419,8 +478,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private void DeviceChanged() => Dispatcher.InvokeAsync(() =>
     {
         if (stopping || gate.Paused) return;
-        rescan.Stop();
-        rescan.Start();
+        // Keep the first deadline even during a stream of device notifications.
+        if (!rescan.IsEnabled) rescan.Start();
     });
 
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
@@ -450,8 +509,12 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     {
         if (stopping) return;
         stopping = true;
+        model.CloseEarbudPreview();
         model.GlanceRequested -= ChangeGlance;
         model.PreviewRequested -= HandlePreview;
+        model.InspectionRequested -= HandleInspection;
+        model.DriverRequested -= HandleDriver;
+        model.Requested -= Handle;
         model.GlanceSecondsChanged -= ChangeGlanceSeconds;
         registration?.Dispose();
         glance?.Dispose();
@@ -462,6 +525,10 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         rescan.Stop();
         confirmation.Stop();
         confirmation.Tick -= OnConfirmation;
+        receiverCheck.Stop();
+        receiverCheck.Tick -= OnReceiverCheck;
+        wakeWindow?.Dispose();
+        wakeWindow = null;
         bindingExpiry.Stop();
         bindingExpiry.Tick -= ExpireBinding;
         if (!smoke)
@@ -474,8 +541,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         if (platform is not null) platform.Discovery.Changed -= DeviceChanged;
         if (monitor is not null)
         {
-            monitor.Changed -= ScheduleRender;
-            model.PanelExpansionChanged -= monitor.SetPanelExpansion;
+            monitor.SnapshotRequested -= ScheduleSnapshot;
+            model.PanelExpansionChanged -= monitor.DesktopSettings.SetPanelExpansion;
         }
         model.ThemeChanged -= ApplyTheme;
         if (taskbar != null)

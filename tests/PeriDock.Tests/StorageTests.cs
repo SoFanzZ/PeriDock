@@ -46,6 +46,24 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void BroadcastSourceRequiresNewReaderOnlyWhileRetained()
+    {
+        var store = new JsonSettings(path);
+        var clock = new Clock();
+        var settings = new Preferences();
+        settings.Last["earphones"] = [new(clock.Cell(60, "left", source: Core.Origin.BluetoothAdvert), clock.GetUtcNow())];
+        store.Save(settings);
+        Assert.Contains("\"schema\": 11", File.ReadAllText(store.FilePath));
+        var loaded = store.Load();
+        Assert.Equal(LoadStatus.Loaded, loaded.Status);
+        Assert.Equal(Core.Origin.BluetoothAdvert, Assert.Single(loaded.Value.Last["earphones"]).Value.Source);
+        Assert.Null(loaded.Value.AlternateRollback);
+        loaded.Value.Last.Clear();
+        store.Save(loaded.Value);
+        Assert.Contains("\"schema\": 2", File.ReadAllText(store.FilePath));
+    }
+
+    [Fact]
     public void AChargeOnlyRecordCannotBeMisreadAsInvalidSettingsByV5()
     {
         var store = new JsonSettings(path);

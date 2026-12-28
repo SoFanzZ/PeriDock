@@ -45,6 +45,7 @@ public sealed class GlanceBoard
 {
     public IReadOnlyList<GlanceRow> Rows { get; }
     public string Summary { get; }
+    public bool HasHiddenCritical { get; }
     public int Height => 72 + Rows.Count * 58;
 
     internal bool SameDisplay(GlanceBoard other)
@@ -68,7 +69,17 @@ public sealed class GlanceBoard
         else
         {
             Summary = devices[0].Percent is int p ? $"最低 {p}%" : $"{devices.Count} 台外设";
-            if (devices.Count > Rows.Count) Summary += $"  ·  另有 {devices.Count - Rows.Count} 台";
+            if (devices.Count > Rows.Count)
+            {
+                int hidden = devices.Count - Rows.Count;
+                // The first row always shows the minimum. Use the limited
+                // header space for alerts that did not fit in the rows.
+                int urgent = devices.Count(x => x.CriticalWarning || x.OtherWarning is { Critical: true })
+                    - Rows.Count(row => row.IsCritical);
+                HasHiddenCritical = urgent > 0;
+                Summary = urgent == 0 ? $"{Summary}  ·  另有 {hidden} 台" :
+                    urgent == hidden ? $"另有 {urgent} 台电量紧急" : $"另有 {hidden} 台 · {urgent} 台紧急";
+            }
         }
     }
 }

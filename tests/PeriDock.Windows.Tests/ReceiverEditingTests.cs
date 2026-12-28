@@ -211,7 +211,7 @@ public sealed class ReceiverEditingTests
         if (save)
         {
             string? name = null;
-            Assert.True(vm.CommitRename(row.Id, row.Card, (_, options) => name = options.Alias));
+            Assert.True(vm.CommitRename(row.Id, row.Card, (_, options) => { name = options.Alias; return true; }));
             Assert.Equal("我的键盘", name);
         }
         else editor.Cancel.Execute(null);

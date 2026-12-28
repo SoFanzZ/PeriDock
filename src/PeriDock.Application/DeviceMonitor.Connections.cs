@@ -143,6 +143,7 @@ public sealed partial class DeviceMonitor
         lastBinding?.ResolveOwner(old, current);
         preferences.Groups.Remove(old);
         preferences.Groups[current] = owner;
+        BindingAlerts.Rename(preferences, old, current);
         if (preferences.PreviouslySeparate.Remove(old)) preferences.PreviouslySeparate.Add(current);
         preferences.KnownConnections.Remove(old);
         // The catalogue now selects a different protocol. Carry the need to confirm
@@ -215,6 +216,24 @@ public sealed partial class DeviceMonitor
         }
     }
 
+    public bool DismissAssociation(string current, string peer)
+    {
+        lock (sync)
+        {
+            if (disposed) return false;
+            var cards = Snapshot();
+            if (cards.FirstOrDefault(c => c.Id == current) is not { } owner ||
+                DeviceAssociations.Suggest(owner, cards)?.Id != peer) return false;
+            string key = DeviceAssociations.SuggestionKey(current, peer);
+            var list = preferences.DismissedAssociations;
+            if (list.Contains(key)) return true;
+            if (list.Count >= Preferences.SuggestionLimit) list.RemoveAt(0);
+            list.Add(key);
+            Save();
+            return true;
+        }
+    }
+
     private void ResetAfterBinding(Route route) =>
         Invalidate(route, route.Present ? LinkState.Unknown : LinkState.Offline,
             route.Present ? Failure.Unavailable : Failure.Disconnected);
@@ -233,13 +252,18 @@ public sealed partial class DeviceMonitor
 
     // Removing one mode from a multi-mode card must not ungroup the other modes, even
     // when all but one were unplugged before launch. A two-mode card uses Split instead.
-    public bool TryDetach(string groupId, string channelId)
+    public bool TryDetach(string groupId, string channelId) => TryDetach(groupId, channelId, null);
+
+    public bool TryDetach(DeviceCard shown, string channelId) => TryDetach(shown.Id, channelId, shown);
+
+    private bool TryDetach(string groupId, string channelId, DeviceCard? shown)
     {
         lock (sync)
         {
             if (disposed || preferences.Groups.GetValueOrDefault(channelId) != groupId) return false;
             var card = Snapshot().FirstOrDefault(c => c.Id == groupId);
-            if (card == null || !card.BoundConnections.Any(c => c.Id == channelId && c.CanDetach)) return false;
+            if (card == null || shown != null && !ConnectionBinding.StillCurrent(shown, card) ||
+                !card.BoundConnections.Any(c => c.Id == channelId && c.CanDetach)) return false;
             var members = preferences.Groups.Where(p => p.Value == groupId && p.Key != channelId)
                 .Select(p => p.Key).ToArray();
             if (members.Length < 2) return false;
@@ -247,6 +271,7 @@ public sealed partial class DeviceMonitor
             var affected = routes.Values.Where(r => Group(r) == groupId).ToArray();
             if (preferences.PreviouslySeparate.Remove(channelId)) preferences.Groups[channelId] = channelId;
             else preferences.Groups.Remove(channelId);
+            string remaining = groupId;
             if (groupId == channelId)
             {
                 // Do not overwrite independent settings held for a future split.
@@ -254,15 +279,25 @@ public sealed partial class DeviceMonitor
                     !preferences.PanelPositions.ContainsKey(id)) ?? "manual-" + Guid.NewGuid().ToString("N");
                 foreach (var id in members) preferences.Groups[id] = successor;
                 MoveGroupSettings(groupId, successor);
+                remaining = successor;
             }
+            BindingAlerts.Separate(preferences, card, remaining);
+            PruneInactiveAlerts(keep: [remaining, channelId]);
             foreach (var route in affected) ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 
-    public bool TryMerge(string primary, string secondary, DeviceSettings? keep = null, BindingConflict? confirmation = null)
+    public bool TryMerge(string primary, string secondary, DeviceSettings? keep = null, BindingConflict? confirmation = null,
+        bool requireSuggestion = false) => TryMerge(primary, secondary, keep, confirmation, requireSuggestion, null);
+
+    public bool TryMerge(ConnectionBinding request) => TryMerge(request.Primary, request.Secondary,
+        request.Keep, request.Confirmation, request.RequireSuggestion, request);
+
+    private bool TryMerge(string primary, string secondary, DeviceSettings? keep, BindingConflict? confirmation,
+        bool requireSuggestion, ConnectionBinding? request)
     {
         lock (sync)
         {
@@ -270,11 +305,15 @@ public sealed partial class DeviceMonitor
             var cards = Snapshot();
             var first = cards.FirstOrDefault(c => c.Id == primary);
             var second = cards.FirstOrDefault(c => c.Id == secondary);
+            if (requireSuggestion && (first == null || second == null ||
+                DeviceAssociations.Suggest(first, cards)?.Id != secondary)) return false;
             if (first == null && second == null) return false;
             first ??= RememberedConnections().FirstOrDefault(c => c.Id == primary);
             second ??= RememberedConnections().FirstOrDefault(c => c.Id == secondary);
             if (first == null || second == null || !first.AllowsBinding || !second.AllowsBinding)
                 return false;
+            if (request != null && (!ConnectionBinding.StillCurrent(request.PrimaryCard, first) ||
+                !ConnectionBinding.StillCurrent(request.SecondaryCard, second))) return false;
             // Recheck the live snapshot under the lock. Discovery may have identified a generic USB
             // device after it appeared in the picker, or restored a previously missing group member.
             if (DeviceAssociations.GetConflict(first, second) is { } conflict && !conflict.Matches(confirmation)) return false;
@@ -304,7 +343,14 @@ public sealed partial class DeviceMonitor
             foreach (var route in routes.Values.Where(r => Group(r) == primary || Group(r) == secondary))
                 RememberConnection(route.Device);
             DeviceLayout.Merge(preferences, first, second);
-            foreach (var address in superseded) preferences.Groups.Remove(address);
+            BindingAlerts.Join(preferences, first, secondary: false);
+            BindingAlerts.Join(preferences, second, secondary: true);
+            foreach (var address in superseded)
+            {
+                BindingAlerts.Rename(preferences, address, channels.First(c =>
+                    (c.Device.Key with { Child = null }).Id == address).Device.Id);
+                preferences.Groups.Remove(address);
+            }
             RetireGroup(secondary, primary);
             lastBinding.CombineAlerts(preferences);
             if (preferences.Pinned == secondary) preferences = preferences with { Pinned = primary };
@@ -312,7 +358,7 @@ public sealed partial class DeviceMonitor
                 ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
     }
 }

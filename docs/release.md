@@ -1,36 +1,27 @@
-# PeriDock 1.2.0
+# PeriDock 2.0.0-beta.1
 
-PeriDock 1.2.0 支持自动读取更多外设的电量，并可将同一设备的蓝牙、2.4G 和有线连接合并到一张卡片。切换连接时保留设备名称、配色和提醒设置，电量以当前连接的有效读数为准。
+**Windows 10 / 11 x64 公开测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [查询设备](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/devices.md) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
 
-**Windows 10 / 11 x64** · 简体中文 · 安装版与便携版功能相同
+## 如何试用
 
-## 下载与安装
+推荐下载 **PeriDock-2.0.0-beta.1-win-x64-self-contained.zip**，内含运行环境，完整解压到新目录后运行 `PeriDock.exe`。已安装 .NET 10 桌面运行时 x64 的用户也可以选择 `desktop-runtime.zip`。`setup.exe` 会更新当前用户的安装版本。所有程序包均未签名。
 
-| Windows x64 | 适用情况 |
-| --- | --- |
-| [中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-setup.exe) | 日常使用推荐。自带运行时，安装到当前用户目录，提供开始菜单快捷方式和卸载入口 |
-| [自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-self-contained.zip) | 无需安装 .NET。解压到新目录后运行 `PeriDock.exe` |
-| [轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-desktop-runtime.zip) | 已安装 .NET 10 桌面运行时 x64。功能与前两种相同 |
+**先退出旧版，完整备份 `%LOCALAPPDATA%\PeriDock`。** 安装版与便携版共用设置和历史。保存新的耳机广播读数后，1.2.0 可能以只读方式打开。回退时先退出 Beta，再还原备份和原程序。1.2.0 的常规更新检查会跳过此测试版。
 
-**本版未签名。** 请从本仓库下载，运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)。[下载离线手册](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-guide.html) · [设备兼容性](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/compatibility.md) · [反馈问题](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
+## 相比 1.2.0 有哪些变化
 
-## 本版更新
+- **设备识别**。扩展 Ninjutso、Sprime 和通用 HID 读取，改进多接口设备匹配。新增对部分 AirPods、Beats 和 Fast Pair 耳机电量广播的处理。
+- **电量与续航**。分开记录左右耳、充电盒和各连接的有效数据。单独的充电状态变化不会让旧读数重新生效。历史样本充分时，首页可查看预估续航。
+- **休眠与切换**。利用可用的设备事件恢复查询，减少重复刷新。切换连接、换绑接收器或从网页驱动恢复时重新核对设备身份。
+- **任务栏与设置**。优化多设备显示和偏好保存，减少列表刷新时的内存分配。保留已有绑定、别名和颜色。
 
-- **连接后自动检查电量。** 蓝牙和常规读取照常工作。适配目录中有 144 条规则可自动监听专用报告，9 条可在核对有线接口后自动查询。其余试验协议需要确认。可在“设置 → 设备与历史”关闭自动试读，也能单独停用某条连接。
-- **同一台外设只留一张卡片。** 在详情的“显示”中绑定蓝牙、有线和 2.4G。以前接过的离线连接也可以选择。别名、图标、颜色和提醒共用，读取授权与曲线分开。误绑后 30 秒内可撤销，也可按名称单独解绑。
-- **电量和充电标记更可靠。** 无法判断归属的 USB 读数会被忽略。蓝牙设备只报告停止充电时，先收起充电前的旧值，再检查该部件的新电量。左耳在充电时，右耳仍能独立触发低电提醒。仅有档位或电压时按原单位显示。
-- **日常查看更方便。** 管理设备与首页共用排序，可按别名或绑定型号搜索。支持自定义电量速览快捷键与 1–60 秒停留时间。任务栏沿用圆环和横条，可选显示数字。可只静音一次放电周期。
-- **调整设置更安心。** 可创建本机恢复点。打开网页驱动时可选择让出对应接口，切换或重连接口后会重新核对。设备详情刷新电量时保留正在编辑的内容。
+## 欢迎重点测试
 
-## 升级与回退
+- **Ninjutso Sora V2**。有线 AE11 满足条件后自动试读。AE12 至 AE16 及 AE1C、AE8A、AE8C 接收器需在诊断页确认试读。请先关闭厂商工具与网页驱动。
+- **AirPods Pro**。在 Windows 配对并连接。系统没有电量时，可在“诊断 → 查看附近广播”检查。Apple 广播约 10% 一档。归属未核实的结果仅供临时对照。
 
-1. 旧便携版若开启了登录启动，先关闭该选项。右键托盘图标退出旧版，另存整个 `%LOCALAPPDATA%\PeriDock` 目录。仅导出偏好不会包含历史、绑定与网页驱动网址。
-2. 安装版直接运行新安装程序。便携版完整解压到新文件夹，避免覆盖旧程序。三种版本共用同一个数据目录，首次启动后核对设备列表和任务栏选择。
-3. 按需重新开启登录启动。较早的版本可能以只读模式打开新版设置。回退时先退出程序，另存新版数据，再使用升级前的副本。
+欢迎按[试用与反馈说明](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/beta-testing.md)提交设备型号、连接方式和结果。请勿公开蓝牙地址、序列号、原始报文或个人配置。
 
-## 兼容性与已知限制
+## 已知限制
 
-- 当前目录有 456 条厂商 HID 匹配规则。相同型号的不同连接、固件和接收器可能表现不同。规则数无法换算成硬件覆盖率。
-- ATK ARC 01 ULTIMATE+ 的有线和 2.4G 连接、本机 Node 75 LP 的蓝牙、FreeClip 2 的蓝牙整体电量曾读到实物数据。Node 75 LP 有线 0028 和接收器 0043 仍没有可靠电量。FreeClip 2 未接入私有协议，分耳与充电盒仅在设备独立上报并标明位置时显示。
-- Windows 11 原生 x64、双系统同包多设备长稳、整机休眠恢复、多屏混合缩放、实体充放电对照和 Windows 通知点击仍待实测。任务栏需要横向可见的系统任务栏和足够空间。
-- [验证记录](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/iteration-1.2.0.md) · [实机检查清单](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/field-check.md) · [已知问题](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/known-issues.md)
+目录收录 475 条厂商规则。Sora V2 和 AirPods Pro 仍需实机对照。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/compatibility.md)。

@@ -5,6 +5,30 @@ namespace PeriDock.Desktop.ViewModels;
 
 public sealed record HistoryPartChoice(string Key, string Label);
 
+internal readonly record struct CardEstimate(TimeSpan Minimum, TimeSpan Maximum, bool UntilFull)
+{
+    internal string Label
+    {
+        get
+        {
+            if (Minimum == Maximum) return $"预计可用 {Trend.FormatDuration(Minimum)}";
+            // Round outwards. Avoid false precision on coarse gauges and
+            // ambiguous units when the two endpoints straddle an hour.
+            var (unit, step) = Minimum.TotalHours switch
+            {
+                < 2 => ("分钟", 5d),
+                < 48 => ("小时", 30d),
+                _ => ("天", 720d)
+            };
+            double factor = step == 5 ? 5d : .5d;
+            double low = Math.Floor(Minimum.TotalMinutes / step) * factor;
+            double high = Math.Ceiling(Maximum.TotalMinutes / step) * factor;
+            string duration = low > 0 ? $"{low:0.#}–{high:0.#} {unit}" : $"{high:0.#} {unit}内";
+            return UntilFull ? $"预计 {duration}充满" : $"预计可用 {duration}";
+        }
+    }
+}
+
 public sealed record Trend(string Part, bool MultipleParts, bool Week, long Start, long End,
     IReadOnlyList<HistoryPoint> Points, string Caption, BatteryPosition Position = BatteryPosition.Unspecified,
     DeviceKind Kind = DeviceKind.Other)
@@ -79,6 +103,20 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     public static Trend Create(BatteryHistory history, DeviceRow row, DateTimeOffset now, int days = 1,
         string? preferredPart = null) => Create(history, row.Card, now, days, preferredPart);
 
+    // Home always follows the percentage on the card, regardless of the part,
+    // archived connection or time range selected in the history viewer.
+    internal static CardEstimate? ForCard(BatteryHistory? history, DeviceCard card, DateTimeOffset now)
+    {
+        if (history == null || !card.Online || card.Active.DisplayReading is not { } sample ||
+            !card.Active.IsMeasuredAt(sample, now) || sample.Value.Percent is not > 0 ||
+            BatteryHistory.StateOf(sample.Value) is not (Phase.Discharging or Phase.Charging)) return null;
+        var analysis = history.AnalyzeLive(card.Device.Id, sample, now);
+        return analysis.Remaining is { } duration ? new(duration, duration, false) : RangeEstimate(analysis);
+    }
+
+    private static CardEstimate? RangeEstimate(HistoryAnalysis analysis) =>
+        analysis.Range is { } range ? new(range.Minimum, range.Maximum, analysis.Status == EstimateStatus.UntilFull) : null;
+
     internal static Trend? ForHover(BatteryHistory? history, DeviceCard? card, TaskbarDevice tile, DateTimeOffset now)
     {
         if (history == null || history.Paused || card == null || card.Id != tile.Id ||
@@ -112,12 +150,9 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
         var points = history.For(active.Device.Id, part, start, now);
         // Current is a live measurement for this part. Never substitute the last historical point.
         var live = card.Online && active.Error == Failure.None && !active.BusReleased
-            ? active.Current.FirstOrDefault(x => x.Value.Part == part && x.EvidenceAt <= now &&
-                x.Value is { IsValid: true, Percent: not null, Source: not Origin.Windows } &&
-                x.Value.SampledAt <= now && x.Value.ReadAt <= now) : null;
+            ? active.Current.FirstOrDefault(x => x.Value.Part == part && active.IsMeasuredAt(x, now)) : null;
         var current = live?.Value;
-        var analysis = BatteryHistory.Analyze(points, live is { AwaitingDischargeSample: false } &&
-            history.CanAnalyze(active.Device.Id, current?.SampledAt) ? current : null, now);
+        var analysis = history.AnalyzeLive(active.Device.Id, live, now, points);
         // A few hours of data must not look like a week/month forecast. Keep
         // the measured rate and let the 24-hour view show a qualified estimate.
         if (days > 1 && analysis.Remaining != null && points.Count > 1 &&
@@ -160,6 +195,10 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
     {
         if (analysis.Status == EstimateStatus.Empty) return "这段时间还没有实测百分比。系统缓存不会记入曲线。";
         if (current == null) return "暂无当前实测电量，无法估算续航。";
+        if (RangeEstimate(analysis) is { } estimate)
+            return estimate.UntilFull ? $"{estimate.Label}，临近充满时速度可能放慢。" :
+                analysis.BetweenDrops ? $"{estimate.Label}，参考近 7 天内 {analysis.Runs} 段放电记录的下降间隔。" :
+                $"{estimate.Label}，参考近 7 天内 {analysis.Runs} 段放电记录。";
         switch (BatteryHistory.StateOf(current))
         {
             case Phase.Charging: return "正在充电，暂不估算续航。";
@@ -180,12 +219,13 @@ public sealed record Trend(string Part, bool MultipleParts, bool Week, long Star
                 EstimateStatus.Mismatch => "当前读数与曲线不连续，等待新的放电记录。",
                 _ => "缺少近期有效的放电读数，暂不估算续航。"
             };
-        string duration = remaining.TotalHours switch
-        {
-            < 1 => $"{Math.Max(1, Math.Round(remaining.TotalMinutes))} 分钟",
-            >= 48 => $"{remaining.TotalDays:0.#} 天",
-            _ => $"{remaining.TotalHours:0.#} 小时"
-        };
-        return $"预计还能使用约 {duration}，基于本段 {analysis.Drops} 次电量下降。";
+        return $"预计还能使用约 {FormatDuration(remaining)}，基于本段 {analysis.Drops} 次电量下降。";
     }
+
+    internal static string FormatDuration(TimeSpan remaining) => remaining.TotalHours switch
+    {
+        < 1 => $"{Math.Max(1, Math.Round(remaining.TotalMinutes))} 分钟",
+        >= 48 => $"{remaining.TotalDays:0.#} 天",
+        _ => $"{remaining.TotalHours:0.#} 小时"
+    };
 }

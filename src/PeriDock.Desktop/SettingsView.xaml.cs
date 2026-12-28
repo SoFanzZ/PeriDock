@@ -2,6 +2,9 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using PeriDock.Desktop.ViewModels;
+using PeriDock.Desktop.Shell;
+using PeriDock.Application;
+using PeriDock.Core;
 
 namespace PeriDock.Desktop;
 
@@ -23,6 +26,7 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         SettingsScroll.RevealOnExpansion(DiagnosticSection, DiagnosticPanel, m => m.SettingsOpen && m.PreviewVisible);
         DataContextChanged += (_, e) =>
         {
+            WatchSample(SampleStrip.IsVisible ? e.NewValue as PanelViewModel : null);
             if (e.OldValue is PanelViewModel old)
             {
                 PropertyChangedEventManager.RemoveHandler(old, OnTaskbarRequested, nameof(PanelViewModel.FocusTaskbar));
@@ -39,6 +43,58 @@ public partial class SettingsView : System.Windows.Controls.UserControl
             }
             DisplayPoint(e.NewValue as PanelViewModel);
         };
+    }
+
+    private PanelViewModel? sample;
+    private void OnSampleVisibility(object sender, DependencyPropertyChangedEventArgs e) =>
+        WatchSample((bool)e.NewValue ? DataContext as PanelViewModel : null);
+
+    private void WatchSample(PanelViewModel? model)
+    {
+        if (sample != null)
+        {
+            sample.TaskbarEditor.Preview -= RenderSample;
+            sample.DisplayThemeChanged -= RenderSampleTheme;
+            sample.TaskbarStyleChanged -= RenderSampleBackground;
+        }
+        sample = model;
+        if (model == null) return;
+        model.TaskbarEditor.Preview += RenderSample;
+        model.DisplayThemeChanged += RenderSampleTheme;
+        model.TaskbarStyleChanged += RenderSampleBackground;
+        RenderSample(model.TaskbarEditor.Draft, false);
+    }
+
+    private void OnSampleChanged(object sender, RoutedEventArgs e) => RenderSampleBackground(false);
+    private void RenderSampleTheme(ThemePalette theme) => RenderSampleBackground(false);
+    private void RenderSampleBackground(bool transparent)
+    {
+        if (sample != null) RenderSample(sample.TaskbarEditor.Draft, false);
+    }
+
+    private void RenderSample(TaskbarPreferences options, bool editing)
+    {
+        if (sample == null) return;
+        // UI-only examples never enter discovery, tray, reminders or history.
+        bool narrow = NarrowSample.IsChecked == true;
+        TaskbarDevice[] examples =
+        [
+            new("sample-a", "鼠标", DeviceKind.Mouse, 65, ChargeState.Discharging, false, false, LinkKind.Receiver, 0x3199C9),
+            new("sample-b", "键盘", DeviceKind.Keyboard, 82, ChargeState.Charging, false, false, LinkKind.Cable)
+        ];
+        if (!options.HideDisconnectedImmediately && !narrow)
+            examples[1] = new TaskbarDevice("sample-b", "键盘", DeviceKind.Keyboard, null, ChargeState.Unknown,
+                false, false, LinkKind.Receiver) { WaitingForLink = true };
+        else if (!narrow) examples = [examples[0]];
+        var layout = TaskbarLayout.FitAdaptive(new(0, 0, narrow ? 86 : 160, 40), 96, examples.Length, options)!.Value;
+        var background = sample.TransparentTaskbar ? TaskbarInk.FallbackBackground() : (int?)null;
+        TaskbarInk? ink = background is int rgb ? TaskbarInk.ForBackground(rgb, SystemParameters.HighContrast) : null;
+        SampleSurface.Background = background.HasValue ? ThemePalette.Brush(TaskbarInk.FromRgb(background.Value)) : null;
+        double scale = EnlargeSample.IsChecked == true ? 1.5 : 1;
+        SampleStrip.LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
+        SampleStrip.Width = layout.Bounds.Width;
+        SampleStrip.Height = layout.Bounds.Height;
+        SampleStrip.Display(examples, layout, sample.DisplayTheme, ink);
     }
 
     private void OnPointRequested(object? sender, PropertyChangedEventArgs e)
@@ -111,6 +167,18 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         // Keep the control available when the device list expands on a short work area.
         if (expand) SettingsScroll.ScrollToVerticalOffset(Math.Max(0, TaskbarRow.TranslatePoint(default, SettingsSections).Y - 6));
         else SettingsScroll.ScrollToTop();
+        if (!expand) ShowSample(false);
+    }
+
+    private void OnToggleSample(object sender, RoutedEventArgs e) =>
+        ShowSample(SampleOptions.Visibility != Visibility.Visible);
+
+    private void ShowSample(bool show)
+    {
+        SampleButton.Content = show ? "收起预览" : "预览与选项";
+        SampleOptions.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) SettingsScroll.ScrollToVerticalOffset(Math.Max(0, TaskbarRow.TranslatePoint(default, SettingsSections).Y - 6));
+        if (!SampleStrip.IsVisible) WatchSample(show ? DataContext as PanelViewModel : null);
     }
 
     private void ShowUpdates()

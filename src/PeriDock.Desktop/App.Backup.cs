@@ -103,7 +103,7 @@ public partial class App
                     model.Theme = ThemePalette.For(current.Theme);
                     model.TransparentTaskbar = current.TransparentTaskbar;
                     model.TaskbarEditor.Load(current.Taskbar);
-                    Render();
+                    ProcessSnapshot();
                     model.Message($"设置已恢复。更新了 {preview.Changed} 台设备，跳过 {preview.Skipped} 台。");
                     break;
             }

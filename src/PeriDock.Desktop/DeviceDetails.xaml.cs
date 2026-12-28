@@ -53,6 +53,13 @@ public partial class DeviceDetails : System.Windows.Controls.UserControl
 
     private void OnBindingShortcut(object sender, RoutedEventArgs args) => ShowBindingSection();
 
+    private void OnUseSuggestion(object sender, RoutedEventArgs args)
+    {
+        if (DataContext is not PanelViewModel model || !model.SelectSuggestedConnection()) return;
+        MergeTarget.Focus();
+        DetailsScroll.ScrollToEnd();
+    }
+
     private object? initialSelection;
     private void OnConnectionListOpened(object? sender, EventArgs args) => initialSelection = MergeTarget.SelectedValue;
 
@@ -67,7 +74,8 @@ public partial class DeviceDetails : System.Windows.Controls.UserControl
     private void ShowBindingSection()
     {
         DetailsScroll.ScrollToVerticalOffset(BindingSection.TranslatePoint(default, DetailSections).Y);
-        if (MergeTarget.IsVisible && MergeTarget.IsEnabled) MergeTarget.Focus();
+        if (UseSuggestion.IsVisible) UseSuggestion.Focus();
+        else if (MergeTarget.IsVisible && MergeTarget.IsEnabled) MergeTarget.Focus();
         else if (SplitButton.IsVisible) BindingSection.Focus();
         else if (ShowOnTaskbar.IsEnabled) ShowOnTaskbar.Focus();
         else IconPicker.Focus();

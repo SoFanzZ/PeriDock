@@ -8,6 +8,8 @@ public sealed class DiscoveryTests
     internal sealed class SlowDiscovery : IDiscovery
     {
         public int Calls;
+        public bool DelayCancellation { get; init; }
+        public int Releases { get; private set; }
         public Endpoint[] Items { get; init; } = [];
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -20,12 +22,36 @@ public sealed class DiscoveryTests
             if (Interlocked.Increment(ref Calls) == 1)
             {
                 Started.TrySetResult();
-                await Finish.Task.WaitAsync(token);
+                await Finish.Task.WaitAsync(DelayCancellation ? CancellationToken.None : token);
             }
             return new ScanResult(Items);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            Releases++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task ShutdownCannotDisposeDiscoveryUntilTheNativeCallReturns()
+    {
+        var inventory = new SlowDiscovery { DelayCancellation = true };
+        await using var monitor = new DeviceMonitor(inventory, [], new(), new Clock());
+        var scan = monitor.RefreshAsync();
+        await inventory.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var shutdown = monitor.DisposeAsync().AsTask();
+        try
+        {
+            Assert.False(shutdown.IsCompleted);
+            Assert.Equal(0, inventory.Releases);
+        }
+        finally { inventory.Finish.TrySetResult(); }
+        Assert.False((await scan.WaitAsync(TimeSpan.FromSeconds(3))).Completed);
+        await shutdown.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, inventory.Releases);
+        Assert.Empty(monitor.Snapshot());
     }
 
     [Fact]

@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "publisher": "offline-lab",
+  "id": "fixture-keyboard",
+  "version": 1,
+  "behavior": 1,
+  "evidence": "synthetic-test-only",
+  "protocol": "ByV4",
+  "templatePid": "2A04",
+  "vid": "391D",
+  "pid": "FF13",
+  "revision": "9003",
+  "name": "Synthetic keyboard",
+  "link": "Receiver",
+  "collection": {
+    "number": 1,
+    "page": "FF60",
+    "usage": "0061",
+    "input": 64,
+    "output": 64,
+    "feature": 0
+  },
+  "positive": {
+    "report": "0987000001000240000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002C",
+    "percent": 64,
+    "charge": "Unknown"
+  },
+  "invalidReport": "0987000001000240000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002D"
+}

@@ -41,6 +41,14 @@ public sealed partial class DesktopTests
     [Fact]
     public void HelpLinksUseTheInstalledCopyAndDoNotSendAnyDeviceData()
     {
+        const string root = @"C:\我的程序\PeriDock";
+        const string runtime = root + @"\runtime\";
+        Assert.Equal(root + @"\docs\guide.html", ProductLinks.GuidePath(runtime));
+        Assert.Equal(root + @"\docs\compatibility.html", ProductLinks.CompatibilityPath(runtime));
+        Assert.True(App.IsInstallerDirectory(runtime, root));
+        Assert.True(App.IsInstallerDirectory(root, root));
+        Assert.False(App.IsInstallerDirectory(runtime, root + "2"));
+        Assert.False(App.IsInstallerDirectory(root + @"\tools", root));
         Assert.Equal(@"C:\我的程序\PeriDock\guide.html", ProductLinks.GuidePath(@"C:\我的程序\PeriDock"));
         Assert.Equal(@"C:\我的程序\PeriDock\compatibility.html", ProductLinks.CompatibilityPath(@"C:\我的程序\PeriDock"));
         Assert.Equal("https://github.com/SoFanzZ/PeriDock/releases", ProductLinks.Releases);
@@ -120,12 +128,12 @@ public sealed partial class DesktopTests
         Assert.Equal(2, items.Count);
         Assert.Equal(cable.Device.Id, items[1].ChannelId);
         Assert.StartsWith("恢复 有线 · ", items[1].Caption);
-        var actions = new List<(string, string?)>();
-        vm.Requested += (action, target) => actions.Add((action, target));
+        var actions = new List<DriverIntent>();
+        vm.DriverRequested += actions.Add;
         vm.RestoreInterface.Execute(items[1]);
         vm.Display([original], Now, false);
         vm.RestoreInterface.Execute(items[1]);
-        Assert.Equal(("restore-interface", cable.Device.Id), Assert.Single(actions));
+        Assert.Equal(new DriverIntent(DriverAction.Restore, merged, cable.Device.Id), Assert.Single(actions));
     }
 
     [Fact]
@@ -375,6 +383,7 @@ public sealed partial class DesktopTests
     private static void CheckTaskbarStrip()
     {
         CheckNonPercentageTiles();
+        CheckWaitingTile();
         CheckGlanceRendering();
         TaskbarDevice[] devices =
         [
@@ -636,6 +645,8 @@ public sealed partial class DesktopTests
                 }
                 (string? Action, string? Target) last = default;
                 vm.Requested += (action, id) => last = (action, id);
+                DriverIntent? driver = null;
+                vm.DriverRequested += intent => driver = intent;
                 void Request(DependencyObject page, string action, string? id = null)
                 {
                     last = default;
@@ -783,6 +794,7 @@ public sealed partial class DesktopTests
                 };
                 var connected = keyboard with { Active = active, Channels = [active] };
                 CheckPowerCards(window, vm, connected, Layout);
+                CheckCardEstimates(window, vm, connected, earbuds, Layout);
                 vm.Display([cards[0], connected, cards[1]], Now.AddMinutes(3), false);
                 vm.Theme = ThemePalette.For(ColorTheme.Chestnut);
                 Layout("compact-connections");
@@ -880,7 +892,7 @@ public sealed partial class DesktopTests
                 var links = Descendants<Button>(root).Where(b => b.Command == vm.OpenDriver).ToList();
                 Assert.Equal(cards.Length, links.Count);
                 ExecuteBoundCommand(links[0]);
-                Assert.Equal(("driver", cards[0].Id), last);
+                Assert.Equal(new DriverIntent(DriverAction.Open, cards[0]), driver);
                 Assert.True(vm.Home);
                 var offline = vm.Rows.Single(row => row.Card.Active.State == LinkState.Offline);
                 ExecuteBoundCommand(links.Single(b => Equals(b.CommandParameter, offline.Id)));
@@ -891,12 +903,14 @@ public sealed partial class DesktopTests
                 Assert.DoesNotContain(Descendants<TextBlock>(offlinePage), t => t.Text.Contains("82%", StringComparison.Ordinal));
                 Assert.Equal(Visibility.Collapsed, offlinePage.Shortcuts.Children[0].Visibility);
                 var address = (TextBox)offlinePage.FindName("DriverEditor");
-                var driverButton = Descendants<Button>(offlinePage).Single(b => b.CommandParameter as string == "driver");
+                var driverButton = Descendants<Button>(offlinePage).Single(b => b.Command == vm.OpenSelectedDriver);
                 Assert.False(driverButton.IsEnabled);
                 address.SetCurrentValue(TextBox.TextProperty, "https://example.org/driver");
                 Assert.Equal("https://example.org/driver", vm.DriverUrl);
                 Assert.True(driverButton.IsEnabled);
-                Request(offlinePage, "driver", offline.Id);
+                driver = null;
+                ExecuteBoundCommand(driverButton);
+                Assert.Equal(new DriverIntent(DriverAction.Open, offline.Card), driver);
                 vm.Navigate();
                 Layout("home-narrow", width: 345);
                 Layout("returned");
@@ -1010,7 +1024,7 @@ public sealed partial class DesktopTests
                 var restore = Assert.Single(Descendants<Button>(details), b => b.CommandParameter is ReleasedInterface);
                 Assert.Same(vm.RestoreInterface, restore.Command);
                 ExecuteBoundCommand(restore);
-                Assert.Equal(("restore-interface", linked.Device.Id), last);
+                Assert.Equal(new DriverIntent(DriverAction.Restore, linked, linked.Device.Id), driver);
                 var split = Descendants<Button>(details).Single(b => b.CommandParameter as string == "split");
                 Assert.Equal(Visibility.Visible, split.Visibility);
                 Request(details, "split", linked.Id);
@@ -1287,6 +1301,21 @@ public sealed partial class DesktopTests
                 Assert.Equal(1000, vm.TaskbarEditor.Position);
                 preferences.SettingsScroll.ScrollToTop();
                 Layout("taskbar-locked", width: 345);
+                preferences.SampleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout("taskbar-sample", width: 345);
+                Assert.Equal(2, preferences.SampleStrip.Tiles.Items.Count);
+                vm.TaskbarEditor.KeepPosition = false;
+                Assert.Single(preferences.SampleStrip.Tiles.Items.Cast<object>());
+                vm.TaskbarEditor.KeepPosition = true;
+                preferences.EnlargeSample.IsChecked = true;
+                preferences.EnlargeSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                LayoutAt("taskbar-sample-zoom", 2, 345, 570);
+                Assert.InRange(preferences.SampleStrip.ActualWidth, 40, 160);
+                preferences.NarrowSample.IsChecked = true;
+                preferences.NarrowSample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                LayoutAt("taskbar-sample-small", 1.25, 345, 570);
+                Assert.InRange(preferences.SampleStrip.ActualWidth, 40, 86);
+                preferences.SampleButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckTaskbarPalette(preferences, vm, picked);
                 var choices = Descendants<CheckBox>(preferences.TaskbarOptions).Where(b => b.DataContext is DeviceRow).ToArray();
                 var modes = new List<bool>();
@@ -1662,7 +1691,9 @@ public sealed partial class DesktopTests
                     t => t.Text == "已连接 · 电量不可用");
                 vm.Navigate();
                 Layout("modes-wired-home", 1.5, 345);
-                Assert.Contains(Descendants<TextBlock>(root), t => t.Text == "有线 · 已连接 · 电量不可用" && t.ActualWidth >= 140);
+                var wiredCaption = Assert.Single(Descendants<TextBlock>(window.DeviceList),
+                    t => t.Name == "ReadingTime" && t.Text == "有线 · 已连接 · 电量不可用");
+                AssertUnclippedCaption(wiredCaption);
                 CheckNode75Guide(vm, root, Layout);
                 vm.Theme = ThemePalette.For(ColorTheme.Graphite);
                 vm.Navigate(manage: true);
@@ -1698,6 +1729,7 @@ public sealed partial class DesktopTests
                 idleModel.Navigate();
                 Assert.True(idleWindow.RetireIfIdle());
                 RenderShowcase(vm, root, earbuds, Layout);
+                RenderEarbudPreview(vm, root, Layout);
                 Enter("closing panel");
                 window.AllowClose = true;
                 window.Close();

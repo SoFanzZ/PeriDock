@@ -1,3 +1,4 @@
+using PeriDock.Application.Services;
 using PeriDock.Application.Storage;
 using PeriDock.Core;
 
@@ -82,56 +83,58 @@ public sealed partial class DeviceMonitor
     public void Configure(string id, DeviceSettings value)
     {
         if (!value.IsValid) throw new ArgumentException("Invalid device settings.", nameof(value));
+        SnapshotReason reason;
+        lock (sync) reason = StoreDeviceLocked(id, value);
+        PublishChange(reason);
+    }
+
+    private SnapshotReason StoreDeviceLocked(string id, DeviceSettings value)
+    {
+        var previous = preferences.For(id);
+        bool presentationOnly = DesktopPreferences.PresentationOnly(previous, value);
+        bool toggle = previous.Paused != value.Paused;
+        preferences.SetDevice(id, value);
+        if (toggle || previous.ChargeTarget != value.ChargeTarget)
+            foreach (var route in routes.Values.Where(r => Group(r) == id))
+            {
+                if (toggle) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
+                else chargeReminders.EndChannel(route.Device.Id);
+            }
+        Save();
+        return presentationOnly ? SnapshotReason.Presentation : SnapshotReason.Monitoring;
+    }
+
+    public bool TryEditDevice(string id, DeviceEdit edit)
+    {
+        SnapshotReason reason;
         lock (sync)
         {
-            var previous = preferences.For(id);
-            bool toggle = previous.Paused != value.Paused;
-            preferences.SetDevice(id, value);
-            if (toggle || previous.ChargeTarget != value.ChargeTarget)
-                foreach (var route in routes.Values.Where(r => Group(r) == id))
-                {
-                    if (toggle) Invalidate(route, LinkState.Unknown, Failure.Unavailable);
-                    else chargeReminders.EndChannel(route.Device.Id);
-                }
+            if (disposed || !routes.Values.Any(r => Group(r) == id && DisplayRoute(r))) return false;
+            var live = preferences.For(id);
+            if (edit.Apply(live) is not { IsValid: true } updated) return false;
+            if (live == updated) return true;
+            reason = StoreDeviceLocked(id, updated);
+        }
+        PublishChange(reason);
+        return true;
+    }
+
+    // Pinning from the hidden section must expose exactly one complete snapshot.
+    public bool TryTogglePin(DeviceCard shown)
+    {
+        lock (sync)
+        {
+            string id = shown.Id;
+            if (disposed || !routes.Values.Any(r => Group(r) == id && DisplayRoute(r)) ||
+                (preferences.Pinned == id) != shown.Pinned) return false;
+            var live = preferences.For(id);
+            if (live.Hidden != shown.Options.Hidden) return false;
+            if (live.Hidden) preferences.SetDevice(id, live with { Hidden = false });
+            preferences = preferences with { Pinned = shown.Pinned ? null : id };
             Save();
         }
-        Changed?.Invoke();
-    }
-
-    // Hand a shared receiver to its vendor application only after its in-flight I/O is drained.
-    public async Task<bool> ReleaseBusAsync(string busId)
-    {
-        Task[] closing;
-        (Route Route, Session Session)[] selected;
-        lock (sync)
-        {
-            if (disposed || !routes.Values.Any(r => r.Present && r.Device.BusId == busId)) return false;
-            releasedBuses.Add(busId);
-            closing = routes.Values.Where(r => r.Device.BusId == busId)
-                .Select(r => Invalidate(r, LinkState.Unknown, Failure.Unavailable)).ToArray();
-            selected = routes.Values.Where(r => r.Present && r.Device.BusId == busId)
-                .Select(r => (r, r.Session)).ToArray();
-        }
-        Changed?.Invoke();
-        try
-        {
-            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await Task.WhenAll(closing).WaitAsync(wait.Token).ConfigureAwait(false);
-            await runner.RunAsync(busId, _ => Task.FromResult(true), wait.Token).ConfigureAwait(false);
-            lock (sync) return !disposed && releasedBuses.Contains(busId) &&
-                selected.All(item => item.Route.Present && item.Route.Session == item.Session);
-        }
-        catch (Exception) { return false; }
-    }
-
-    public void RestoreBus(string busId)
-    {
-        lock (sync)
-        {
-            if (!releasedBuses.Remove(busId)) return;
-            foreach (var route in routes.Values.Where(r => r.Device.BusId == busId)) route.Poll = default;
-        }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
+        return true;
     }
 
     // A stale click must never toggle the new connection. Re-evaluate the active
@@ -176,7 +179,7 @@ public sealed partial class DeviceMonitor
             if (!ApplyReadingChoice(route, enabled, remember)) return null;
             group = Group(route);
         }
-        Changed?.Invoke();
+        PublishChange();
         return group;
     }
 
@@ -205,11 +208,19 @@ public sealed partial class DeviceMonitor
                 changed = true;
             }
         }
-        if (changed) Changed?.Invoke();
+        if (changed) PublishChange();
     }
 
     // Extra details are strictly on demand. An unsupported optional field cannot replace valid battery telemetry.
-    public Task<Failure> ReadFeaturesAsync(string channelId)
+    public Task<Failure> ReadFeaturesAsync(string channelId) => ReadFeaturesAsync(channelId, null);
+
+    public Task<Failure> ReadFeaturesAsync(ChannelView expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return ReadFeaturesAsync(expected.Device.Id, expected);
+    }
+
+    private Task<Failure> ReadFeaturesAsync(string channelId, ChannelView? expected)
     {
         lock (sync)
         {
@@ -218,6 +229,11 @@ public sealed partial class DeviceMonitor
                 route.Samples.View(route.Device, false, time.GetUtcNow()).State != LinkState.Online)
                 return Task.FromResult(Failure.Disconnected);
             var active = route.Session;
+            if (expected != null && (expected.TransportSession != active.TransportId ||
+                expected.PreviewSession != PreviewState(route).Session || !expected.Discovered ||
+                expected.Paused || expected.BusReleased || expected.State != LinkState.Online ||
+                !expected.Device.SameHardware(DisplayEndpoint(route))))
+                return Task.FromResult(Failure.Disconnected);
             if (active.Adapter is null || !active.Capabilities.HasFlag(Capability.Firmware))
                 return Task.FromResult(Failure.Unsupported);
             if (active.ReadingDetails) return Task.FromResult(Failure.Busy);
@@ -244,7 +260,7 @@ public sealed partial class DeviceMonitor
                 if (features == null) return Failure.Unsupported;
                 active.Extra = features;
             }
-            Changed?.Invoke();
+            PublishChange(SnapshotReason.Presentation);
             return Failure.None;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return Failure.Disconnected; }
@@ -272,7 +288,7 @@ public sealed partial class DeviceMonitor
         }
         // Native event removal can wait for an in-flight callback. Never hold the monitor lock here.
         if (discovery is IGamepadDiscovery optional) optional.GamepadsEnabled = enabled;
-        Changed?.Invoke();
+        PublishChange();
     }
 
     public void SetHistory(bool enabled, int days = BatteryHistory.DefaultDays, bool paused = false)
@@ -283,27 +299,7 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { HistoryEnabled = enabled, HistoryDays = days, HistoryPaused = enabled && paused };
             Save();
         }
-        Changed?.Invoke();
-    }
-
-    public void SetUpdateSource(bool preferGitee)
-    {
-        lock (sync)
-        {
-            if (preferences.PreferGitee == preferGitee) return;
-            preferences = preferences with { PreferGitee = preferGitee };
-            Save();
-        }
-    }
-
-    public void SetUpdateChecks(bool enabled)
-    {
-        lock (sync)
-        {
-            if (preferences.CheckUpdatesOnStartup == enabled) return;
-            preferences = preferences with { CheckUpdatesOnStartup = enabled };
-            Save();
-        }
+        PublishChange();
     }
 
     public SettingsRestore Preview(SettingsBackup backup)
@@ -321,39 +317,8 @@ public sealed partial class DeviceMonitor
             writer.SaveImport(candidate);
             preferences = candidate;
         }
-        Changed?.Invoke();
+        PublishChange();
         return true;
-    }
-
-    public void SetTheme(ColorTheme theme)
-    {
-        if (!Enum.IsDefined(theme)) throw new ArgumentOutOfRangeException(nameof(theme));
-        lock (sync)
-        {
-            if (preferences.Theme == theme) return;
-            preferences = preferences with { Theme = theme };
-            Save();
-        }
-    }
-
-    public void SetTaskbarTransparency(bool enabled)
-    {
-        lock (sync)
-        {
-            if (preferences.TransparentTaskbar == enabled) return;
-            preferences = preferences with { TransparentTaskbar = enabled };
-            Save();
-        }
-    }
-
-    public void SetOrder(ListOrder order)
-    {
-        lock (sync)
-        {
-            preferences = preferences with { Sort = order };
-            Save();
-        }
-        Changed?.Invoke();
     }
 
     public void Snooze(string id, TimeSpan duration)
@@ -362,11 +327,12 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             preferences.SetDevice(id, preferences.For(id) with { SnoozeUntil = time.GetUtcNow() + duration });
+            BindingAlerts.ClearGroup(preferences, id);
             foreach (var key in preferences.Alerts.Keys.Where(k => k.StartsWith(id + "/", StringComparison.Ordinal)).ToList())
                 preferences.Alerts.Remove(key);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     // Change the pin and visibility in the same saved snapshot. Undoing a hide
@@ -383,7 +349,7 @@ public sealed partial class DeviceMonitor
             else if (!hidden && restorePin && preferences.Pinned == null) preferences = preferences with { Pinned = id };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
         return true;
     }
 
@@ -395,17 +361,22 @@ public sealed partial class DeviceMonitor
             preferences = preferences with { Pinned = id };
             Save();
         }
-        Changed?.Invoke();
+        PublishChange(SnapshotReason.Presentation);
     }
 
     public void Merge(string primary, string secondary) => TryMerge(primary, secondary);
 
-    public void Split(string id)
+    public void Split(string id) => TrySplit(id, null);
+
+    public bool TrySplit(DeviceCard shown) => TrySplit(shown.Id, shown);
+
+    private bool TrySplit(string id, DeviceCard? shown)
     {
         lock (sync)
         {
             var card = Snapshot().FirstOrDefault(x => x.Id == id);
-            if (card is null || !card.CanSplit) return;
+            if (disposed || card is null || !card.CanSplit ||
+                shown != null && !ConnectionBinding.StillCurrent(shown, card)) return false;
             // A confirmed group may need new independent settings for the split.
             // Stage it so a full table cannot leave a half-split association.
             var candidate = preferences.Copy();
@@ -415,12 +386,15 @@ public sealed partial class DeviceMonitor
             lastBinding = null;
             preferences = candidate;
             RetireGroup(id, DeviceLayout.GroupOf(card.Device, preferences));
+            BindingAlerts.Separate(preferences, card, id);
+            PruneInactiveAlerts(keep: card.BoundConnections.Select(mode => mode.Id));
             var ids = card.Channels.Select(channel => channel.Device.Id).ToHashSet();
             foreach (var route in routes.Values.Where(r => ids.Contains(r.Device.Id)))
                 ResetAfterBinding(route);
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
+        return true;
     }
 
     // The tray and the alert rule use one snapshot, including the same freshness boundary.
@@ -436,18 +410,7 @@ public sealed partial class DeviceMonitor
             if (changed) snapshot = Capture();
             Action<DeviceCard, Cell, AlertSeverity>? accepted =
                 lastBinding is { Expires.Due: false } change ? change.RecordAlert : null;
-            void Review(DeviceCard card, bool criticalOnly)
-            {
-                try { changed |= Alerts.Review(card, preferences, sink, snapshot.CapturedAt, criticalOnly, accepted); }
-                catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
-            }
-            // The shell can replace the previous balloon. Deliver urgent parts before any ordinary
-            // parts, independent of custom display order, including on multi-battery devices.
-            foreach (var card in snapshot.Cards)
-                if (card.IsCritical) Review(card, true);
-            foreach (var card in snapshot.Cards) Review(card, false);
-            try { chargeReminders.Review(snapshot.Cards, snapshot.CapturedAt, sink); }
-            catch (Exception ex) { Fault?.Invoke(DeviceErrors.From(ex)); }
+            changed |= Services.ReminderReview.Apply(snapshot, preferences, chargeReminders, sink, accepted, Fault);
             if (!changed) return snapshot;
             PruneInactiveAlerts(snapshot.Cards);
             Save();
@@ -455,11 +418,15 @@ public sealed partial class DeviceMonitor
         }
     }
 
-    private void PruneInactiveAlerts(IReadOnlyList<DeviceCard> cards)
+    private void PruneInactiveAlerts(IReadOnlyList<DeviceCard>? cards = null, IEnumerable<string>? keep = null,
+        Preferences? candidate = null)
     {
-        var alerts = preferences.Alerts;
+        var alerts = (candidate ?? preferences).Alerts;
         if (alerts.Count <= Preferences.AlertLimit) return;
-        var active = cards.Where(c => c.Online).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var active = (cards ?? Capture().Cards).Where(c => c.Online).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        // A split can turn one latch back into two. The restored member may
+        // be temporarily unplugged, so protect it until the next real sample.
+        if (keep != null) active.UnionWith(keep);
         foreach (var (key, severity) in alerts)
         {
             int separator = key.IndexOf('/', StringComparison.Ordinal);
@@ -495,7 +462,7 @@ public sealed partial class DeviceMonitor
                 Invalidate(route, LinkState.Unknown, Failure.Unavailable);
             }
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     private static async Task CancelDiscoveryAsync(CancellationTokenSource epoch)
@@ -515,23 +482,49 @@ public sealed partial class DeviceMonitor
         await RefreshAsync(force: true).ConfigureAwait(false);
     }
 
-    public async ValueTask DisposeAsync()
+    private Task? shutdown;
+
+    public ValueTask DisposeAsync()
     {
-        Task[] work;
         lock (sync)
         {
-            if (disposed) return;
+            if (disposed) return new(shutdown ?? Task.CompletedTask);
             disposed = true;
             originalUsb = null;
             discovery.Removed -= OnRemoved;
+            if (discovery is IBluetoothConnectionEvents radio) radio.BluetoothConnected -= OnBluetoothConnected;
             generation++;
             foreach (var route in routes.Values) Track(EndSessionAsync(route.Session, route.Device.BusId));
-            work = pending.ToArray();
+            return new(shutdown = ShutdownAsync(pending.ToArray()));
         }
-        await CancelDiscoveryAsync(discoveryEpoch).ConfigureAwait(false);
-        try { await Task.WhenAll(work).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
-        catch (Exception) { Fault?.Invoke(Failure.Timeout); }
+    }
+
+    private async Task ShutdownAsync(Task[] work)
+    {
+        // Bound the caller's wait, never shorten a still-running operation's
+        // ownership of its adapter. Native disposal also stays off the UI thread.
+        var cleanup = Task.Run(() => DrainAndReleaseAsync(work));
+        try
+        {
+            var result = await cleanup.WaitAsync(TimeSpan.FromSeconds(3), time).ConfigureAwait(false);
+            if (result != Failure.None) Fault?.Invoke(result);
+        }
+        catch (TimeoutException) { Fault?.Invoke(Failure.Timeout); }
+    }
+
+    private async Task<Failure> DrainAndReleaseAsync(Task[] work)
+    {
+        var result = Failure.None;
+        try { await Task.WhenAll(work.Append(CancelDiscoveryAsync(discoveryEpoch))).ConfigureAwait(false); }
+        catch (Exception) { result = Failure.SystemError; }
+
+        // Discovery and descriptor selection run outside sync. After this
+        // barrier all later refreshes see disposed before touching the sources.
+        await scanning.WaitAsync().ConfigureAwait(false);
+        scanning.Release();
+        await runner.WhenIdleAsync().ConfigureAwait(false);
         foreach (var adapter in adapters) await ReleaseAsync(adapter).ConfigureAwait(false);
         await ReleaseAsync(discovery).ConfigureAwait(false);
+        return result;
     }
 }

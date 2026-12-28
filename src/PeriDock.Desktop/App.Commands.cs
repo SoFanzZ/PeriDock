@@ -1,7 +1,9 @@
 using PeriDock.Application;
+using PeriDock.Application.Services;
 using PeriDock.Application.Storage;
 using PeriDock.Application.Updates;
 using PeriDock.Core;
+using PeriDock.Desktop.ViewModels;
 using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop;
@@ -76,6 +78,48 @@ public partial class App
         }
     }
 
+    private async void HandleInspection(InspectionIntent intent)
+    {
+        bool Visible() => !stopping && !smoke && !gate.Paused && panel?.IsVisible == true &&
+            model.Selected is { } row && intent.Matches(row.Card);
+        bool StillCurrent() => Visible() && monitor.Snapshot().Any(intent.Matches);
+        try
+        {
+            if (!Visible()) return;
+            var card = monitor.Snapshot().FirstOrDefault(intent.Matches);
+            if (card == null)
+            {
+                model.Message("连接已变化，请重新选择设备。");
+                return;
+            }
+            if (intent.Kind == InspectionKind.NearbyEarbuds)
+            {
+                await model.InspectEarbudsAsync(card, platform.Earbuds.InspectAsync, StillCurrent);
+                return;
+            }
+            if (intent.Kind != InspectionKind.Firmware) return;
+            var status = await monitor.ReadFeaturesAsync(intent.Channel);
+            if (StillCurrent()) model.Message(status switch
+            {
+                Failure.None => "已更新设备信息。",
+                Failure.Unsupported => "该通道没有公开可读的固件版本。",
+                _ => "固件信息读取失败，" + DeviceRow.FailureText(status) + "。"
+            });
+        }
+        catch (Exception ex)
+        {
+            log?.Write(LogEvent.Shell, DeviceErrors.From(ex));
+            if (!stopping) model.Message("未能读取设备信息，请稍后重试。");
+        }
+    }
+
+    private bool ApplyDeviceEdit(string id, DeviceEdit edit)
+    {
+        if (monitor.TryEditDevice(id, edit)) return true;
+        model.Message("设备或设置已变化，请核对后重试。");
+        return false;
+    }
+
     private async void Handle(string action, string? id)
     {
         if (stopping) return;
@@ -128,7 +172,7 @@ public partial class App
                     return;
                 case "detach":
                     if (id == null || model.Selected == null || !model.CanLeaveDetails()) return;
-                    if (!monitor.TryDetach(model.Selected.Id, id))
+                    if (!monitor.TryDetach(model.Selected.Card, id))
                     {
                         DisplayPanel(monitor.Capture());
                         model.Message("连接已变化，请确认后重试。");
@@ -140,18 +184,6 @@ public partial class App
                     string detached = writer == null ? "设置只读，解绑仅在本次运行有效。" : "已解除这条连接，其他连接仍绑定在一起。";
                     model.Message(detached);
                     await RefreshAsync(success: detached);
-                    return;
-                case "restore-card":
-                case "restore-interface":
-                    var selected = action == "restore-card" ? id : model.Selected?.Id;
-                    var releasedChannels = monitor.Snapshot().FirstOrDefault(x => x.Id == selected)?.Channels
-                        .Where(c => c.BusReleased && (action == "restore-card" || c.Device.Id == id))
-                        .DistinctBy(c => c.Device.BusId).ToArray();
-                    var released = releasedChannels is [var channel] ? channel : null;
-                    if (released == null) return;
-                    monitor.RestoreBus(released.Device.BusId);
-                    if (gate.Paused) model.Message("已取消让出接口。全局监控仍处于暂停状态。");
-                    else await RefreshAsync(true, selected, restoredBus: released.Device.BusId);
                     return;
                 case "diagnostic-settings":
                 case "taskbar-settings":
@@ -174,7 +206,7 @@ public partial class App
                     await model.Updates.CheckAsync(Releases, manual: true);
                     return;
                 case "auto-updates":
-                    monitor.SetUpdateChecks(model.Updates.CheckOnStartup);
+                    monitor.DesktopSettings.SetUpdateChecks(model.Updates.CheckOnStartup);
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
                 case "download-update":
@@ -269,7 +301,7 @@ public partial class App
                         ? "" : "设备状态已变化，可在“管理设备”中查看。");
                     return;
                 case "sort":
-                    monitor.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
+                    monitor.DesktopSettings.SetOrder(monitor.Settings.Sort == ListOrder.Custom ? ListOrder.Battery : ListOrder.Custom);
                     return;
                 case "bluetooth": WindowsIntegration.OpenOfficial(Vendor.Other); return;
                 case "notification-settings": WindowsIntegration.OpenNotificationSettings(); return;
@@ -301,17 +333,12 @@ public partial class App
                     await SetPauseAsync(PauseCause.ScreenLock, action == "lock");
                     return;
             }
-            var driverChannel = action == "driver-interface" ? id : null;
-            if (action == "driver-interface")
-            {
-                if (driverChannel == null) return;
-                id = model.Selected?.Id;
-            }
             if (id == null) return;
             var card = monitor.Snapshot().FirstOrDefault(x => x.Id == id);
             if (action == "rename")
             {
-                if (model.CommitRename(id, card, monitor.Configure) && writer == null)
+                if (model.CommitRename(id, card, (key, settings) =>
+                    monitor.TryEditDevice(key, DeviceEdit.Rename(card?.Options.Alias, settings.Alias))) && writer == null)
                     model.Message("设置文件只读，当前修改仅在本次运行有效。");
                 return;
             }
@@ -362,19 +389,11 @@ public partial class App
                         model.GamepadsEnabled ? monitor.GamepadError : null));
                     return;
                 case "save":
-                    if (!model.HasDraft || !model.TryEdit(card.Options, out var changed)) return;
-                    monitor.Configure(id, changed);
+                    if (!model.HasDraft || model.Selected is not { } selected || selected.Id != id ||
+                        !model.TryEdit(selected.Card.Options, out var changed) ||
+                        !ApplyDeviceEdit(id, DeviceEdit.Details(selected.Card.Options, changed))) return;
                     model.Navigate();
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
-                    return;
-                case "firmware":
-                    var status = await monitor.ReadFeaturesAsync(card.Device.Id);
-                    if (model.Selected?.Id == id) model.Message(status switch
-                    {
-                        Failure.None => "已更新设备信息。",
-                        Failure.Unsupported => "该通道没有公开可读的固件版本。",
-                        _ => "固件信息读取失败，" + ViewModels.DeviceRow.FailureText(status) + "。"
-                    });
                     return;
                 case "retry":
                     if (card.Active.BusReleased) model.Message("请先关闭官方工具并恢复这个接口。");
@@ -382,7 +401,7 @@ public partial class App
                     else await RefreshAsync(true, id);
                     return;
                 case "pause":
-                    monitor.Configure(id, card.Options with { Paused = !card.Options.Paused });
+                    if (!ApplyDeviceEdit(id, DeviceEdit.Pause(!card.Options.Paused))) return;
                     if (card.Options.Paused) await RefreshAsync(true, id);
                     return;
                 case "visibility":
@@ -401,12 +420,11 @@ public partial class App
                     return;
                 case "taskbar-on":
                 case "taskbar-off":
-                    monitor.Configure(id, card.Options with { ShowOnTaskbar = action == "taskbar-on" });
+                    if (!ApplyDeviceEdit(id, DeviceEdit.Taskbar(action == "taskbar-on"))) return;
                     if (writer == null) model.Message("设置文件只读，当前修改仅在本次运行有效。");
                     return;
                 case "pin":
-                    if (card.Options.Hidden) monitor.Configure(id, card.Options with { Hidden = false });
-                    monitor.Pin(card.Pinned ? null : id);
+                    if (!monitor.TryTogglePin(card)) model.Message("设备或固定状态已变化，请核对后重试。");
                     return;
                 case "quiet-discharge":
                 case "resume-discharge":
@@ -423,12 +441,22 @@ public partial class App
                     return;
                 case "resume-alerts":
                     if (card.Options.SnoozeUntil == null) return;
-                    monitor.Configure(id, card.Options with { SnoozeUntil = null });
+                    if (!ApplyDeviceEdit(id, DeviceEdit.EndSnooze(card.Options.SnoozeUntil))) return;
                     model.Message(card.Options.Muted ? "已取消延后。此设备仍处于静音状态。" : "已取消延后提醒。");
+                    return;
+                case "dismiss-association":
+                    if (model.SuggestedPeer is not { } peer || !monitor.DismissAssociation(id, peer))
+                    {
+                        DisplayPanel(monitor.Capture());
+                        model.Message("连接已变化，请重新核对。");
+                        return;
+                    }
+                    model.ClearSuggestion();
+                    if (writer == null) model.Message("设置只读，本次运行不再提示此组合。");
                     return;
                 case "merge":
                     if (model.PrepareBinding(card) is not { } binding) return;
-                    if (!monitor.TryMerge(binding.Primary, binding.Secondary, binding.Keep, binding.Confirmation))
+                    if (!monitor.TryMerge(binding))
                     {
                         DisplayPanel(monitor.Capture());
                         model.Message("连接已变化，请重新选择要绑定的设备。");
@@ -444,25 +472,15 @@ public partial class App
                     return;
                 case "split":
                     if (!model.CanLeaveDetails()) return;
-                    monitor.Split(id);
+                    if (model.Selected?.Card is not { } shown || shown.Id != id || !monitor.TrySplit(shown))
+                    {
+                        DisplayPanel(monitor.Capture());
+                        model.Message("绑定的连接已变化，请核对后再解除。");
+                        return;
+                    }
                     ExpireBinding();
                     model.Navigate(manage: true);
                     await RefreshAsync();
-                    return;
-                case "driver":
-                case "driver-interface":
-                    if (!model.DriverCommandCurrent(card))
-                    {
-                        model.Message("设备连接已变化，请重新确认。");
-                        return;
-                    }
-                    var custom = model.Selected?.Id == id ? model.CustomDriver : card.Options.DriverUrl;
-                    var address = custom ?? WindowsIntegration.DefaultDriverUrl(card.Device.Vendor);
-                    if (address == null) { model.Open(id, editDriver: true); return; }
-                    var notice = await drivers.OpenAsync(card, address, () => !stopping, driverChannel,
-                        target => monitor.Snapshot().FirstOrDefault(x => x.Id == card.Id)?.Channels.Any(c =>
-                            Shell.DriverLauncher.StillHeld(c, target)) == true);
-                    if (!stopping && (model.Home || model.Selected?.Id == id)) model.Message(notice);
                     return;
                 case "official":
                     // This action is restricted to support articles or Bluetooth settings.
@@ -490,9 +508,12 @@ public partial class App
         if (!transition) return;
         if (gate.Paused)
         {
+            model.CloseEarbudPreview();
             glance?.Dismiss();
             model.TaskbarEditor.Finish(false);
             rescan.Stop();
+            receiverCheck.Stop();
+            UpdateWakeWindow();
             confirmation.Stop();
             monitor.Suspend(cause);
             platform.Discovery.StopWatching();

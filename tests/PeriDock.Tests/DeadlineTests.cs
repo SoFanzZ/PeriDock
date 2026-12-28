@@ -7,6 +7,67 @@ public sealed class DeadlineTests
 {
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private sealed class LateReader : IDeviceAdapter
+    {
+        public readonly TaskCompletionSource Entered = Signal();
+        public readonly TaskCompletionSource Released = Signal();
+        public readonly TaskCompletionSource<Observation> Reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Protocol => "delayed-test-only";
+        public bool Matches(Endpoint endpoint) => true;
+        public Capability Capabilities(Endpoint endpoint) => Capability.Percent;
+        public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken token)
+        {
+            Entered.TrySetResult();
+            return Reply.Task; // Simulate a native operation which ignores cancellation.
+        }
+        public ValueTask DisposeAsync()
+        {
+            Released.TrySetResult();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShutdownDoesNotReleaseLateReaderOrAdmitItsResult(bool exceedShutdownBudget)
+    {
+        var clock = new FakeTimeProvider();
+        var device = new Endpoint(new("slow", LinkKind.Cable), "fixture", DeviceKind.Mouse, LinkState.Online);
+        var adapter = new LateReader();
+        await using var monitor = new DeviceMonitor(new Inventory(device), [adapter], new(), clock);
+        var refresh = monitor.RefreshAsync(true);
+        await adapter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await refresh.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(Failure.Timeout, Assert.Single(monitor.Snapshot()).Active.Error);
+        var faults = new List<Failure>();
+        monitor.Fault += faults.Add;
+        var first = monitor.DisposeAsync().AsTask();
+        var second = monitor.DisposeAsync().AsTask();
+        try
+        {
+            Assert.False(first.IsCompleted);
+            Assert.False(second.IsCompleted);
+            if (exceedShutdownBudget)
+            {
+                clock.Advance(TimeSpan.FromSeconds(3));
+                await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.Equal(Failure.Timeout, Assert.Single(faults));
+            }
+            Assert.False(adapter.Released.Task.IsCompleted);
+        }
+        finally
+        {
+            var now = clock.GetUtcNow();
+            adapter.Reply.TrySetResult(Observation.Report(new Cell(Cell.Main, 7, null, Origin.VendorHid,
+                now, now, ChargeState.NotCharging)));
+        }
+        await Task.WhenAll(first, second, adapter.Released.Task).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal(exceedShutdownBudget ? 1 : 0, faults.Count);
+    }
+
     [Fact]
     public async Task FaultInNativeCancellationDoesNotEscapeOrAbandonReturnedLease()
     {

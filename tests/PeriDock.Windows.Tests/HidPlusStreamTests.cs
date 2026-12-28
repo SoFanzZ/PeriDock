@@ -60,6 +60,35 @@ public sealed class HidPlusStreamTests
     }
 
     [Fact]
+    public async Task PassiveSlotHandleDrainsWithoutWritesAndIgnoresUnrelatedTraffic()
+    {
+        using var port = new Port([0x10, 3, 0x0b, 0x11, 0x42, 2, 3], [0x10, 3, 0x41, 0x10, 0x42, 2, 3]);
+        var signal = new TaskCompletionSource<ReceiverSlotLink>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var input = new SlotLinkInput(port, 0xc548, link => signal.SetResult(link),
+            () => true, TimeProvider.System);
+        Assert.Equal(new ReceiverSlotLink(3, false), await signal.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+        await input.DisposeAsync();
+        Assert.Equal(Failure.None, await input.Completion);
+        Assert.Equal(0, port.Writes);
+        Assert.Equal(0, port.Outstanding);
+        Assert.False(port.CanRead);
+    }
+
+    [Fact]
+    public async Task PassiveSlotHandleStopsOnLostWatcherOrExcessiveTraffic()
+    {
+        using var port = new Port([0x10, 3, 0x41, 0x10, 0x42, 2, 3]);
+        await using var denied = new SlotLinkInput(port, 0xc548, _ => Assert.Fail(), () => false, TimeProvider.System);
+        Assert.Equal(Failure.PreviewDisabled, await denied.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.False(port.CanRead);
+        using var noisy = new Port(Enumerable.Repeat(new byte[7], 257).ToArray());
+        await using var burst = new SlotLinkInput(noisy, 0xc548, _ => Assert.Fail(), () => true, TimeProvider.System);
+        Assert.Equal(Failure.Busy, await burst.Completion.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(0, noisy.Writes);
+        Assert.False(noisy.CanRead);
+    }
+
+    [Fact]
     public async Task SingleLongAudioStreamOnlyAcceptsTheLocalAddressAndReleasesReads()
     {
         var request = HidPlus.Request.Ping(20, 0xff);

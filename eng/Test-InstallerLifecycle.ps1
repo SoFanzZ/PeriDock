@@ -126,6 +126,12 @@ if ((Get-ItemProperty -LiteralPath $arp).DisplayVersion -cne $priorVersion -or
     (Get-Item -LiteralPath $program).VersionInfo.ProductVersion -cne "$priorVersion+152025d265f6f8433ff844ddc18a29dadcb864a3") {
     throw 'Previous installer did not install the reviewed build.'
 }
+$legacyNames = @(Get-Content -LiteralPath "$PSScriptRoot/LegacyPayload.txt" | Where-Object { $_ -notmatch '^[#+]' })
+$installedNames = @(Get-ChildItem -LiteralPath $app -Force -Recurse -File |
+    ForEach-Object { [IO.Path]::GetRelativePath($app, $_.FullName) })
+if (Compare-Object -ReferenceObject ($legacyNames + 'Uninstall.exe') -DifferenceObject $installedNames -CaseSensitive) {
+    throw 'Legacy removal list differs from the previous public installation.'
+}
 $settings = Join-Path $data 'settings.json'
 if (Test-Path -LiteralPath $settings) { throw 'Unexpected preexisting settings.' }
 # Synthetic settings from the first stable writer, including two bound modes
@@ -140,7 +146,7 @@ if ((Get-FileHash -LiteralPath $settings).Hash -cne $profileHash -or
 }
 "Cross-version update $priorVersion -> $version verified from the published installer."
 if ($null -ne (Get-PeriDockStartupValue)) { throw 'Installer enabled auto-start.' }
-& "$app/PeriDock.Probe.exe" --platform
+& "$app/tools/PeriDock.Probe.exe" --platform
 if ($LASTEXITCODE) { throw 'Installed probe failed.' }
 
 # The Windows Server runner has no physical devices. Check the actual desktop lifecycle
@@ -234,7 +240,8 @@ try {
     $null = New-ItemProperty -LiteralPath $runKey -Name PeriDock -PropertyType String -Value $other
     Invoke-PeriDockProcess $setup '/S'
     Assert-PeriDockInstalled
-    $extra = Join-Path $app 'preserve-unowned.txt'
+    # README.md belonged to the old package only. A user file here must survive.
+    $extra = Join-Path $app 'README.md'
     Set-Content -LiteralPath $extra -Value $token -NoNewline
     Invoke-PeriDockProcess $uninstall '/S'
     Wait-PeriDockState { !(Test-Path -LiteralPath $arp) -and !(Test-Path -LiteralPath $uninstall) } 'Second uninstall did not finish.'

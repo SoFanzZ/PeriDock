@@ -1,3 +1,4 @@
+using PeriDock.Application.BatteryEngine;
 using PeriDock.Core;
 
 namespace PeriDock.Application;
@@ -25,7 +26,7 @@ public static class Alerts
         foreach (var sample in active.Current)
         {
             var cell = sample.Value;
-            if (!sample.EvidenceAt.HasValue || cell.Percent is not int value || value > options.Low || !cell.IsValid) continue;
+            if (!ReadingPolicy.HasEvidence(sample) || cell.Percent is not int value || value > options.Low) continue;
             if (lowest == null || value < lowest.Percent) lowest = cell;
             if (cell.Charge is not (ChargeState.Discharging or ChargeState.NotCharging)) continue;
             if (eligible == null || value < eligible.Percent) eligible = cell;
@@ -80,7 +81,7 @@ public static class Alerts
         bool? allowed = null;
         foreach (var record in card.Active.Current.OrderBy(x => x.Value.Percent))
         {
-            if (record.EvidenceAt is not { } evidence || evidence > now) continue;
+            if (!ReadingPolicy.FreshAt(card.Active, record, now)) continue;
             var cell = record.Value;
             if (criticalOnly.HasValue && criticalOnly.Value != (cell.Percent <= card.Options.Critical)) continue;
             var key = card.Id + "/" + cell.Part;
@@ -90,8 +91,16 @@ public static class Alerts
             if (next == previous) continue;
             if (severity != AlertSeverity.None && !sink.TryNotify(
                 new Alert(card.Id, card.Title, cell.Part, cell.Percent!.Value, severity, cell.Position, card.Device.Kind))) continue;
-            if (next == AlertSeverity.None) preferences.Alerts.Remove(key);
-            else preferences.Alerts[key] = next;
+            if (next == AlertSeverity.None)
+            {
+                preferences.Alerts.Remove(key);
+                BindingAlerts.Recover(preferences, card.Device.Id, cell);
+            }
+            else
+            {
+                preferences.Alerts[key] = next;
+                BindingAlerts.Accepted(preferences, card, cell, next);
+            }
             accepted?.Invoke(card, cell, next);
             changed = true;
         }

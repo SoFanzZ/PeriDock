@@ -26,6 +26,7 @@ internal sealed class DeviceWatches(TimeProvider time, Func<WatchSource, IDevice
 
     public bool HidReady => hid.Ready;
     public WatchReadiness Readiness => new(classic.Ready, lowEnergy.Ready, hid.Ready);
+    public bool IsCurrent(IDeviceWatch sender) => classic.Owns(sender) || lowEnergy.Owns(sender) || hid.Owns(sender);
 
     public bool Start()
     {
@@ -71,6 +72,7 @@ internal sealed class DeviceWatches(TimeProvider time, Func<WatchSource, IDevice
         }
 
         public bool Ready => Status == DeviceWatcherStatus.EnumerationCompleted;
+        public bool Owns(IDeviceWatch sender) => ReferenceEquals(current, sender);
 
         public bool Maintain()
         {

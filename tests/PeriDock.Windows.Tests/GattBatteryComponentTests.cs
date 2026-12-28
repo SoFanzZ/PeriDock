@@ -31,6 +31,33 @@ public sealed class GattBatteryComponentTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AccessDeniedAsAnExceptionBehavesLikeAStatusCode(bool status)
+    {
+        int count = 0;
+        var result = await Left.ReadAsync(true, status, TimeProvider.System, details =>
+        {
+            count++;
+            if (details || !status) throw new UnauthorizedAccessException();
+            return Task.FromResult((Failure.None, new byte[] { 39 }));
+        });
+        Assert.Equal(status ? 2 : 1, count);
+        Assert.Equal(status ? Failure.None : Failure.AccessDenied, result.Error);
+        Assert.Equal(status ? 39 : (int?)null, result.Cell?.Percent);
+        Assert.Null(result.Absent);
+    }
+
+    [Fact]
+    public async Task CancellationOfAnOptionalReadNeverStartsAnotherRead()
+    {
+        int count = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Left.ReadAsync(true, true, TimeProvider.System,
+            _ => { count++; throw new OperationCanceledException(); }).AsTask());
+        Assert.Equal(1, count);
+    }
+
+    [Theory]
     [InlineData(Failure.AccessDenied, 2)]
     [InlineData(Failure.Unsupported, 2)]
     [InlineData(Failure.Disconnected, 1)]

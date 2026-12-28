@@ -41,28 +41,3 @@ public static class GlanceDuration
     public const int Min = 1, Max = 60, Default = 4;
     public static bool IsValid(int seconds) => seconds is >= Min and <= Max;
 }
-
-public sealed partial class DeviceMonitor
-{
-    public void SetGlanceKey(GlanceShortcut shortcut)
-    {
-        if (!shortcut.IsValid) throw new ArgumentOutOfRangeException(nameof(shortcut));
-        lock (sync)
-        {
-            if (disposed || preferences.GlanceKey == shortcut) return;
-            preferences = preferences with { GlanceKey = shortcut };
-            Save();
-        }
-    }
-
-    public void SetGlanceSeconds(int seconds)
-    {
-        if (!GlanceDuration.IsValid(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
-        lock (sync)
-        {
-            if (disposed || preferences.GlanceSeconds == seconds) return;
-            preferences = preferences with { GlanceSeconds = seconds };
-            Save();
-        }
-    }
-}

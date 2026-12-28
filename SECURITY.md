@@ -22,6 +22,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath (Read-Host '输入下载文件的路
 
 ## 本地数据
 
+有已授权且等待恢复的键鼠接收器时，桌面应用临时向 Windows 登记对应的设备类别。只请求 [RAWINPUTHEADER](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdata) 并核对[设备接口名称](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdeviceinfow)。不读取按键、按钮、滚轮或坐标，不安装输入钩子。用于合并重复消息的句柄和短期限流计时仅保留在内存中，不保存活动记录。没有候选、暂停或退出时撤销登记。
+
 | 内容 | 处理方式 |
 | --- | --- |
 | 设置和自动副本 | 位于 `%LOCALAPPDATA%\PeriDock`，可能含别名、设备关联和网页驱动网址。不要将账号、密码或临时令牌写入网址 |

@@ -11,8 +11,20 @@
     </Border.Effect>
     <StackPanel VerticalAlignment="Center">
       <DockPanel Height="42">
-        <Border DockPanel.Dock="Right" CornerRadius="8" Padding="8,4" Background="{DynamicResource AccentSoft}" VerticalAlignment="Center">
-          <TextBlock FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Accent}" Text="{Binding Summary}"/>
+        <Border DockPanel.Dock="Right" CornerRadius="8" Padding="8,4" VerticalAlignment="Center">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+              <Setter Property="TextElement.Foreground" Value="{DynamicResource Accent}"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding HasHiddenCritical}" Value="True">
+                  <Setter Property="Background" Value="{DynamicResource CriticalSoft}"/>
+                  <Setter Property="TextElement.Foreground" Value="{DynamicResource Critical}"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <TextBlock FontWeight="SemiBold" FontSize="12" Text="{Binding Summary}"/>
         </Border>
         <TextBlock FontWeight="SemiBold" FontSize="16" Text="电量速览"/>
       </DockPanel>

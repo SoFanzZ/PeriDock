@@ -145,7 +145,7 @@ public sealed partial class DeviceMonitor
             else StopAutomaticReading();
             Save();
         }
-        Changed?.Invoke();
+        PublishChange();
     }
 
     private void StopAutomaticReading()

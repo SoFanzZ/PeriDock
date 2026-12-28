@@ -23,16 +23,23 @@ public partial class App
     {
         if (!Sources.MirrorAvailable || model.Updates.Busy) return;
         model.Updates.SelectSource(Sources.Select(!model.Updates.UseMirror));
-        monitor.SetUpdateSource(model.Updates.UseMirror);
+        monitor.DesktopSettings.SetUpdateSource(model.Updates.UseMirror);
     }
 
     internal static PackageKind IdentifyPackage(string directory)
     {
         string install = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "PeriDock", "app");
-        if (string.Equals(Path.TrimEndingDirectorySeparator(directory), install, StringComparison.OrdinalIgnoreCase) &&
-            File.Exists(Path.Combine(directory, "Uninstall.exe"))) return PackageKind.Installer;
+        if (IsInstallerDirectory(directory, install) && File.Exists(Path.Combine(install, "Uninstall.exe")))
+            return PackageKind.Installer;
         return File.Exists(Path.Combine(directory, "coreclr.dll")) ? PackageKind.Portable : PackageKind.FrameworkDependent;
+    }
+
+    internal static bool IsInstallerDirectory(string directory, string install)
+    {
+        string path = Path.TrimEndingDirectorySeparator(directory);
+        return path.Equals(install, StringComparison.OrdinalIgnoreCase) ||
+            path.Equals(Path.Combine(install, "runtime"), StringComparison.OrdinalIgnoreCase);
     }
 
     private void ShowRelease()
