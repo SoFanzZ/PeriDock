@@ -1,0 +1,283 @@
+name: Publish PeriDock v2.0.0-beta.1
+on:
+  push:
+    branches: ['publish/v2.0.0-beta.1']
+permissions: {}
+concurrency:
+  group: peridock-v2.0.0-beta.1
+  cancel-in-progress: false
+jobs:
+  upgrade:
+    if: github.repository == 'SoFanzZ/PeriDock' && github.ref == 'refs/heads/publish/v2.0.0-beta.1'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 27cd26e46a69cdf4cd26ea5e62dcfacae1eade2e
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52226561968
+          artifact-ids: '18022746749'
+          path: artifacts/distribution
+          merge-multiple: true
+      - name: Verify the 1.2.0 to Beta upgrade on a disposable worker
+        shell: pwsh
+        env:
+          PERIDOCK_RUNNER: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:PERIDOCK_RUNNER -cne 'github-hosted') { throw 'Hosted runner required.' }
+          ./eng/Test-ReleaseAssets.ps1 -RequireExactSet
+          $setup = 'artifacts/distribution/PeriDock-2.0.0-beta.1-win-x64-setup.exe'
+          if ((Get-FileHash -LiteralPath $setup).Hash -cne 'D5A9D3FABF365507BBA4AC706FC244537FFF2E33EA8F3EC9666CC63DF7FBF4F8') { throw 'Setup changed.' }
+          # Reuse the exact 1.0.0 upgrade test with 1.2.0's pinned installer, version, commit and additional files.
+          $test = Get-Content -LiteralPath eng/Test-InstallerLifecycle.ps1 -Raw
+          $test = $test.Replace('1.0.0','1.2.0').Replace('152025d265f6f8433ff844ddc18a29dadcb864a3','3579a05b9d9e43c8e679241ba28885bf172eda04')
+          $test = $test.Replace('7681BDD3193E4D6456C24FEF8A284A2FB4408E0A8D98EF09F3E3AAEB095BCADF','4888B9D51B9684D02AF9E6B547CD6947B152A4D135659B3CCFFDE8141D35C248')
+          $test = $test.Replace('Where-Object { $_ -notmatch ''^[#+]'' }','Where-Object { $_ -notmatch ''^#'' } | ForEach-Object { $_.TrimStart(''+'') }')
+          if (!$test.Contains('TrimStart') -or !$test.Contains('$priorVersion = ''1.2.0''')) { throw 'Missing migration checks.' }
+          Set-Content -LiteralPath eng/Test-BetaUpgrade.ps1 -Value $test -Encoding utf8
+          ./eng/Test-BetaUpgrade.ps1 -ExpectedZipSha256 '1A54D1130CE57EBB0A2FFFABF27F75B93717F7CD57DCE286F9EB35C28A1D3505' -ExpectedCommit '27cd26e46a69cdf4cd26ea5e62dcfacae1eade2e'
+  publish:
+    needs: upgrade
+    if: github.repository == 'SoFanzZ/PeriDock' && github.ref == 'refs/heads/publish/v2.0.0-beta.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify all attachments and publish only as a pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROMPT_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          node <<'RELEASE'
+          'use strict';
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const assert = require('node:assert/strict');
+          const crypto = require('node:crypto');
+          const { execFileSync } = require('node:child_process');
+          const spec = {
+            "repo": "SoFanzZ/PeriDock",
+            "source": "27cd26e46a69cdf4cd26ea5e62dcfacae1eade2e",
+            "run": 52226561968,
+            "artifact": 18022746749,
+            "archive": "PeriDock-release-72",
+            "archiveHash": "sha256:7421c3fb5d16f500a425be8f13d51c7d371a1876536cb0c6cdddda13138fee3a",
+            "tag": "v2.0.0-beta.1",
+            "title": "PeriDock 2.0 Beta 1 · Windows x64",
+            "branch": "publish/v2.0.0-beta.1",
+            "candidate": "beta/2.0.0-beta.1",
+            "main": "870ea1499d0b04f9bf5ce188d76bde0929623ecc",
+            "stableSource": "3579a05b9d9e43c8e679241ba28885bf172eda04",
+            "files": [
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-desktop-runtime.zip",
+                "len": 8130005,
+                "sha": "A7D9208C63A0505F0B65C311FACC8F64D8595C1325082F6EA4B29452AE0E90AE"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-desktop-runtime.zip.sha256",
+                "len": 117,
+                "sha": "8C8E81B2EF2DAC0C9E01621EEA8A1EF78C314C01F9A39F210D45C96B8832117B"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-guide.html",
+                "len": 77189,
+                "sha": "EA6B8139F555C26A6F9E45D6F464B5F17EE553EA91215B8FDF2CD0CA029938E5"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-release.md",
+                "len": 3244,
+                "sha": "A178000D345702F51E0A866607476ED5D739F3C3D59082C2CA948A47DE32D5B5"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-self-contained.zip",
+                "len": 78473289,
+                "sha": "1A54D1130CE57EBB0A2FFFABF27F75B93717F7CD57DCE286F9EB35C28A1D3505"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-self-contained.zip.sha256",
+                "len": 116,
+                "sha": "BBF7569725979287473771F91CEAEA2F10C3DBAD1111EABD13ADD17A865D5684"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-setup.exe",
+                "len": 75462315,
+                "sha": "D5A9D3FABF365507BBA4AC706FC244537FFF2E33EA8F3EC9666CC63DF7FBF4F8"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-setup.exe.sha256",
+                "len": 107,
+                "sha": "3A1B02FB6916A654139198F8CE4DE96CB6290C6BA540803008C4F816F2615766"
+              },
+              {
+                "name": "PeriDock-2.0.0-beta.1-win-x64-SHA256SUMS.txt",
+                "len": 340,
+                "sha": "F0476F19DBF04F94B021B0838BC175F66859C70FE245268F5A0A8D6739A05E70"
+              }
+            ]
+          };
+          const { repo, source, run, artifact, archive, archiveHash, title, tag, branch, files } = spec;
+          const details = '## 构建与验证\n\n[程序提交 27cd26e](https://github.com/SoFanzZ/PeriDock/commit/' + source + ') · [Windows 构建与测试](https://github.com/SoFanzZ/PeriDock/actions/runs/' + run + ')\n\nWindows 10 x64、Windows Server x64 和 Windows 11 ARM64 的 x64 仿真环境均通过 2,263 项自动化测试，各覆盖两种线程池配置。在隔离的 Windows 环境中分别从 1.0.0 和 1.2.0 覆盖升级，检查设置保留、重装和卸载。实机兼容性请以设备清单为准。';
+
+          function checkFiles(dir) {
+            const names = fs.readdirSync(dir);
+            assert.equal(files.length, 9);
+            assert.deepEqual(names.sort(), files.map(f => f.name).sort(), 'Only the reviewed files may be uploaded');
+            for (const file of files) {
+              const full = path.join(dir, file.name);
+              const stat = fs.lstatSync(full);
+              assert(stat.isFile() && stat.size === file.len, 'Unexpected file or length');
+              assert.equal(crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex'), file.sha.toLowerCase(), file.name);
+            }
+            const read = suffix => fs.readFileSync(path.join(dir, 'PeriDock-2.0.0-beta.1-win-x64-' + suffix), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+            const notes = read('release.md');
+            const hashes = read('SHA256SUMS.txt');
+            assert.equal(hashes.split('\n').length, 3);
+            for (const file of files.filter(f => /\.(zip|exe)$/.test(f.name))) {
+              const line = file.sha + '  ' + file.name;
+              assert(hashes.split('\n').includes(line) && notes.includes(line), 'Embedded checksum mismatch');
+            }
+            assert(notes.startsWith('# PeriDock ' + tag.substring(1) + '\n\n'));
+            assert(notes.includes('未签名') && notes.includes('仍需实机对照') && notes.includes('Windows 11 原生 x64'));
+            assert(notes.includes('## 已知限制') && notes.includes('## 欢迎重点测试'));
+            assert(notes.includes('v1.2.0') && notes.includes('issues/new?template=device.yml'));
+            const prefix = 'PeriDock-' + tag.slice(1) + '-win-x64-';
+            const download = 'https://github.com/' + repo + '/releases/download/' + tag + '/' + prefix;
+            const link = (label, suffix) => {
+              const f = files.find(file => file.name === prefix + suffix);
+              assert(f && f.len < 100000000);
+              let size = '';
+              if (/\.(zip|exe)$/.test(suffix)) {
+                assert.equal(read(suffix + '.sha256'),f.sha + '  ' + f.name);
+                size = ' · ' + (f.len / 1048576).toFixed(2) + ' MiB';
+              }
+              return '[' + label + size + '](' + download + suffix + ')';
+            };
+            const links = [
+              '**' + link('下载自包含便携版（推荐）','self-contained.zip') + '**',
+              link('轻量便携版','desktop-runtime.zip'),
+              link('安装版','setup.exe')
+            ].join('　·　') + '\n\n' + link('使用指南','guide.html') + ' · ' + link('校验文件','SHA256SUMS.txt');
+            let body = notes.slice(notes.indexOf('\n\n')+2);
+            assert(body.includes('## 如何试用') && body.includes('## 文件校验'));
+            body = body.replace('## 如何试用', () => links + '\n\n## 如何试用');
+            return body.replace('## 文件校验', () => details + '\n\n## 文件校验');
+          }
+
+          function gh(...args) {
+            return execFileSync('gh',args,{ encoding:'utf8', maxBuffer:16*1024*1024, stdio:['ignore','pipe','inherit'] }).trim();
+          }
+          function api(resource) { return JSON.parse(gh('api','repos/' + repo + '/' + resource)); }
+          function getTag() {
+            return api('git/matching-refs/tags/' + tag).find(t => t.ref === 'refs/tags/' + tag);
+          }
+          function getRelease() {
+            return api('releases?per_page=100').find(r => r.tag_name === tag);
+          }
+          const normalize = value => value.replace(/\r\n/g,'\n').trimEnd();
+          function checkDraftOrRelease(r, body) {
+            assert.equal(r.tag_name, tag);
+            if (r.draft) assert.equal(r.author.login, 'github-actions[bot]');
+            assert.equal(r.target_commitish, source);
+            assert.equal(r.name, title);
+            assert.equal(r.prerelease, true);
+            assert.equal(normalize(r.body),normalize(body));
+            for (const asset of r.assets) {
+              const f = files.find(file => file.name === asset.name);
+              assert(f && asset.state === 'uploaded', 'Unexpected or partial asset');
+              assert.equal(asset.size, f.len, f.name);
+              assert.equal(asset.digest, 'sha256:' + f.sha.toLowerCase(), f.name);
+            }
+            return files.filter(f => !r.assets.some(a => a.name === f.name));
+          }
+
+          function verifyStableAndCandidate() {
+            assert.equal(api('git/ref/heads/main').object.sha,spec.main);
+            assert.equal(api('git/ref/heads/' + spec.candidate).object.sha,source);
+            assert.equal(api('git/ref/tags/v1.2.0').object.sha,spec.stableSource);
+            const latest = api('releases/latest');
+            assert.equal(latest.tag_name,'v1.2.0');
+            assert(!latest.draft && !latest.prerelease);
+            return latest.id;
+          }
+          function publish() {
+            assert.equal(process.env.GITHUB_ACTIONS,'true');
+            assert.equal(process.env.GITHUB_REPOSITORY, repo);
+            assert.equal(process.env.GITHUB_EVENT_NAME, 'push');
+            assert.equal(process.env.GITHUB_REF, 'refs/heads/' + branch);
+            assert(process.env.GH_TOKEN, 'Missing workflow permission');
+            const stableId = verifyStableAndCandidate();
+            const job = api('actions/runs/' + run);
+            assert(job.event === 'push' && job.path === '.github/workflows/windows.yml');
+            assert.equal(job.head_sha, source);
+            assert.equal(job.head_branch, spec.candidate);
+            assert.equal(job.conclusion,'success');
+            const a = api('actions/artifacts/' + artifact);
+            assert.equal(a.id,artifact);
+            assert.equal(a.name,archive);
+            assert.equal(a.expired,false);
+            assert.equal(a.digest,archiveHash);
+            assert.equal(a.workflow_run.id,run);
+            assert.equal(a.workflow_run.head_sha,source);
+            assert.equal(a.workflow_run.head_branch, spec.candidate);
+            gh('run','download',String(run),'--repo',repo,'--name',archive,'--dir','payload');
+            const body=checkFiles('payload');
+            const toPath = f => path.join('payload', f.name);
+            console.log('Verified all nine reviewed files from run ' + run + ' at ' + source + '.');
+            const old = getTag();
+            if (old) assert.equal(old.object.sha,source, 'Conflicting tag');
+            let r = getRelease();
+            if (!r) {
+              assert(!old, 'A tag already exists without the reviewed release');
+              fs.writeFileSync('notes.md',body + '\n',{flag:'wx'});
+              gh('release','create',tag,'--repo',repo,'--draft','--prerelease','--target',source,
+                 '--title',title,'--notes-file','notes.md',...files.map(toPath));
+              r = getRelease();
+              assert(r && r.draft, 'Cannot verify draft');
+            }
+            let missing = checkDraftOrRelease(r,body);
+            if (r.draft && missing.length) {
+              assert.equal(r.author.login,'github-actions[bot]', 'Only resume our own incomplete draft');
+              gh('release','upload',tag,'--repo',repo,...missing.map(toPath));
+              r = api('releases/' + r.id);
+              missing = checkDraftOrRelease(r,body);
+            }
+            assert.equal(missing.length,0);
+            assert.equal(r.assets.length,files.length);
+            if (r.draft) {
+              const current = getTag();
+              if (current) assert.equal(current.object.sha,source);
+              assert.equal(verifyStableAndCandidate(), stableId);
+              console.log('All draft digests match. Publishing PeriDock v2.0.0-beta.1 as pre-release only.');
+              gh('api','--method','PATCH','repos/' + repo + '/releases/' + r.id,
+                  '-F','draft=false','-F','prerelease=true','-f','make_latest=false');
+            }
+            const published = api('releases/tags/' + tag);
+            assert.equal(published.id, r.id);
+            assert.equal(published.draft,false);
+            assert.equal(checkDraftOrRelease(published,body).length,0);
+            assert.equal(published.assets.length,files.length);
+            assert.equal(getTag().object.sha,source);
+            assert.equal(verifyStableAndCandidate(), stableId);
+            console.log('Pre-release verified, latest remains v1.2.0: ' + published.html_url);
+            console.log('Release ID ' + published.id + ' | Target ' + published.target_commitish);
+            for (const asset of published.assets) console.log('PublicAsset ' + asset.digest + ' ' + asset.size + ' ' + asset.name);
+          }
+          if (process.argv[2] === '--local-check') {
+            console.log(checkFiles(process.argv[3]));
+          } else {
+            publish();
+          }
+          RELEASE
