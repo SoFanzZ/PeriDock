@@ -3,6 +3,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Tests;
 
+[Collection(nameof(BlockingWorkerFixtures))]
 public sealed class IsolationTests
 {
     private readonly Clock clock = new();

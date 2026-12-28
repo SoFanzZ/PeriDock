@@ -3,6 +3,7 @@ using PeriDock.Application.Storage;
 
 namespace PeriDock.Tests;
 
+[Collection(nameof(BlockingWorkerFixtures))]
 public sealed class SettingsWriterTests
 {
     [Fact]
