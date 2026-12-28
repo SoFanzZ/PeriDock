@@ -1,10 +1,16 @@
-# PeriDock 2.0.0-beta.1
+# PeriDock 2.0.0-beta.2
 
-**Windows 10 / 11 x64 公开测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [查询设备](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/devices.md) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
+**Windows 10 / 11 x64 本地测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [公开测试版 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
+
+## 一台外设，多种连接
+
+- 切换有线、2.4G 或蓝牙后，首页可能提示两条连接来自同一台外设。选择“核对绑定”查看设备名称、连接方式和要保留的设置，确认后再合并。“稍后”只在本次运行中跳过，“不是同一台”会记住这对连接。
+- 蓝牙与有线已经绑定的键盘，可以从历史记录找到原来的组并加入接收器。三种连接共用别名、颜色和提醒，每条连接单独记录电量。
+- 部分 Logitech HID++ 鼠标和键盘在接收器和有线连接都提供一致的单机标识及型号时可以自动归组。存在重复、冲突或独立有线设置时保留原卡片。此功能还需实机对照。
 
 ## 如何试用
 
-推荐下载 **PeriDock-2.0.0-beta.1-win-x64-self-contained.zip**，内含运行环境，完整解压到新目录后运行 `PeriDock.exe`。已安装 .NET 10 桌面运行时 x64 的用户也可以选择 `desktop-runtime.zip`。`setup.exe` 会更新当前用户的安装版本。所有程序包均未签名。
+本次本地包 **PeriDock-2.0.0-beta.2-win-x64-desktop-runtime.zip** 需要 .NET 10 桌面运行时 x64。完整解压到新目录后运行 `PeriDock.exe`。该包未签名。
 
 **先退出旧版，完整备份 `%LOCALAPPDATA%\PeriDock`。** 安装版与便携版共用设置和历史。保存新的耳机广播读数后，1.2.0 可能以只读方式打开。回退时先退出 Beta，再还原备份和原程序。1.2.0 的常规更新检查会跳过此测试版。
 

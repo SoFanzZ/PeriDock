@@ -655,6 +655,25 @@ public sealed partial class DesktopTests
                     Assert.Equal(action, last.Action);
                     Assert.Equal(id, last.Target);
                 }
+                var (newMode, oldMode) = IdentityTests.KeyboardTransition();
+                vm.Display([newMode], Now, false, [oldMode]);
+                Layout("binding-prompt-compact", 2, 345);
+                Assert.Equal(Visibility.Visible, window.AssociationBar.Visibility);
+                var offerButtons = Descendants<Button>(window.AssociationBar).ToArray();
+                Assert.Equal(3, offerButtons.Length);
+                foreach (var button in offerButtons)
+                {
+                    Assert.True(button.ActualWidth > 0 && button.Command != null);
+                    var position = button.TranslatePoint(default, window.AssociationBar);
+                    Assert.InRange(position.X + button.ActualWidth, 0, window.AssociationBar.ActualWidth);
+                    Assert.InRange(position.Y + button.ActualHeight, 0, window.AssociationBar.ActualHeight);
+                }
+                ExecuteBoundCommand(window.ReviewAssociation);
+                Layout("binding-prompt-review");
+                Assert.Equal(Visibility.Collapsed, window.AssociationBar.Visibility);
+                Assert.Equal(oldMode.Id, Assert.Single(Descendants<DeviceDetails>(root)).MergeTarget.SelectedValue);
+                Assert.True(vm.CanChooseSettings && vm.UseOtherSettings);
+                vm.Navigate();
                 var sampleHeadset = Fixture().Single(x => x.Device.Kind == DeviceKind.Headset);
                 RecordedCell[] partSamples = [
                     new(new("left", 82, null, Origin.Gatt, Now, Now, ChargeState.Discharging, Position: BatteryPosition.Left), Now),

@@ -132,6 +132,13 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     // persistent grouping keys, or protocol-confirmed identity.
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ContainerHint { get; init; }
+    // Projected by the monitor only. Never part of discovery or a slot's routing key.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? PhysicalIdentity { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RecentTransition { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SkipPhysicalIdentityProbe { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? RadioHint { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -253,6 +260,10 @@ public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Fai
     string? BindingToken = null, DeviceFeatures? Features = null, bool IsSnapshot = false)
 {
     public const int MaxParts = 32;
+    // A protocol-confirmed, vendor-scoped digest of one unit across transports.
+    // Never a raw serial number or a replacement for the receiver's BindingToken.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? PhysicalIdentity { get; init; }
     // Present only after a verified receiver status reply, never inferred from USB presence.
     public ReceiverLink? RadioLink { get; init; }
     // Diagnostics only. A valid fallback reading remains a successful observation.

@@ -22,6 +22,8 @@ public sealed class ConnectionChoice : INotifyPropertyChanged
     {
         string explanation = reason switch
         {
+            AssociationReason.PhysicalIdentity => "设备标识相同",
+            AssociationReason.KnownModel => "已知型号相同",
             AssociationReason.Model => "型号名称相符",
             AssociationReason.SystemHint => "系统关联线索",
             AssociationReason.SimilarTitle => "显示名称相似",
@@ -235,7 +237,8 @@ public sealed partial class PanelViewModel
 
     private bool KeepTarget(DeviceCard current, ConnectionChoice other) =>
         UseOtherSettings && CanChooseSettings ||
-        !current.CanSplit && other.Combined && !HasDraft && current.Options == other.Options;
+        !HasDraft && current.Options == other.Options &&
+        (!current.CanSplit && other.Combined || fromSuggestion && PreferPeer(current, other.Card) == true);
 
     public string BindingNote
     {
@@ -321,28 +324,55 @@ public sealed partial class PanelViewModel
     private string? suggestedOwner;
     private bool fromSuggestion;
 
-    // Loaded once, before the first scan. Discovery can then remember the new
-    // mode without suppressing the offer before its details have been opened.
+    // Only take this baseline before discovery. Refreshing a dismissal later
+    // should not turn every newly discovered mode into a known mode.
     internal void InitializeAssociationPrompts(Preferences settings)
     {
         existingModes.UnionWith(settings.KnownConnections.Keys);
         existingModes.UnionWith(settings.Groups.Keys);
-        offeredPairs.UnionWith(settings.DismissedAssociations);
+        RefreshAssociationPrompts(settings);
     }
 
-    internal string? SuggestedPeer => suggestion?.Id;
+    internal void RefreshAssociationPrompts(Preferences settings)
+    {
+        offeredPairs.UnionWith(settings.DismissedAssociations);
+        if (suggestedOwner != null && suggestion != null &&
+            settings.DismissedAssociations.Contains(DeviceAssociations.SuggestionKey(suggestedOwner, suggestion.Id)))
+            ClearSuggestion();
+        if (HomeAssociation is { } offer && offeredPairs.Contains(offer.Key)) ClearHomeAssociation();
+    }
+
+    internal string? SuggestedPeer => Home ? HomeAssociation?.Peer : suggestion?.Id;
     public bool HasSuggestion => suggestion != null;
     public string AssociationHint => suggestion is not { } other ? "" :
-        $"可能是同一台外设 · {other.Title}（{DeviceRow.LinkName(other.Device.Link)}）";
+        $"{suggestionReason}，可能是同一台外设。\n{AssociationOffer.Describe(other)}";
+    private string suggestionReason = "";
 
     internal bool SelectSuggestedConnection()
     {
-        if (suggestion is not { } peer || suggestedOwner != Selected?.Id ||
+        if (suggestion is not { } peer || Selected is not { } selected || suggestedOwner != selected.Id ||
             !Others.Any(choice => choice.Id == peer.Id)) return false;
         MergeId = peer.Id;
         fromSuggestion = true;
+        if (CanChooseSettings && !HasKindConflict && PreferPeer(selected.Card, peer) is { } prefer)
+            UseOtherSettings = prefer;
+        Raise(nameof(BindingNote));
         Raise(nameof(AddConnectionLabel));
         return true;
+    }
+
+    private bool? PreferPeer(DeviceCard owner, DeviceCard peer)
+    {
+        if (owner.CanSplit != peer.CanSplit) return peer.CanSplit;
+        bool saved = existingModes.Contains(peer.Id);
+        if (saved != existingModes.Contains(owner.Id)) return saved;
+        if (owner.Options != peer.Options)
+        {
+            var standard = new DeviceSettings(Low: defaults.Low, Critical: defaults.Critical);
+            if (owner.Options == standard || peer.Options == standard) return owner.Options == standard;
+        }
+        if (owner.Online != peer.Online) return owner.Online;
+        return null;
     }
 
     internal void ClearSuggestion()
@@ -355,11 +385,12 @@ public sealed partial class PanelViewModel
 
     private void UpdateSuggestion(DeviceCard? owner, DeviceCard[] cards, HashSet<string> candidates)
     {
-        var peer = owner is { Options.Hidden: false, Paused: false } ? DeviceAssociations.Suggest(owner, cards) : null;
+        var reason = AssociationReason.None;
+        var peer = owner is { Options.Hidden: false, Paused: false } ? DeviceAssociations.Suggest(owner, cards, out reason) : null;
         if (peer is not { Options.Hidden: false, Paused: false } || !candidates.Contains(peer.Id)) peer = null;
         if (fromSuggestion && (peer == null || MergeId != peer.Id)) MergeId = null;
         if (owner == null || peer == null || MergeId != null ||
-            existingModes.Contains(owner.Id) && existingModes.Contains(peer.Id) ||
+            existingModes.Contains(owner.Id) && existingModes.Contains(peer.Id) && !Recent(owner) && !Recent(peer) ||
             (suggestedOwner != owner.Id || suggestion?.Id != peer.Id) &&
             !offeredPairs.Add(DeviceAssociations.SuggestionKey(owner.Id, peer.Id)))
         {
@@ -368,6 +399,7 @@ public sealed partial class PanelViewModel
         }
         suggestedOwner = owner.Id;
         suggestion = peer;
+        suggestionReason = AssociationOffer.Explain(reason);
         Raise(nameof(HasSuggestion)); Raise(nameof(AssociationHint));
     }
 

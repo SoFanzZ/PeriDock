@@ -226,6 +226,29 @@
             </Style>
           </ScrollViewer.Style>
           <StackPanel>
+          <Border x:Name="AssociationBar" Background="{DynamicResource AccentSoft}" CornerRadius="11"
+                  Margin="0,5,0,4" Padding="11,8"
+                  Visibility="{Binding HasHomeAssociation,Converter={StaticResource Show}}">
+            <StackPanel DataContext="{Binding HomeAssociation}">
+              <DockPanel Margin="0,0,0,3">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Reason}" Foreground="{DynamicResource Secondary}"
+                           FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock Text="可能是同一台外设" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"
+                           AutomationProperties.LiveSetting="Polite"/>
+              </DockPanel>
+              <TextBlock Text="{Binding First}" ToolTip="{Binding First}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding Second}" ToolTip="{Binding Second}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+              <WrapPanel Margin="0,6,0,0">
+                <Button x:Name="ReviewAssociation" Content="核对绑定" Command="{Binding Review}" Padding="10,4"
+                        Style="{StaticResource Primary}" MinHeight="27" FontSize="12"
+                        ToolTip="先核对连接和共用设置，确认后才会绑定"/>
+                <Button Content="不是同一台" Command="{Binding Dismiss}" Padding="9,4" Margin="6,0,0,0"
+                        MinHeight="27" FontSize="12" ToolTip="不再推荐这两条连接，仍可手动绑定"/>
+                <Button Content="稍后" Command="{Binding Later}" Padding="9,4" Margin="3,0,0,0"
+                        MinHeight="27" FontSize="12" ToolTip="本次运行不再提示这两条连接"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
           <ItemsControl x:Name="DeviceList" ItemsSource="{Binding Sections}" HorizontalContentAlignment="Stretch">
             <!-- A direct host lets us remeasure the list only if its cached
                  extent falls behind a group size change. -->

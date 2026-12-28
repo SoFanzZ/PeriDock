@@ -944,9 +944,10 @@
                   <TextBlock Text="{Binding AssociationHint}" Style="{StaticResource Body}" Foreground="{DynamicResource Accent}"
                              AutomationProperties.LiveSetting="Polite"/>
                   <WrapPanel Margin="0,6,0,0">
-                    <Button x:Name="UseSuggestion" Content="绑定" Click="OnUseSuggestion" Padding="10,4"
+                    <Button x:Name="UseSuggestion" Content="核对绑定" Click="OnUseSuggestion" Padding="10,4"
                             ToolTip="选中建议的连接，核对共用设置后再确认"/>
-                    <Button Content="不再提示此组合" Command="{Binding Do}" CommandParameter="dismiss-association"
+                    <Button Content="不是同一台" Command="{Binding Do}" CommandParameter="dismiss-association"
+                            ToolTip="不再推荐这两条连接，仍可手动绑定"
                             Style="{StaticResource Quiet}" Padding="8,4" Margin="6,0,0,0"/>
                   </WrapPanel>
                 </StackPanel>

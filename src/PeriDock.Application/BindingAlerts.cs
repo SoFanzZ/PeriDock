@@ -6,6 +6,21 @@ namespace PeriDock.Application;
 // unbound, restore that part to the reporting connection or its saved legacy owner.
 internal static class BindingAlerts
 {
+    public static Dictionary<string, AlertSeverity> ForGroup(Preferences settings, string group) =>
+        settings.Alerts.Where(e => e.Key.StartsWith(group + "/", StringComparison.Ordinal))
+            .ToDictionary(e => e.Key[(group.Length + 1)..], e => e.Value, StringComparer.Ordinal);
+
+    public static void Combine(Preferences settings, string primary, Dictionary<string, AlertSeverity> secondary)
+    {
+        foreach (var (part, severity) in secondary)
+        {
+            string key = primary + "/" + part;
+            if (settings.Alerts.GetValueOrDefault(key) < severity &&
+                (settings.Alerts.Count < Preferences.AlertLimit || settings.Alerts.ContainsKey(key)))
+                settings.Alerts[key] = severity;
+        }
+    }
+
     public static bool Valid(Preferences p) =>
         p.BoundAlerts is { Count: <= Preferences.AlertLimit } && p.BoundAlerts.All(pair =>
             ValidSource(p, pair.Key, pair.Value));

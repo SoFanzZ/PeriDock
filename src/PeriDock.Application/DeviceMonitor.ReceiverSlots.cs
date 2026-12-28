@@ -57,6 +57,9 @@ public sealed partial class DeviceMonitor
     private static Endpoint DisplayEndpoint(Route route)
     {
         var endpoint = route.Device;
+        bool recent = !route.Transition.Due;
+        if (route.PhysicalIdentity != null || recent)
+            endpoint = endpoint with { PhysicalIdentity = route.PhysicalIdentity, RecentTransition = recent };
         if (endpoint.ReceiverSlots == 0) return endpoint;
         if (endpoint.FixedReceiverRoles)
         {
@@ -67,7 +70,7 @@ public sealed partial class DeviceMonitor
                 Kind = keyboard ? DeviceKind.Keyboard : DeviceKind.Mouse
             };
         }
-        var kind = route.Session.ReportedKind ?? endpoint.Kind;
+        var kind = route.Session.ReportedKind ?? route.VerifiedKind ?? endpoint.Kind;
         string type = kind switch
         {
             DeviceKind.Mouse => "鼠标", DeviceKind.Keyboard => "键盘",

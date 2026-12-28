@@ -142,26 +142,28 @@ internal static class HidPlus
         TimeProvider time, CancellationToken token)
     {
         bool audio = target.Protocol == HidProtocol.HidPlusAudio;
-        if (target.Protocol != HidProtocol.HidPlus && !audio || target.Link != endpoint.Link ||
+        if (target.Protocol != HidProtocol.HidPlus && !audio || target.Collection.Vid != 0x046d ||
+            target.Link != endpoint.Link ||
             audio && (target.Kind != DeviceKind.Headset || endpoint.Link != LinkKind.Receiver ||
                 endpoint.Key.Slot != 1 || endpoint.Key.Child != null) ||
             !audio && endpoint.Link == LinkKind.Receiver && (endpoint.Key.Slot is not (>= 1 and <= 6) ||
                 endpoint.Key.Slot > target.Slots) ||
-            endpoint.Link == LinkKind.Cable && endpoint.Key.Slot != null)
+            endpoint.Link == LinkKind.Cable && (endpoint.Key.Slot != null || endpoint.Key.Child != null))
             throw new DeviceException(Failure.Unsupported);
         byte address = audio ? (byte)0xff : (byte)(endpoint.Key.Slot ?? 0xff);
         int size = target.Collection.OutputLength;
-        async Task<ReadOnlyMemory<byte>> Send(Request request)
+        async Task<ReadOnlyMemory<byte>> Send(Request request, CancellationToken? limit = null)
         {
-            token.ThrowIfCancellationRequested();
-            var data = await session.ExchangeAsync(request, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
+            var ct = limit ?? token;
+            ct.ThrowIfCancellationRequested();
+            var data = await session.ExchangeAsync(request, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             request.Check(data.Span);
             return data;
         }
-        async Task<byte> Find(ushort id)
+        async Task<byte> Find(ushort id, CancellationToken? limit = null)
         {
-            var data = await Send(Request.Discover(size, address, id)).ConfigureAwait(false);
+            var data = await Send(Request.Discover(size, address, id), limit).ConfigureAwait(false);
             byte index = data.Span[4];
             if (index > 0x7f) throw new DeviceException(Failure.InvalidReport);
             return index;
@@ -178,7 +180,7 @@ internal static class HidPlus
             if (info != 0)
             {
                 var identity = await Send(Request.Get(size, address, info, Info)).ConfigureAwait(false);
-                child = Binding(endpoint.BusId, identity.Span);
+                child = IdentityDigest(identity.Span, endpoint.BusId);
             }
             if (child == null && (target.Slots > 1 || endpoint.Key.Child != null))
                 return Observation.Fault(Failure.Unavailable);
@@ -218,28 +220,57 @@ internal static class HidPlus
         var status = await Send(Request.Get(size, address, index, selected)).ConfigureAwait(false);
         var reading = Decode(selected, status.Span[4..], percent, time.GetUtcNow(), levels);
         if (reading.Error != Failure.None) return reading;
+        string? physical = null;
         if (child != null)
         {
             var check = await Send(Request.Get(size, address, info, Info)).ConfigureAwait(false);
-            if (child != Binding(endpoint.BusId, check.Span)) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+            if (child != IdentityDigest(check.Span, endpoint.BusId))
+                return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+            physical = IdentityDigest(check.Span, bus: null);
         }
-        return reading with { BindingToken = child, ReportedKind = kind };
+        else if (endpoint.Link == LinkKind.Cable && !endpoint.SkipPhysicalIdentityProbe)
+        {
+            // Only after a good reading, once per direct connection. Never retry
+            // or let an optional getter consume the transport's full timeout.
+            using var probe = CancellationTokenSource.CreateLinkedTokenSource(token);
+            probe.CancelAfter(TimeSpan.FromMilliseconds(300));
+            try
+            {
+                info = await Find(Info, probe.Token).ConfigureAwait(false);
+                if (info != 0 && info != index)
+                {
+                    var identity = await Send(Request.Get(size, address, info, Info), probe.Token).ConfigureAwait(false);
+                    physical = IdentityDigest(identity.Span, bus: null);
+                }
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && DeviceErrors.From(ex) is
+                Failure.Timeout or Failure.Unsupported or Failure.InvalidReport or Failure.Busy or
+                Failure.Unavailable or Failure.AccessDenied)
+            {
+                // Keep the battery reading, but never mask removal, revocation or session cancellation.
+            }
+            token.ThrowIfCancellationRequested();
+        }
+        return reading with { BindingToken = child, ReportedKind = kind, PhysicalIdentity = physical };
     }
 
-    private static string? Binding(string bus, ReadOnlySpan<byte> frame)
+    private static string? IdentityDigest(ReadOnlySpan<byte> frame, string? bus)
     {
         // DeviceInfo: entity count, four-byte unit ID, transports, six-byte model ID.
         // A model number alone cannot distinguish two identical mice. Never log the unit ID.
-        if (frame.Length != 20 || frame[4] == 0) return null;
+        if (frame.Length != 20 || frame[4] is 0 or 0xff) return null;
         var unit = frame[5..9];
         var model = frame[11..17];
         if (!unit.ContainsAnyExcept((byte)0) || !unit.ContainsAnyExcept((byte)0xff) ||
             !model.ContainsAnyExcept((byte)0) || !model.ContainsAnyExcept((byte)0xff)) return null;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(Encoding.UTF8.GetBytes("PeriDock/HidPlus/" + bus));
+        // Preserve the original bus-specific child key byte for byte. The
+        // independent unit digest cannot authorize access to a different slot.
+        if (bus != null) hash.AppendData(Encoding.UTF8.GetBytes("PeriDock/HidPlus/" + bus));
+        else hash.AppendData("PeriDock/PhysicalIdentity/Logitech/HidPlus/v1/"u8);
         hash.AppendData(unit);
         hash.AppendData(model);
-        return Convert.ToHexString(hash.GetHashAndReset())[..32];
+        return Convert.ToHexString(hash.GetHashAndReset().AsSpan(0, 16));
     }
 
     internal static Observation Decode(ushort feature, ReadOnlySpan<byte> data, bool supportsPercent, DateTimeOffset now,

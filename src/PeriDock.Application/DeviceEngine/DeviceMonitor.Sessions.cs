@@ -15,6 +15,7 @@ public sealed partial class DeviceMonitor
         public void ExpirePreview() => PreviewId = Interlocked.Increment(ref nextPreviewId);
         public CancellationTokenSource Stop { get; } = new();
         public bool Running;
+        public bool CheckedPhysicalIdentity;
         public bool ReadingDetails;
         public bool CheckedHeadsetService;
         public bool BluetoothWakeRequested;
@@ -68,6 +69,9 @@ public sealed partial class DeviceMonitor
         }
         public int Failures;
         public PollDelay Poll;
+        public PollDelay Transition;
+        public string? PhysicalIdentity;
+        public DeviceKind? VerifiedKind;
         public long UpdateNumber;
         public int? SessionOfflineLevel;
         public bool BluetoothWakeUsed;
@@ -96,6 +100,7 @@ public sealed partial class DeviceMonitor
     private void MarkAbsent(Route route, Failure error)
     {
         RetireBrokenPipeDelay(route, error);
+        if (error == Failure.None && route.Present) MarkTransition(route);
         route.Present = false;
         route.StopTrial(PreviewStop.Connection);
         Invalidate(route, error == Failure.None ? LinkState.Offline : LinkState.Unknown,
@@ -103,6 +108,8 @@ public sealed partial class DeviceMonitor
         if (route.Device.IsWired && error == Failure.None)
             RecheckBoundWireless(Group(route), unplugged: true);
     }
+
+    private void MarkTransition(Route route) => route.Transition = new(time, TimeSpan.FromSeconds(90));
 
     private void RecheckBoundWireless(string group, bool unplugged)
     {

@@ -30,6 +30,175 @@ public sealed class IdentityTests
         return new(endpoint.Id, settings?.Alias ?? name, settings ?? new(), view, [view], false);
     }
 
+    internal static (DeviceCard Live, DeviceCard Saved) KeyboardTransition()
+    {
+        const string model = "NuPhy Node 75 LP";
+        var bluetooth = new Endpoint(new("new", LinkKind.BluetoothLE), "Node 75 LP-1",
+            DeviceKind.Keyboard, LinkState.Online, Vendor.NuPhy) { RecentTransition = true };
+        var active = new ChannelView(bluetooth, LinkState.Online, Failure.None, [], [], false);
+        var receiver = new Endpoint(new("receiver", LinkKind.Receiver), model,
+            DeviceKind.Keyboard, LinkState.Offline, Vendor.NuPhy, Label: model);
+        var offline = new ChannelView(receiver, LinkState.Offline, Failure.Disconnected, [], [], false)
+            { Discovered = false };
+        return (new(bluetooth.Id, bluetooth.Name, new(Low: 23), active, [active], false),
+            new(receiver.Id, "办公键盘", new("办公键盘", Low: 28), offline, [offline], false));
+    }
+
+    [Fact]
+    public void HomeOffersOneRecentModeWithoutPollingHistoryOrChangingBindings()
+    {
+        var (live, saved) = KeyboardTransition();
+        var channel = live.Active with { Device = live.Device with { RecentTransition = false } };
+        var settled = live with { Active = channel, Channels = [channel] };
+        int reads = 0;
+        var vm = new PanelViewModel { ReadRememberedConnections = () => { reads++; return [saved]; } };
+        var now = DateTimeOffset.UtcNow;
+        vm.Display([settled], now, false);
+        Assert.False(vm.HasHomeAssociation);
+        Assert.Equal(0, reads);
+        vm.Display([live], now, false);
+        var offer = Assert.IsType<AssociationOffer>(vm.HomeAssociation);
+        Assert.Contains(live.Title, offer.First);
+        Assert.Contains("蓝牙", offer.First);
+        Assert.DoesNotContain("蓝牙 LE", offer.First);
+        Assert.Contains(saved.Title, offer.Second);
+        Assert.Contains("2.4G", offer.Second);
+        Assert.DoesNotContain(live.Id, offer.First);
+        Assert.Single(vm.Rows);
+        Assert.Null(vm.Selected);
+        Assert.Empty(vm.Others);
+        vm.Display([live with { }], now.AddSeconds(1), false);
+        Assert.Same(offer, vm.HomeAssociation);
+        Assert.Equal(1, reads);
+        vm.SetPaused(true);
+        Assert.Null(vm.HomeAssociation);
+        vm.SetPaused(false);
+        Assert.True(vm.HasHomeAssociation);
+        vm.Navigate(manage: true);
+        Assert.Null(vm.HomeAssociation);
+        vm.Navigate(manage: false);
+        Assert.True(vm.HasHomeAssociation);
+        vm.Display([settled], now.AddMinutes(1), false);
+        Assert.Null(vm.HomeAssociation);
+        vm.Open(settled.Id);
+        Assert.True(vm.HasSuggestion);
+        Assert.Contains("已知型号相同", vm.AssociationHint);
+    }
+
+    [Fact]
+    public void HomeReviewPreselectsAnOfflineGroupAndKeepsTheChoiceOfSharedSettings()
+    {
+        var (live, saved) = KeyboardTransition();
+        var cable = saved.Device with { Key = new("other", LinkKind.Cable) };
+        var group = saved with { Channels = [saved.Active, saved.Active with { Device = cable }] };
+        var settings = new Preferences();
+        settings.KnownConnections[live.Id] = settings.KnownConnections[group.Id] =
+            new(DeviceKind.Keyboard, Vendor.NuPhy, null);
+        var vm = new PanelViewModel();
+        vm.InitializeAssociationPrompts(settings);
+        vm.Display([live], DateTimeOffset.UtcNow, false, [group]);
+        var offer = Assert.IsType<AssociationOffer>(vm.HomeAssociation);
+        Assert.Contains("有线", offer.Second);
+        offer.Review.Execute(null);
+        Assert.False(vm.HasHomeAssociation);
+        Assert.True(vm.FocusConnections);
+        Assert.Equal(live.Id, vm.Selected?.Id);
+        Assert.Equal(group.Id, vm.MergeId);
+        Assert.True(vm.UseOtherSettings && vm.CanChooseSettings);
+        Assert.Equal("确认绑定", vm.AddConnectionLabel);
+        var binding = Assert.IsType<ConnectionBinding>(vm.PrepareBinding(live));
+        Assert.True(binding.RequireSuggestion);
+        Assert.Equal(group.Id, binding.Primary);
+        Assert.Equal(group.Options, binding.Keep);
+        vm.UseCurrentSettings = true;
+        Assert.Equal(live.Options, vm.PrepareBinding(live)?.Keep);
+        Assert.False(vm.Selected!.Combined);
+        vm.Navigate();
+        Assert.Null(vm.HomeAssociation);
+    }
+
+    [Fact]
+    public void AnUncustomisedOfflineModeCannotDisplaceTheOnlyCustomisedSettings()
+    {
+        var (live, saved) = KeyboardTransition();
+        saved = saved with { Options = new(), Title = saved.Device.Name };
+        var vm = new PanelViewModel();
+        vm.Display([live], DateTimeOffset.UtcNow, false, [saved]);
+        Assert.IsType<AssociationOffer>(vm.HomeAssociation).Review.Execute(null);
+        Assert.True(vm.UseCurrentSettings);
+        Assert.Equal(live.Options, vm.PrepareBinding(live)?.Keep);
+        vm.UseOtherSettings = true;
+        Assert.Equal(saved.Options, vm.PrepareBinding(live)?.Keep);
+    }
+
+    [Fact]
+    public void DeferIsSessionOnlyAndRejectPersistsWithoutRemovingManualChoices()
+    {
+        var (live, saved) = KeyboardTransition();
+        var settings = new Preferences();
+        var now = DateTimeOffset.UtcNow;
+        PanelViewModel Start()
+        {
+            var panel = new PanelViewModel();
+            panel.InitializeAssociationPrompts(settings);
+            panel.Display([live], now, false, [saved]);
+            return panel;
+        }
+        var vm = Start();
+        var original = Assert.IsType<AssociationOffer>(vm.HomeAssociation);
+        vm.Requested += (_, _) => Assert.Fail("Deferral or a stale button sent a command.");
+        original.Later.Execute(null);
+        original.Review.Execute(null);
+        original.Dismiss.Execute(null);
+        Assert.True(vm.Home);
+        Assert.False(vm.HasHomeAssociation);
+        vm.Open(live.Id);
+        Assert.False(vm.HasSuggestion);
+        Assert.Empty(settings.DismissedAssociations);
+        vm = Start();
+        var fresh = Assert.IsType<AssociationOffer>(vm.HomeAssociation);
+        vm.Requested += (action, id) =>
+        {
+            Assert.Equal("dismiss-association", action);
+            Assert.Equal(live.Id, id);
+            Assert.Equal(saved.Id, vm.SuggestedPeer);
+            settings.DismissedAssociations.Add(DeviceAssociations.SuggestionKey(saved.Id, live.Id));
+            vm.RefreshAssociationPrompts(settings);
+        };
+        fresh.Dismiss.Execute(null);
+        Assert.Null(vm.HomeAssociation);
+        vm = Start();
+        Assert.Null(vm.HomeAssociation);
+        vm.Open(live.Id);
+        Assert.False(vm.HasSuggestion);
+        vm.Target = Assert.Single(vm.Others);
+        Assert.False(vm.PrepareBinding(live)?.RequireSuggestion);
+    }
+
+    [Fact]
+    public void ReviewChecksAgainForAmbiguityAndRetiresThePromptOnDisconnection()
+    {
+        var (live, saved) = KeyboardTransition();
+        var clone = saved with { Id = "same-model" };
+        IReadOnlyList<DeviceCard> history = [saved];
+        var vm = new PanelViewModel { ReadRememberedConnections = () => history };
+        vm.Display([live], DateTimeOffset.UtcNow, false);
+        var offer = Assert.IsType<AssociationOffer>(vm.HomeAssociation);
+        history = [saved, clone];
+        offer.Review.Execute(null);
+        Assert.Null(vm.MergeId);
+        Assert.False(vm.HasSuggestion);
+        Assert.Contains("连接已变化", vm.Notice);
+        vm.Navigate();
+        Assert.Null(vm.HomeAssociation);
+        history = [saved];
+        vm.Display([], DateTimeOffset.UtcNow, false);
+        vm.Display([live], DateTimeOffset.UtcNow, false);
+        Assert.True(vm.HasHomeAssociation);
+        vm.Display([], DateTimeOffset.UtcNow, false);
+        Assert.Null(vm.HomeAssociation);
+    }
+
     [Fact]
     public void OldReceiverAppearsOnlyInBindingChoicesAndCanOwnTheNewCable()
     {

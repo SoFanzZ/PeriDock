@@ -215,14 +215,22 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 if (disposed || suspended || epoch != generation) return default;
                 BluetoothError = UsbError = failure;
                 originalUsb = null;
+                ForgetUnitEvidence();
                 foreach (var route in routes.Values) Invalidate(route, LinkState.Unknown, failure);
             }
             Fault?.Invoke(failure);
         }
         finally
         {
-            lock (sync) removedWhileScanning = null;
-            scanning.Release();
+            try
+            {
+                lock (sync)
+                {
+                    removedWhileScanning = null;
+                    if (pendingIdentityReview && epoch == generation) ReviewIdentities();
+                }
+            }
+            finally { scanning.Release(); }
         }
         PublishChange();
         if (jobs is { Count: > 0 }) await Task.WhenAll(jobs).ConfigureAwait(false);
@@ -295,7 +303,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.Session.Running = true;
         route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
-        var job = ReadAsync(route, route.Session, route.Device, adapter, route.UpdateNumber, fresh, prior, returning);
+        var target = route.Session.CheckedPhysicalIdentity
+            ? route.Device with { SkipPhysicalIdentityProbe = true } : route.Device;
+        var job = ReadAsync(route, route.Session, target, adapter, route.UpdateNumber, fresh, prior, returning);
         Track(job);
         return job;
     }
@@ -386,7 +396,13 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         }
         finally
         {
-            lock (sync) active.Running = false;
+            bool joined = false;
+            lock (sync)
+            {
+                active.Running = false;
+                if (pendingIdentityReview && IsActive(route, active)) joined = ReviewIdentities();
+            }
+            if (joined) PublishChange();
         }
     }
 
@@ -424,6 +440,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             // scans. Invalidate the subscription and cache as for a removal, but
             // preserve normal backoff while Windows still reports the endpoint.
             int failures = route.Failures;
+            if (route.Samples.HasLiveEvidence) MarkTransition(route);
             Invalidate(route, LinkState.Offline, Failure.Disconnected);
             route.Failures = failures;
             ScheduleAfterRead(route, Failure.Disconnected, LinkState.Offline);
@@ -484,6 +501,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 }
                 route.SessionOfflineLevel = null;
                 bool changedOwner = route.Device.ReceiverSlots > 0 && route.Device.Key.Child != null;
+                if (changedOwner) changed |= CheckAutomaticPair(route.Device, null);
+                route.PhysicalIdentity = null;
+                route.VerifiedKind = null;
                 route.Device = route.Device with { Key = route.Device.Key with { Child = child } };
                 route.Samples = new Telemetry(preferences.Last.GetValueOrDefault(route.Device.Id), time);
                 route.Session.Extra = null;
@@ -500,12 +520,17 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         if (route.Device.ReceiverSlots > 0 && report.State == LinkState.Online && report.Error == Failure.None &&
             report.Cells.Count != 0) route.Session.ReportedKind = report.ReportedKind;
         UpdateLinkWatch(route, report);
+        if (route.Device.Link == LinkKind.Receiver &&
+            (route.Samples.HasLiveEvidence && report.Error == Failure.Disconnected ||
+             route.Samples.Error == Failure.Disconnected && report is { State: LinkState.Online, Error: Failure.None, Cells.Count: > 0 }))
+            MarkTransition(route);
         bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent, OfflineLevel(route));
         // This describes only the latest read, never a persisted device failure.
         route.Session.DirectReadError = report.DirectReadError;
         chargeReminders.EndInterruptedParts(route.Device.Id, route.Samples);
         if (stored)
         {
+            ObserveIdentity(route, report);
             route.BluetoothWakeUsed = false;
             route.Session.ActivityUsed = false;
             route.Session.SlotOffline = false;

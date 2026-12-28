@@ -5,8 +5,11 @@ namespace PeriDock.Application;
 
 public sealed partial class DeviceMonitor
 {
+    private bool hasInventory;
+
     private void Reconcile(ScanResult scan)
     {
+        if (scan.UsbError != Failure.None) ForgetUnitEvidence();
         var seen = new HashSet<string>();
         bool remembered = false;
         // Compare old evidence before updating any peers. Otherwise the result would
@@ -32,24 +35,39 @@ public sealed partial class DeviceMonitor
             if (removedWhileScanning is { Count: > 0 } lost && lost.Any(item => item.Affects(original))) continue;
             if (!seen.Add(original.Id)) continue;
             routes.TryGetValue(original.Id, out var route);
-            var device = original;
+            var device = original is { PhysicalIdentity: null, RecentTransition: false, SkipPhysicalIdentityProbe: false }
+                ? original : original with { PhysicalIdentity = null, RecentTransition = false, SkipPhysicalIdentityProbe = false };
             if (!original.FixedReceiverRoles && original.Key is { Slot: not null, Child: null })
             {
                 var token = preferences.Bindings.GetValueOrDefault(original.Id) ?? route?.Device.Key.Child;
-                if (token != null) device = original with { Key = original.Key with { Child = token } };
+                if (token != null) device = device with { Key = device.Key with { Child = token } };
             }
             bool replaced = route == null;
+            // A replacement on the same USB port might expose a Windows battery
+            // property instead of HID++. Do not lend it the receiver's profile.
+            if (device.Link == LinkKind.Cable && !IdentitySource(device))
+                remembered |= CheckAutomaticPair(device, null);
             if (route == null)
             {
                 remembered |= UpgradeUsbBinding(device, scan);
                 var telemetry = new Telemetry(device.FixedReceiverRoles ? null : preferences.Last.GetValueOrDefault(device.Id), time);
                 route = new Route(device, telemetry) { DiscoveryId = original.Id };
+                if (hasInventory && scan.ErrorFor(device.Link) == Failure.None &&
+                    (!device.IsBluetooth || device.Connection == LinkState.Online)) MarkTransition(route);
                 routes.Add(original.Id, route);
             }
             else
             {
                 var change = EndpointTransition.Compare(route.Device, device, route.Present,
                     route.Session.Running, route.Samples.Last.Count != 0);
+                if (hasInventory && scan.ErrorFor(device.Link) == Failure.None &&
+                    (!route.Present || device.IsBluetooth && route.Device.Connection != device.Connection &&
+                        device.Connection is LinkState.Online or LinkState.Offline)) MarkTransition(route);
+                if (route.PhysicalIdentity != null && (!route.Present || !device.SameHardware(route.Device)))
+                {
+                    route.PhysicalIdentity = null;
+                    route.VerifiedKind = null;
+                }
                 if (change.ReviewUsbBinding) remembered |= UpgradeUsbBinding(device, scan);
                 replaced = change.RevokeTrial;
                 if (change.RevokeTrial) route.StopTrial(PreviewStop.Connection);
@@ -76,6 +94,7 @@ public sealed partial class DeviceMonitor
                     device.Connection == LinkState.Offline ? Failure.Disconnected : Failure.Unavailable);
             }
         }
+        if (scan.UsbError == Failure.None && scan.BluetoothError == Failure.None) hasInventory = true;
         if (remembered) Save();
         foreach (var pair in routes)
         {

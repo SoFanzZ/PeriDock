@@ -3,21 +3,33 @@ using PeriDock.Core;
 namespace PeriDock.Application;
 
 // The only model text retained here is a fixed label supplied by the adapter catalogue.
-// Never persist Windows friendly names, serial numbers, raw paths or correlation hints.
+// Never persist Windows friendly names, serial numbers, raw paths or reusable unit IDs.
 public sealed record ConnectionInfo(DeviceKind Kind, Vendor Vendor, string? CableModel)
 {
     public string? ReceiverModel { get; init; }
     public string? NearLinkModel { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? BluetoothModel { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PairProof { get; init; }
     private static bool ValidModel(string? value) =>
         value is null || (value.Length is > 0 and <= 80 && !value.Any(char.IsControl));
     internal bool IsValid => Enum.IsDefined(Kind) && Enum.IsDefined(Vendor) &&
-        ValidModel(CableModel) && ValidModel(ReceiverModel) && ValidModel(NearLinkModel);
+        ValidModel(CableModel) && ValidModel(ReceiverModel) && ValidModel(NearLinkModel) && ValidModel(BluetoothModel) &&
+        (PairProof == null || PairProof.Length == 64 && PairProof.All(char.IsAsciiHexDigitUpper));
+
+    internal string? Model(LinkKind link) => link switch
+    {
+        LinkKind.Cable => CableModel,
+        LinkKind.Receiver => ReceiverModel,
+        LinkKind.NearLink => NearLinkModel,
+        LinkKind.Bluetooth or LinkKind.BluetoothLE => BluetoothModel,
+        _ => null
+    };
 
     internal string DisplayName(LinkKind link)
     {
-        if (link == LinkKind.Cable && CableModel != null) return CableModel;
-        if (link == LinkKind.Receiver && ReceiverModel != null) return ReceiverModel;
-        if (link == LinkKind.NearLink && NearLinkModel != null) return NearLinkModel;
+        if (Model(link) is { } model) return model;
         var name = Kind switch
         {
             DeviceKind.Mouse => "鼠标",
@@ -174,14 +186,16 @@ public sealed partial class DeviceMonitor
         var info = new ConnectionInfo(device.Kind, device.Vendor, device.Link == LinkKind.Cable ? device.Label : null)
         {
             ReceiverModel = device.Link == LinkKind.Receiver ? device.Label : null,
-            NearLinkModel = device.Link == LinkKind.NearLink ? device.Label : null
+            NearLinkModel = device.Link == LinkKind.NearLink ? device.Label : null,
+            BluetoothModel = device.IsBluetooth ? DeviceAssociations.BluetoothModel(device) : null,
+            PairProof = preferences.KnownConnections.GetValueOrDefault(device.Id)?.PairProof
         };
         if (!info.IsValid || preferences.KnownConnections.GetValueOrDefault(device.Id) == info) return false;
         preferences.KnownConnections[device.Id] = info;
         return true;
     }
 
-    // These rows belong only to the picker. They have no live handle, readings, polling,
+    // These rows belong only to binding review. They have no live handle, readings, polling,
     // history collection or notifications. Old settings have keys but no catalogue details.
     public IReadOnlyList<DeviceCard> RememberedConnections()
     {
@@ -209,8 +223,10 @@ public sealed partial class DeviceMonitor
                     !preferences.KnownConnections.ContainsKey(id) && !preferences.Groups.ContainsKey(id)) continue;
                 var info = preferences.KnownConnections.GetValueOrDefault(id) ??
                     new ConnectionInfo(DeviceKind.Other, Vendor.Other, null);
-                var device = new Endpoint(key, info.DisplayName(key.Link), info.Kind, LinkState.Offline, info.Vendor);
-                missing.Add(new(device, LinkState.Offline, Failure.Disconnected, [], [], preferences.For(group).Paused));
+                var device = new Endpoint(key, info.DisplayName(key.Link), info.Kind, LinkState.Offline, info.Vendor,
+                    Label: info.Model(key.Link));
+                missing.Add(new(device, LinkState.Offline, Failure.Disconnected, [], [], preferences.For(group).Paused)
+                    { Discovered = false });
             }
             return missing.Count == 0 ? [] : DeviceLayout.Cards(missing, preferences);
         }
@@ -221,18 +237,27 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             if (disposed) return false;
-            var cards = Snapshot();
+            var cards = Snapshot().Concat(RememberedConnections()).ToArray();
             if (cards.FirstOrDefault(c => c.Id == current) is not { } owner ||
                 DeviceAssociations.Suggest(owner, cards)?.Id != peer) return false;
-            string key = DeviceAssociations.SuggestionKey(current, peer);
-            var list = preferences.DismissedAssociations;
-            if (list.Contains(key)) return true;
-            if (list.Count >= Preferences.SuggestionLimit) list.RemoveAt(0);
-            list.Add(key);
-            Save();
+            if (SuppressPair(current, peer)) Save();
             return true;
         }
     }
+
+    private bool SuppressPair(string first, string second)
+    {
+        if (first == second) return false;
+        string key = DeviceAssociations.SuggestionKey(first, second);
+        var list = preferences.DismissedAssociations;
+        if (list.Contains(key)) return false;
+        if (list.Count >= Preferences.SuggestionLimit) list.RemoveAt(0);
+        list.Add(key);
+        return true;
+    }
+
+    private bool Suppressed(string first, string second) =>
+        preferences.DismissedAssociations.Contains(DeviceAssociations.SuggestionKey(first, second));
 
     private void ResetAfterBinding(Route route) =>
         Invalidate(route, route.Present ? LinkState.Unknown : LinkState.Offline,
@@ -281,6 +306,8 @@ public sealed partial class DeviceMonitor
                 MoveGroupSettings(groupId, successor);
                 remaining = successor;
             }
+            foreach (var member in members) SuppressPair(channelId, member);
+            SuppressPair(channelId, remaining);
             BindingAlerts.Separate(preferences, card, remaining);
             PruneInactiveAlerts(keep: [remaining, channelId]);
             foreach (var route in affected) ResetAfterBinding(route);
@@ -305,11 +332,15 @@ public sealed partial class DeviceMonitor
             var cards = Snapshot();
             var first = cards.FirstOrDefault(c => c.Id == primary);
             var second = cards.FirstOrDefault(c => c.Id == secondary);
-            if (requireSuggestion && (first == null || second == null ||
-                DeviceAssociations.Suggest(first, cards)?.Id != secondary)) return false;
             if (first == null && second == null) return false;
-            first ??= RememberedConnections().FirstOrDefault(c => c.Id == primary);
-            second ??= RememberedConnections().FirstOrDefault(c => c.Id == secondary);
+            if (requireSuggestion || first == null || second == null)
+            {
+                var remembered = RememberedConnections();
+                first ??= remembered.FirstOrDefault(c => c.Id == primary);
+                second ??= remembered.FirstOrDefault(c => c.Id == secondary);
+                if (requireSuggestion && (first == null || second == null || Suppressed(primary, secondary) ||
+                    DeviceAssociations.Suggest(first, cards.Concat(remembered))?.Id != secondary)) return false;
+            }
             if (first == null || second == null || !first.AllowsBinding || !second.AllowsBinding)
                 return false;
             if (request != null && (!ConnectionBinding.StillCurrent(request.PrimaryCard, first) ||
@@ -341,8 +372,9 @@ public sealed partial class DeviceMonitor
             // A manually chosen USB mode can have no adapter or accepted sample.
             // Remember only its category. A picker placeholder must never replace a known label.
             foreach (var route in routes.Values.Where(r => Group(r) == primary || Group(r) == secondary))
-                RememberConnection(route.Device);
+                RememberConnection(DisplayEndpoint(route));
             DeviceLayout.Merge(preferences, first, second);
+            ClearPairProofs(primary);
             BindingAlerts.Join(preferences, first, secondary: false);
             BindingAlerts.Join(preferences, second, secondary: true);
             foreach (var address in superseded)
@@ -360,5 +392,13 @@ public sealed partial class DeviceMonitor
         }
         PublishChange();
         return true;
+    }
+
+    // An explicit merge or split replaces the earlier automatic decision.
+    private void ClearPairProofs(string owner)
+    {
+        foreach (var (id, group) in preferences.Groups)
+            if (group == owner && preferences.KnownConnections.GetValueOrDefault(id) is { PairProof: not null } info)
+                preferences.KnownConnections[id] = info with { PairProof = null };
     }
 }

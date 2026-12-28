@@ -16,6 +16,7 @@ public sealed class HidPlusTests
         internal bool Closed;
         internal byte Unit = 42;
         internal bool ChangeOwner;
+        internal bool StallInfo;
         internal bool Percent = true;
         internal byte Levels = 15;
         internal byte[] Status = [53, 4, 1];
@@ -43,6 +44,7 @@ public sealed class HidPlusTests
             }
             else if (p[2] == 1)
             {
+                if (StallInfo) return WaitForCancellation(token);
                 data[4] = 1;
                 data[5] = ChangeOwner && identities++ > 0 ? (byte)99 : Unit;
                 data[11] = 3;
@@ -56,6 +58,11 @@ public sealed class HidPlusTests
             else Status.CopyTo(data, 4);
             Mutate?.Invoke(data);
             return Task.FromResult<ReadOnlyMemory<byte>>(data);
+        }
+        private static async Task<ReadOnlyMemory<byte>> WaitForCancellation(CancellationToken token)
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException();
         }
         public ValueTask DisposeAsync() { Closed = true; return ValueTask.CompletedTask; }
         internal async Task<Observation> Run(Endpoint endpoint, CancellationToken token = default)
@@ -85,7 +92,8 @@ public sealed class HidPlusTests
         var cell = Assert.Single(result.Cells);
         Assert.Equal(53, cell.Percent);
         Assert.Equal(ChargeState.Charging, cell.Charge);
-        Assert.Equal(32, result.BindingToken?.Length);
+        Assert.Equal("41FFADF64796ACEC087D8400679CC7F4", result.BindingToken);
+        Assert.Equal("5A2A5BB137AD03D020E793722D29356E", result.PhysicalIdentity);
         Assert.Equal([3, 5, 0x1004], script.Searches.Select(i => (int)i));
         Assert.Equal(["0:1","0:0","1:0","0:0","2:2","0:0","3:0","3:1","1:0"],
             script.Packets.Select(p => $"{p[2]}:{p[3] >> 4}"));
@@ -103,16 +111,129 @@ public sealed class HidPlusTests
     [InlineData(0xc091)]
     [InlineData(0xc0a4)]
     [InlineData(0xc0a9)]
-    public async Task WiredAlwaysAddressesLocalDeviceAndSkipsReceiverMetadata(int pid)
+    [InlineData(0xc343)]
+    [InlineData(0xc352)]
+    public async Task WiredChecksAdvertisedLocalIdentityOnlyAfterBatteryAndOnlyOnFirstRead(int pid)
     {
         var script = new Script();
         script.Map.Remove(0x1004);
         script.Map[0x1000] = 4;
-        var result = await script.Run(HidReplay.At(0x046d, (ushort)pid));
+        var endpoint = HidReplay.At(0x046d, (ushort)pid);
+        var result = await script.Run(endpoint);
         Assert.Null(result.BindingToken);
+        Assert.Equal("5A2A5BB137AD03D020E793722D29356E", result.PhysicalIdentity);
         Assert.Equal(53, Assert.Single(result.Cells).Percent);
-        Assert.Equal([0x1004, 0x1000], script.Searches.Select(i => (int)i));
+        Assert.Equal([0x1004, 0x1000, 3], script.Searches.Select(i => (int)i));
+        Assert.Equal([0, 0, 0, 4, 4, 0, 1], script.Packets.Select(p => (int)p[2]));
         Assert.All(script.Packets, p => Assert.Equal(255, p[1]));
+
+        var next = new Script();
+        var refreshed = await next.Run(endpoint with { SkipPhysicalIdentityProbe = true });
+        Assert.Null(refreshed.PhysicalIdentity);
+        Assert.Equal(53, Assert.Single(refreshed.Cells).Percent);
+        Assert.Equal([0x1004], next.Searches.Select(i => (int)i));
+    }
+
+    [Fact]
+    public async Task UnitAndModelMatchAcrossTransportsButSlotOwnershipStaysBusScoped()
+    {
+        var first = await new Script().Run(Bolt(1));
+        var other = await new Script().Run(Bolt(3) with
+            { Key = new("anotherBus", LinkKind.Receiver, 3), SkipPhysicalIdentityProbe = true });
+        var cable = HidReplay.At(0x046d, 0xc09b);
+        var direct = await new Script { Mutate = p => { if (p[2] == 1) p[10] = 2; } }.Run(cable);
+        Assert.NotNull(first.PhysicalIdentity);
+        Assert.Equal(first.PhysicalIdentity, other.PhysicalIdentity);
+        Assert.Equal(first.PhysicalIdentity, direct.PhysicalIdentity);
+        Assert.NotEqual(first.BindingToken, other.BindingToken);
+        Assert.NotEqual(first.PhysicalIdentity, first.BindingToken);
+        foreach (var offset in new[] { 8, 16 })
+        {
+            var different = await new Script { Mutate = p => { if (p[2] == 1) p[offset]++; } }.Run(cable);
+            Assert.NotNull(different.PhysicalIdentity);
+            Assert.NotEqual(first.PhysicalIdentity, different.PhysicalIdentity);
+        }
+    }
+
+    [Theory]
+    [InlineData(4, 1, 0)]
+    [InlineData(4, 1, 255)]
+    [InlineData(5, 4, 0)]
+    [InlineData(5, 4, 255)]
+    [InlineData(11, 6, 0)]
+    [InlineData(11, 6, 255)]
+    public async Task InvalidHardwareIdentityIsNeverUsedForBinding(int offset, int length, int value)
+    {
+        Script Invalid() => new() { Mutate = p => { if (p[2] == 1) p.AsSpan(offset, length).Fill((byte)value); } };
+        var cable = await Invalid().Run(HidReplay.At(0x046d, 0xc09b));
+        Assert.Equal(53, Assert.Single(cable.Cells).Percent);
+        Assert.Null(cable.PhysicalIdentity);
+        var receiver = await Invalid().Run(Bolt(2));
+        Assert.Equal(Failure.Unavailable, receiver.Error);
+        Assert.Null(receiver.BindingToken);
+        Assert.Null(receiver.PhysicalIdentity);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(128)]
+    public async Task MissingAliasedOrOutOfRangeFeatureCannotTriggerAnotherGetter(int index)
+    {
+        var script = new Script();
+        script.Map[3] = (byte)index;
+        var report = await script.Run(HidReplay.At(0x046d, 0xc09b));
+        Assert.Equal(53, Assert.Single(report.Cells).Percent);
+        Assert.Null(report.PhysicalIdentity);
+        Assert.Equal([0, 0, 3, 3, 0], script.Packets.Select(p => (int)p[2]));
+    }
+
+    [Theory]
+    [InlineData(Failure.Timeout)]
+    [InlineData(Failure.Unsupported)]
+    [InlineData(Failure.Busy)]
+    [InlineData(Failure.InvalidReport)]
+    [InlineData(Failure.Disconnected)]
+    [InlineData(Failure.PreviewDisabled)]
+    public async Task OptionalWiredIdentityCannotHideBatteryOrMaskDeviceRemoval(Failure failure)
+    {
+        var script = new Script { Mutate = p => { if (p[2] == 1) throw new DeviceException(failure); } };
+        var report = await script.Run(HidReplay.At(0x046d, 0xc09b));
+        Assert.Null(report.PhysicalIdentity);
+        if (failure is Failure.Disconnected or Failure.PreviewDisabled)
+        {
+            Assert.Equal(failure, report.Error);
+            Assert.Empty(report.Cells);
+        }
+        else
+        {
+            Assert.Equal(Failure.None, report.Error);
+            Assert.Equal(53, Assert.Single(report.Cells).Percent);
+        }
+    }
+
+    [Fact]
+    public async Task SlowIdentityUsesItsOwnDeadlineAndReleasesTheSession()
+    {
+        using var session = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var script = new Script { StallInfo = true };
+        var report = await script.Run(HidReplay.At(0x046d, 0xc09b), session.Token);
+        Assert.False(session.IsCancellationRequested);
+        Assert.Equal(53, Assert.Single(report.Cells).Percent);
+        Assert.Null(report.PhysicalIdentity);
+        Assert.Equal([0, 0, 3, 3, 0, 1], script.Packets.Select(p => (int)p[2]));
+    }
+
+    [Fact]
+    public async Task OptionalWiredIdentityHonorsCancellationAndNeverRunsAfterBadBattery()
+    {
+        var cable = HidReplay.At(0x046d, 0xc09b);
+        using var stop = new CancellationTokenSource();
+        var cancelled = new Script { Mutate = p => { if (p[2] == 1) stop.Cancel(); } };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.Run(cable, stop.Token));
+        var bad = new Script { Status = [101, 4, 1] };
+        Assert.Equal(Failure.InvalidReport, (await bad.Run(cable)).Error);
+        Assert.DoesNotContain((ushort)3, bad.Searches);
     }
 
     [Theory]
@@ -130,6 +251,7 @@ public sealed class HidPlusTests
         Assert.Equal(DeviceKind.Headset, endpoint.Kind);
         Assert.Equal(0, endpoint.ReceiverSlots);
         Assert.Null(result.BindingToken);
+        Assert.Null(result.PhysicalIdentity);
         var cell = Assert.Single(result.Cells);
         Assert.Null(cell.Percent);
         Assert.Equal(4m, cell.Volts);
@@ -251,6 +373,7 @@ public sealed class HidPlusTests
         Assert.Single(empty.Searches);
         var changed = await new Script { ChangeOwner = true }.Run(Bolt(2));
         Assert.Empty(changed.Cells);
+        Assert.Null(changed.PhysicalIdentity);
         Assert.Equal(Failure.Disconnected, changed.Error);
         var incompatible = new Script();
         incompatible.Map[0x1004] = 2;

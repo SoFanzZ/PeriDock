@@ -42,7 +42,8 @@ public partial class DeviceDetails : System.Windows.Controls.UserControl
         {
             if (DataContext is PanelViewModel { FocusConnections: true })
             {
-                ShowBindingSection();
+                if (MergeTarget.SelectedItem != null) ShowBindingReview();
+                else ShowBindingSection();
                 return;
             }
             if (DataContext is not PanelViewModel { FocusDriver: true }) return;
@@ -56,6 +57,11 @@ public partial class DeviceDetails : System.Windows.Controls.UserControl
     private void OnUseSuggestion(object sender, RoutedEventArgs args)
     {
         if (DataContext is not PanelViewModel model || !model.SelectSuggestedConnection()) return;
+        ShowBindingReview();
+    }
+
+    private void ShowBindingReview()
+    {
         MergeTarget.Focus();
         DetailsScroll.ScrollToEnd();
     }

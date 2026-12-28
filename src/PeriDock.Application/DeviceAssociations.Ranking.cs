@@ -20,7 +20,7 @@ public sealed class BindingConflict
          firstId == other.secondId && secondId == other.firstId && First.SetEquals(other.Second) && Second.SetEquals(other.First));
 }
 
-public enum AssociationReason { None, SimilarTitle, Model, SystemHint, DifferentBrand, DifferentKind }
+public enum AssociationReason { None, SimilarTitle, Model, SystemHint, DifferentBrand, DifferentKind, PhysicalIdentity, KnownModel }
 public sealed record AssociationCandidate(DeviceCard Card, AssociationReason Reason);
 
 public static partial class DeviceAssociations
@@ -37,7 +37,10 @@ public static partial class DeviceAssociations
             .OrderBy(c => c.Card.PanelGroup == PanelGroup.Hidden)
             .ThenBy(c => ConflictingKinds(source.Kinds, c.Kinds))
             .ThenBy(c => source.Brand != Vendor.Other && c.Brand != Vendor.Other && source.Brand != c.Brand)
+            .ThenBy(c => IdentityConflict(source, c))
+            .ThenByDescending(c => SharedIdentity(source, c))
             .ThenByDescending(c => SharesHint(selected, c.Card))
+            .ThenByDescending(c => SameCatalogueModel(source, c))
             .ThenByDescending(c => source.Models.Overlaps(c.Models))
             .ThenByDescending(c => source.Kinds.Overlaps(c.Kinds))
             .ThenByDescending(c => source.Brand != Vendor.Other && source.Brand == c.Brand)
@@ -53,7 +56,10 @@ public static partial class DeviceAssociations
         if (ConflictingKinds(source.Kinds, target.Kinds)) return AssociationReason.DifferentKind;
         if (source.Brand != Vendor.Other && target.Brand != Vendor.Other && source.Brand != target.Brand)
             return AssociationReason.DifferentBrand;
+        if (IdentityConflict(source, target)) return AssociationReason.None;
+        if (SharedIdentity(source, target)) return AssociationReason.PhysicalIdentity;
         if (SharesHint(source.Card, target.Card)) return AssociationReason.SystemHint;
+        if (SameCatalogueModel(source, target)) return AssociationReason.KnownModel;
         if (source.Models.Overlaps(target.Models)) return AssociationReason.Model;
         return source.Title.Length > 0 && source.Title == target.Title
             ? AssociationReason.SimilarTitle : AssociationReason.None;
@@ -83,8 +89,8 @@ public static partial class DeviceAssociations
         a.Count > 0 && b.Count > 0 && (a.Count > 1 || b.Count > 1 || !a.Overlaps(b));
 
     private static bool SharesHint(DeviceCard selected, DeviceCard candidate) =>
-        selected.Channels.Any(a => Eligible(a.Device) && candidate.Channels.Any(b =>
-            Eligible(b.Device) && a.Device.Link != b.Device.Link && Related(a.Device, b.Device) &&
+        selected.Channels.Any(a => candidate.Channels.Any(b =>
+            a.Device.Link != b.Device.Link && Related(a.Device, b.Device) &&
             !(a.Device.IsBluetooth && b.Device.IsBluetooth && a.Device.RadioHint != null &&
               b.Device.RadioHint != null && a.Device.RadioHint != b.Device.RadioHint)));
 
@@ -97,27 +103,68 @@ public static partial class DeviceAssociations
         public string Title { get; }
         public HashSet<string> Models { get; } = new(StringComparer.Ordinal);
         public HashSet<LinkKind> Links { get; } = [];
+        public string? Identity { get; }
+        public string? Model { get; private set; }
+        public bool FromCatalogue { get; private set; }
+        public bool CanSuggest { get; private set; }
+        public bool Present { get; }
+        public bool Arrived { get; }
+        public bool Departed { get; }
 
         public Candidate(DeviceCard card)
         {
             Card = card;
             Kinds = KnownKinds(card);
             Title = ModelKey(card.Title, false);
+            CanSuggest = card.AllowsBinding && !card.Options.Hidden && !card.Paused && Kinds.Count == 1;
             foreach (var channel in card.Channels)
             {
                 var device = channel.Device;
-                if (Brand == Vendor.Other) Brand = device.Vendor;
+                var brand = BrandOf(device);
+                if (Brand != Vendor.Other && brand != Vendor.Other && Brand != brand) CanSuggest = false;
+                if (Brand == Vendor.Other) Brand = brand;
+                if (device.PhysicalIdentity is { } identity)
+                {
+                    if (!ValidHint(identity) || Identity != null && Identity != identity) CanSuggest = false;
+                    else Identity = identity;
+                }
+                Present |= channel.Discovered && channel.State != LinkState.Offline && channel.Error != Failure.Disconnected;
+                if (device.RecentTransition)
+                {
+                    Arrived |= channel.Discovered && channel.State == LinkState.Online && channel.Error != Failure.Disconnected;
+                    Departed |= !channel.Discovered || channel.State == LinkState.Offline || channel.Error == Failure.Disconnected;
+                }
                 Links.Add(device.Link);
-                Models.Add(ModelKey(device.Name, device.IsBluetooth));
-                if (device.Label != null) Models.Add(ModelKey(device.Label, device.IsBluetooth));
+                string name = ModelKey(device.Name, device.IsBluetooth);
+                Models.Add(name);
+                string? catalogue = device.IsBluetooth && channel.Discovered ? BluetoothModel(device) :
+                    !channel.Discovered || device.UsbMatch is UsbMatch.IdentificationOnly or UsbMatch.VerifiedPath or UsbMatch.Preview
+                        ? device.Label : null;
+                string? known = CatalogueKey(device.Kind, device.Link, catalogue);
+                if (channel.AdapterConflict || !Eligible(device, known != null || channel.Discovered && catalogue != null))
+                    CanSuggest = false;
+                AddModel(known, device.Label is { } label ? ModelKey(label, device.IsBluetooth) : name);
             }
             foreach (var connection in card.BoundConnections)
             {
                 Links.Add(connection.Link);
-                if (!connection.Discovered && connection.Model != null)
-                    Models.Add(ModelKey(connection.Model, connection.Link is LinkKind.Bluetooth or LinkKind.BluetoothLE));
+                if (!connection.Discovered && connection.Model != null &&
+                    !card.Channels.Any(c => c.Device.Id == connection.Id))
+                    AddModel(CatalogueKey(connection.Kind, connection.Link, connection.Model),
+                        ModelKey(connection.Model, connection.Link is LinkKind.Bluetooth or LinkKind.BluetoothLE));
             }
             Models.Remove(string.Empty);
+        }
+
+        private void AddModel(string? known, string name)
+        {
+            Models.Add(name);
+            if (known == null && !Distinctive(name)) return;
+            string key = known ?? name;
+            Models.Add(key);
+            if (Model != null && Model != key) CanSuggest = false;
+            Model = key;
+            FromCatalogue |= known != null;
         }
     }
 

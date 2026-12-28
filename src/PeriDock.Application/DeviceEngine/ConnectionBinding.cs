@@ -21,7 +21,8 @@ public sealed record ConnectionBinding(DeviceCard PrimaryCard, DeviceCard Second
         {
             var live = current.Channels.FirstOrDefault(c => c.Device.Key == prior.Device.Key);
             if (live == null || !live.SameConnection(prior) || live.TransportSession != prior.TransportSession ||
-                live.Discovered != prior.Discovered || !live.Device.SameHardware(prior.Device)) return false;
+                live.Discovered != prior.Discovered || live.Device.PhysicalIdentity != prior.Device.PhysicalIdentity ||
+                !live.Device.SameHardware(prior.Device)) return false;
         }
         foreach (var mode in shown.BoundConnections)
             if (!current.BoundConnections.Any(m => m.Id == mode.Id && m.Link == mode.Link &&

@@ -65,8 +65,12 @@ public sealed partial class DeviceMonitor
 
         // Keep a ledger per original group for the undo interval. The live group
         // still deduplicates across modes, including an already notified secondary.
-        private readonly Dictionary<string, AlertSeverity> primaryAlerts = AlertsFor(p, first.Id);
-        private readonly Dictionary<string, AlertSeverity> secondaryAlerts = AlertsFor(p, second.Id);
+        private readonly Dictionary<string, AlertSeverity> primaryAlerts = BindingAlerts.ForGroup(p, first.Id);
+        private readonly Dictionary<string, AlertSeverity> secondaryAlerts = BindingAlerts.ForGroup(p, second.Id);
+        private readonly Dictionary<string, string> pairProofs = p.Groups
+            .Where(pair => (pair.Value == first.Id || pair.Value == second.Id) &&
+                p.KnownConnections.GetValueOrDefault(pair.Key)?.PairProof != null)
+            .ToDictionary(pair => pair.Key, pair => p.KnownConnections[pair.Key].PairProof!, StringComparer.Ordinal);
         private readonly HashSet<string> secondaryIds = second.Channels.Select(c => c.Device.Id)
             .Concat(p.Groups.Where(e => e.Value == second.Id).Select(e => e.Key)).ToHashSet(StringComparer.Ordinal);
         private readonly DeviceSettings secondaryOptions = second.Options;
@@ -79,20 +83,7 @@ public sealed partial class DeviceMonitor
         public HashSet<string> ActiveIds { get; } = first.Channels.Concat(second.Channels)
             .Select(c => c.Device.Id).ToHashSet(StringComparer.Ordinal);
 
-        private static Dictionary<string, AlertSeverity> AlertsFor(Preferences settings, string group) =>
-            settings.Alerts.Where(e => e.Key.StartsWith(group + "/", StringComparison.Ordinal))
-                .ToDictionary(e => e.Key[(group.Length + 1)..], e => e.Value, StringComparer.Ordinal);
-
-        public void CombineAlerts(Preferences settings)
-        {
-            foreach (var (part, severity) in secondaryAlerts)
-            {
-                string key = Primary + "/" + part;
-                if (settings.Alerts.GetValueOrDefault(key) < severity &&
-                    (settings.Alerts.Count < Preferences.AlertLimit || settings.Alerts.ContainsKey(key)))
-                    settings.Alerts[key] = severity;
-            }
-        }
+        public void CombineAlerts(Preferences settings) => BindingAlerts.Combine(settings, Primary, secondaryAlerts);
 
         public void RecordAlert(DeviceCard card, Cell cell, AlertSeverity next) =>
             RecordAlert(card.Id, card.Device.Id, cell, next);
@@ -141,6 +132,9 @@ public sealed partial class DeviceMonitor
         {
             var candidate = current.Copy();
             foreach (var (id, owner) in Owners) Put(candidate.Groups, id, owner);
+            foreach (var (id, proof) in pairProofs)
+                if (candidate.KnownConnections.TryGetValue(id, out var info))
+                    candidate.KnownConnections[id] = info with { PairProof = proof };
             candidate.PreviouslySeparate.ExceptWith(ActiveIds);
             candidate.PreviouslySeparate.UnionWith(PreviouslySeparate);
             Put(candidate.Devices, Primary, First);
@@ -205,6 +199,7 @@ public sealed partial class DeviceMonitor
             lastBinding = null;
             if (change.Restore(preferences) is not { } restored) return false;
             preferences = restored;
+            SuppressPair(change.Primary, change.Secondary);
             PruneInactiveAlerts(keep: [change.Primary, change.Secondary]);
             foreach (var route in routes.Values.Where(r => change.Owners.ContainsKey(r.Device.Id)))
                 ResetAfterBinding(route);

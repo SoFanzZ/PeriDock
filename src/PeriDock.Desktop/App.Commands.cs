@@ -179,6 +179,7 @@ public partial class App
                         return;
                     }
                     ExpireBinding();
+                    model.RefreshAssociationPrompts(monitor.Settings);
                     DisplayPanel(monitor.Capture());
                     model.Navigate(manage: true);
                     string detached = writer == null ? "设置只读，解绑仅在本次运行有效。" : "已解除这条连接，其他连接仍绑定在一起。";
@@ -290,6 +291,7 @@ public partial class App
                         return;
                     }
                     ExpireBinding();
+                    model.RefreshAssociationPrompts(monitor.Settings);
                     if (model.Selected?.Id == owner) model.Navigate(manage: true);
                     DisplayPanel(monitor.Capture());
                     model.Message("已恢复原连接和设置，电量等待重新读取。");
@@ -451,8 +453,9 @@ public partial class App
                         model.Message("连接已变化，请重新核对。");
                         return;
                     }
-                    model.ClearSuggestion();
-                    if (writer == null) model.Message("设置只读，本次运行不再提示此组合。");
+                    model.RefreshAssociationPrompts(monitor.Settings);
+                    model.Message(writer == null ? "设置只读，本次运行不再提示此组合。" :
+                        "不再提示这两条连接。仍可在设备详情中手动绑定。");
                     return;
                 case "merge":
                     if (model.PrepareBinding(card) is not { } binding) return;
@@ -479,6 +482,7 @@ public partial class App
                         return;
                     }
                     ExpireBinding();
+                    model.RefreshAssociationPrompts(monitor.Settings);
                     model.Navigate(manage: true);
                     await RefreshAsync();
                     return;

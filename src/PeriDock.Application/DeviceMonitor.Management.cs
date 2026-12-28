@@ -192,6 +192,7 @@ public sealed partial class DeviceMonitor
             if (disposed) return;
             readingInventoryReady = false;
             watchGeneration++;
+            ForgetUnitEvidence();
             foreach (var route in routes.Values)
             {
                 if (!route.PreviewEnabled)
@@ -384,8 +385,17 @@ public sealed partial class DeviceMonitor
             if (candidate.Groups.Count > Preferences.DeviceLimit || candidate.Devices.Count > Preferences.DeviceLimit)
                 throw new DeviceCapacityException();
             lastBinding = null;
+            foreach (var connection in card.BoundConnections)
+                if (candidate.KnownConnections.GetValueOrDefault(connection.Id) is { PairProof: not null } info)
+                    candidate.KnownConnections[connection.Id] = info with { PairProof = null };
             preferences = candidate;
             RetireGroup(id, DeviceLayout.GroupOf(card.Device, preferences));
+            var separated = card.BoundConnections.Select(c => c.Id).ToArray();
+            // Limit work as well as storage, even for a very large imported group.
+            int remainingPairs = Preferences.SuggestionLimit;
+            for (int i = 0; i < separated.Length && remainingPairs > 0; i++)
+                for (int j = i + 1; j < separated.Length && remainingPairs > 0; j++, remainingPairs--)
+                    SuppressPair(separated[i], separated[j]);
             BindingAlerts.Separate(preferences, card, id);
             PruneInactiveAlerts(keep: card.BoundConnections.Select(mode => mode.Id));
             var ids = card.Channels.Select(channel => channel.Device.Id).ToHashSet();
@@ -443,6 +453,7 @@ public sealed partial class DeviceMonitor
             chargeReminders.Reset();
             if (disposed || suspended) return;
             suspended = true;
+            ForgetUnitEvidence();
             readingInventoryReady = false;
             inventoryReady = false;
             originalUsb = null;

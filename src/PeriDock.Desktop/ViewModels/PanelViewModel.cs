@@ -68,6 +68,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             CancelRename();
             EndUsbSearch();
             renaming = row;
+            ClearHomeAssociation();
             renameSection = Grouped ? sections.FirstOrDefault(s => s.Members.Contains(row)) : null;
             row.Rename = new DeviceRename(row, () => Requested?.Invoke("rename", row.Id), () => CancelRename());
             Raise(nameof(ShowSearchButton));
@@ -467,6 +468,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     {
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
+        UpdateHomeAssociation();
         RefreshCardEstimates();
         if (paused)
         {
@@ -649,6 +651,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
             Raise(nameof(TaskbarLabel)); Raise(nameof(TaskbarHint));
         }
         if (renaming != null && !all.Contains(renaming)) EndRename();
+        UpdateHomeAssociation();
         // Keep the existing input control (including IME composition) during battery-driven reorders.
         if (!Rows.SequenceEqual(visible) &&
             (renaming == null || Rows.Count != visible.Length || !Rows.ToHashSet().SetEquals(visible)))
@@ -718,6 +721,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
         TaskbarEditor.Finish(false);
         MergeId = null;
         Selected = selected;
+        ClearHomeAssociation();
         CheckEarbudSelection();
         RefreshNotificationBlock();
         comparing = false;
