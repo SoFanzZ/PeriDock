@@ -123,12 +123,12 @@ if ($downloads.Count -ne $other.Count -or @($downloads | Where-Object { $_ -cnot
 }
 if ($downloads.Count) {
     $versions = foreach ($url in $downloads) {
-        if ($url -cnotmatch '^https://github\.com/SoFanzZ/PeriDock/releases/download/v(?<version>[\d.]+(?:-preview\.\d+)?)/PeriDock-\k<version>-win-x64-(?<asset>desktop-runtime\.zip|self-contained\.zip|setup\.exe|SHA256SUMS\.txt)$') {
+        if ($url -cnotmatch '^https://github\.com/SoFanzZ/PeriDock/releases/download/v(?<version>[\d.]+(?:-(?:preview|beta)\.\d+)?)/PeriDock-\k<version>-win-x64-(?<asset>desktop-runtime\.zip|self-contained\.zip|setup\.exe|SHA256SUMS\.txt)$') {
             throw "Unexpected package link $url"
         }
         $Matches.version
     }
-    if ($version -notmatch '-preview\.' -and @($versions | Where-Object { $_ -cne $version }).Count) {
+    if ($version -notmatch '-(?:preview|beta)\.' -and @($versions | Where-Object { $_ -cne $version }).Count) {
         throw 'Stable downloads must match the release version.'
     }
     if ($downloads.Count -ne 4 -or @($versions | Sort-Object -Unique).Count -ne 1) {

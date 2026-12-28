@@ -83,6 +83,7 @@ function New-PeriDockVariant([bool]$FrameworkDependent) {
     Copy-Item -LiteralPath 'docs/references.md' -Destination $notices
     Copy-Item -LiteralPath 'eng/Protocol-LICENSES.txt' -Destination $notices
     Copy-Item -LiteralPath 'docs/protocol-sources.md','docs/compatibility-work.md','docs/hid-catalog.md','docs/field-check.md','docs/devices.md' -Destination $docs
+    Copy-Item -LiteralPath 'docs/beta-testing.md' -Destination $docs
     Copy-Item -LiteralPath 'docs/portable.md' -Destination "$docs/README.md"
     & "$PSScriptRoot/New-UserGuide.ps1" -Source "$root/docs/portable.md" -Destination "$docs/guide.html" -Version $version
     & "$PSScriptRoot/New-CompatibilityGuide.ps1" -Destination "$docs/compatibility.html" | Out-Host

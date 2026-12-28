@@ -39,8 +39,20 @@ public sealed class DiagnosticTests
         string label = typeof(AppVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion.Split('+')[0];
         Assert.Equal(label, AppVersion.Current);
-        Assert.Matches(@"^\d+\.\d+\.\d+(-preview\.\d+)?$", AppVersion.Current);
+        Assert.Matches(@"^\d+\.\d+\.\d+(-(?:preview|beta)\.[1-9]\d*)?$", AppVersion.Current);
     }
+
+    [Theory]
+    [InlineData("2.0.0-preview.4", "2.0.0-preview.4")]
+    [InlineData("2.0.0-beta.1", "2.0.0-beta.1")]
+    [InlineData("2.0.0-beta.10", "2.0.0-beta.10")]
+    [InlineData("2.0.0-beta.0", "2.0.0")]
+    [InlineData("2.0.0-beta.01", "2.0.0")]
+    [InlineData("2.0.0-beta.1.2", "2.0.0")]
+    [InlineData("3.0.0-beta.1", "2.0.0")]
+    [InlineData(null, "2.0.0")]
+    public void DisplayedVersionRetainsOnlyKnownPackageLabels(string? label, string expected) =>
+        Assert.Equal(expected, AppVersion.DisplayVersion("2.0.0", label));
 
     [Fact]
     public void InterfaceSummaryIsExplicitLimitedAndContainsNoReportOrIdentifiers()

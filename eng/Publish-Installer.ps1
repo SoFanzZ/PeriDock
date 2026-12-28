@@ -13,9 +13,11 @@ $root = (Resolve-Path "$PSScriptRoot/..").Path
 $artifacts = Join-Path $root 'artifacts'
 $output = Join-Path $artifacts 'distribution'
 $version = ([xml](Get-Content "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
-if ($version -notmatch '^(\d+\.\d+\.\d+)(?:-preview\.([1-9]\d{0,4}))?$') { throw 'Unsupported installer version.' }
-$revision = if ($Matches[2]) { [int]$Matches[2] } else { 65535 }
-if ($Matches[2] -and $revision -ge 65535) { throw 'Out of range preview number.' }
+if ($version -cnotmatch '^(\d+\.\d+\.\d+)(?:-(preview|beta)\.([1-9]\d{0,4}))?$') { throw 'Unsupported installer version.' }
+# The Windows installer compares numeric file versions. Leave stable at 65535.
+$revision = if ($Matches[2]) { [int]$Matches[3] } else { 65535 }
+if ($Matches[2] -ceq 'beta') { $revision += 10000 }
+if ($Matches[2] -and $revision -ge 65535) { throw 'Out of range prerelease number.' }
 $build = "$($Matches[1]).$revision"
 $base = "PeriDock-$version-win-x64"
 $certificate = $null

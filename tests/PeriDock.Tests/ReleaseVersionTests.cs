@@ -5,6 +5,22 @@ namespace PeriDock.Tests;
 public sealed class ReleaseVersionTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PublicBetaDoesNotReplaceTheStableChannel(bool prerelease)
+    {
+        var stable = new ReleaseInfo("v1.2.0", false, false);
+        var beta = new ReleaseInfo("v2.0.0-beta.1", prerelease, false);
+        var next = new ReleaseInfo("v2.0.0-beta.2", true, false);
+        var final = new ReleaseInfo("v2.0.0", false, false);
+        Assert.Same(stable, ReleaseSelector.Select("1.2.0", [beta, stable])?.Release);
+        Assert.Null(ReleaseSelector.Select("1.2.0", [beta]));
+        Assert.Equal(VersionRelation.Current, ReleaseSelector.Select("2.0.0-beta.1", [stable, beta])?.Relation);
+        Assert.Same(next, ReleaseSelector.Select("2.0.0-beta.1", [next, beta, stable])?.Release);
+        Assert.Same(final, ReleaseSelector.Select("2.0.0-beta.1", [next, final, beta])?.Release);
+    }
+
+    [Theory]
     [InlineData("0.4.0-preview.9", "v0.4.0-preview.10", VersionRelation.NewerAvailable)]
     [InlineData("0.4.0-preview.6", "v0.4.0-preview.2", VersionRelation.LocalNewer)]
     [InlineData("0.4.0-preview.6+abc", "v0.4.0-preview.6+007.X", VersionRelation.Current)]
