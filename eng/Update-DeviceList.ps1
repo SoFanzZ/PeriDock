@@ -10,9 +10,10 @@ $docs = (Resolve-Path -LiteralPath "$PSScriptRoot/../docs").Path
 # and verify every kind/link/grade subtotal before writing the reader's index.
 function Get-DeviceCategory([string]$Family, [string]$Model) {
     switch -Regex ($Family) {
-        '^(Icarus)$' { return '鼠标' }
-        '^Iqunix$' { return '键盘' }
-        '^(HecateCable|HecateRadio|BlkRadio|XiberiaRadio)$' { return '耳机' }
+        '^(Icarus|HoltekMouse|AjazzNl|RkMouse|LiftElite|AkkoDash|BeiYing|Eweadn09|PulsarXs|VaxeePower|Telink)$' { return '鼠标' }
+        '^(Iqunix|YjxKeyboard)$' { return '键盘' }
+        '^(HecateCable|HecateRadio|BlkRadio|XiberiaRadio|QuantumUsb|QuantumRadio|AstroBase)$' { return '耳机' }
+        '^(KoneAir|MasterStatus|PulseStatus|DeluxInfo)$' { return '鼠标' }
         '^(CompXPower|BitMouse|LauncherMouse|EvisionMouse|EvisionG3|SinoMouse|Raigor|ScyroxCard|YjxMouse|Crociris|NearMouse|SemicoMouse)$' { return '鼠标' }
         '^(EvisionKeys|EvisionHubKeys|SemicoKeys)$' { return '键盘' }
         '^(Aerox2|AjazzNearLink|Aula8K|Aurora|CompX(Control|Single)?|DriverCore|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
@@ -30,11 +31,13 @@ function Get-DeviceCategory([string]$Family, [string]$Model) {
 }
 
 $brands = '8BitDo','AJAZZ','ASUS','ASTRO','ATK','Attack Shark','AULA','CHERRY','CORSAIR','CRDRAKO','EWEADN',
-    'Flydigi','GameSir','GANSS','HECATE','Hitscan','HyperX','Incott','Inphic','Keychron','LAMZU',
+    'Flydigi','GameSir','GANSS','HECATE','Hitscan','HyperX','Incott','Inphic','JBL','Keychron','LAMZU',
     'Logitech','LunaFury','MCHOSE','Ninjutso','NuPhy','Pulsar','Rapoo','Razer','Redragon','SCYROX','SKN','Sprime','SteelSeries',
     'Vancer','VGN','VXE','Weikav','WLmouse','Zaopin','G-Wolves','Thunderobot','Pwnage','Darmoshark',
     'Noir','EVGA','Unius','Glorious','Higround','CROCIRIS','DAREU','ENDORFY','Lenovo','IQUNIX','HUAWEI','Press Play'
-$brands = ($brands + 'XIBERIA','FIFINE','iKF','Picun','DaiLing','TAIDU') | Sort-Object
+$brands = ($brands + 'XIBERIA','FIFINE','iKF','Picun','DaiLing','TAIDU','WAIZOWL','Orbital','Lofree',
+    'UGREEN','Philips','Firewing','WALLHACK','Akko','MSI','MADLIONS','RK','NZXT','VAXEE','MACHENIKE',
+    'Cougar','Teevolution','Chimera','GravaStar','iRocks','Acer','ARDOR','RAKK','Cooler Master','ROCCAT','Delux') | Sort-Object
 function Get-Brand([string]$Family, [string]$Model) {
     if ($Family -eq 'VgnKc2') { return 'VGN' }
     $name = $Model -replace '^无线(键盘|鼠标) · ', ''

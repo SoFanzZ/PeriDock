@@ -13,11 +13,13 @@ public sealed partial class CatalogContractTests
     [InlineData(0x373b, 0x1f92, HidProtocol.BitMouse)]
     [InlineData(0x32c2, 0x038c, HidProtocol.Raigor)]
     [InlineData(0x1a2c, 0x8f14, HidProtocol.SemicoKeys)]
+    [InlineData(0x3057, 0x1ff0, HidProtocol.VaxeePower)]
     public async Task UnlistedRadioFromInventoryToDesktopStaysQuietUntilItsOwnInput(
         ushort vid, ushort pid, HidProtocol protocol)
     {
         var example = SharedBattery.Profiles.First(p => p.Protocol == protocol && p.Link == LinkKind.Receiver);
-        string product = example.Kind == DeviceKind.Keyboard ? "Wireless Keyboard Receiver" : "Gaming Mouse 8K Dongle";
+        string product = protocol == HidProtocol.VaxeePower ? "VAXEE 2.4 GHz Wireless Mouse" :
+            example.Kind == DeviceKind.Keyboard ? "Wireless Keyboard Receiver" : "Gaming Mouse 8K Dongle";
         var template = Node(example, "status", example.Channel);
         var status = template with
         {
@@ -43,7 +45,7 @@ public sealed partial class CatalogContractTests
         Assert.True(monitor.RequestReceiverWake(input));
         clock.Advance(TimeSpan.FromSeconds(1));
         await monitor.CheckReceiverLinksAsync(false);
-        Assert.Equal(73, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal(protocol == HidProtocol.VaxeePower ? 75 : 73, Assert.Single(monitor.Snapshot()).Percent);
         clock.Advance(TimeSpan.FromHours(1));
         await monitor.RefreshAsync(true);
         Assert.Equal([StatusQuery.Battery], replay.Queries);

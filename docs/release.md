@@ -1,8 +1,15 @@
-# PeriDock 2.0.0-beta.9
+# PeriDock 2.0.0-beta.10
 
 **Windows 10 / 11 x64 本地测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [公开测试版 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
 
-## USB 与无线电量读取
+## 本次更新
+
+- 新增 201 条外设规则，另有 34 条原有规则可按活动自动读取。兼容部分只有通用设备名称、报告长度不同或同一接口带多个报告编号的固件。
+- 支持部分 Ninjutso Sora V2 8K 接收器、联想 Legion M6X、HyperX Haste 2 S、酷冷至尊 MM712、机械师 L7 Mix、JBL Quantum 等连接。Delux 类设备充电时隐藏不可信的 100%。
+- 支持仅发送双耳数据的 Fast Pair 广播。仅凭附近广播推断的 AirPods Pro 电量带有“未核实”提示。
+- 见[读取范围、对照结果和实机检查](coverage-beta10.md)。已有用户选择继续生效。
+
+## 沿用 Beta 9 的 USB 与无线电量读取
 
 - 增加 675 条连接规则，覆盖更多 ATK、VXE、G-Wolves、LAMZU、雷柏、罗技、HECATE 等设备。相同协议允许商品名存在差异，仍核对接口与读数归属。
 - 先退出其他电量工具和厂商驱动。移动对应鼠标或轻按键盘 Shift，新适配的 2.4G 和星闪键鼠会按需查询。有线优先使用可信的 Windows 电量。
@@ -75,4 +82,4 @@
 
 ## 已知限制
 
-目录收录 1,163 条厂商规则。新增路径只通过软件回放，尚待实物对照。Sora V2 和 AirPods Pro 的现场问题仍需复核。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。
+目录收录 1,364 条厂商规则。新增路径只通过软件回放，尚待实物对照。Sora V2 和 AirPods Pro 的现场问题仍需复核。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。

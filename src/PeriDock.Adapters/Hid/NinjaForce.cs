@@ -110,7 +110,8 @@ internal static class NinjaForce
     {
         bool legacy = target.Protocol == HidProtocol.NinjaStatus;
         if (!legacy && target.AutomaticRead &&
-            (query != StatusQuery.Battery || !target.AutoReadCandidate || target.Link != LinkKind.Cable))
+            (query != StatusQuery.Battery || !target.AutoReadCandidate ||
+                target.Link != LinkKind.Cable && !(target.InputQuery && target.RespondingToInput)))
             throw new DeviceException(Failure.Unsupported);
         int length = legacy ? 32 : 16;
         byte report = legacy ? (byte)5 : (byte)6;
@@ -168,7 +169,8 @@ internal static class NinjaForce
             return reply.Span[8];
         }
 
-        if (target.Link == LinkKind.Receiver && await Read(StatusQuery.ReceiverLink, 0x13, 1).ConfigureAwait(false) == 0)
+        if (target.Link == LinkKind.Receiver && !(target.AutomaticRead && target.InputQuery && target.RespondingToInput) &&
+            await Read(StatusQuery.ReceiverLink, 0x13, 1).ConfigureAwait(false) == 0)
             return Observation.Fault(Failure.Disconnected, LinkState.Offline);
         var level = await Read(StatusQuery.Battery, 0x12, 100).ConfigureAwait(false);
         if (level == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);

@@ -71,7 +71,9 @@ internal sealed record EarbudBroadcast(ushort? AppleModel, IReadOnlyList<Cell> C
     // filter and salt by their lengths, without retaining or processing them.
     internal static EarbudBroadcast? FastPair(ReadOnlySpan<byte> data, DateTimeOffset at)
     {
-        if (data is not [0x2c, 0xfe, 0, ..]) return null;
+        // Exclude the three-byte discoverable model ID. Some controllers
+        // deliver just the battery TLV, or omit the case when it is shut.
+        if (data.Length is < 6 or > 253 || data is not [0x2c, 0xfe, 0, ..]) return null;
         data = data[3..];
         bool filter = false, salt = false;
         ReadOnlySpan<byte> levels = default;
@@ -80,7 +82,18 @@ internal sealed record EarbudBroadcast(ushort? AppleModel, IReadOnlyList<Cell> C
             int size = data[0] >> 4;
             int type = data[0] & 15;
             if (size == 0 || size >= data.Length) return null;
-            if (!filter)
+            if (type is 3 or 4)
+            {
+                // A bare TLV is self-contained. If an account key filter
+                // is present its salt must be intact, never guess offsets.
+                if (size is not (2 or 3) || !levels.IsEmpty || filter != salt) return null;
+                levels = data.Slice(1, size);
+            }
+            else if (!levels.IsEmpty)
+            {
+                if (type is 0 or 1 or 2) return null;
+            }
+            else if (!filter)
             {
                 if (type is not (0 or 2)) return null;
                 filter = true;
@@ -89,11 +102,6 @@ internal sealed record EarbudBroadcast(ushort? AppleModel, IReadOnlyList<Cell> C
             {
                 if (type != 1 || size is not (1 or 2)) return null;
                 salt = true;
-            }
-            else if (type is 3 or 4)
-            {
-                if (size != 3 || !levels.IsEmpty) return null;
-                levels = data.Slice(1, size);
             }
             else if (type is 0 or 1 or 2) return null;
             data = data[(size + 1)..];

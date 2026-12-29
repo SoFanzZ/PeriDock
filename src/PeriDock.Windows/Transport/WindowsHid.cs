@@ -30,7 +30,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         var request = HidCatalog.Request(target, query);
         if (target.FamilyMatch && !target.AutoReadCandidate)
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Selection };
-        if (endpoint.AutomaticRead && (target.FamilyMatch || target.Link == LinkKind.Cable || target.Protocol == HidProtocol.DriverCore))
+        if (endpoint.AutomaticRead && (target.FamilyMatch || target.InputQuery ||
+            target.Link == LinkKind.Cable || target.Protocol == HidProtocol.DriverCore))
         {
             if (!target.AutoReadCandidate || query != StatusQuery.Battery || request.FollowUp != null)
                 throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
@@ -38,6 +39,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         }
         var iface = target.PortFor(query);
         bool safeCollection = iface.Page >= 0xff00 ||
+            target.Protocol == HidProtocol.Telink && TelinkStatus.Fits(iface, request) ||
             (target.Protocol == HidProtocol.NuPhy &&
                 iface is { Vid: 0x19F5, Page: 1, Usage: 0, Pid: 0xA011, Interface: 1 }) ||
             (target.Protocol == HidProtocol.MchoseGlw && target.Link == LinkKind.Cable &&
@@ -66,11 +68,12 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         if (target is { AutomaticRead: true, Protocol: HidProtocol.NuPhy } &&
             !path.StartsWith(@"\\?\hid#vid_19f5&pid_a011&mi_01#", StringComparison.OrdinalIgnoreCase))
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.InterfacePath };
-        using var handle = OpenChecked(path, iface, endpoint.Name, readOnly: listen, metadataOnly: request.FeatureLayout.HasValue,
+        using var handle = OpenChecked(path, iface, endpoint.Name, readOnly: listen,
+            metadataOnly: request.Exchange == HidExchange.Feature && request.FeatureLayout.HasValue,
             expectedStatusReport: RequiredReport(target, request),
             reports: target.Protocol == HidProtocol.NuPhy && !target.AutomaticRead ? null : target.Reports);
         if (request.FeatureLayout is { } required && !NativeDevices.HasFeatureLayout(handle, required,
-            MatchesSoraMinimumFingerprint(endpoint, iface, path, request)))
+            MatchesSoraMinimumFingerprint(endpoint, iface, path, request), target.Protocol))
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
         ct.ThrowIfCancellationRequested();
         void CheckWatch()
@@ -188,6 +191,11 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         (request.ExpectedReport is not byte id || request.Payload.Length > 0 && request.Payload[0] == id) &&
         request.Exchange switch
         {
+            HidExchange.FeatureInput => QuantumStatus.Fits(iface, request) ||
+                iface is { Page: 0xff10, Usage: 1, InputLength: 65, OutputLength: 65, FeatureLength: 9 } &&
+                request.FeatureLayout == new FeatureReportLayout(0, 9) && request.ReplyLength == 65 &&
+                request.Payload is [0, 0x82, 0, 0, 0, 0, 0, 0, 0] && request.FollowUp == null,
+            HidExchange.Feature when iface.Page == 0x008c => TelinkStatus.Fits(iface, request),
             HidExchange.Feature when request.FeatureLayout is { } feature =>
                 feature.Fits(iface.FeatureLength) && request.Payload.Length == feature.Length &&
                 request.ReplyLength == feature.Length && request.Payload[0] == feature.Id,
@@ -201,7 +209,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
     // One deadline, mutex, handle and consent window for the entire transaction. A model ACK
     // from a previous poll is never sufficient to trigger a second request.
     internal static async Task<ReadOnlyMemory<byte>> TransferAsync(Stream stream, HidInterface iface,
-        StatusRequest request, Action checkWatch, CancellationToken ct, StatusReportPair? reports = null)
+        StatusRequest request, Action checkWatch, CancellationToken ct, StatusReportPair? reports = null,
+        Action<byte[]>? featureWriter = null)
     {
         int limit = request.ExchangeLimit;
         if (limit is < 1 or > 3) throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
@@ -210,9 +219,22 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             ct.ThrowIfCancellationRequested();
             checkWatch();
             if (!Fits(iface, request) || request.Exchange == HidExchange.Feature ||
-                reports is { } pair && request.Exchange != HidExchange.Listen && request.Payload[0] != pair.Output)
+                reports is { } pair && request.Exchange != HidExchange.Listen && request.Payload[0] != pair.Output &&
+                !(pair == QuantumStatus.Reports && QuantumStatus.Fits(iface, request)))
                 throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
-            if (request.Exchange == HidExchange.SetOutput)
+            if (request.Exchange == HidExchange.FeatureInput)
+            {
+                if (featureWriter != null) featureWriter(request.Payload);
+                else if (stream is FileStream file)
+                {
+                    var handle = file.SafeFileHandle;
+                    using var cancel = ct.Register(() => CancelIoEx(handle, 0));
+                    ct.ThrowIfCancellationRequested();
+                    TransferFeature(handle, request.Payload, true);
+                }
+                else throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Send };
+            }
+            else if (request.Exchange == HidExchange.SetOutput)
             {
                 // Never switch between transfer methods as an automatic fallback.
                 if (stream is not FileStream file)
@@ -301,10 +323,13 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         // HidD_*Feature takes the collection's FeatureReportByteLength even
         // when the selected ID is shorter. Only ID 05 and its status payload
         // are copied for a short mailbox. ID 04 is never requested.
+        // Telink's separate 51 mailbox uses 21 bytes in both directions,
+        // never the 1001-byte length belonging to a different report ID.
+        int transferBytes = TelinkStatus.Fits(port, request) ? 21 : port.FeatureLength;
         var outgoing = request.Payload;
-        if (outgoing.Length < port.FeatureLength)
+        if (outgoing.Length < transferBytes)
         {
-            outgoing = new byte[port.FeatureLength];
+            outgoing = new byte[transferBytes];
             request.Payload.CopyTo(outgoing, 0);
         }
         transfer(outgoing, true);
@@ -322,7 +347,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             await Task.Delay(TimeSpan.FromMilliseconds(i == 0 ? firstDelay : delay), token).ConfigureAwait(false);
             checkWatch();
             token.ThrowIfCancellationRequested();
-            byte[] reply = new byte[port.FeatureLength];
+            byte[] reply = new byte[transferBytes];
             reply[0] = request.Payload[0];
             transfer(reply, false);
             token.ThrowIfCancellationRequested();
@@ -381,7 +406,10 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
 
     internal static bool ProductMatches(HidInterface expected, string label, string? observed, bool standardBatteryOnly,
         (string? Name, string? Container) bus = default) =>
-        standardBatteryOnly && expected.BatteryFeature != null && expected.BatteryProductKey is { } key
+        !standardBatteryOnly && expected.StatusBusKey is { } statusKey
+            ? string.IsNullOrWhiteSpace(observed) && HidInventory.FeatureProductKey(null, bus) == statusKey &&
+                string.Equals(bus.Name, label, StringComparison.OrdinalIgnoreCase)
+        : standardBatteryOnly && expected.BatteryFeature != null && expected.BatteryProductKey is { } key
             ? HidInventory.FeatureProductKey(observed, bus) == key
             : string.Equals(observed, label, StringComparison.OrdinalIgnoreCase);
 
@@ -391,7 +419,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         var observed = NativeDevices.Product(handle);
         if (readOnly && !standardBatteryOnly && label == "Rapoo MT760" &&
             Rapoo.Mt760Status(expected) && string.IsNullOrWhiteSpace(observed)) return true;
-        var bus = standardBatteryOnly && expected.BatteryProductKey != null && string.IsNullOrWhiteSpace(observed)
+        var bus = (standardBatteryOnly ? expected.BatteryProductKey : expected.StatusBusKey) != null && string.IsNullOrWhiteSpace(observed)
             ? NativeDevices.CurrentBusProduct(path) : default;
         return ProductMatches(expected, label, observed, standardBatteryOnly, bus);
     }
@@ -419,7 +447,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             bool wh80 = attr is { Vid: 0x19f5, Pid: 0xa011, Revision: 0x0116 } && expectedStatusReport == 0 &&
                 reports == new StatusReportPair(0, 0) && expected.DedicatedReport == 0;
             if (!NativeDevices.TryCaps(handle, out var caps, out var feature, wh80 ? null : expectedStatusReport, wh80 ? null : reports,
-                    reports.HasValue ? expected.DirectionalReports : null, hidPlus: attr.Vid == 0x046d) ||
+                    reports.HasValue ? expected.DirectionalReports : null, hidPlus: attr.Vid == 0x046d,
+                    expectedShared: reports.HasValue ? expected.SharedReports : null) ||
                 wh80 && (!NativeDevices.Wh80Arrays(attr, expected.Interface, caps) || !NativeDevices.HasWh80Arrays(handle)) ||
                 feature != expected.BatteryFeature ||
                 expected.UnnumberedFeature && !NativeDevices.HasRazerFeature(handle, caps, attr.Pid,

@@ -83,6 +83,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { PushOnly: false } target ||
+            target.InputQuery && endpoint.AutomaticRead && !target.RespondingToInput ||
             target.FamilyMatch && (!target.AutoReadCandidate || endpoint.AutomaticRead &&
                 target.Link != LinkKind.Cable && !target.RespondingToInput) ||
             endpoint.AutomaticRead && (!endpoint.AutoReadCandidate || !target.AutoReadCandidate || PushBattery.Supports(target) ||

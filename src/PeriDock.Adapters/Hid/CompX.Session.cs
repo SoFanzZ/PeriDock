@@ -28,6 +28,13 @@ public static partial class CompX
     internal static async Task<Observation> ReadAsync(IStatusTransport transport, Endpoint endpoint,
         HidTarget target, TimeProvider time, CancellationToken token)
     {
+        if (target is { InputQuery: true, AutomaticRead: true })
+        {
+            if (!target.RespondingToInput) return Observation.Fault(Failure.PreviewDisabled);
+            var power = await transport.QueryAsync(endpoint, StatusQuery.Battery, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return Decode(power.Span, time.GetUtcNow(), (target.Capabilities & Capability.Charging) != 0);
+        }
         if (target.Link == LinkKind.Receiver)
             return (await ReadReceiverAsync(transport, endpoint, target, time, null, token).ConfigureAwait(false))!;
         token.ThrowIfCancellationRequested();

@@ -59,20 +59,23 @@ internal static partial class NativeDevices
     // Validate the per-ID fields on the freshly opened handle. Merely seeing
     // a large enough collection or a report with the right ID never suffices.
     internal static unsafe bool HasFeatureLayout(SafeFileHandle handle, FeatureReportLayout required,
-        bool soraMinimumFingerprint)
+        bool soraMinimumFingerprint, HidProtocol? protocol = null)
     {
         if (HidD_GetPreparsedData(handle, out var data) == 0) return false;
         try
         {
             if (HidP_GetCaps(data, out var caps) != HidSuccess ||
-                caps is not { Page: >= 0xff00, FeatureButtons: 0, FeatureValues: >= 1 and <= 64 })
+                caps is not { FeatureButtons: 0, FeatureValues: >= 1 and <= 64 } ||
+                caps.Page < 0xff00 && protocol != HidProtocol.Telink)
                 return false;
             ushort count = caps.FeatureValues;
             ValueCaps* fields = stackalloc ValueCaps[count];
             if (HidP_GetValueCaps(FeatureReport, fields, ref count, data) != HidSuccess || count != caps.FeatureValues)
                 return false;
             var values = new ReadOnlySpan<ValueCaps>(fields, count);
-            if (MatchesFeatureLayout(values, caps.Feature, required)) return true;
+            if (protocol == HidProtocol.Telink) return TelinkFields(values, caps, required);
+            if (MatchesFeatureLayout(values, caps.Feature, required) ||
+                HasNumberedStatus(values, caps.Feature, required, protocol)) return true;
             if (!soraMinimumFingerprint || caps is not { Page: 0xffa0, Usage: 1, Input: 0, Output: 0 } ||
                 !MatchesSoraDataMinima(values, caps.Feature, required)) return false;
             // Local parser check with the collection's maximum byte length.
@@ -97,6 +100,35 @@ internal static partial class NativeDevices
             if (field.Report is not (4 or 5) || field.IsAlias != 0 || field.IsRange != 0 ||
                 field.Bits is not (8 or 16) || field.Count == 0) return false;
         return HasStatusFields(fields, 4, 3) && HasStatusFields(fields, 5, 3);
+    }
+
+    internal static bool TelinkFields(ReadOnlySpan<ValueCaps> fields, HidCaps caps, FeatureReportLayout required)
+    {
+        if (caps is not { Page: 0x008c, Usage: 1, Feature: 1001, Input: 33, Output: 33 } ||
+            required != new FeatureReportLayout(0x51, 21) || !HasStatusFields(fields, 0x51, 21)) return false;
+        foreach (ref readonly var field in fields)
+            if (field.Report == 0 || field.IsAlias != 0 ||
+                field.Report == 0x51 && (field.Bits != 8 || field.IsRange != 0 || (field.Flags & 1) != 0)) return false;
+        return true;
+    }
+
+    // Some mice expose additional, separately numbered features. Require the
+    // entire selected report to be a vendor byte array. No access to its peers.
+    internal static bool HasNumberedStatus(ReadOnlySpan<ValueCaps> fields, int maximum, FeatureReportLayout required,
+        HidProtocol? protocol)
+    {
+        if (!required.Fits(maximum) || required.OtherId != 0 || (protocol, required.Id, maximum) is not
+            ((HidProtocol.BeiYing, 3, 64) or (HidProtocol.Eweadn09, 9, 520) or (HidProtocol.DeluxInfo, 12, 33) or
+             (HidProtocol.VaxeePower, 0x0e, 64) or (HidProtocol.QuantumUsb or HidProtocol.QuantumRadio, 0x88, 64)))
+            return false;
+        bool other = false;
+        foreach (ref readonly var field in fields)
+        {
+            if (field.Report == 0 || field.Page < 0xff00 || field.IsAlias != 0) return false;
+            if (field.Report != required.Id) { other = true; continue; }
+            if (field.Bits != 8 || field.IsRange != 0 || (field.Flags & 1) != 0) return false;
+        }
+        return other && HasStatusFields(fields, required.Id, maximum);
     }
 
     internal static bool MatchesFeatureLayout(ReadOnlySpan<ValueCaps> fields, int maximum, FeatureReportLayout required)

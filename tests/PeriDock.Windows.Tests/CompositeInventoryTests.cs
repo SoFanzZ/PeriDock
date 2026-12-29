@@ -14,6 +14,7 @@ public sealed partial class CatalogContractTests
 
     internal static HidInterface StatusMetadata(HidProfile profile, HidInterface port)
     {
+        if (profile.Protocol == HidProtocol.QuantumRadio) return port with { DirectionalReports = new(0x87, 0x86) };
         if (!profile.AutoReadCandidate) return port;
         return profile switch
         {
@@ -272,7 +273,13 @@ public sealed partial class CatalogContractTests
             // Windows is still enumerating the dedicated battery collection.
             if (p.Link == LinkKind.NearLink) only = only with { Product = "Gaming Mouse" };
             var partial = Assemble([only with { BatteryPercent = 24, Charging = 1 }]);
-            if (p.Link == LinkKind.NearLink)
+            if (p is { Vid: 0x363c, Pid: 0xed00 })
+            {
+                Assert.Equal(LinkKind.Receiver, partial.Link);
+                Assert.Equal(1, partial.Key.Slot);
+                Assert.True(HidCatalog.RadioOnly(p.Vid, p.Pid));
+            }
+            else if (p.Link == LinkKind.NearLink)
             {
                 Assert.Equal(LinkKind.NearLink, partial.Link);
                 Assert.Null(partial.Key.Slot);

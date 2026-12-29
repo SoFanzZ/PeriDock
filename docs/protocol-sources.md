@@ -1,5 +1,11 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.10 · 跨项目协议对照
+
+核对 BatteryHub v1.1.5、BatteryHub Taskbar v3.1、HaloBattery v2.1.1 的静态设备表、具体驱动和公开样例。使用公开的 USB 标识、状态查询编号、长度与字段定义，在 PeriDock 独立实现，未移植上游程序、脚本、资源或运行库。版本、许可说明、协议差异和对照方法见[三项目对照](coverage-beta10.md)。
+
+Fast Pair 依据 [Google Battery Notification](https://developers.google.com/nearby/fast-pair/specifications/extensions/batterynotification) 的电量顺序和未知值定义。另兼容三个项目中按实际长度解析的短广播。缺失的充电盒读数不沿用旧值。
+
 ## 2.0.0-beta.9 · 协议族与读取条件
 
 参照 BatteryHub Taskbar [v3.1 源码与许可证](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1#license)（GPL-3.0-or-later），根据公开的 USB 编号、接口约束和电量字段独立编写 C#。未引入上游源文件、二进制、驱动、资源或构建脚本。具体协议与参考链接见[共享表和读取路径](taskbar-beta9.md)、[DriverCore](drivercore-beta9.md)、[罗技 HID++](logitech-beta9.md)和[雷柏被动上报](passive-beta9.md)。

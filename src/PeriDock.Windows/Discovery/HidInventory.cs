@@ -85,7 +85,7 @@ internal static class HidInventory
         if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device) ||
             (device.AutoReadCandidate || device.PreviewProtocol && device.Kind == DeviceKind.Headset &&
                 HidCatalog.Match(device) is { } status && RadioHeadsets.Supports(status.Protocol)) &&
-                !unnamedMt760 && ConflictingStatusIdentity(group, device))
+                !unnamedMt760 && ConflictingStatusIdentity(group, device, interfaces))
             return device with
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
@@ -101,7 +101,9 @@ internal static class HidInventory
         // A family has no less restrictive manual transfer. Do not offer trial
         // or remember buttons for an incomplete descriptor or ambiguous owner.
         if (device is { FamilyMatch: true, AutoReadCandidate: false, PreviewProtocol: true } &&
-            HidCatalog.Match(device) is { AutoReadCandidate: false })
+            HidCatalog.Match(device) is { AutoReadCandidate: false } ||
+            device.BatteryProtocol == nameof(HidProtocol.QuantumRadio) &&
+            HidCatalog.Match(device)?.Collection.DirectionalReports != new HidReportIds(0x87, 0x86))
             return device with
             {
                 UsbMatch = UsbMatch.LayoutMismatch, PreviewProtocol = false, BatteryProtocol = null,
@@ -189,20 +191,45 @@ internal static class HidInventory
 
     // A bus fallback cannot prove the status interface's identity. Check the
     // actual collection, including passive paths, before accepting samples.
-    private static bool ConflictingStatusIdentity(IReadOnlyList<Collection> group, Endpoint device)
+    private static bool ClassLabel(Collection node, Endpoint device)
+    {
+        if (!device.FamilyMatch || device.BatteryProtocol == nameof(HidProtocol.DriverCore) ||
+            HidCatalog.FunctionOf(node.Info) != device.Kind ||
+            !SharedBattery.KnownProduct(node.Info.Vid, node.Info.Pid)) return false;
+        var label = node.Product.Trim();
+        return label.Equals("USB Input Device", StringComparison.OrdinalIgnoreCase) || label == "USB 输入设备" ||
+            device.Kind == DeviceKind.Mouse && (label.Equals("HID-compliant mouse", StringComparison.OrdinalIgnoreCase) ||
+                label.Equals("HID Mouse Device", StringComparison.OrdinalIgnoreCase) || label == "符合 HID 标准的鼠标") ||
+            device.Kind == DeviceKind.Keyboard && (label.Equals("HID Keyboard Device", StringComparison.OrdinalIgnoreCase) ||
+                label == "HID 键盘设备");
+    }
+
+    private static bool ConflictingStatusIdentity(IReadOnlyList<Collection> group, Endpoint device, HidInterface[] ports)
     {
         if (HidCatalog.Match(device) is not { } target) return true;
-        foreach (var node in group)
+        for (int index = 0; index < group.Count; index++)
         {
+            var node = group[index];
             var name = node.Product.AsSpan().Trim();
             bool sameName = name.Equals(device.Name, StringComparison.OrdinalIgnoreCase);
             if (node.Info.HandleKey == target.Collection.HandleKey ||
                 NovaPush.UsesSyncPort(target.Protocol) && node.Info.HandleKey == target.Companion?.HandleKey)
             {
-                if (node.UsesBusName || !sameName) return true;
+                if (!sameName) return true;
+                if (!node.UsesBusName) continue;
+                // The HID string is absent. Only a known product with an independently
+                // named input on the same bus may use the live Windows bus description.
+                if (!target.FamilyMatch || !SharedBattery.IsFamily(target.Protocol) || !device.AutoReadCandidate || device.Kind is not
+                    (DeviceKind.Mouse or DeviceKind.Keyboard) || !SharedBattery.KnownProduct(node.Info.Vid, node.Info.Pid) ||
+                    node.ContainerHint is not { Length: 32 } || !device.Name.Any(char.IsAsciiDigit) ||
+                    !group.Any(n => !n.UsesBusName && n.Info.InputLength > 0 && !ClassLabel(n, device) &&
+                        HidCatalog.FunctionOf(n.Info) == device.Kind &&
+                        n.Product.Equals(node.Product, StringComparison.OrdinalIgnoreCase)) ||
+                    FeatureProductKey(null, (node.Product, node.ContainerHint)) is not { } key) return true;
+                ports[index] = node.Info with { StatusBusKey = key };
                 continue;
             }
-            if (sameName || name.IsEmpty) continue;
+            if (sameName || name.IsEmpty || ClassLabel(node, device)) continue;
             if (name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("firmware", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("DFU", StringComparison.OrdinalIgnoreCase)) return true;
@@ -226,6 +253,7 @@ internal static class HidInventory
         {
             // Some composite receivers label only one of the secondary ports.
             if (HidCatalog.NamedReceiver(node.Product)) return true;
+            if (ClassLabel(node, device)) continue;
             if (device.Kind == DeviceKind.Other || HidCatalog.FunctionOf(node.Info) != device.Kind ||
                 string.IsNullOrWhiteSpace(node.Product) ||
                 node.Product.AsSpan().Trim().Equals(device.Name, StringComparison.OrdinalIgnoreCase)) continue;
@@ -374,11 +402,11 @@ internal static class HidInventory
         if (file.IsInvalid) return null;
         Attributes attr = new() { Size = Marshal.SizeOf<Attributes>() };
         if (HidD_GetAttributes(file, ref attr) == 0 ||
-            !TryCaps(file, out var caps, out var feature, out byte? report, out var directional,
+            !TryCaps(file, out var caps, out var feature, out byte? report, out var directional, out var shared,
                 HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid),
                 (attr.Vid, attr.Pid) is (0x2dc8, 0x2028) or (0x03f0, 0x0d97) or (0x391d, 0x1026) or (0x3434, 0xd048) ||
                 SharedBattery.NeedsDirectional(attr.Vid, attr.Pid),
-                hidPlus: attr.Vid == 0x046d)) return null;
+                hidPlus: attr.Vid == 0x046d, identity: attr)) return null;
         int index = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
         int mi = index >= 0 && path.Length >= index + 6 && int.TryParse(path.AsSpan(index + 4, 2),
             NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
@@ -390,6 +418,7 @@ internal static class HidInventory
             mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature)
             {
                 BatteryFeature = feature, DedicatedReport = report, DirectionalReports = directional,
+                SharedReports = shared,
                 PointerReport = pointer,
                 UnnumberedFeature = attr.Vid == 0x1532 && HasRazerFeature(file, caps, attr.Pid, mi, pointer),
                 CollectionNumber = attr is { Vid: 0x3837, Pid: 0x4031 } && mi == 2 ? MchoseCollection(path) :

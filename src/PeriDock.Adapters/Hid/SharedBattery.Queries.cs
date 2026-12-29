@@ -20,17 +20,56 @@ internal static partial class SharedBattery
         if (target.AutomaticRead && (!target.AutoReadCandidate || target.Link != LinkKind.Cable && !target.RespondingToInput))
             throw new DeviceException(Failure.PreviewDisabled);
         var (shape, reports) = Layout(target.Protocol);
+        if (target.Protocol == HidProtocol.QuantumUsb) return QuantumStatus.Request();
+        if (target.Protocol == HidProtocol.Telink) return TelinkStatus.Request(target);
+        if (target.Protocol is HidProtocol.HoltekMouse or HidProtocol.BeiYing or HidProtocol.Eweadn09 or
+            HidProtocol.PulsarXs or HidProtocol.VaxeePower or HidProtocol.DeluxInfo) return FeatureRequest(target);
+        reports = target.Reports ?? reports;
         if (target.Protocol == HidProtocol.SinoMouse)
             return new(HidExchange.Feature, [5, 0x90, 0, 0, 0, 0, 0, 0], 8,
                 r => r.Span is [5, 0x90, 0x11, _, _, _, _, _])
                 { FeatureLayout = new(5, 8), FeatureReadIntervalMs = 100 };
 
-        var bytes = new byte[shape.Output!.Value];
+        int output = target.Protocol switch
+        {
+            HidProtocol.NearMouse when target.Collection.OutputLength == 256 => 256,
+            HidProtocol.MasterStatus when target.Collection.OutputLength == 65 => 65,
+            HidProtocol.EvisionMouse when target.Collection is { Vid: 0x320f, Pid: 0x226f, OutputLength: 32 } => 32,
+            HidProtocol.LiftElite when target.Collection.OutputLength == 65 => 65,
+            _ => shape.Output!.Value
+        };
+        var bytes = new byte[output];
         bytes[0] = reports!.Value.Output;
         switch (target.Protocol)
         {
+            case HidProtocol.MasterStatus:
+                bytes[1] = 0x46;
+                bytes[2] = 0x81;
+                break;
+            case HidProtocol.KoneAir:
+                bytes[1] = 0x90;
+                bytes[2] = 0x0a;
+                break;
+            case HidProtocol.PulseStatus:
+                bytes[1] = 2;
+                break;
             case HidProtocol.CompXPower:
                 bytes = CompX.Request(StatusQuery.Battery).Payload;
+                break;
+            case HidProtocol.RkMouse:
+                ((ReadOnlySpan<byte>)[1, 1, 2, 1]).CopyTo(bytes.AsSpan(1));
+                break;
+            case HidProtocol.AjazzNl:
+                bytes[1] = 0x13;
+                break;
+            case HidProtocol.LiftElite:
+                ((ReadOnlySpan<byte>)[0x4e, 2, 0x81, 0, 0xb0]).CopyTo(bytes.AsSpan(output - 64));
+                break;
+            case HidProtocol.AkkoDash:
+                bytes[3] = 0x1a;
+                bytes[4] = 3;
+                bytes[7] = 0x55;
+                bytes[1] = Sum(bytes.AsSpan(3));
                 break;
             case HidProtocol.BitMouse:
                 bytes[2] = 0x72;
@@ -71,6 +110,7 @@ internal static partial class SharedBattery
                 bytes[1] = 0x2e;
                 bytes[^1] = Sum(bytes);
                 break;
+            case HidProtocol.YjxKeyboard:
             case HidProtocol.YjxMouse:
                 ((ReadOnlySpan<byte>)[0x55, 0x30, 0xa5, 0x0b, 0x2e, 1, 1, 1]).CopyTo(bytes.AsSpan(1));
                 break;
@@ -94,7 +134,12 @@ internal static partial class SharedBattery
             default: throw new DeviceException(Failure.Unsupported);
         }
 
-        int size = shape.Input!.Value;
+        int size = target.Protocol switch
+        {
+            HidProtocol.NearMouse => 64,
+            HidProtocol.MasterStatus => target.Collection.InputLength,
+            _ => output
+        };
         var exchange = target.Protocol == HidProtocol.Icarus ? HidExchange.SetOutput : HidExchange.Output;
         return new(exchange, bytes, size, r =>
         {
@@ -118,9 +163,46 @@ internal static partial class SharedBattery
         var protocol = target.Protocol;
         if (!IsFamily(protocol)) return null;
         var shape = Layout(protocol).Item1;
-        if (f.Length != (shape.Input == 0 ? shape.Feature : shape.Input)) return null;
+        int? expected = protocol switch
+        {
+            HidProtocol.MasterStatus when target.Collection.InputLength == 65 => 65,
+            HidProtocol.EvisionMouse when target.Collection is { Vid: 0x320f, Pid: 0x226f, InputLength: 32 } => 32,
+            HidProtocol.LiftElite when target.Collection.InputLength == 65 => 65,
+            _ => FeatureOnly(protocol) ? shape.Feature : shape.Input
+        };
+        if (f.Length != expected) return null;
         switch (protocol)
         {
+            case HidProtocol.QuantumUsb when QuantumStatus.Matches(f):
+                return new((byte)(f[15] & 127), Charge((byte)(f[15] >> 7)));
+            case HidProtocol.PulseStatus when f is [0x51, 2, _, _, ..]:
+                return new(f[2], f[3] <= 2 ? Charge(f[3]) : ChargeState.Unknown);
+            case HidProtocol.KoneAir when f is [0, 0x90, 0x0a, 4, ..]:
+                // Some firmware repeats this value later in the frame.
+                // The short reply still has the level at byte 5 after ID 00.
+                return new(f[6]);
+            case HidProtocol.MasterStatus when f is [0, 0x47, 0x81, ..] &&
+                (f[13] == 0) == (target.Link == LinkKind.Cable):
+                return new(f[11], f[12] <= 1 ? Charge(f[12]) : ChargeState.Unknown);
+            case HidProtocol.BeiYing:
+            case HidProtocol.DeluxInfo:
+            case HidProtocol.Eweadn09:
+            case HidProtocol.HoltekMouse:
+            case HidProtocol.PulsarXs:
+            case HidProtocol.VaxeePower:
+                return ParseFeature(target, f);
+            case HidProtocol.RkMouse when f is [0, _, _, 2, _, ..] &&
+                (f[1] & 31) == 1 && (f[2] & 15) == 1 && (f[4] & 16) != 0 && f[8] == 0:
+                return new(f[7], f[11] <= 1 ? Charge(f[11]) : ChargeState.Unknown);
+            case HidProtocol.AjazzNl when f is [0x0a or 0x0b, 0x13, >= 18 and <= 124, 0, ..] &&
+                f[0] == target.Reports?.Input && f[17] <= 1 && f[20] <= 1:
+                return new(f[18], f[20] == 1 ? ChargeState.NotCharging : Charge(f[17]));
+            case HidProtocol.LiftElite:
+                if (f is [0, ..] && f.Length == 65) f = f[1..];
+                return f.Length == 64 && f is [0x4e, 2, 0x97, ..] && f[18] == 0
+                    ? new(f[17], Charge((byte)(f[22] & 1))) : null;
+            case HidProtocol.AkkoDash when f is [4, _, _, 0x1a, ..]:
+                return new(f[8], Charge(f[9]));
             case HidProtocol.Icarus when f is [6, 5, 0x24 or 0x26, ..]:
                 return new(f[13]);
             case HidProtocol.Icarus when f is [6, 0xfa, 3, _, _, 3, _, <= 1, ..]:
@@ -150,7 +232,7 @@ internal static partial class SharedBattery
                 return new(f[8], charging ? ChargeState.Charging : ChargeState.NotCharging);
             case HidProtocol.ScyroxCard when f is [8, 0x0e, ..] or [8, 0x2e, _, _, _, _, 1, ..]:
                 return f[5] <= 1 ? new(f[4], Charge(f[5])) : null;
-            case HidProtocol.YjxMouse when f is [0, 0xaa, 0x30, ..] && f[10] <= 1:
+            case HidProtocol.YjxMouse or HidProtocol.YjxKeyboard when f is [0, 0xaa, 0x30, ..] && f[10] <= 1:
                 return new(f[9], Charge(f[10]));
             case HidProtocol.Crociris when f is [0, 0x55, 0x12, >= 2 and <= 60, _, <= 1, ..]:
                 return new(f[6], f[3] >= 3 && f[7] == 1 && f[6] == 100 ? ChargeState.Full : Charge(f[5]));
@@ -168,7 +250,14 @@ internal static partial class SharedBattery
 
     internal static Observation Decode(HidTarget target, ReadOnlySpan<byte> frame, DateTimeOffset now)
     {
+        if (target.Protocol == HidProtocol.Telink)
+            return TelinkStatus.Decode(target, frame, now);
         if (Parse(target, frame) is not { Percent: <= 100 } sample) return Observation.Fault(Failure.InvalidReport);
+        // These ADCs can immediately return 100 when plugged in. Only the
+        // explicit full state denotes 100%, never store a charging spike.
+        if (target.Protocol == HidProtocol.DeluxInfo && sample.State == ChargeState.Charging)
+            return Observation.Report(new Cell(Cell.Main, null, null, Origin.VendorHid, now, now,
+                ChargeState.Charging) { ChargeOnly = true });
         if (sample.Percent == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
         return Observation.Report(new Cell(Cell.Main, sample.Percent, null, Origin.VendorHid, now, now, sample.State));
     }

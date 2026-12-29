@@ -149,10 +149,14 @@ internal static partial class NativeDevices
 
     internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps, out BatteryFeature? battery,
         byte? expectedStatusReport = null, StatusReportPair? reports = null, HidReportIds? expectedDirectional = null,
-        bool hidPlus = false)
+        bool hidPlus = false, HidReportIds? expectedShared = null)
     {
-        if (!TryCaps(handle, out caps, out battery, out _, out var actual, false, expectedDirectional.HasValue,
-            expectedStatusReport, reports, hidPlus)) return false;
+        if (expectedShared is { } shared && (expectedDirectional != null ||
+            reports != new StatusReportPair(shared.Output, shared.Input) ||
+            expectedStatusReport != (shared.Input == shared.Output ? shared.Input : (byte?)null)))
+            throw new DeviceException(Failure.Unsupported);
+        if (!TryCaps(handle, out caps, out battery, out _, out var actual, out _, false, expectedDirectional.HasValue,
+            expectedStatusReport, reports, hidPlus, expectedShared: expectedShared)) return false;
         if (expectedDirectional is { } expected && (actual != expected ||
             reports != new StatusReportPair(expected.Output, expected.Input)))
             throw new DeviceException(Failure.Unsupported);
@@ -160,24 +164,41 @@ internal static partial class NativeDevices
     }
 
     internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps, out BatteryFeature? battery,
-        out byte? dedicatedReport, out HidReportIds? directional, bool inspectReports, bool inspectDirectional,
-        byte? expectedStatusReport = null, StatusReportPair? reports = null, bool hidPlus = false)
+        out byte? dedicatedReport, out HidReportIds? directional, out HidReportIds? sharedReports,
+        bool inspectReports, bool inspectDirectional, byte? expectedStatusReport = null,
+        StatusReportPair? reports = null, bool hidPlus = false, Attributes? identity = null,
+        HidReportIds? expectedShared = null)
     {
         caps = default;
         battery = null;
         dedicatedReport = null;
         directional = null;
+        sharedReports = null;
         if (HidD_GetPreparsedData(handle, out var data) == 0) return false;
         try
         {
             if (HidP_GetCaps(data, out caps) != HidSuccess) return false;
-            if (inspectDirectional)
+            if (expectedShared is { } checkedPair)
+            {
+                if (!HasSharedPair(data, caps, checkedPair)) throw new DeviceException(Failure.Unsupported);
+                sharedReports = checkedPair;
+            }
+            else if (inspectDirectional)
+            {
                 directional = DirectionalReports(data, caps);
+                if (inspectReports && directional == null && caps is
+                    { Page: 0xffa0, Usage: 2, Input: 128, Output: 128 } && identity is { Vid: 0x363c })
+                    dedicatedReport = DedicatedReport(data, caps, false);
+            }
             else if (inspectReports || expectedStatusReport.HasValue)
                 dedicatedReport = DedicatedReport(data, caps, hidPlus);
-            if (expectedStatusReport is byte report && dedicatedReport != report)
+            if (inspectReports && identity is { } attrs && dedicatedReport == null && directional == null &&
+                SharedBattery.ExpectedPair(attrs.Vid, attrs.Pid, caps.Page, caps.Usage, caps.Input,
+                    caps.Output, caps.Feature) is { } pairToInspect && HasSharedPair(data, caps, pairToInspect))
+                sharedReports = pairToInspect;
+            if (expectedShared == null && expectedStatusReport is byte report && dedicatedReport != report)
                 throw new DeviceException(Failure.Unsupported);
-            if (!inspectDirectional && reports is { } pair && (!MayHaveStatusReports(caps) ||
+            if (expectedShared == null && !inspectDirectional && reports is { } pair && (!MayHaveStatusReports(caps) ||
                 !HasStatusReport(data, 0, caps.InputValues, pair.Input, caps.Input) ||
                 !HasStatusReport(data, 1, caps.OutputValues, pair.Output, caps.Output)))
                 throw new DeviceException(Failure.Unsupported);

@@ -43,7 +43,7 @@ public sealed partial class CatalogContractTests
         {
             Queries.Add(query);
             if (HidCatalog.Match(endpoint) is { } family &&
-                (family.FamilyMatch || family.Protocol == HidProtocol.DriverCore))
+                (family.FamilyMatch || family.InputQuery || family.Protocol == HidProtocol.DriverCore))
             {
                 Assert.True(endpoint.AutomaticRead && family.AutoReadCandidate);
                 Assert.Equal(StatusQuery.Battery, query);
@@ -262,7 +262,7 @@ public sealed partial class CatalogContractTests
         var radios = HidCatalog.Profiles.Where(p => p.Link is LinkKind.Receiver or LinkKind.NearLink &&
             p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
             AutomaticHidPolicy.Trigger(p) != AutomaticReadTrigger.Push).ToArray();
-        Assert.Equal(450, radios.Length);
+        Assert.Equal(581, radios.Length);
         foreach (var p in radios)
         {
             if (p.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
@@ -352,7 +352,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Opened);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(968, count);
+        Assert.Equal(1192, count);
     }
 
     [Theory]
@@ -502,7 +502,7 @@ public sealed partial class CatalogContractTests
                 Assert.Equal(pushOnly ? 1 : 0, replay.Listeners);
                 Assert.Equal(pushOnly ? 0 : 1, monitor.ReceiverActivityTargets().Count);
                 Assert.Null(candidate.Percent);
-                if (profile.FamilyMatch)
+                if (profile.FamilyMatch || profile.InputQuery)
                 {
                     var input = Assert.Single(monitor.ReceiverActivityTargets());
                     Assert.Equal(profile.Kind, input.Kind);
@@ -512,7 +512,8 @@ public sealed partial class CatalogContractTests
                     await monitor.CheckReceiverLinksAsync(false);
                     Assert.Equal([StatusQuery.Battery], replay.Queries);
                     candidate = Assert.Single(monitor.Snapshot());
-                    Assert.True(candidate.Percent == 73, $"{profile.Model} {d.Link} {candidate.Active.Error}");
+                    Assert.True(candidate.Percent == (profile.Protocol == HidProtocol.VaxeePower ? 75 : 73),
+                        $"{profile.Model} {d.Link} {candidate.Active.Error}");
                     var quiet = TimeSpan.FromMinutes(profile.Kind == DeviceKind.Keyboard ? 15 : 3);
                     Assert.Equal(quiet, monitor.NextReceiverCheckDelay());
                     Assert.Empty(monitor.ReceiverActivityTargets());
@@ -523,7 +524,7 @@ public sealed partial class CatalogContractTests
                 }
                 Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(candidate)));
                 await monitor.RefreshAsync(true);
-                Assert.Equal(profile.FamilyMatch ? 1 : 0, replay.Queries.Count);
+                Assert.Equal(profile.FamilyMatch || profile.InputQuery ? 1 : 0, replay.Queries.Count);
                 Assert.Empty(monitor.ReceiverActivityTargets());
                 Assert.Equal(ReadingMode.Disabled, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
                 continue;
@@ -576,7 +577,7 @@ public sealed partial class CatalogContractTests
                 Assert.Null(card.Percent);
                 Assert.Equal(BatteryTier.High, Assert.Single(card.Active.Current).Value.Tier);
             }
-            else Assert.True(card.Percent == (profile.Protocol == HidProtocol.Aerox ? 75 : 73),
+            else Assert.True(card.Percent == (profile.Protocol is HidProtocol.Aerox or HidProtocol.VaxeePower ? 75 : 73),
                 $"{profile.Model} {d.Link}: {card.Active.Error} {card.Active.ReadingMode}");
             if (d.Link == LinkKind.Cable && d.AutoReadCandidate && !d.ListenOnly &&
                 profile.Protocol is not (HidProtocol.CompX or HidProtocol.Retro87 or HidProtocol.MchoseInfo or

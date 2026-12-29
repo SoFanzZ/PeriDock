@@ -127,6 +127,12 @@ public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, usho
     public byte? DedicatedReport { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public HidReportIds? DirectionalReports { get; init; }
+    // An exact pair of full-width status arrays alongside other numbered
+    // vendor reports. Never reused as proof of a dedicated channel.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HidReportIds? SharedReports { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? StatusBusKey { get; init; }
     // Local descriptor proof only. Never inferred from the maximum Feature length.
     [System.Text.Json.Serialization.JsonIgnore]
     public bool UnnumberedFeature { get; init; }

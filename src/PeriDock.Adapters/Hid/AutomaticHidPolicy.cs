@@ -8,7 +8,7 @@ internal static class AutomaticHidPolicy
 {
     internal static AutomaticReadTrigger Trigger(HidProfile p)
     {
-        if (p.FamilyMatch && p.Link is LinkKind.Receiver or LinkKind.NearLink)
+        if ((p.FamilyMatch || p.InputQuery) && p.Link is LinkKind.Receiver or LinkKind.NearLink)
             return AutomaticReadTrigger.Activity;
         if (p is { Link: LinkKind.Receiver, Preview: true, ReviewedForAutomatic: true } &&
             (p.Protocol == HidProtocol.DriverCore && DriverCore.Reviewed(p) ||
@@ -35,7 +35,7 @@ internal static class AutomaticHidPolicy
 
     internal static bool AllowsSource(HidProfile p, Endpoint device)
     {
-        if (p.FamilyMatch) return SharedBattery.AllowsSource(p, device);
+        if (p.FamilyMatch || p.InputQuery) return SharedBattery.AllowsSource(p, device);
         if (p.Link == LinkKind.Cable && (device.Link is not (LinkKind.Usb or LinkKind.Cable) ||
             device.Key.Child != null || device.Key.Slot != null || device.ReceiverSlots != 0)) return false;
         if (p.Protocol == HidProtocol.NuPhy) return NuPhyWh80.AllowsSource(p, device);

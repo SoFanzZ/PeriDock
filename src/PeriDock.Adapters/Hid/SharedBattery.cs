@@ -13,30 +13,40 @@ internal static partial class SharedBattery
     private static readonly ImmutableArray<string> KeyReceiver = ["Wireless Keyboard Receiver"];
     internal static readonly ImmutableArray<HidProfile> Profiles;
     internal static readonly ImmutableArray<HidProtocol> Protocols;
-    private static readonly FrozenDictionary<(ushort, ushort), HidProfile> ById;
+    private static readonly FrozenDictionary<(ushort, ushort), HidProfile[]> ById;
     private static readonly FrozenSet<ushort> RaigorVendors;
 
     static SharedBattery()
     {
         Profiles = BuildProfiles();
-        ById = Profiles.ToFrozenDictionary(p => (p.Vid, p.Pid));
+        ById = Profiles.GroupBy(p => (p.Vid, p.Pid)).ToFrozenDictionary(g => g.Key, g => g.ToArray());
         RaigorVendors = Profiles.Where(p => p.Protocol == HidProtocol.Raigor).Select(p => p.Vid).ToFrozenSet();
         Protocols = [.. Profiles.Select(p => p.Protocol).Distinct()];
     }
 
     internal static bool IsFamily(HidProtocol protocol) => Protocols.Contains(protocol);
     internal static bool NeedsDirectional(ushort vid, ushort pid) =>
-        ById.TryGetValue((vid, pid), out var p) && p.Protocol == HidProtocol.NearMouse;
+        vid == 0x0ecb && Array.Exists(QuantumStatus.Models, m => m.Radio == pid || m.Cable == pid) ||
+        ById.TryGetValue((vid, pid), out var group) && Array.Exists(group,
+            p => p.Protocol is HidProtocol.NearMouse or HidProtocol.AjazzNl or HidProtocol.PulseStatus);
 
     private static HidProfile Create(ushort vid, ushort pid, HidProtocol protocol, LinkKind link, string model)
     {
         (HidShape channel, StatusReportPair? reports) = Layout(protocol);
-        bool keys = protocol is HidProtocol.EvisionKeys or HidProtocol.EvisionHubKeys or HidProtocol.SemicoKeys or HidProtocol.Iqunix;
-        var kind = protocol == HidProtocol.HecateCable ? DeviceKind.Headset : keys ? DeviceKind.Keyboard : DeviceKind.Mouse;
+        bool keys = protocol is HidProtocol.EvisionKeys or HidProtocol.EvisionHubKeys or HidProtocol.SemicoKeys or
+            HidProtocol.Iqunix or HidProtocol.YjxKeyboard;
+        var kind = protocol is HidProtocol.HecateCable or HidProtocol.QuantumUsb
+            ? DeviceKind.Headset : keys ? DeviceKind.Keyboard : DeviceKind.Mouse;
         bool percentOnly = protocol is HidProtocol.SinoMouse or HidProtocol.Raigor or HidProtocol.BitMouse
-            or HidProtocol.NearMouse or HidProtocol.SemicoKeys or HidProtocol.SemicoMouse or HidProtocol.Iqunix;
+            or HidProtocol.NearMouse or HidProtocol.SemicoKeys or HidProtocol.SemicoMouse or HidProtocol.Iqunix or HidProtocol.KoneAir
+            or HidProtocol.Eweadn09 or HidProtocol.PulsarXs or HidProtocol.VaxeePower;
         var products = link == LinkKind.Cable ? keys ? Keyboard : Mouse : keys ? KeyReceiver : Receiver;
         if (vid == 0x373b && pid == 0x111a) channel = channel with { Interface = 1 };
+        if (vid == 0x320f && pid == 0x226f) channel = channel with { Input = 32, Output = 32 };
+        if (protocol == HidProtocol.Telink && pid is 0xff4c or 0xff4e)
+            channel = channel with { Interface = pid == 0xff4c ? 1 : 2 };
+        if (protocol == HidProtocol.KoneAir && link == LinkKind.Cable) channel = channel with { Page = 0xff13, Interface = 1 };
+        if (protocol == HidProtocol.PulseStatus && pid == 0x0cbd) channel = channel with { Page = 0xff00, Usage = 1 };
         return new(vid, pid, null, kind == DeviceKind.Headset ? [model] : products, model, kind, link, protocol,
             channel, "taskbar-family", Capabilities: percentOnly ? Capability.Percent :
                 Capability.Percent | Capability.Charging, Reports: reports)
@@ -52,17 +62,32 @@ internal static partial class SharedBattery
         HidProtocol.EvisionMouse or HidProtocol.EvisionG3 or HidProtocol.EvisionKeys or HidProtocol.EvisionHubKeys or HidProtocol.Iqunix =>
             (new(0xff1c, 0x92, 64, 64, 0), new(4, 4)),
         HidProtocol.ScyroxCard => (new(0xff00, 2, 64, 64, 0), new(8, 8)),
-        HidProtocol.YjxMouse => (new(0xff01, 0x10, 65, 65, 0), new(0, 0)),
+        HidProtocol.YjxMouse or HidProtocol.YjxKeyboard => (new(0xff01, 0x10, 65, 65, 0), new(0, 0)),
+        HidProtocol.HoltekMouse => (new(0xff10, 1, 65, 65, 9), new(0, 0)),
+        HidProtocol.AjazzNl => (new(0xffa0, 2, 128, 128, 0), new(0x0b, 0x0a)),
+        HidProtocol.RkMouse => (new(0xff00, 1, 65, 65, 0), new(0, 0)),
+        HidProtocol.LiftElite => (new(0xffca, 1, 64, 64, 0), new(0x4e, 0x4e)),
+        HidProtocol.AkkoDash => (new(0xff1c, 0x92, 64, 64, 0), new(4, 4)),
+        HidProtocol.BeiYing => (new(0xff00, 1, null, null, 64), null),
+        HidProtocol.Eweadn09 => (new(0xff02, 2, 8, 0, 520, 1), null),
+        HidProtocol.PulsarXs => (new(0xffff, 1, 65, 65, 65, 3), null),
+        HidProtocol.VaxeePower => (new(0xff05, 1, null, null, 64), null),
         HidProtocol.Crociris or HidProtocol.LauncherMouse => (new(0xff0a, 1, 65, 65, 0), new(0, 0)),
         HidProtocol.NearMouse => (new(0xffa0, 2, 64, 64, 0), new(0xa0, 0xa1)),
         HidProtocol.Icarus => (new(0xffb2, 1, 64, 64, 0), new(6, 6)),
         HidProtocol.HecateCable => (new(0xff02, 2, 64, 64, 0), new(0xe0, 0xe0)),
+        HidProtocol.QuantumUsb => (QuantumStatus.Channel, QuantumStatus.Reports),
+        HidProtocol.Telink => (new(0x008c, 1, 33, 33, 1001), null),
+        HidProtocol.DeluxInfo => (new(0xff00, 1, null, null, 33), null),
+        HidProtocol.MasterStatus => (new(0xff0a, 1, 33, 33, null, 3), new(0, 0)),
+        HidProtocol.KoneAir => (new(0xff00, 1, 65, 65, null), new(0, 0)),
+        HidProtocol.PulseStatus => (new(0xff90, 0xff00, 64, 64, null), new(0x50, 0x51)),
         HidProtocol.SemicoKeys or HidProtocol.SemicoMouse => (new(0xff02, 2, 65, 65, 0, 0), new(0, 0)),
         _ => throw new DeviceException(Failure.Unsupported)
     };
 
     internal static bool Reviewed(HidProfile profile) =>
-        ById.TryGetValue((profile.Vid, profile.Pid), out var known) ? profile == known :
+        ById.TryGetValue((profile.Vid, profile.Pid), out var known) ? Array.IndexOf(known, profile) >= 0 :
         CouldMatch(profile.Vid, profile.Pid) && profile == ReceiverFallback(profile.Vid, profile.Pid, profile.Protocol);
 
     internal static bool CouldMatch(ushort vid, ushort pid) => vid switch
@@ -70,6 +95,7 @@ internal static partial class SharedBattery
         0x373b => pid is >= 0x1000 and <= 0x1fff,
         0x3554 => pid is >= 0xf500 and <= 0xfbff and not 0xf515,
         0x1a2c => pid is >= 0x8000 and <= 0xafff,
+        0x3057 => pid is > 0 and < 0x3000,
         _ => pid is not (0 or 0xffff) && RaigorVendors.Contains(vid)
     };
 
@@ -79,11 +105,16 @@ internal static partial class SharedBattery
             Create(vid, pid, protocol, LinkKind.Receiver, "CompX 鼠标") with
         {
             Channel = new(0xff02, 2, 17, 17, 0, 1),
-            Companion = vid == 0x373b && Hub.Contains(pid) ? null : new(0xff04, 2, 0, 0, 8, 1)
+            Companion = vid == 0x373b && Hub.Contains(pid) || vid == 0x3554 && pid is 0xf522 or 0xf5bb ?
+                null : new(0xff04, 2, 0, 0, 8, 1)
         },
         HidProtocol.BitMouse when vid == 0x373b => Create(vid, pid, protocol, LinkKind.Receiver, "ATK / VXE Bitmouse"),
         HidProtocol.Raigor when RaigorVendors.Contains(vid) => Create(vid, pid, protocol, LinkKind.Receiver, "Raigor 鼠标"),
         HidProtocol.SemicoKeys when vid == 0x1a2c => Create(vid, pid, protocol, LinkKind.Receiver, "Semico 键盘"),
+        HidProtocol.VaxeePower when vid == 0x3057 => Create(vid, pid, protocol, LinkKind.Receiver, "VAXEE 鼠标") with
+        {
+            Channel = new(0xff05, 1, 0, 0, 64), Source = "halo-211"
+        },
         _ => null
     };
 
@@ -92,7 +123,7 @@ internal static partial class SharedBattery
     internal static HidProfile? Fallback(Endpoint device)
     {
         if (device.Interfaces is not { Count: > 0 } all || !CouldMatch(all[0].Vid, all[0].Pid) ||
-            !HidCatalog.NamedReceiver(device.Name)) return null;
+            !ExplicitRadio(device.Name)) return null;
         HidProfile? found = null;
         foreach (var port in all)
         {
@@ -100,6 +131,8 @@ internal static partial class SharedBattery
             {
                 (0xff02, 2, 17) => HidProtocol.CompXPower,
                 (0xff05, 1, 64) => HidProtocol.BitMouse,
+                (0xff05, 1, 0) when port.Vid == 0x3057 && port.FeatureLength == 64 &&
+                    device.Name.Contains("VAXEE", StringComparison.OrdinalIgnoreCase) => HidProtocol.VaxeePower,
                 (0xffb5, 1, 8) => HidProtocol.Raigor,
                 (0xff02, 2, 65) => HidProtocol.SemicoKeys,
                 _ => (HidProtocol?)null
@@ -113,6 +146,22 @@ internal static partial class SharedBattery
             !found.IsAutomaticMatch(status, all) ||
             found.Companion is { } companion && companion.Select(all, out _) == null) return null;
         return found;
+    }
+
+    // Some product strings describe the radio mode without using "receiver".
+    // Require an explicit frequency and a function on these unlisted IDs.
+    private static bool ExplicitRadio(string name)
+    {
+        if (name.Contains("wired", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("cable", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("bluetooth", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("有线", StringComparison.Ordinal) || name.Contains("蓝牙", StringComparison.Ordinal)) return false;
+        if (HidCatalog.NamedReceiver(name)) return true;
+        return (name.Contains("2.4G", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("2.4 G", StringComparison.OrdinalIgnoreCase)) &&
+            (name.Contains("mouse", StringComparison.OrdinalIgnoreCase) ||
+             name.Contains("keyboard", StringComparison.OrdinalIgnoreCase) ||
+             name.Contains("鼠标", StringComparison.Ordinal) || name.Contains("键盘", StringComparison.Ordinal));
     }
 
     private static readonly string[] DeniedNames =

@@ -46,6 +46,8 @@ public sealed partial class CatalogContractTests
         foreach (var profile in HidCatalog.Profiles)
         {
             var collection = Port(profile, "status", profile.Channel);
+            if (profile.Protocol is HidProtocol.QuantumUsb or HidProtocol.QuantumRadio)
+                collection = collection with { DirectionalReports = new(0x87, 0x86) };
             var ports = new List<HidInterface> { collection };
             if (profile.Companion is { } companion) ports.Add(Port(profile, "sibling", companion));
             if (profile.SecondRole is { } role) ports.Add(Port(profile, "alternate", role));
@@ -78,7 +80,12 @@ public sealed partial class CatalogContractTests
                 Assert.Equal(HidExchange.Listen, request.Exchange);
                 Assert.Null(request.FollowUp);
             }
-            if (target.Reports is { } ids && request.Exchange != HidExchange.Listen)
+            if (target.Protocol is HidProtocol.QuantumUsb or HidProtocol.QuantumRadio)
+            {
+                Assert.Equal(0x88, request.Payload[0]);
+                Assert.Equal(QuantumStatus.Reports, target.Reports);
+            }
+            else if (target.Reports is { } ids && request.Exchange != HidExchange.Listen)
                 Assert.Equal(ids.Output, request.Payload[0]);
             if (target.Link == LinkKind.Receiver && target.Protocol is HidProtocol.CompX or HidProtocol.CompXControl or
                 HidProtocol.RogReceiver or HidProtocol.NinjaPower)

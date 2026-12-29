@@ -77,7 +77,7 @@ internal static partial class BatteryProtocols
         // single incoming status frame, never a transport or an outbound command.
         foreach (var protocol in SharedBattery.Protocols)
             Frames([protocol], SharedBattery.Request, (t, r, now) => SharedBattery.Decode(t, r.Span, now));
-        Frames([HidProtocol.HecateRadio, HidProtocol.BlkRadio, HidProtocol.XiberiaRadio],
+        Frames([HidProtocol.HecateRadio, HidProtocol.BlkRadio, HidProtocol.XiberiaRadio, HidProtocol.QuantumRadio, HidProtocol.AstroBase],
             RadioHeadsets.Request, RadioHeadsets.Decode);
 
         // The offline reviewer accepts only drivers with explicit payload lengths.
@@ -100,7 +100,9 @@ internal static partial class BatteryProtocols
         Frames([HidProtocol.CompXSingle], _ => CompX.Request(StatusQuery.Battery),
             (_, r, now) => CompX.Decode(r.Span, now));
         Frames([HidProtocol.SonixLevel, HidProtocol.SonixInfo, HidProtocol.SonixPage, HidProtocol.SonixWide],
-            t => Sonix.Request(t.Protocol), (t, r, now) => Sonix.Decode(t.Protocol, r.Span, now, t.StatusProduct));
+            t => t.InputQuery && t.AutomaticRead ? Sonix.ShortStatus() : Sonix.Request(t.Protocol),
+            (t, r, now) => t.InputQuery && t.AutomaticRead ? Sonix.DecodeShort(r.Span, now) :
+                Sonix.Decode(t.Protocol, r.Span, now, t.StatusProduct));
         Frames([HidProtocol.HecateG5M], _ => HecateMouse.Request(), (_, r, now) => HecateMouse.Decode(r.Span, now));
         Frames([HidProtocol.MchoseInfo], _ => MchoseInfo.Request(),
             (t, r, now) => MchoseInfo.Decode(t, r.Span, now), reviewedCable: MchoseInfo.ReviewedCable);

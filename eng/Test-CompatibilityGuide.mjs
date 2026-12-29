@@ -50,16 +50,27 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,174,794,193,18]);
-assert.match(element('about').textContent,/B 级自动尝试 968 条/);
-assert.match(element('about').textContent,/2\.4G 查询 420 条/);
-assert.match(element('about').textContent,/有线 查询 344 条/);
-assert.match(element('about').textContent,/星闪 查询 30 条/);
-assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,438);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,174,1018,170,18]);
+assert.match(element('about').textContent,/B 级自动尝试 1192 条/);
+assert.match(element('about').textContent,/2\.4G 查询 542 条/);
+assert.match(element('about').textContent,/有线 查询 437 条/);
+assert.match(element('about').textContent,/星闪 查询 39 条/);
+assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,569);
 element('scope').value='B';
 search('320F:5048');
 assert.match(results(),/IQUNIX.*Shift/);
 assert.doesNotMatch(results(),/移动这只鼠标/);
+for (const id of ['A8A6:3353','0C45:FEFC','320F:5088']) {
+  search(id);
+  assert.match(results(),/轻按 Shift/);
+  assert.doesNotMatch(results(),/移动这只鼠标/);
+}
+search('248A:FF4C');
+assert.match(results(),/Feature 51.*21 字节/);
+search('0ECB:2126');
+assert.match(results(),/Feature 88.*IN 86/);
+search('1915:AE8A');
+assert.match(results(),/Sora V2 8K.*仅活动后查询/);
 search('TYPE33ES');
 assert.match(results(),/373E:0084/);
 assert.match(results(),/373E:0054/);
@@ -95,7 +106,7 @@ for (const id of ['046D:C548','046D:C52B','046D:C532','046D:C534','1532:0095']) 
 }
 search('3554:F508');
 assert.match(results(),/Pulsar X2 V2.*请移动这只鼠标/);
-assert.doesNotMatch(results(),/X2H Mini/);
+assert.match(results(),/X2H Mini.*B 自动查询.*请移动这只鼠标/);
 search('3434:D028');
 assert.match(results(),/B 自动监听.*Keychron M6 8K 的单鼠标/);
 search('2DC8:2028');
@@ -107,7 +118,7 @@ assert.match(results(),/Ninjutso Sora V2.*B 自动查询.*32 字节.*05/);
 search('0B05:1A94');
 assert.match(results(),/B 自动查询.*无编号报告/);
 search('1915:AE8A');
-assert.equal(results(),'');
+assert.match(results(),/B 自动查询.*32 字节.*05/);
 for(const id of ['0B05:1A83','0B05:1B63','0B05:1947']){
  search(id);
  assert.match(results(),/B 自动查询.*无编号报告.*电量档位/);

@@ -20,9 +20,9 @@ public sealed class DriverCoreFamilyTests
     public async Task EveryNewIdentityUsesOneStatusTransactionAndOnlyItsOwnDecoder()
     {
         var rows = DriverCore.Profiles.Where(p => p.FamilyMatch).ToArray();
-        Assert.Equal(176, rows.Select(p => (p.Vid, p.Pid)).Distinct().Count());
-        Assert.Equal(81, rows.Count(p => p.Link == LinkKind.Cable));
-        Assert.Equal(91, rows.Count(p => p.Link == LinkKind.Receiver));
+        Assert.Equal(193, rows.Select(p => (p.Vid, p.Pid)).Distinct().Count());
+        Assert.Equal(96, rows.Count(p => p.Link == LinkKind.Cable));
+        Assert.Equal(93, rows.Count(p => p.Link == LinkKind.Receiver));
         Assert.Equal(4, rows.Count(p => p.Link == LinkKind.NearLink));
         var modern = Packet("00A100020200830159");
         var legacy = Packet("00A1028F010159");
@@ -55,7 +55,7 @@ public sealed class DriverCoreFamilyTests
             Assert.Equal([StatusQuery.Battery], replay.Queries);
             Assert.False(replay.Claimed);
         }
-        Assert.Equal(40, legacyCount);
+        Assert.Equal(42, legacyCount);
     }
 
     [Theory]
@@ -151,7 +151,7 @@ public sealed class DriverCoreFamilyTests
     public void NonMatchingTransportsAndExistingAuroraRoutesStayOutOfThisCatalogue()
     {
         foreach (var pair in new[] { (0x3770, 0x1136), (0x3770, 0x1300), (0x36a7, 0xa887), (0x36a7, 0xa888),
-                     (0x33e4, 0x3854), (0x33e4, 0x4219), (0x37b0, 0x0015), (0x373e, 0x001c),
+                     (0x37b0, 0x0015), (0x373e, 0x001c),
                      (0x373e, 0x001e), (0x36a7, 0xa871), (0x36a7, 0xa882), (0x373e, 0xb084) })
             Assert.DoesNotContain(DriverCore.Profiles, p => (p.Vid, p.Pid) == pair);
     }

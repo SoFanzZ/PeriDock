@@ -50,23 +50,23 @@
 
 **蓝牙设备**只要通过 Windows 或标准蓝牙电池服务提供电量，就有机会直接显示。**有线和 2.4G 设备**还可通过标准 HID 字段、手柄接口或厂商协议读取。使用标准接口的设备无需出现在型号索引里。
 
-本地 Beta 9 的专用协议目录按 **62 个品牌**和其他设备分组，共收录 **487 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
+本地 Beta 10 的专用协议目录按 **88 个品牌**和其他设备分组，共收录 **581 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
 
 | 设备类型 | 目录条目 | 部分收录型号或系列 |
 | --- | ---: | --- |
-| 鼠标 | 337 | LunaFury TYPE33ES、G-Wolves HTR Pro、LAMZU Inca、Attack Shark R6、ATK ARC 01 ULTIMATE+、Ninjutso Sora V2、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2、黑爵 AJ159 星闪 |
-| 键盘 | 54 | IQUNIX F97、ROG Azoth、VGN V98 PRO、NuPhy WH80、8BitDo Retro 87 X |
-| 耳机 | 84 | HECATE G5 Max、XIBERIA K06S、SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X、迈从 V9 Turbo+ |
+| 鼠标 | 419 | HyperX Pulsefire Haste 2 S、Cooler Master MM712、LunaFury TYPE33ES、G-Wolves HTR Pro、LAMZU Inca、Attack Shark R6、ATK ARC 01 ULTIMATE+、Ninjutso Sora V2、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2、黑爵 AJ159 星闪 |
+| 键盘 | 56 | Firewing K81、AJAZZ AK820 MAX、IQUNIX F97、ROG Azoth、VGN V98 PRO、NuPhy WH80、8BitDo Retro 87 X |
+| 耳机 | 94 | JBL Quantum 650、ASTRO A50 X、HECATE G5 Max、XIBERIA K06S、SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X、迈从 V9 Turbo+ |
 | 手柄 | 6 | 飞智 APEX 5、GameSir Tarantula Pro、GameSir Nova 系列 |
 | 通用接收器 | 6 | Logi Bolt、ROG Omni、ROG SpeedNova 8K |
 
 | 首字母 | 点击品牌查看型号与连接方式 |
 | --- | --- |
-| 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASTRO](docs/devices.md#astro) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA 狼蛛](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) · [CRDRAKO](docs/devices.md#crdrako) · [CROCIRIS](docs/devices.md#crociris) |
-| D–I | [DaiLing](docs/devices.md#dailing) · [DAREU](docs/devices.md#dareu) · [Darmoshark](docs/devices.md#darmoshark) · [ENDORFY](docs/devices.md#endorfy) · [EVGA](docs/devices.md#evga) · [EWEADN](docs/devices.md#eweadn) · [FIFINE](docs/devices.md#fifine) · [Flydigi 飞智](docs/devices.md#flydigi) · [G-Wolves](docs/devices.md#g-wolves) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [Glorious](docs/devices.md#glorious) · [HECATE](docs/devices.md#hecate) · [Higround](docs/devices.md#higround) · [Hitscan](docs/devices.md#hitscan) · [HUAWEI](docs/devices.md#huawei) · [HyperX](docs/devices.md#hyperx) · [iKF](docs/devices.md#ikf) · [Incott](docs/devices.md#incott) · [Inphic 英菲克](docs/devices.md#inphic) · [IQUNIX](docs/devices.md#iqunix) |
-| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Lenovo](docs/devices.md#lenovo) · [Logitech 罗技](docs/devices.md#logitech) · [LunaFury](docs/devices.md#lunafury) · [MCHOSE 迈从](docs/devices.md#mchose) · [Ninjutso](docs/devices.md#ninjutso) · [Noir](docs/devices.md#noir) · [NuPhy](docs/devices.md#nuphy) · [Picun](docs/devices.md#picun) · [Press Play](docs/devices.md#press-play) · [Pulsar](docs/devices.md#pulsar) · [Pwnage](docs/devices.md#pwnage) |
-| R–T | [Rapoo 雷柏](docs/devices.md#rapoo) · [Razer 雷蛇](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [Sprime](docs/devices.md#sprime) · [SteelSeries 赛睿](docs/devices.md#steelseries) · [TAIDU](docs/devices.md#taidu) · [Thunderobot](docs/devices.md#thunderobot) |
-| U–Z | [Unius](docs/devices.md#unius) · [Vancer](docs/devices.md#vancer) · [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [XIBERIA](docs/devices.md#xiberia) · [Zaopin](docs/devices.md#zaopin) |
+| 0–C | [8BitDo](docs/devices.md#8bitdo) · [Acer](docs/devices.md#acer) · [AJAZZ](docs/devices.md#ajazz) · [Akko](docs/devices.md#akko) · [ARDOR](docs/devices.md#ardor) · [ASTRO](docs/devices.md#astro) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA 狼蛛](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [Chimera](docs/devices.md#chimera) · [Cooler Master](docs/devices.md#cooler-master) · [CORSAIR](docs/devices.md#corsair) · [Cougar](docs/devices.md#cougar) · [CRDRAKO](docs/devices.md#crdrako) · [CROCIRIS](docs/devices.md#crociris) |
+| D–I | [DaiLing](docs/devices.md#dailing) · [DAREU](docs/devices.md#dareu) · [Darmoshark](docs/devices.md#darmoshark) · [Delux](docs/devices.md#delux) · [ENDORFY](docs/devices.md#endorfy) · [EVGA](docs/devices.md#evga) · [EWEADN](docs/devices.md#eweadn) · [FIFINE](docs/devices.md#fifine) · [Firewing](docs/devices.md#firewing) · [Flydigi 飞智](docs/devices.md#flydigi) · [G-Wolves](docs/devices.md#g-wolves) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [Glorious](docs/devices.md#glorious) · [GravaStar](docs/devices.md#gravastar) · [HECATE](docs/devices.md#hecate) · [Higround](docs/devices.md#higround) · [Hitscan](docs/devices.md#hitscan) · [HUAWEI](docs/devices.md#huawei) · [HyperX](docs/devices.md#hyperx) · [iKF](docs/devices.md#ikf) · [Incott](docs/devices.md#incott) · [Inphic 英菲克](docs/devices.md#inphic) · [IQUNIX](docs/devices.md#iqunix) · [iRocks](docs/devices.md#irocks) |
+| J–P | [JBL](docs/devices.md#jbl) · [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Lenovo](docs/devices.md#lenovo) · [Lofree](docs/devices.md#lofree) · [Logitech 罗技](docs/devices.md#logitech) · [LunaFury](docs/devices.md#lunafury) · [MACHENIKE](docs/devices.md#machenike) · [MADLIONS](docs/devices.md#madlions) · [MCHOSE 迈从](docs/devices.md#mchose) · [MSI](docs/devices.md#msi) · [Ninjutso](docs/devices.md#ninjutso) · [Noir](docs/devices.md#noir) · [NuPhy](docs/devices.md#nuphy) · [NZXT](docs/devices.md#nzxt) · [Orbital](docs/devices.md#orbital) · [Philips](docs/devices.md#philips) · [Picun](docs/devices.md#picun) · [Press Play](docs/devices.md#press-play) · [Pulsar](docs/devices.md#pulsar) · [Pwnage](docs/devices.md#pwnage) |
+| R–T | [RAKK](docs/devices.md#rakk) · [Rapoo 雷柏](docs/devices.md#rapoo) · [Razer 雷蛇](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [RK](docs/devices.md#rk) · [ROCCAT](docs/devices.md#roccat) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [Sprime](docs/devices.md#sprime) · [SteelSeries 赛睿](docs/devices.md#steelseries) · [TAIDU](docs/devices.md#taidu) · [Teevolution](docs/devices.md#teevolution) · [Thunderobot](docs/devices.md#thunderobot) |
+| U–Z | [UGREEN](docs/devices.md#ugreen) · [Unius](docs/devices.md#unius) · [Vancer](docs/devices.md#vancer) · [VAXEE](docs/devices.md#vaxee) · [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [WAIZOWL](docs/devices.md#waizowl) · [WALLHACK](docs/devices.md#wallhack) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [XIBERIA](docs/devices.md#xiberia) · [Zaopin](docs/devices.md#zaopin) |
 
 [其他型号](docs/devices.md#other) · [按 USB 标识查找](docs/hid-catalog.md)
 
@@ -75,7 +75,7 @@
 <details>
 <summary>自动读取范围、实机示例与测试平台</summary>
 
-- 本地 Beta 9 共收录 1163 条匹配规则。2 条默认读取，174 条自动监听，794 条满足条件时自动查询，193 条需确认。新增无线键鼠在对应设备活动后查询。新增路径已通过软件回放，实物待验证。详见[各连接方式与限制](docs/compatibility.md)和 [Taskbar 对照](docs/taskbar-beta9.md)。
+- 本地 Beta 10 共收录 1364 条匹配规则。2 条默认读取，174 条自动监听，1018 条满足条件时自动查询，170 条需确认。新增无线键鼠在对应设备活动后查询。新增路径已通过软件回放，实物待验证。详见[各连接方式与限制](docs/compatibility.md)和 [三款软件的适配对照](docs/coverage-beta10.md)。
 - 1.2.0 正式版的 456 条匹配规则中，2 条默认读取，144 条可自动监听，9 条可在核对有线接口后自动查询，301 条需要确认。可在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读。读取权限按连接保存。
 - 从本地 Beta 4 起，符合条件的 Sora V2 1K 和部分华硕独立鼠标接收器可自动试读。Sora V2 8K 仍需手动确认。部分 AirPods、Beats 和 Fast Pair 耳机可在首页看到“附近估读（未核实）”，这类读数不写入历史，不用于提醒。以上改动待实机核对。
 - Windows 10 实机曾读到 ATK ARC 01 ULTIMATE+ 的有线和 2.4G 电量、NuPhy Node 75 LP 的蓝牙电量及 HUAWEI FreeClip 2 的整体电量。Node 75 LP 的有线与 2.4G 仍无法确认电量。切换连接后不会沿用蓝牙旧读数。

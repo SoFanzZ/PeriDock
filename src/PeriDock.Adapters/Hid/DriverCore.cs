@@ -45,7 +45,7 @@ internal static class DriverCore
         // Products contains a display example. Family matching also requires
         // a dedicated feature mailbox and a unique mouse on this USB device.
         void Add(ushort vid, string model, ReadOnlySpan<ushort> cables, ReadOnlySpan<ushort> receivers,
-            bool legacy = false, LinkKind receiver = LinkKind.Receiver)
+            bool legacy = false, LinkKind receiver = LinkKind.Receiver, string source = "drivercore-family")
         {
             void AddPort(ushort pid, LinkKind link)
             {
@@ -53,7 +53,7 @@ internal static class DriverCore
                     ? Vendor.Lamzu : Vendor.Other;
                 HidShape channel = link == LinkKind.NearLink ? new(0xffa0, 2, 0, 0, 65) : new(0xffff, 0, 0, 0, 65);
                 var profile = new HidProfile(vid, pid, null, [model], model, DeviceKind.Mouse, link,
-                    HidProtocol.DriverCore, channel, "drivercore-family", Vendor: vendor)
+                    HidProtocol.DriverCore, channel, source, Vendor: vendor)
                     { ReviewedForAutomatic = true, FamilyMatch = true };
                 var format = (vid, pid) switch
                 {
@@ -177,6 +177,17 @@ internal static class DriverCore
         Add(0x33e4, "G-Wolves HTR Pro", [0x7708], [0x7717], legacy: true);
         Add(0x33e4, "G-Wolves HT-S2", [0x7904], [0x7913], legacy: true);
         Add(0x33e4, "G-Wolves HT-S2 Pro", [0x7908], [0x7917], legacy: true);
+
+        // Only the FFFF:0000 feature-only variants. The FF02:0002 products
+        // with overlapping IDs go directly to CompXPower without trying 83.
+        Add(0x33e4, "G-Wolves HT-S ACE", [0x001a], [0x00aa], legacy: true, source: "halo-211");
+        Add(0x33e4, "G-Wolves Fenrir Max Asym", [0x1619], [], source: "halo-211");
+        Add(0x33e4, "G-Wolves VUK Mini", [0x2119], [], source: "halo-211");
+        Add(0x33e4, "G-Wolves 8K", [], [0x3854], source: "halo-211");
+        Add(0x33e4, "G-Wolves HTX Ultra / HTS Plus / HTS Plus Pro",
+            [0x5618, 0x5619, 0x5219, 0x5418, 0x5419], [], source: "halo-211");
+        Add(0x33e4, "G-Wolves Lycan / Fenrir / HTX Mini / WARG",
+            [0x4718, 0x4719, 0x3619, 0x3519, 0x2719, 0x4219, 0x2619], [], source: "halo-211");
 
         Profiles = [.. entries.Select(entry => entry.Profile)];
         Catalogue = entries.ToFrozenDictionary(entry => (entry.Profile.Vid, entry.Profile.Pid));

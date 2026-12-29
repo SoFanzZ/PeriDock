@@ -143,6 +143,7 @@ internal static partial class SharedBattery
         Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G2 Max", 0xa238, 0xa249);
         Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE V5 Max", 0xa232);
         Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE V3 Max", 0xa234);
+        AddCrossChecked(result);
         return result.ToImmutable();
     }
 

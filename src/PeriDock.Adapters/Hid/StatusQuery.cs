@@ -4,7 +4,7 @@ namespace PeriDock.Adapters.Hid;
 
 // The platform accepts only named, catalogued status queries; there is no "send arbitrary bytes" API.
 public enum StatusQuery { ReceiverLink, Battery, Charging }
-public enum HidExchange { Output, Feature, SetOutput, Listen }
+public enum HidExchange { Output, Feature, SetOutput, Listen, FeatureInput }
 public enum HidProtocol
 {
     CompX, Aurora, NuPhy, Evision, CompXControl, SonixLevel, SonixInfo, SonixPage,
@@ -18,7 +18,9 @@ public enum HidProtocol
     MchoseTurbo, AjazzNearLink, DriverCore,
     CompXPower, BitMouse, Raigor, SinoMouse, EvisionMouse, EvisionG3, EvisionKeys,
     EvisionHubKeys, ScyroxCard, YjxMouse, Crociris, LauncherMouse, NearMouse, SemicoKeys, SemicoMouse,
-    Icarus, HecateCable, Iqunix, HecateRadio, BlkRadio, XiberiaRadio
+    Icarus, HecateCable, Iqunix, HecateRadio, BlkRadio, XiberiaRadio,
+    HoltekMouse, AjazzNl, RkMouse, LiftElite, AkkoDash, YjxKeyboard, BeiYing, Eweadn09,
+    PulsarXs, VaxeePower, QuantumUsb, QuantumRadio, Telink, MasterStatus, KoneAir, PulseStatus, AstroBase, DeluxInfo
 }
 internal readonly record struct StatusReportPair(byte Output, byte Input);
 
@@ -27,7 +29,7 @@ internal readonly record struct StatusReportPair(byte Output, byte Input);
 internal readonly record struct FeatureReportLayout(byte Id, int Length, byte OtherId = 0, int OtherLength = 0)
 {
     internal bool Fits(int maximum) => Id == 0
-        ? Length == 65 && maximum == Length && OtherId == 0 && OtherLength == 0
+        ? Length is 9 or 65 && maximum == Length && OtherId == 0 && OtherLength == 0
         : Length >= 2 && (OtherId == 0 ? OtherLength == 0 && maximum == Length :
             OtherId != Id && OtherLength > Length && maximum == OtherLength);
 }
@@ -37,6 +39,7 @@ public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, st
 {
     public bool RequiresPreview { get; init; } = true;
     internal bool FamilyMatch { get; init; }
+    internal bool InputQuery { get; init; }
     public bool PushOnly { get; init; }
     internal bool RespondingToInput { get; init; }
     internal bool AutomaticRead { get; init; }
@@ -173,7 +176,9 @@ public static partial class HidCatalog
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
             DualPointer = target is { Protocol: HidProtocol.NinjaStatus, Link: LinkKind.Receiver } &&
                 device.Name == "Ninjutso Sora V2" && NinjaForce.HasDualPointerLayout(match.Channel, device.Interfaces!),
-            PollSensitive = target.PollSensitive,
+            // A partial descriptor still exposes the original manual trial.
+            // Keep that trial at the slower keyboard cadence.
+            PollSensitive = target.PollSensitive || !eligible && target.InputQuery && target.Kind == DeviceKind.Keyboard,
             BatteryProtocol = target.Protocol.ToString(),
             Method = BatteryProtocols.MethodOf(target.Protocol, target.Link),
             AutoReadCandidate = eligible,
@@ -213,6 +218,9 @@ public static partial class HidCatalog
 
     public static StatusRequest Request(HidTarget target, StatusQuery query) => target.Protocol switch
     {
+        _ when target.InputQuery && target.AutomaticRead &&
+            (!target.AutoReadCandidate || !target.RespondingToInput || query != StatusQuery.Battery)
+            => throw new DeviceException(Failure.PreviewDisabled),
         _ when BatteryProtocols.RefusedRevision(target.Collection.Vid, target.Collection.Pid,
             target.Collection.Revision) => throw new DeviceException(Failure.Unsupported),
         _ when target.PushOnly => PushBattery.Listen(target, query),

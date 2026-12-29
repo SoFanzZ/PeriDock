@@ -80,7 +80,7 @@ public sealed partial class DeviceMonitor
         public Endpoint ReadEndpoint => PushOnly
             ? Device with { ListenOnly = true, Method = BatteryMethod.PassiveReport, AutomaticRead = true }
             : Managed && (Device.FamilyMatch || Device.Method == BatteryMethod.StatusSequence || ReviewedStatusCable(Device) ||
-                ActivityOnly && Device.BatteryProtocol == "DriverCore")
+                ActivityOnly)
                 ? Device with { AutomaticRead = true } : Device;
         public int ReadingErrors;
         public PreviewStop InterruptedBy;

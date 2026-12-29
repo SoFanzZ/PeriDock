@@ -11,8 +11,8 @@ public sealed class SharedBatteryTests
     [Fact]
     public async Task EveryFamilyAdmitsRetailNamesButNeverReadsOnNameAlone()
     {
-        Assert.Equal(437, SharedBattery.Profiles.Length);
-        Assert.Equal(18, SharedBattery.Protocols.Length);
+        Assert.Equal(610, SharedBattery.Profiles.Length);
+        Assert.Equal(34, SharedBattery.Protocols.Length);
         foreach (var p in SharedBattery.Profiles)
         {
             string name = p.Kind switch
@@ -50,10 +50,13 @@ public sealed class SharedBatteryTests
             Assert.True(request.IsReply(reply), p.Model);
             var replay = new HidReplay(reply);
             var sample = Assert.Single((await replay.ReadAsync(active)).Cells);
-            Assert.Equal(61, sample.Percent);
+            Assert.Equal(p.Protocol == HidProtocol.VaxeePower ? 60 : 61, sample.Percent);
             Assert.Equal([StatusQuery.Battery], replay.Queries);
             Assert.False(replay.Claimed);
-            foreach (byte bad in new byte[] { 0, 101, 255 })
+            if (p.Protocol == HidProtocol.Telink)
+                Assert.Equal(0, Assert.Single(SharedBattery.Decode(target, SharedBatteryFrames.Reply(target, request, 0), Now).Cells).Percent);
+            else Assert.Empty(SharedBattery.Decode(target, SharedBatteryFrames.Reply(target, request, 0), Now).Cells);
+            foreach (byte bad in new byte[] { 101, 105, 255 })
                 Assert.Empty(SharedBattery.Decode(target, SharedBatteryFrames.Reply(target, request, bad), Now).Cells);
             for (int length = 0; length < reply.Length; length++)
             {
@@ -70,6 +73,8 @@ public sealed class SharedBatteryTests
     [InlineData(0x373b, 0x1014, HidProtocol.CompXPower, false)]
     [InlineData(0x373b, 0x1f91, HidProtocol.CompXPower, true)]
     [InlineData(0x3554, 0xfafb, HidProtocol.CompXPower, true)]
+    [InlineData(0x3554, 0xf522, HidProtocol.CompXPower, false)]
+    [InlineData(0x3554, 0xf5bb, HidProtocol.CompXPower, false)]
     [InlineData(0x373b, 0x1f92, HidProtocol.BitMouse, false)]
     [InlineData(0x32c2, 0x038c, HidProtocol.Raigor, false)]
     [InlineData(0x1a2c, 0x8f14, HidProtocol.SemicoKeys, false)]
@@ -97,6 +102,10 @@ public sealed class SharedBatteryTests
         Assert.True(HidCatalog.Match(d)!.AutoReadCandidate);
         Assert.Null(HidCatalog.Match(raw with { Name = "Gaming Mouse" }));
         Assert.Null(HidCatalog.Match(raw with { Name = "Receiver DFU" }));
+        Assert.Null(HidCatalog.Match(raw with { Name = "2.4G Wireless + Bluetooth Mouse" }));
+        Assert.Null(HidCatalog.Match(raw with { Name = "2.4G Keyboard + USB cable" }));
+        Assert.True(HidCatalog.Classify(raw with
+            { Name = sample.Kind == DeviceKind.Keyboard ? "2.4 GHz Wireless Keyboard" : "2.4G Gaming Mouse" }).AutoReadCandidate);
         Assert.Null(HidCatalog.Match(raw with { Interfaces = [.. raw.Interfaces!, input with { HandleKey = "duplicate" }] }));
         Assert.Null(HidCatalog.Match(raw with { Interfaces = [.. raw.Interfaces!, status with { HandleKey = "second" }] }));
         Assert.Null(HidCatalog.Match(raw with { Interfaces = [status with { DedicatedReport = null }, .. raw.Interfaces!.Skip(1)] }));
@@ -108,13 +117,22 @@ public sealed class SharedBatteryTests
     {
         foreach (var id in SharedBattery.Protocols)
         {
-            var p = SharedBattery.Profiles.First(x => x.Protocol == id && x.Link != LinkKind.Cable ||
-                x.Protocol == id && id == HidProtocol.HecateCable);
+            var p = SharedBattery.Profiles.Where(x => x.Protocol == id)
+                .OrderBy(x => x.Link == LinkKind.Cable).First();
             var target = HidCatalog.Match(CatalogTests.ApprovedFixture(p))!;
             var q = HidCatalog.Request(target, StatusQuery.Battery);
             var f = SharedBatteryFrames.Reply(target, q);
             switch (id)
             {
+                case HidProtocol.RkMouse:
+                    f[4] = 0;
+                    break;
+                case HidProtocol.AkkoDash:
+                    f[3] = 0;
+                    break;
+                case HidProtocol.BeiYing:
+                    f[2] = 1;
+                    break;
                 case HidProtocol.BitMouse:
                     Assert.Equal("087D720200010701", Convert.ToHexString(q.Payload.AsSpan(0, 8)));
                     f[2] = 0xff;
@@ -160,7 +178,7 @@ public sealed class SharedBatteryTests
     public async Task WirelessAudioRequiresConsentAndNeverSendsWakeOrTrustsPlaceholder()
     {
         var profiles = RadioHeadsets.Profiles().ToArray();
-        Assert.Equal(42, profiles.Length);
+        Assert.Equal(53, profiles.Length);
         foreach (var p in profiles)
         {
             var raw = CatalogTests.Fixture(p);
@@ -179,6 +197,8 @@ public sealed class SharedBatteryTests
             byte[] head = t.Protocol switch
             {
                 HidProtocol.BlkRadio => [0x55, 0x65, 71, 3],
+                HidProtocol.AstroBase => [2, 12, 6, 0, 6, 12, 71, 0, 0],
+                HidProtocol.QuantumRadio => [0x86, 0, 0xdd, 1, 0, 1, 0, 7, 0, 0, 0, 13, 0, 1, 0, 71],
                 HidProtocol.HecateRadio => [0xd0, 0x35, 0xbb, 10, 0, 1, 71, 0],
                 _ => [0x55, 0x10, 1, 0, 1, 0, 0, 0xc7]
             };
@@ -188,6 +208,7 @@ public sealed class SharedBatteryTests
             Assert.Equal(71, Assert.Single((await replay.ReadAsync(device)).Cells).Percent);
             Assert.Single(replay.Queries);
             if (t.Protocol == HidProtocol.HecateRadio) frame[5] = 0;
+            else if (t.Protocol == HidProtocol.QuantumRadio) frame[10] = 0x80;
             else if (t.Protocol == HidProtocol.BlkRadio) frame[3] = 4;
             else new byte[] { 0x55, 0x65, 0, 100 }.CopyTo(frame, 0);
             Assert.Empty(RadioHeadsets.Decode(t, frame, Now).Cells);

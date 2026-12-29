@@ -72,7 +72,7 @@ public sealed class CatalogTests
         }
         if (p.FamilyMatch && p.Kind == DeviceKind.Headset)
             ports.Add(Make(p, new(0x0b, 5, 9, 0, 0, 0), "headset"));
-        else if (p.FamilyMatch && p.Kind == DeviceKind.Keyboard)
+        else if ((p.FamilyMatch || p.InputQuery) && p.Kind == DeviceKind.Keyboard)
             ports.Add(Make(p, new(1, 6, 9, 2, 0, 0), "keyboard"));
         else if (keychron || p.FamilyMatch || p.Protocol == HidProtocol.DriverCore || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
             ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
@@ -118,6 +118,19 @@ public sealed class CatalogTests
             Assert.True(endpoint.PreviewProtocol);
             if (endpoint.AutomaticTrigger != AutomaticReadTrigger.Push) Assert.False(endpoint.PollSensitive);
             Assert.False(endpoint.FixedReceiverRoles);
+            if (profile.InputQuery)
+            {
+                Assert.Equal(LinkKind.Receiver, endpoint.Link);
+                Assert.Equal(AutomaticReadTrigger.Activity, endpoint.AutomaticTrigger);
+                Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
+                Assert.False((profile with { Slots = 2 }).AutoReadCandidate);
+                Assert.False(HidCatalog.Classify(raw with { Interfaces = [first] }).AutoReadCandidate);
+                Assert.False(HidCatalog.Classify(raw with { Name = "Unknown" }).AutoReadCandidate);
+                if (profile.Reports.HasValue)
+                    Assert.False(HidCatalog.Classify(raw with { Interfaces = [first with
+                        { DedicatedReport = null }, .. ports.Skip(1)] }).AutoReadCandidate);
+                continue;
+            }
             if (profile.FamilyMatch)
             {
                 families++;
@@ -294,9 +307,10 @@ public sealed class CatalogTests
                 Assert.False(missing.AutoReadCandidate);
             }
         }
-        Assert.Equal(613, families);
+        Assert.Equal(803, families);
         Assert.Equal(159, listeners);
-        Assert.Equal((58, 23, 193), (razer, logitech, manual));
+        Assert.Equal(34, HidCatalog.Profiles.Count(p => p.InputQuery));
+        Assert.Equal((58, 23, 170), (razer, logitech, manual));
         Assert.Equal((5, 15, 18, 2), (ninja, pushes, activity, special));
         Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
             "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],
@@ -339,6 +353,9 @@ public sealed class CatalogTests
             Assert.NotEmpty(profile.Products);
             Assert.True(profile.Channel.Page >= 0xff00 || profile.Protocol == HidProtocol.NuPhy &&
                 profile.Channel is { Page: 1, Usage: 0, Interface: 1 } && profile.Pid == 0xa011 ||
+                profile.Protocol == HidProtocol.Telink && profile.Vid == 0x248a &&
+                profile.Channel is { Page: 0x008c, Usage: 1, Input: 33, Output: 33, Feature: 1001 } &&
+                profile.Pid is 0xff41 or 0xff43 or 0xff4b or 0xff4c or 0xff4e ||
                 profile.Protocol == HidProtocol.MchoseGlw && profile is { Vid: 0x3837, Pid: 0x2015, Link: LinkKind.Cable }
                 && profile.Channel is { Page: 1, Usage: 0, Interface: 1, Input: 65, Output: 65, Feature: 0 } ||
                 profile.Protocol == HidProtocol.RazerFeature && profile.Vid == 0x1532 && profile.Preview &&
@@ -348,7 +365,9 @@ public sealed class CatalogTests
             foreach (var product in profile.Products)
             {
                 Assert.False(string.IsNullOrWhiteSpace(product));
-                Assert.True(signatures.Add($"{profile.Vid}:{profile.Pid}:{profile.Revision}:{product}"));
+                // An exact ID can serve two different protocol generations.
+                // The fixtures must independently select exactly one rule.
+                Assert.True(signatures.Add($"{profile.Vid}:{profile.Pid}:{profile.Revision}:{product}:{profile.Channel}"));
                 var raw = Fixture(profile, product.ToLowerInvariant());
                 var target = Assert.IsType<HidTarget>(HidCatalog.Match(raw));
                 Assert.Equal(profile.Protocol, target.Protocol);

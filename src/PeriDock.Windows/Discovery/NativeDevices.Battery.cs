@@ -118,6 +118,39 @@ internal static partial class NativeDevices
             ? new(write, read) : null;
     }
 
+    // The collection is vendor-defined. Prove both byte arrays, not just
+    // that the requested numbers occur somewhere in the report descriptor.
+    private static unsafe bool HasSharedPair(nint data, HidCaps caps, HidReportIds pair)
+    {
+        if (!MayHaveStatusReports(caps)) return false;
+        ushort ic = caps.InputValues, oc = caps.OutputValues;
+        ValueCaps* input = stackalloc ValueCaps[ic];
+        ValueCaps* output = stackalloc ValueCaps[oc];
+        return HidP_GetValueCaps(0, input, ref ic, data) == HidSuccess && ic == caps.InputValues &&
+            HidP_GetValueCaps(1, output, ref oc, data) == HidSuccess && oc == caps.OutputValues &&
+            SharedFields(new ReadOnlySpan<ValueCaps>(input, ic), caps.Input,
+                new ReadOnlySpan<ValueCaps>(output, oc), caps.Output, pair);
+    }
+
+    internal static bool SharedFields(ReadOnlySpan<ValueCaps> input, int inputBytes,
+        ReadOnlySpan<ValueCaps> output, int outputBytes, HidReportIds pair)
+    {
+        bool other = false;
+        return Check(input, inputBytes, pair.Input, ref other) && Check(output, outputBytes, pair.Output, ref other) && other;
+
+        static bool Check(ReadOnlySpan<ValueCaps> fields, int length, byte id, ref bool other)
+        {
+            if (id == 0 || !HasStatusFields(fields, id, length)) return false;
+            foreach (ref readonly var field in fields)
+            {
+                if (field.Page < 0xff00 || field.Report == 0 || field.IsAlias != 0) return false;
+                if (field.Report != id) { other = true; continue; }
+                if (field.IsRange != 0 || field.Bits != 8 || (field.Flags & 1) != 0) return false;
+            }
+            return true;
+        }
+    }
+
     internal static bool MayHaveStatusReports(HidCaps caps) => caps is
         { Page: >= 0xff00, InputButtons: 0, OutputButtons: 0,
           InputValues: >= 1 and <= 64, OutputValues: >= 1 and <= 64 };

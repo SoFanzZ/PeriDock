@@ -39,8 +39,7 @@ public sealed partial class DeviceMonitor
             // inputs, never a timer that talks to the receiver on its own.
             if (session.Running || !route.Poll.Due || !route.ReadCooldown.Due ||
                 !device.AutoReadCandidate || device.Link != LinkKind.Receiver && !(device.FamilyMatch && device.Link == LinkKind.NearLink) ||
-                device.Kind != DeviceKind.Mouse && !SingleMouseSlot(device) &&
-                    !(device.FamilyMatch && device.Kind == DeviceKind.Keyboard)) return null;
+                device.Kind is not (DeviceKind.Mouse or DeviceKind.Keyboard) && !SingleMouseSlot(device)) return null;
         }
         else if (session.ActivityUsed ||
             !route.ReadCooldown.Due && !(route.SessionDelay && route.Samples.Error == Failure.Timeout) ||

@@ -65,11 +65,12 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     // New profiles stay manual, including new users of an existing decoder.
     internal bool ReviewedForAutomatic { get; init; }
     internal bool FamilyMatch { get; init; }
+    internal bool InputQuery { get; init; }
     internal bool PollSensitive => RadioHeadsets.Supports(Protocol) || Protocol == HidProtocol.RazerAudio && Link != LinkKind.Cable ||
         Protocol is HidProtocol.ByShared or HidProtocol.RogAudio or HidProtocol.RogReceiver or
         HidProtocol.Flydigi or HidProtocol.HecateG5M or HidProtocol.Centurion or HidProtocol.CenturionF2 or
         HidProtocol.GameSirInfo or HidProtocol.GameSirNova ||
-        this is { Link: LinkKind.Receiver, Kind: DeviceKind.Keyboard,
+        this is { Link: LinkKind.Receiver, Kind: DeviceKind.Keyboard, InputQuery: false,
         Protocol: HidProtocol.MchoseInfo or HidProtocol.VgnBoard or HidProtocol.CounterBoard or HidProtocol.RogDirect
             or HidProtocol.SonixLevel or HidProtocol.SonixPage or HidProtocol.Retro87 or HidProtocol.Slipstream };
 
@@ -78,6 +79,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && SecondRole == null &&
         Protocol switch
         {
+            _ when InputQuery => InputStatus.Reviewed(this),
             HidProtocol.RazerFeature => !PollSensitive && Slots == 0 && RazerStatus.ReviewedLayout(this),
             HidProtocol.HidPlus => !PollSensitive && (HidPlus.ReviewedCable(this) || HidPlus.ReviewedReceiver(this)),
             HidProtocol.NinjaPower => !PollSensitive && Slots == 0 && NinjaForce.ReviewedPower(this),
@@ -96,19 +98,23 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             _ => false
         };
 
-    // Length alone can distinguish two collections for a manual trial, never for
-    // automatic access. A shared report within one collection is still excluded.
+    // Length alone never grants automatic access. Only catalogued vendor I/O
+    // pairs may share a collection with unrelated numbered reports.
     internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
     {
         if (Protocol == HidProtocol.RazerFeature)
             return AutoReadCandidate && RazerStatus.AutomaticChannel(channel, all);
         // HID++ always validates both short and long collections in AllowsSource.
         if (Protocol == HidProtocol.HidPlus) return AutoReadCandidate;
+        if (Protocol == HidProtocol.NinjaPower && InputQuery)
+            return AutoReadCandidate && channel is { DedicatedReport: null, DirectionalReports: null,
+                SharedReports: null } && Channel.Select(all, out _) == channel;
         if (Protocol == HidProtocol.NinjaPower)
             return AutoReadCandidate && NinjaForce.AutomaticPowerChannel(channel, all);
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
             AutomaticHidPolicy.Trigger(this) != AutomaticReadTrigger.Push &&
-            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora or HidProtocol.DriverCore or HidProtocol.SinoMouse) && !HasDedicatedChannel(channel) ||
+            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora or HidProtocol.DriverCore) &&
+            !SharedBattery.FeatureOnly(Protocol) && !HasStatusChannel(channel) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
         if (Protocol == HidProtocol.MchoseInfo) return MchoseInfo.IsolatedCable(channel, all);
@@ -129,12 +135,14 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
         return true;
     }
 
-    private bool HasDedicatedChannel(HidInterface channel)
+    private bool HasStatusChannel(HidInterface channel)
     {
-        if (Reports is { } pair && pair.Output != pair.Input)
+        if (channel.SharedReports != null) return SharedBattery.SharedPair(this, channel);
+        var reports = SharedBattery.LivePair(this, channel);
+        if (reports is { } pair && pair.Output != pair.Input)
             return channel.DedicatedReport == null && channel.DirectionalReports == new HidReportIds(pair.Output, pair.Input);
         return channel.DirectionalReports == null && channel.DedicatedReport is byte id &&
-            id == (Channel.DedicatedReport ?? Reports?.Input);
+            id == (Channel.DedicatedReport ?? reports?.Input);
     }
 
     private bool IndependentSibling(HidInterface channel, HidInterface other)
@@ -169,7 +177,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     {
         foreach (var product in Products)
             if (string.Equals(product, value, StringComparison.OrdinalIgnoreCase)) return true;
-        return Type33Name(value) != null;
+        return Type33Name(value) != null || InputStatus.Alias(this, value);
     }
 
     private string? Type33Name(string value)
@@ -215,12 +223,12 @@ public static partial class HidCatalog
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy,
             Reports: new(0, 0)) { ReviewedForAutomatic = true },
         X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
-        .. MouseProfiles(),
-        .. NinjaForce.Profiles(),
+        .. InputStatus.Prepare(MouseProfiles()),
+        .. InputStatus.Prepare(NinjaForce.Profiles()),
         .. Rapoo.Profiles(),
-        .. KeyboardProfiles(),
+        .. InputStatus.Prepare(KeyboardProfiles()),
         .. LogitechProfiles(),
-        .. BoardStatus.Profiles(),
+        .. InputStatus.Prepare(BoardStatus.Profiles()),
         .. HeadsetStatus.Profiles(),
         .. Slipstream.Profiles(),
         .. PassiveStatus.Profiles(),
@@ -253,6 +261,9 @@ public static partial class HidCatalog
     private static readonly FrozenDictionary<(ushort Vid, ushort Pid), HidProfile[]> ByProduct =
         Profiles.GroupBy(p => (p.Vid, p.Pid)).ToFrozenDictionary(g => g.Key, g => g.ToArray());
 
+    internal static bool IsPublished(HidProfile p) =>
+        ByProduct.TryGetValue((p.Vid, p.Pid), out var rows) && Array.IndexOf(rows, p) >= 0;
+
     // This negative check can withhold a property, never grant access or assign a
     // child/model. A VID/PID shared with a direct device cannot decide the link.
     internal static bool RadioOnly(ushort vid, ushort pid) => RadioTransport(vid, pid) != null;
@@ -264,7 +275,12 @@ public static partial class HidCatalog
         var link = profiles[0].Link;
         if (link is not (LinkKind.Receiver or LinkKind.NearLink)) return null;
         for (int i = 1; i < profiles.Length; i++)
-            if (profiles[i].Link != link) return null;
+        {
+            if (profiles[i].Link is not (LinkKind.Receiver or LinkKind.NearLink)) return null;
+            // A partial composite with two possible radio families is still a
+            // receiver, never a directly attached battery (AJAZZ ED00).
+            if (profiles[i].Link != link) link = LinkKind.Receiver;
+        }
         return link;
     }
 
@@ -301,6 +317,7 @@ public static partial class HidCatalog
         {
             RequiresPreview = profile.Preview,
             FamilyMatch = profile.FamilyMatch,
+            InputQuery = profile.InputQuery,
             AutomaticRead = device.AutomaticRead,
             AutoReadCandidate = eligible,
             RespondingToInput = eligible && device.RespondingToInput && device.AutoReadCandidate &&
@@ -309,10 +326,10 @@ public static partial class HidCatalog
             PushOnly = eligible && device.ListenOnly && device.AutoReadCandidate &&
                 device.AutomaticTrigger == AutomaticReadTrigger.Push &&
                 AutomaticHidPolicy.Trigger(profile) == AutomaticReadTrigger.Push,
-            PollSensitive = profile.PollSensitive,
+            PollSensitive = profile.PollSensitive || !eligible && profile.InputQuery && profile.Kind == DeviceKind.Keyboard,
             Capabilities = profile.Capabilities,
             StatusProduct = profile.StatusProduct,
-            Reports = profile.Reports,
+            Reports = SharedBattery.LivePair(profile, match.Channel),
             Slots = profile.Slots,
             Companion = match.Companion
         };
@@ -379,7 +396,15 @@ public static partial class HidCatalog
             }
             else if (!profile.HasName(device.Name) && (!profile.FamilyMatch || !SharedBattery.AcceptName(profile, device)))
                 continue;
-            var channel = profile.Channel.Select(all, out bool ambiguous);
+            bool ambiguous;
+            var channel = profile.Protocol switch
+            {
+                HidProtocol.QuantumUsb or HidProtocol.QuantumRadio => QuantumStatus.Select(all, out ambiguous),
+                HidProtocol.KoneAir or HidProtocol.MasterStatus => SharedBattery.SingleMouseChannel(profile, all, out ambiguous),
+                _ => profile.Channel.Select(all, out ambiguous)
+            };
+            if (channel == null && !ambiguous && profile.FamilyMatch)
+                channel = SharedBattery.Variant(profile, all);
             if (channel == null && !ambiguous && profile.Protocol == HidProtocol.RapooVt)
                 channel = Rapoo.ShortChannel(profile, all);
             if (ambiguous && profile.Protocol == HidProtocol.RazerFeature &&

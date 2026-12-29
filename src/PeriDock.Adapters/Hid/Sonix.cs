@@ -7,6 +7,22 @@ namespace PeriDock.Adapters.Hid;
 // The small status query and the first page of device information have different semantics.
 internal static class Sonix
 {
+    // FEFC (AJAZZ / AULA) uses an unnumbered 32-byte response. The
+    // activity-gated getter requests no page length or configuration.
+    internal static StatusRequest ShortStatus() => new(HidExchange.Output,
+        [0, 0xaa, 0x10, .. new byte[30]], 33, packet => ShortHeader(packet.Span)) { ExpectedReport = 0 };
+
+    private static bool ShortHeader(ReadOnlySpan<byte> frame) =>
+        frame.Length == 33 && frame is [0, 0x55, 0x10, ..] && frame[26] <= 100;
+
+    internal static Observation DecodeShort(ReadOnlySpan<byte> frame, DateTimeOffset now)
+    {
+        if (!ShortHeader(frame)) return Observation.Fault(Failure.InvalidReport);
+        if (frame[3] == 0x18) return Decode(HidProtocol.SonixPage, frame, now);
+        if (frame[26] == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        return Observation.Report(new Cell(Cell.Main, frame[26], null, Origin.VendorHid, now, now));
+    }
+
     internal static StatusRequest Request(HidProtocol protocol)
     {
         var payload = new byte[protocol == HidProtocol.SonixWide ? 65 : 33];

@@ -70,7 +70,7 @@ internal static class EarbudWatcher
                 selected = apple;
             }
         foreach (var entry in advertisement.GetSectionsByType(0x16))
-            if (entry.Data.Length is >= 11 and <= 253 && EarbudBroadcast.FastPair(Bytes(entry.Data), at) is { } fastPair)
+            if (entry.Data.Length is >= 6 and <= 253 && EarbudBroadcast.FastPair(Bytes(entry.Data), at) is { } fastPair)
             {
                 if (selected != null) return null;
                 selected = fastPair;

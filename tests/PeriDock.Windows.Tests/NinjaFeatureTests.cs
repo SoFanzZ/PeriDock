@@ -28,7 +28,9 @@ public sealed class NinjaFeatureTests
         Assert.Equal(DeviceKind.Mouse, endpoint.Kind);
         Assert.Equal(pid == 0xae11 ? LinkKind.Cable : LinkKind.Receiver, endpoint.Link);
         Assert.Equal(status, HidCatalog.Match(endpoint)?.Collection);
-        Assert.Equal(pid is 0xae11 or 0xae1c, endpoint.AutoReadCandidate);
+        Assert.True(endpoint.AutoReadCandidate);
+        if (maximum == 74)
+            Assert.Equal(AutomaticReadTrigger.Activity, endpoint.AutomaticTrigger);
         Assert.True(endpoint.PreviewProtocol);
         var wrong = HidInventory.Assemble([Node(mouse, name), Node(status, "Bootloader")]);
         Assert.Null(HidCatalog.Match(wrong));

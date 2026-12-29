@@ -110,13 +110,34 @@ public sealed class EarbudBroadcastTests
         for (int i = 0; i < data.Length; i++) Assert.Null(EarbudBroadcast.FastPair(data.AsSpan(0, i), now));
         Assert.Null(EarbudBroadcast.FastPair([.. data, 0x34, 12, 13, 14], now));
         Assert.Null(EarbudBroadcast.FastPair([.. data, 0x31, 12], now));
-        Assert.Null(EarbudBroadcast.FastPair([0x2c, 0xfe, 0, 0x33, 44, 55, 66], now));
+        Assert.Null(EarbudBroadcast.FastPair([0x2c, 0xfe, 0, 0x13, 44], now));
+        Assert.Null(EarbudBroadcast.FastPair([0x2c, 0xfe, 0, 0x23, 44, 55, 0x31], now));
+        Assert.Null(EarbudBroadcast.FastPair([0x2c, 0xfe, 0, 0x20, 1, 2, 0x23, 44, 55], now));
         foreach (var (i, b) in new[] { (0, 0), (1, 0), (2, 1), (3, 0x45), (8, 0x23), (11, 0x23), (12, 101) })
         {
             byte[] invalid = [.. data];
             invalid[i] = (byte)b;
             Assert.Null(EarbudBroadcast.FastPair(invalid, now));
         }
+    }
+
+    [Theory]
+    [InlineData(0x23)]
+    [InlineData(0x24)]
+    [InlineData(0x33)]
+    [InlineData(0x34)]
+    public void CompactFastPairPreservesTheSidesAndNeverInventsAChargingCase(byte type)
+    {
+        var at = time.GetUtcNow();
+        byte[] fields = type >> 4 == 3 ? [85, 0x80 | 80, 0x7f] : [85, 0x80 | 80];
+        byte[] packet = [0x2c, 0xfe, 0, type, .. fields];
+        var cells = EarbudBroadcast.FastPair(packet, at)!.Cells;
+        Assert.Equal([BatteryPosition.Left, BatteryPosition.Right], cells.Select(c => c.Position));
+        Assert.Equal([85, 80], cells.Select(c => c.Percent!.Value));
+        Assert.Equal(ChargeState.Charging, cells[1].Charge);
+        Assert.Null(EarbudBroadcast.FastPair(packet.AsSpan(0, packet.Length - 1), at));
+        Assert.Null(EarbudBroadcast.FastPair([.. packet, type, .. fields], at));
+        Assert.Null(EarbudBroadcast.FastPair([0x2c, 0xfe, 0, 0x23, 0xff, 0x7f], at));
     }
 
     private sealed class Source : IEarbudBatterySource

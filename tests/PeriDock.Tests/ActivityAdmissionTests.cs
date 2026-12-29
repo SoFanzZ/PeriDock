@@ -31,7 +31,7 @@ public sealed class ActivityAdmissionTests
         // AutomaticSessionTests and never construct generic requests.
         var profiles = HidCatalog.Profiles.Where(p => AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity &&
             p.Protocol is not (HidProtocol.RazerFeature or HidProtocol.HidPlus)).ToArray();
-        Assert.Equal(395, profiles.Length);
+        Assert.Equal(526, profiles.Length);
         foreach (var profile in profiles)
         {
             var endpoint = Device(profile);
@@ -40,7 +40,8 @@ public sealed class ActivityAdmissionTests
             var request = HidCatalog.Request(target, StatusQuery.Battery);
             bool tier = target.Capabilities.HasFlag(Capability.Tier);
             HidReplay replay;
-            if (profile.Protocol == HidProtocol.CompX) replay = new(Comp(3, 1), Comp(4, 67));
+            if (profile.InputQuery) replay = new(SharedBatteryFrames.Reply(target, request, 67));
+            else if (profile.Protocol == HidProtocol.CompX) replay = new(Comp(3, 1), Comp(4, 67));
             else if (profile.Protocol == HidProtocol.DriverCore || SharedBattery.IsFamily(profile.Protocol))
                 replay = new(SharedBatteryFrames.Reply(target, request, 67));
             else if (profile.Protocol == HidProtocol.Aula8K)
@@ -94,7 +95,7 @@ public sealed class ActivityAdmissionTests
                 Assert.Null(row.Percent);
                 Assert.Equal(BatteryTier.High, Assert.Single(row.Active.Current).Value.Tier);
             }
-            else Assert.Equal(67, row.Percent);
+            else Assert.Equal(profile.Protocol == HidProtocol.VaxeePower ? 65 : 67, row.Percent);
             Assert.Empty(monitor.ReceiverActivityTargets());
             Assert.Equal(TimeSpan.FromMinutes(profile.Kind == DeviceKind.Keyboard ? 15 : 3), monitor.NextReceiverCheckDelay());
             clock.AdjustClock(300);
@@ -105,7 +106,7 @@ public sealed class ActivityAdmissionTests
             Assert.Single(monitor.ReceiverActivityTargets());
             Assert.False(monitor.HasDueReads());
             Assert.False(replay.Claimed);
-            if (profile.Protocol == HidProtocol.CompX)
+            if (profile.Protocol == HidProtocol.CompX && !profile.InputQuery)
                 Assert.Equal([StatusQuery.ReceiverLink, StatusQuery.Battery], replay.Queries);
             else Assert.Equal([StatusQuery.Battery], replay.Queries);
         }
@@ -219,7 +220,11 @@ public sealed class ActivityAdmissionTests
         var device = Device(X2);
         var ports = device.Interfaces!;
         Assert.True(device.AutoReadCandidate);
-        Assert.False(HidCatalog.Classify(device with { Name = "X2H Mini" }).AutoReadCandidate);
+        var sibling = HidCatalog.Classify(device with { Name = "X2H Mini" });
+        Assert.True(sibling.AutoReadCandidate);
+        Assert.True(HidCatalog.Match(sibling)!.InputQuery);
+        Assert.False(HidCatalog.Match(device)!.InputQuery);
+        Assert.False(HidCatalog.Classify(device with { Name = "Another X2H" }).AutoReadCandidate);
         Assert.False(HidCatalog.Classify(device with { Interfaces = [.. ports, ports[^1] with
             { HandleKey = "extra" }] }).AutoReadCandidate);
     }

@@ -28,7 +28,7 @@ public static class PollPolicy
         if (device.IsBluetooth && device.Connection != LinkState.Online) return TimeSpan.MaxValue;
         if (error == Failure.Unsupported) return TimeSpan.MaxValue;
         if (device is { Kind: DeviceKind.Headset, PollSensitive: true,
-            BatteryProtocol: "HecateRadio" or "BlkRadio" or "XiberiaRadio" })
+            BatteryProtocol: "HecateRadio" or "BlkRadio" or "XiberiaRadio" or "QuantumRadio" or "AstroBase" })
             return TimeSpan.FromMinutes(Math.Min(60, 10 * (1 << Math.Clamp(failures - 1, 0, 3))));
         // Leave a quiet window beyond the 30-minute idle timer of certain keyboards.
         // Stay inside the 35-minute expiry of a successfully measured keyboard level.

@@ -53,6 +53,26 @@ public sealed class EarbudScannerTests
     }
 
     [Fact]
+    public async Task StrongAirPodsProFamilyHintIsAPreviewOnlyAndCannotSelectBetweenTwoRadios()
+    {
+        var target = Headset with { AppleModel = null, Name = "AirPods Pro" };
+        var packet = Signal(false, 'B', strength: -54);
+        var left = packet.Report.Cells.Single();
+        var right = left with { Part = "right", Position = BatteryPosition.Right };
+        var pair = packet with { Report = new(0x2014, [left, right]) };
+        await using var adapter = new BluetoothAdapter(clock, null, Replay(pair));
+        var sample = await adapter.ReadAsync(target, default);
+        Assert.Empty(sample.Cells);
+        Assert.True(sample.NearbyEarbuds is { Verified: false, Cells.Count: 2 });
+        Assert.Null(await Replay(packet).ReadAsync(target, default));
+        Assert.Null(await Replay(pair with { Strength = -62 }).ReadAsync(target, default));
+        Assert.Null(await Replay(pair with { Report = new(0x2013, [left, right]) }).ReadAsync(target, default));
+        Assert.Null(await Replay(pair, pair with { Sender = new string('C', 32) }).ReadAsync(target, default));
+        Assert.Null(await Replay(pair).ReadAsync(target with { Name = "AirPods" }, default));
+        Assert.Null(await Replay(pair).ReadAsync(target with { Connection = LinkState.Offline }, default));
+    }
+
+    [Fact]
     public async Task ACloseRotatingAddressCanOnlySupplyATemporaryPreview()
     {
         var sender = 'B';

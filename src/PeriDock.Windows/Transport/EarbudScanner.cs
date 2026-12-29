@@ -178,8 +178,7 @@ public sealed class EarbudScanner : IEarbudBatterySource
                     return;
                 }
                 if (at <= prior.Report.Cells[0].SampledAt) return;
-                // A name or Fast Pair format alone cannot narrow this to an
-                // exact model. Require repeated, consistent nearby messages.
+                // Repeated messages must still agree, even for a strong radio.
                 repeated = false;
                 foreach (var cell in packet.Report.Cells)
                     foreach (var other in prior.Report.Cells)
@@ -197,10 +196,21 @@ public sealed class EarbudScanner : IEarbudBatterySource
             if (now < started || now - started > TimeSpan.FromSeconds(4)) return [];
             if (exact != null && !conflict) return [exact.Signal(true)];
             if (!inspect && !ambiguous && !conflict && candidate is { Strength: >= -70 } near &&
-                (repeated || target.AppleModel.HasValue && near.Strength >= -60))
+                (repeated || target.AppleModel.HasValue && near.Strength >= -60 ||
+                 StrongProPreview(near)))
                 return [near.Report.Signal(false)];
             return inspect ? nearby.Values.OrderByDescending(r => r.Cells[0].SampledAt)
                 .Select(r => r.Signal(false)).ToArray() : [];
         }
+
+        // Windows can expose only the family name for paired AirPods Pro.
+        // A single strong, unambiguous two-bud packet can be shown as a
+        // nearby estimate. A matching name never makes it a verified sample.
+        private bool StrongProPreview(EarbudPacket packet) =>
+            target.AppleModel == null && packet.Strength is >= -55 and < 0 &&
+            target.Name.Trim().Equals("AirPods Pro", StringComparison.OrdinalIgnoreCase) &&
+            packet.Report.AppleModel is 0x200e or 0x2014 or 0x2024 or 0x2027 &&
+            packet.Report.Cells.Any(c => c.Position == BatteryPosition.Left) &&
+            packet.Report.Cells.Any(c => c.Position == BatteryPosition.Right);
     }
 }

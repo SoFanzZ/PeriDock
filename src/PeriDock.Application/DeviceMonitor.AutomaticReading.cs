@@ -44,6 +44,8 @@ public sealed partial class DeviceMonitor
         }) + (device.StandardBatteryPreview && p.BatteryProductKey != null
             ? "/product/" + p.BatteryProductKey : "") +
             (p.DirectionalReports is { } ids ? $"/reports/{ids.Output:X2}/{ids.Input:X2}" : "") +
+            (p.SharedReports is { } shared ? $"/shared/{shared.Output:X2}/{shared.Input:X2}" : "") +
+            (p.StatusBusKey != null ? "/status/" + p.StatusBusKey : "") +
             (p.CollectionNumber is byte collection ? $"/collection/{collection:X2}" : "") +
             (p.UnnumberedFeature ? "/feature/00" : "") +
             (p.PointerReport is byte pointer ? $"/pointer/{pointer:X2}" : "")).Order(StringComparer.Ordinal);

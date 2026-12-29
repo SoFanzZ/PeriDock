@@ -28,7 +28,8 @@ internal static class CatalogMarkdown
         Line();
         Line(FormattableString.Invariant($"- B 级可关闭。{listeners + pushes} 条可自动监听，其中 {pushes} 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。"));
         Line(FormattableString.Invariant($"- {activity} 条无线规则只在对应鼠标或键盘有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。"));
-        Line("- 同协议匹配允许不同商品名，需要专用状态接口和唯一的对应输入来源。表外的 CompX 与罗技 G 系列候选还需额外证据，不计入表中。");
+        Line("- 同协议匹配允许不同商品名。无线键鼠需要唯一的对应输入来源。表外的部分 CompX、Bitmouse、Raigor、Semico、VAXEE 与罗技 G 系列候选还需额外证据，不计入表中。");
+        Line("- 表格列出代表性接口。部分固件的报告长度、顶层用途或编号不同。厂商通道含多种报告时，只使用能独立核实编号和长度的电量报告。");
         Line("- RapooVt 列出 19 字节主布局，部分固件有 13 或 16 字节只监听布局，13 字节仅限指定型号。");
         Line("- 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。");
         Line("- 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。");
@@ -36,7 +37,7 @@ internal static class CatalogMarkdown
         Line("- 新增有线规则需核对独立的状态报告或 Feature。检测到已知的厂商配置进程会暂缓查询。HyperX Haste 2 首次读数和明显跳变需间隔复核。");
         Line(FormattableString.Invariant($"- {compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。"));
         Line(FormattableString.Invariant($"- {radios} 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。"));
-        Line(FormattableString.Invariant($"- {ninja} 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
+        Line(FormattableString.Invariant($"- {ninja} 条 NinjaStatus 自动规则仅通过 Feature 05 查询电量，包括部分 Sora V2 8K。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
         Line("- B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。");
         Line("- 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。");
         Line("- C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。");
@@ -110,7 +111,10 @@ internal static class CatalogMarkdown
                 string id = FormattableString.Invariant($"{p.Vid:X4}:{p.Pid:X4}");
                 if (p.Revision.HasValue) id += FormattableString.Invariant($" · {p.Revision:X4}");
                 var layout = Shape(p.Channel);
-                if (p.Reports is { } pair) layout += $" OUT {pair.Output:X2} → IN {pair.Input:X2}";
+                if (p.Protocol is HidProtocol.QuantumUsb or HidProtocol.QuantumRadio) layout += " Feature 88 → IN 86";
+                else if (p.Protocol == HidProtocol.HoltekMouse) layout += " Feature 00 → IN 00";
+                else if (p.Protocol == HidProtocol.Telink) layout += " Feature 51 · 21 字节";
+                else if (p.Reports is { } pair) layout += $" OUT {pair.Output:X2} → IN {pair.Input:X2}";
                 if (p.Companion != null) layout += " + " + Shape(p.Companion.Value);
                 if (p.SecondRole is { } other) layout += " + " + Shape(other);
                 var trigger = AutomaticHidPolicy.Trigger(p);
@@ -133,7 +137,8 @@ internal static class CatalogMarkdown
                     };
                 if (p.Protocol == HidProtocol.DriverCore) layout += " · 单鼠标，Feature 00 独占 65 字节";
                 if (p.AutoReadCandidate && NovaPush.UsesSyncPort(p.Protocol)) layout += " · 仅监听独立 FF00 事件接口";
-                if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Activity) layout += " · 仅活动后查询";
+                if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Activity)
+                    layout += p.Kind == DeviceKind.Keyboard ? " · 键盘 · 仅活动后查询" : " · 仅活动后查询";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Push)
                     layout += p.Protocol == HidProtocol.Keychron8K ? " · 仅 M6 8K 单鼠标监听" : " · 自动只监听";
                 string level = !p.Preview ? "A 默认读取" : !p.AutoReadCandidate ? "C 需确认" :
@@ -141,6 +146,8 @@ internal static class CatalogMarkdown
                 var source = p.Source switch
                 {
                     "taskbar-family" => "[Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers)",
+                    "batteryhub-115" => "[BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers)",
+                    "halo-211" => "[HaloBattery](https://github.com/HeyOkay/HaloBattery/tree/v2.1.1/src/HaloBattery.Core/Providers)",
                     "drivercore-family" => "[DriverCore](drivercore-beta9.md)",
                     "lunafury" => "[LunaFury](https://mouse.lunafury.games/)",
                     "r5-cable" => "[BatteryHub #14](https://github.com/champion3k/batteryhub-rust/issues/14)",
