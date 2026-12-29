@@ -2,10 +2,11 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 475 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 182 条，C 级需确认 291 条。
+共 475 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 194 条，C 级需确认 279 条。
 
 - B 级可关闭。144 条仅监听专用状态上报。9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求，输入和输出都必须符合对应的独立报告要求。
-- 1 条有线 Ninjutso 规则要求独立的 32 字节 Feature 报告 05。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
+- 11 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。
+- 2 条 Ninjutso 规则（有线 AE11 和 1K 接收器 AE1C）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
 - B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。
 - 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。
 - C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。
@@ -30,12 +31,12 @@
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 149 | 188 | 1 | 2 | 172 | 164 | 338 |
+| 鼠标 | 149 | 188 | 1 | 2 | 184 | 152 | 338 |
 | 键盘 | 24 | 42 | 0 | 0 | 8 | 58 | 66 |
 | 耳机 | 1 | 50 | 0 | 0 | 2 | 49 | 51 |
 | 通用接收器 | 0 | 14 | 0 | 0 | 0 | 14 | 14 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 174 | 300 | 1 | 2 | 182 | 291 | 475 |
+| 全部规则 | 174 | 300 | 1 | 2 | 194 | 279 | 475 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -418,7 +419,7 @@
 | Ninjutso Sora V2 | 有线 | 1915:AE14 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 | Ninjutso Sora V2 | 有线 | 1915:AE15 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 | Ninjutso Sora V2 | 有线 | 1915:AE16 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
-| Ninjutso Sora V2 | 2.4G | 1915:AE1C | Ninjutso Sora V2 / Ninjutso Sora V2 Receiver / Ninjutso Sora V2 Dongle / Ninjutso Sora V2 1K / Ninjutso Sora V2 1K Receiver / Ninjutso Sora V2 1K Dongle / Ninjutso Sora V2 Receiver 1K / Ninjutso Sora V2 Wireless Mouse / Sora V2 / Sora V2 Receiver / Sora V2 Dongle / Sora V2 1K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Ninjutso Sora V2 | 2.4G | 1915:AE1C | Ninjutso Sora V2 / Ninjutso Sora V2 Receiver / Ninjutso Sora V2 Dongle / Ninjutso Sora V2 1K / Ninjutso Sora V2 1K Receiver / Ninjutso Sora V2 1K Dongle / Ninjutso Sora V2 Receiver 1K / Ninjutso Sora V2 Wireless Mouse / Sora V2 / Sora V2 Receiver / Sora V2 Dongle / Sora V2 1K Receiver | FFA0:0001 0/0/704 MI1 | B 自动查询 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 | Ninjutso Sora V2 8K | 2.4G | 1915:AE8A | Ninjutso Sora V2 8K / Ninjutso Sora V2 8K Receiver / Ninjutso Sora V2 8K Dongle / Ninjutso Sora V2 Receiver 8K / Ninjutso Sora V2 Receiver / Sora V2 8K / Sora V2 8K Receiver / Sora V2 8K Dongle / Ninjutso Sora V2 / Ninjutso Sora V2 Dongle / Sora V2 / Sora V2 Receiver / Sora V2 Dongle | FFA0:0001 0/0/74 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 | Ninjutso Sora V2 8K | 2.4G | 1915:AE8C | Ninjutso Sora V2 8K / Ninjutso Sora V2 8K Receiver / Ninjutso Sora V2 8K Dongle / Ninjutso Sora V2 Receiver 8K / Ninjutso Sora V2 Receiver / Sora V2 8K / Sora V2 8K Receiver / Sora V2 8K Dongle / Ninjutso Sora V2 / Ninjutso Sora V2 Dongle / Sora V2 / Sora V2 Receiver / Sora V2 Dongle | FFA0:0001 0/0/74 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 
@@ -715,7 +716,7 @@
 | ROG Gladius II Wireless | 2.4G | 0B05:18A0 | ROG Gladius II Wireless | FF01:0001 65/65/0 MI2 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Strix Carry | 2.4G | 0B05:18B4 | ROG Strix Carry | FF01:0001 65/65/0 MI1 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Chakram | 有线 | 0B05:18E3 | ROG Chakram | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Chakram | 2.4G | 0B05:18E5 | ROG Chakram | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Chakram | 2.4G | 0B05:18E5 | ROG Chakram | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Pugio II | 有线 | 0B05:1906 | ROG Pugio II | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Pugio II | 2.4G | 0B05:1908 | ROG Pugio II | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Falchion | 有线 | 0B05:193C | ROG Falchion | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
@@ -725,30 +726,30 @@
 | ROG Keris Wireless | 有线 | 0B05:195E | ROG Keris Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris Wireless | 2.4G | 0B05:1960 | ROG Keris Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Spatha X | 有线 | 0B05:1977 | ROG Spatha X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Spatha X | 2.4G | 0B05:1979 | ROG Spatha X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Spatha X | 2.4G | 0B05:1979 | ROG Spatha X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Gladius III Wireless | 有线 | 0B05:197D | ROG Gladius III Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Gladius III Wireless | 2.4G | 0B05:197F | ROG Gladius III Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Gladius III Wireless | 2.4G | 0B05:197F | ROG Gladius III Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | TUF Gaming M4 Wireless | 2.4G | 0B05:19F4 | TUF Gaming M4 Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [#2151](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2151) |
 | ROG Chakram X | 有线 | 0B05:1A18 | ROG Chakram X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Chakram X | 2.4G | 0B05:1A1A | ROG Chakram X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Chakram X | 2.4G | 0B05:1A1A | ROG Chakram X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ASUS MD200 | 2.4G | 0B05:1A24 | ASUS MOUSE MD200 | FF01:0001 65/65/0 MI2 · 报告 ID 00 | C 需确认 | [#1223](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1223) |
 | ROG Keris Wireless EVA Edition | 有线 | 0B05:1A57 | ROG Keris Wireless EVA Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris Wireless EVA Edition | 2.4G | 0B05:1A59 | ROG Keris Wireless EVA Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris Wireless AimPoint | 有线 | 0B05:1A66 | ROG Keris Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Keris Wireless AimPoint | 2.4G | 0B05:1A68 | ROG Keris Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Keris Wireless AimPoint | 2.4G | 0B05:1A68 | ROG Keris Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Gladius III Wireless AimPoint | 有线 | 0B05:1A70 | ROG Gladius III Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Gladius III Wireless AimPoint | 2.4G | 0B05:1A72 | ROG Gladius III Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Gladius III Wireless AimPoint | 2.4G | 0B05:1A72 | ROG Gladius III Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Azoth | 有线 | 0B05:1A83 | ROG Azoth | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Azoth | 2.4G | 0B05:1A85 | ROG Azoth | FF00:0001 65/65/0 MI1 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ASUS TX Gaming Mouse | 2.4G | 0B05:1A8D | ASUS TX Gaming Mouse | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ASUS TX Gaming Mouse | 2.4G | 0B05:1A8D | ASUS TX Gaming Mouse | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Harpe Ace Aim Lab Edition | 有线 | 0B05:1A92 | ROG Harpe Ace Aim Lab Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Harpe Ace Aim Lab Edition | 2.4G | 0B05:1A94 | ROG Harpe Ace Aim Lab Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Harpe Ace Aim Lab Edition | 2.4G | 0B05:1A94 | ROG Harpe Ace Aim Lab Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Strix Scope II 96 Wireless | 有线 | 0B05:1AAE | ROG Strix Scope II 96 Wireless | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ASUS TX Gaming Mini | 有线 | 0B05:1AF3 | ASUS TX Gaming Mini | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ASUS TX Gaming Mini | 2.4G | 0B05:1AF5 | ASUS TX Gaming Mini | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ASUS TX Gaming Mini | 2.4G | 0B05:1AF5 | ASUS TX Gaming Mini | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Falchion RX Low Profile | 有线 | 0B05:1B04 | ROG Falchion RX Low Profile | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Gladius III Wireless AimPoint EVA-02 Edition | 有线 | 0B05:1B0A | ROG Gladius III Wireless AimPoint EVA-02 Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Gladius III Wireless AimPoint EVA-02 Edition | 2.4G | 0B05:1B0C | ROG Gladius III Wireless AimPoint EVA-02 Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Gladius III Wireless AimPoint EVA-02 Edition | 2.4G | 0B05:1B0C | ROG Gladius III Wireless AimPoint EVA-02 Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris II Ace | 有线 | 0B05:1B16 | ROG Keris II Ace | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Azoth Extreme | 有线 | 0B05:1B3F | ROG Azoth Extreme | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Harpe Ace Mini | 有线 | 0B05:1B63 | ROG Harpe Ace Mini | FF01:0001 64/64/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
@@ -759,7 +760,7 @@
 | ROG Azoth X | 2.4G | 0B05:1C25 | ROG Azoth X | FF00:0001 65/65/0 MI1 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | TUF Gaming Mini Miku Edition | 2.4G | 0B05:1C57 | TUF GAMING MINI WL MOUSE MIKU / ASUS TUF GAMING Mini Wireless Mouse Hatsune Miku Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [#594](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/594) |
 | ROG Harpe II Ace | 有线 | 0B05:1C69 | ROG Harpe II Ace | FF01:0001 64/64/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ASUS ProArt Mouse MD301 | 2.4G | 0B05:1CD3 | ASUS ProArt Mouse MD301 | FF01:0001 65/65/0 MI3 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ASUS ProArt Mouse MD301 | 2.4G | 0B05:1CD3 | ASUS ProArt Mouse MD301 | FF01:0001 65/65/0 MI3 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ASUS ProArt Mouse MD301 | 有线 | 0B05:1CD5 | ASUS ProArt Mouse MD301 | FF01:0001 65/65/0 MI3 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Azoth Extreme SE | 有线 | 0B05:1CEF | ROG Azoth Extreme SE | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris II Origin KJP | 有线 | 0B05:1D4C | ROG Keris II Origin KJP | FF01:0001 64/64/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |

@@ -104,6 +104,7 @@ public sealed partial class DeviceMonitor
             var adapter = match.Adapter;
             route.Session.Adapter = adapter;
             route.Session.AdapterConflict = match.Outcome == MatchOutcome.Conflicting;
+            route.Session.ReadStage = adapter == null ? ReadStage.Selection : ReadStage.Unknown;
             route.Session.Capabilities = match.Capabilities;
             if (match.Outcome == MatchOutcome.Failed)
             {

@@ -53,6 +53,81 @@ public sealed class EarbudScannerTests
     }
 
     [Fact]
+    public async Task ACloseRotatingAddressCanOnlySupplyATemporaryPreview()
+    {
+        var sender = 'B';
+        var scanner = new EarbudScanner(clock, (post, _) =>
+        {
+            post(Signal(false, sender));
+            return Task.CompletedTask;
+        });
+        await using var adapter = new BluetoothAdapter(clock, null, scanner);
+        foreach (char current in new[] { 'B', 'C' })
+        {
+            sender = current;
+            var sample = await adapter.ReadAsync(Headset, default);
+            Assert.Equal(Failure.Unavailable, sample.Error);
+            Assert.Empty(sample.Cells);
+            Assert.False(sample.NearbyEarbuds!.Verified);
+            Assert.Equal(60, Assert.Single(sample.NearbyEarbuds.Cells).Percent);
+            Assert.Equal("AirPods Pro 2", sample.NearbyEarbuds.Model);
+            clock.Advance(50);
+        }
+        Assert.Null(await Replay(Signal(false, 'B', strength: -73)).ReadAsync(Headset, default));
+        Assert.Null(await Replay(Signal(false, 'B'), Signal(false, 'C', strength: -66)).ReadAsync(Headset, default));
+        Assert.Null(await Replay(Signal(false, 'B'), Signal(true, 'C')).ReadAsync(Headset, default));
+        Assert.Null(await Replay(Signal(false, 'B', model: 0x2024)).ReadAsync(Headset, default));
+        Assert.Null(await Replay(Signal(false, 'B'), Signal(model: 0x2024)).ReadAsync(Headset, default));
+        Assert.Null(await Replay(Signal(false, 'B')).ReadAsync(Headset with { AppleModel = null }, default));
+        var exact = await Replay(Signal(false, 'B'), Signal(level: 80)).ReadAsync(Headset, default);
+        Assert.True(exact!.Verified);
+        Assert.Equal(80, Assert.Single(exact.Cells).Percent);
+    }
+
+    [Theory]
+    [InlineData(null, "无线耳机", null)]
+    [InlineData(null, "AirPods", 0x2014)]
+    [InlineData(0x2012, "耳塞", 0x2012)]
+    public async Task AWeakOrUnidentifiedModelRequiresConsistentSeparateNearbyFrames(int? model, string name, int? product)
+    {
+        var target = Headset with { AppleModel = (ushort?)model, Name = name };
+        EarbudPacket Packet(int level) => Signal(false, 'C', model: (ushort?)product, level: level, strength: -65);
+        var frame = Packet(60);
+        Assert.Null(await Replay(frame).ReadAsync(target, default));
+        Assert.Null(await Replay(frame, frame).ReadAsync(target, default));
+        EarbudScanner Sequence(int value) => new(clock, (publish, _) =>
+        {
+            publish(Packet(60));
+            clock.Advance(1);
+            publish(Packet(value));
+            return Task.CompletedTask;
+        });
+        Assert.Null(await Sequence(30).ReadAsync(target, default));
+        var estimate = await Sequence(60).ReadAsync(target, default);
+        Assert.False(estimate!.Verified);
+        Assert.True(estimate.MayPreview(target));
+        Assert.Equal(clock.GetUtcNow(), Assert.Single(estimate.Cells).SampledAt);
+    }
+
+    [Fact]
+    public async Task AnUnrelatedLatestCellCannotBorrowConfirmationFromTwoEarlierFrames()
+    {
+        var target = Headset with { AppleModel = null };
+        var scanner = new EarbudScanner(clock, (post, _) =>
+        {
+            post(Signal(false, 'B', model: null));
+            clock.Advance(1);
+            post(Signal(false, 'B', model: null));
+            clock.Advance(1);
+            var packet = Signal(false, 'B', model: null);
+            var other = packet.Report.Cells[0] with { Part = "right", Position = BatteryPosition.Right };
+            post(packet with { Report = new EarbudBroadcast(null, [other]) });
+            return Task.CompletedTask;
+        });
+        Assert.Null(await scanner.ReadAsync(target, default));
+    }
+
+    [Fact]
     public async Task ManualInspectionCanShowUnverifiedCandidatesForARenamedOrUnknownHeadset()
     {
         var target = Headset with { RadioHint = null, AppleModel = null };

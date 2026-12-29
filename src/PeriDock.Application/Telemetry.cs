@@ -5,6 +5,10 @@ namespace PeriDock.Application;
 
 public sealed record RecordedCell(Cell Value, DateTimeOffset? EvidenceAt, int? SupersededWindowsPercent = null)
 {
+    // Reorders two already eligible reads only. A stale hint never grants permission.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? StandardCableFingerprint { get; init; }
+
     // An overlay belongs to this session only. It must never refresh the gauge,
     // leak into stored samples, or imply a time for an unchanged OS property.
     [System.Text.Json.Serialization.JsonIgnore]
@@ -38,7 +42,10 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
 {
     public bool BusReleased { get; init; }
     public bool AdapterConflict { get; init; }
+    public ReadStage ReadStage { get; init; }
     public Failure DirectReadError { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public EarbudSignal? NearbyEarbuds { get; init; }
     public PreviewStop InterruptedBy { get; init; }
     public ReadingMode ReadingMode { get; init; }
     public bool CanRememberReading { get; init; }
@@ -142,6 +149,7 @@ public sealed partial class Telemetry
 
     private void ClearReadings(LinkState next, Failure reason, bool sameSession)
     {
+        nearby = null;
         settling = null;
         // A failed poll cannot cancel an unplug, a removal or a completed
         // snapshot. Older notifications can still arrive on this subscription.
@@ -312,8 +320,12 @@ public sealed partial class Telemetry
         {
             ClearReadings(report.State, report.Error,
                 sameSession: report.State != LinkState.Offline && report.Error != Failure.Disconnected);
+            if (report is { State: LinkState.Online, Error: Failure.Unavailable, Cells.Count: 0,
+                    NearbyEarbuds: { Verified: false } preview })
+                RememberNearby(preview, now);
             return false;
         }
+        nearby = null;
         if (!report.IsValidUpdate(now) || !CanFit(report, out var retired) || !PrepareWithdrawals(report, now))
         {
             ClearReadings(report.State, Failure.InvalidReport, sameSession: true);
@@ -573,6 +585,7 @@ public sealed partial class Telemetry
             (waitingWindows || waitingAfterCharge is { Count: > 0 } && waitingAfterCharge.Keys.Any(live.Contains));
         return new(endpoint, state, error, Last, current, paused, Features: current.Count > 0 ? features : null)
         {
+            NearbyEarbuds = NearbyPreview(endpoint, paused, now),
             WaitingAfterCharge = waiting,
             WaitingForWindowsLevel = waiting && waitingWindows
         };

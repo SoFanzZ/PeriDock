@@ -39,7 +39,7 @@ public sealed class NinjaForceTests
             var endpoint = HidReplay.At(profile.Vid, profile.Pid);
             var target = HidCatalog.Match(endpoint)!;
             var receiver = profile.Link == LinkKind.Receiver;
-            Assert.Equal(profile.Pid == 0xae11, endpoint.AutoReadCandidate);
+            Assert.Equal(profile.Pid is 0xae11 or 0xae1c, endpoint.AutoReadCandidate);
             Assert.True(target.RequiresPreview);
             foreach (var name in profile.Products)
                 Assert.Equal(profile.Protocol, HidCatalog.Match(CatalogTests.Fixture(profile, name.ToUpperInvariant()))?.Protocol);
@@ -84,6 +84,19 @@ public sealed class NinjaForceTests
         Assert.Equal((14, 5), (legacy, modern));
     }
 
+    [Fact]
+    public void OnlyTheReviewedRadioDefinitionCanAutomaticallySendTheSingleQuery()
+    {
+        var receiver = HidCatalog.Profiles.Single(p => p is { Vid: 0x1915, Pid: 0xae1c });
+        Assert.True(receiver.AutoReadCandidate);
+        Assert.False((receiver with { StatusProduct = 0xae11 }).AutoReadCandidate);
+        Assert.False((receiver with { Revision = 0x0300 }).AutoReadCandidate);
+        Assert.False((receiver with { Source = "other" }).AutoReadCandidate);
+        Assert.False((receiver with { Capabilities = Capability.Percent }).AutoReadCandidate);
+        Assert.False((receiver with { Products = receiver.Products.Add("Sora V2 unknown") }).AutoReadCandidate);
+        Assert.False((receiver with { Channel = receiver.Channel with { Feature = 74 } }).AutoReadCandidate);
+    }
+
     [Theory]
     [InlineData(0xae1c, "Ninjutso Sora V2 Receiver")]
     [InlineData(0xae8a, "Ninjutso Sora V2")]
@@ -93,7 +106,7 @@ public sealed class NinjaForceTests
     public async Task ReceiverSilenceAndStaleFlagsCannotBecomeFullOrCharging(int product, string name)
     {
         var device = HidReplay.At(0x1915, (ushort)product, name);
-        Assert.False(device.AutoReadCandidate);
+        Assert.Equal(product == 0xae1c, device.AutoReadCandidate);
         var stale = await new HidReplay(Status(90, 1, 0)).ReadAsync(device);
         Assert.Equal(LinkState.Offline, stale.State);
         Assert.Empty(stale.Cells);

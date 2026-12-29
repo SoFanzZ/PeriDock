@@ -31,14 +31,40 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
 
     public static HidInterface? Select(Endpoint device) => BatteryProtocols.Standard.Select(device);
 
+    // A sole, named collection can describe its own battery without describing
+    // a mouse, keyboard or headset. Never assign a generic collection to a peer.
+    public static bool HasStandaloneGauge(Endpoint device) =>
+        device is { Link: LinkKind.Usb, Kind: DeviceKind.Other, UsbMatch: UsbMatch.Unknown,
+            Key.Slot: null, ReceiverSlots: 0, ListenOnly: false, PollSensitive: false,
+            Interfaces: [{ Page: 6 or 0x0c, Usage: 1, OutputLength: 0, Vid: > 0, Pid: > 0,
+                BatteryFeature.Field: BatteryField.RelativeStateOfCharge } port] } &&
+        SupportsFeature(port) && !BatteryProtocols.RestrictedIdentity(port.Vid, port.Pid) &&
+        !HidCatalog.RadioOnly(port.Vid, port.Pid) && !HidCatalog.NamedReceiver(device.Name) &&
+        !string.IsNullOrWhiteSpace(device.Name) && !device.Name.StartsWith("USB 设备 ", StringComparison.Ordinal) &&
+        !device.Name.Contains("DFU", StringComparison.OrdinalIgnoreCase) &&
+        !device.Name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) &&
+        !device.Name.Contains("firmware", StringComparison.OrdinalIgnoreCase) &&
+        !device.Name.Contains("升级", StringComparison.Ordinal);
+
     internal static HidInterface? SelectField(Endpoint device)
     {
         if (device is not { Link: LinkKind.Usb or LinkKind.Cable, SystemPercent: null,
                 Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None,
-                Kind: DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Gamepad or DeviceKind.Headset,
                 Interfaces: { Count: > 0 } all } || device.Key.Slot != null ||
+            device.Kind is not (DeviceKind.Mouse or DeviceKind.Keyboard or DeviceKind.Gamepad or DeviceKind.Headset) &&
+                (!HasStandaloneGauge(device) || device.UsbProperty is not (UsbBatteryProperty.Missing or UsbBatteryProperty.NotUsed)) ||
             device.ConflictingUsbIdentity ||
-            HidCatalog.NamedReceiver(device.Name) || HidCatalog.ProfileFor(device) != null) return null;
+            HidCatalog.NamedReceiver(device.Name)) return null;
+        var catalog = HidCatalog.Match(device);
+        if (catalog != null && (device is not
+                { CablePlan: CableReadPlan.CatalogFirst or CableReadPlan.StandardFirst,
+                  Link: LinkKind.Cable, AutoReadCandidate: true, StandardBatteryPreview: true,
+                  PreviewProtocol: true, PollSensitive: false, ListenOnly: false, ReceiverSlots: 0,
+                  FixedReceiverRoles: false, UsbMatch: UsbMatch.Preview,
+                  UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing } ||
+                catalog is not { Link: LinkKind.Cable, RequiresPreview: true, AutoReadCandidate: true,
+                    PollSensitive: false, Slots: 0 } || catalog.Kind != device.Kind)) return null;
+        if (catalog == null && device.CablePlan != CableReadPlan.CatalogOnly) return null;
         var first = all[0];
         HidInterface? match = null;
         foreach (var item in all)
@@ -47,6 +73,8 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
             var function = HidCatalog.FunctionOf(item);
             if (function != DeviceKind.Other && function != device.Kind) return null;
             if (item.BatteryFeature == null) continue;
+            if (catalog != null && (item.BatteryProductKey != null || item.HandleKey == catalog.Collection.HandleKey ||
+                item.HandleKey == catalog.Companion?.HandleKey || function != device.Kind)) return null;
             if (match != null || !SupportsFeature(item)) return null;
             match = item;
         }

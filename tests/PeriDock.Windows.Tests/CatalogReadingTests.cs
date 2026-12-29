@@ -39,7 +39,7 @@ public sealed partial class CatalogContractTests
             Queries.Add(query);
             if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.NinjaStatus } ninja)
             {
-                Assert.Equal(LinkKind.Cable, ninja.Link);
+                Assert.Equal(ninja.Link == LinkKind.Cable ? 0xae11 : 0xae1c, ninja.Collection.Pid);
                 Assert.Equal(StatusQuery.Battery, query);
                 var request = HidCatalog.Request(ninja, query);
                 Assert.True(WindowsHid.Fits(ninja.Collection, request));
@@ -47,12 +47,13 @@ public sealed partial class CatalogContractTests
                 reply[0] = 5;
                 reply[1] = 0x15;
                 reply[9] = 73;
+                if (ninja.Link == LinkKind.Receiver) reply[12] = 1;
                 Assert.True(request.IsReply(reply));
                 return Task.FromResult<ReadOnlyMemory<byte>>(reply);
             }
             if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.RogDirect } target)
             {
-                Assert.Equal(LinkKind.Cable, target.Link);
+                if (target.Link == LinkKind.Receiver) Assert.Equal(DeviceKind.Mouse, target.Kind);
                 Assert.Equal(StatusQuery.Battery, query);
                 var request = HidCatalog.Request(target, query);
                 Assert.True(WindowsHid.Fits(target.Collection, request));
@@ -167,6 +168,41 @@ public sealed partial class CatalogContractTests
     }
 
     [Fact]
+    public async Task ActiveRadiosRequireTheStatusProductAndNoCompetingMouseOrUpdater()
+    {
+        var radios = HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver &&
+            p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol)).ToArray();
+        Assert.Equal(12, radios.Length);
+        foreach (var p in radios)
+        {
+            var status = Node(p, "status", p.Channel);
+            var mouse = Node(p, "mouse", InputFunction(p.Kind)) with { Product = p.Products[^1] };
+            var keyboard = Node(p, "keys", InputFunction(DeviceKind.Keyboard)) with { Product = "HID Keyboard Device" };
+            Assert.True(HidInventory.Assemble([keyboard, mouse, status]).AutoReadCandidate, p.Model);
+            foreach (var endpoint in new[]
+            {
+                HidInventory.Assemble([mouse, status with { Product = "" }]),
+                HidInventory.Assemble([status with { UsesBusName = true }, mouse]),
+                HidInventory.Assemble([status, mouse with { Product = "Different mouse" }]),
+                HidInventory.Assemble([mouse, keyboard with { Product = "DFU Bootloader" }, status]),
+                HidInventory.Assemble([status, keyboard with { Product = "Other wireless receiver" }, mouse])
+            })
+            {
+                Assert.False(endpoint.AutoReadCandidate, p.Model);
+                Assert.Null(HidCatalog.Match(endpoint));
+                var replay = new Replay();
+                await using var monitor = new DeviceMonitor(new SingleEndpoint(endpoint),
+                    [new HidBatteryAdapter(replay, TimeProvider.System)], new(), TimeProvider.System,
+                    automaticReadReady: () => true);
+                await monitor.RefreshAsync(true);
+                Assert.Empty(replay.Queries);
+                Assert.Equal(0, replay.Listeners);
+                Assert.All(monitor.Snapshot(), card => Assert.Null(card.Percent));
+            }
+        }
+    }
+
+    [Fact]
     public async Task AutomaticCandidatesRespectTheGlobalSwitchAndEarlierStopsAfterReenumeration()
     {
         int count = 0;
@@ -204,7 +240,69 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Queries);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(182, count);
+        Assert.Equal(194, count);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task SingleRadioPromotionRequiresAnExactPreviousChoice(bool enabled, bool blocked, bool changed)
+    {
+        int count = 0;
+        foreach (var profile in HidCatalog.Profiles.Where(p =>
+            p.Link == LinkKind.Receiver && p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol)))
+        {
+            var d = Discovered(profile);
+            var prior = d with { AutoReadCandidate = false };
+            Preferences saved;
+            await using (var monitor = new DeviceMonitor(new SingleEndpoint(prior),
+                [new HidBatteryAdapter(new Replay(), TimeProvider.System)], new(), TimeProvider.System,
+                automaticReadReady: () => true))
+            {
+                await monitor.RefreshAsync();
+                var intent = PreviewIntent.From(Assert.Single(monitor.Snapshot())) with { Remember = true };
+                Assert.NotNull(monitor.ApplyPreview(intent));
+                saved = monitor.Settings;
+            }
+            var choice = saved.ReadingChoices[d.Id];
+            saved.ReadingChoices[d.Id] = choice with { Enabled = enabled && !blocked, Protected = blocked };
+            var replay = new Replay();
+            if (changed) d = d with { ContainerHint = new string('D', 32) };
+            await using var upgraded = new DeviceMonitor(new SingleEndpoint(d),
+                [new HidBatteryAdapter(replay, TimeProvider.System)], saved, TimeProvider.System,
+                automaticReadReady: () => true);
+            await upgraded.RefreshAsync();
+            var row = Assert.Single(upgraded.Snapshot());
+            Assert.Equal(changed || blocked ? ReadingMode.Protected : enabled ? ReadingMode.Remembered : ReadingMode.Disabled,
+                row.Active.ReadingMode);
+            Assert.Equal(enabled && !changed && !blocked ? 1 : 0, replay.Queries.Count);
+            count++;
+        }
+        Assert.Equal(12, count);
+    }
+
+    [Fact]
+    public void IndependentStandardGaugeRequiresOwnMatchingProductInTheWindowsSnapshot()
+    {
+        var profile = HidCatalog.Profiles.Single(p => p.Vid == 0x373b && p.Pid == 0x1015);
+        var catalog = Discovered(profile);
+        HidInventory.Collection Node(HidInterface port) =>
+            new(catalog.BusId, catalog.Name, "fixture", port, catalog.ContainerHint, null, null);
+        var ports = catalog.Interfaces!;
+        var gauge = Node(ports[0] with { HandleKey = "battery", Interface = 2, Page = 1, Usage = 2,
+            InputLength = 0, OutputLength = 0, FeatureLength = 3, DedicatedReport = null,
+            BatteryFeature = new(3, 0, 8, 0, 100, false) });
+        foreach (var candidate in new[] { gauge, gauge with { UsesBusName = true },
+            gauge with { Product = "Control" }, gauge with { Product = "" } })
+        {
+            var d = HidInventory.Assemble([Node(ports[0]), Node(ports[1]), candidate]);
+            Assert.True(d.AutoReadCandidate);
+            Assert.NotNull(HidCatalog.Match(d));
+            Assert.Equal(candidate == gauge, StandardBatteryAdapter.Select(d with
+                { CablePlan = CableReadPlan.CatalogFirst, StandardBatteryPreview = true }) != null);
+        }
     }
 
     [Theory]
@@ -278,7 +376,7 @@ public sealed partial class CatalogContractTests
             else
             {
                 Assert.Equal(0, replay.Listeners);
-                if (d.Link == LinkKind.Cable) Assert.Equal([StatusQuery.Battery], replay.Queries);
+                if (d.Link == LinkKind.Cable || profile.AutoReadCandidate) Assert.Equal([StatusQuery.Battery], replay.Queries);
                 else Assert.Equal([StatusQuery.ReceiverLink, StatusQuery.Battery], replay.Queries);
             }
             var card = Assert.Single(monitor.Snapshot());

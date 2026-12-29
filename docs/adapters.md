@@ -1,5 +1,22 @@
 # 接入和验证一个新设备
 
+## Beta 4 的首次读取验收
+
+使用独立测试配置、默认设置、已唤醒的真实电池外设。从程序启动且设备已连接时计时，或在运行中从外设连接时计时。保持同一种起点，在来源记录中注明。60 秒内不手动刷新、开启试读、更改绑定或打开厂商工具。随后用相同连接的独立来源核对。误认设备或电量错误优先记录为失败。另记唤醒到新值的时间、额外读写次数及连接异常。没有独立对照的续航数据不推断耗电量。
+
+用 UTF-8 CSV 单独保存这轮观察，按以下顺序命名列。没有实物记录时不生成成功率，禁止把模拟报告写入实机表。
+
+```csv
+version,os,model,link,revision,defaultAwake,independentRead,result,firstMs,source
+```
+
+- `version` 为程序版本号，`os` 取 Win10 或 Win11，`link` 使用 hardware-samples.csv 的连接名，`revision` 填具体硬件版本或 Unknown，`source` 填脱敏的对照记录编号。按版本、系统、型号、连接、修订去重，重复记录先复核。
+- `defaultAwake` 必须为 Yes。`independentRead` 取 Yes、No 或 Unknown，表示能否独立确认此连接可提供电量。程序自动计算全部样本和独立确认子集两个分母。
+- `result` 为 Percent、Approximate、Tier、ChargeOnly、Nearby、None、WrongDevice 或 WrongLevel。前三种代表身份可信的百分比、约值或档位。充电标记、附近估读、无读数、认错设备和错误读数均不计入成功。选择 None 时 `firstMs` 留空，其他情况填第一次出现该结果的毫秒数。只观察了部分时间的记录不参与。
+- 运行 `./eng/Get-FirstReadReport.ps1 -Samples <CSV路径>`，按系统和版本查看 10 秒、60 秒成功数。使用 `-SelfTest` 只运行合成反例。已有的硬件对照台账继续单独维护。
+
+对于未收录的 USB 编号，在用户同意的脱敏规格上运行 `PeriDock.Probe --explain`。只检查本地报告。相似布局仅供调查，缺少报告编号时不得补猜。新增规则须保留同布局不同协议、同协议不同修订、升级接口和多设备冲突等反例。
+
 ## 2.0.0-preview.2 接入顺序
 
 先看操作系统是否给出归属明确的电量，再检查 BLE 标准服务、标准 HID 字段和已有协议。已有设备的新修订可用探针的 `--list-rule-templates` 查找离线模板。覆盖 5 个协议族、159 个模板，另有协议需提交源码与回放测试。参见[扩展约定](extensions-v1.md)。

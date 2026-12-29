@@ -159,7 +159,8 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
     public bool Online => !Paused && Active.Discovered && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
     public int? Percent => Online ? Active.Percent : null;
     public bool Paused => Options.Paused || Active.Paused;
-    public bool UnnamedUsb => Device.Link == LinkKind.Usb && Device.Kind == DeviceKind.Other && Options.Alias == null;
+    public bool UnnamedUsb => Device.Link == LinkKind.Usb && Device.Kind == DeviceKind.Other && Options.Alias == null &&
+        !Device.StandardBatteryPreview && Device.UsbProperty != UsbBatteryProperty.Available;
     public PanelGroup PanelGroup => Options.Hidden || !CanSplit &&
         (Active.Error == Failure.Unsupported && !(Online && Device.ConfirmsPresence) || UnnamedUsb)
         ? PanelGroup.Hidden : Online ? PanelGroup.Connected : PanelGroup.Disconnected;

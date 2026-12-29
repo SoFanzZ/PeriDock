@@ -5,6 +5,21 @@ namespace PeriDock.Desktop.ViewModels;
 
 public sealed partial class PanelViewModel
 {
+    private void RefreshEarbudEstimates()
+    {
+        foreach (var row in all)
+        {
+            if (row.Card.Active.NearbyEarbuds == null && !row.HasNearbyEstimate) continue;
+            var candidate = row.Card.Active.NearbyEarbuds;
+            // Include hidden devices and inactive siblings. A nearby radio
+            // could correspond to one of them, even if its own battery works.
+            if (candidate != null && (MonitoringPaused || all.Any(peer => peer.Card.Channels.Any(c =>
+                    c.Discovered && candidate.HasOtherTarget(row.Card.Device, c.Device)))))
+                candidate = null;
+            row.UpdateNearbyEstimate(candidate);
+        }
+    }
+
     // Short-lived, display-only scan. No card, setting, history point or live
     // measurement can be created from the contents of this preview.
     private sealed record EarbudPreview(string Id, ChannelView Channel, CancellationTokenSource Stop);
@@ -50,10 +65,12 @@ public sealed partial class PanelViewModel
         try
         {
             string result;
+            bool observed = false;
             try
             {
                 var readings = await inspect(card.Device, stop.Token);
                 result = DescribeEarbuds(readings);
+                observed = true;
             }
             catch (Exception e) when (!stop.IsCancellationRequested)
             {
@@ -66,6 +83,7 @@ public sealed partial class PanelViewModel
             }
             CheckEarbudSelection();
             if (!ReferenceEquals(earbudPreview, request) || stillCurrent?.Invoke() == false) return;
+            if (observed) Selected?.UpdateNearbyEstimate(null);
             PublishEarbuds(result);
             await Task.Delay(TimeSpan.FromSeconds(20), stop.Token);
         }

@@ -66,6 +66,8 @@ public static class DiagnosticReport
                     batteryMethod = includeHardware && channel.Device.Method != BatteryMethod.Unspecified &&
                         Enum.IsDefined(channel.Device.Method) ? channel.Device.Method.ToString() : null,
                     adapterConflict = includeHardware && channel.AdapterConflict ? true : (bool?)null,
+                    readStage = includeHardware && channel.ReadStage != ReadStage.Unknown && Enum.IsDefined(channel.ReadStage)
+                        ? channel.ReadStage.ToString() : null,
                     slot = includeHardware && channel.Device.ReceiverSlots > 0 &&
                         channel.Device.Key.Slot is >= 1 and <= 6 ? channel.Device.Key.Slot : null,
                     slotCount = includeHardware && channel.Device.ReceiverSlots is >= 1 and <= 6

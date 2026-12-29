@@ -124,6 +124,8 @@ public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, usho
     public byte? DedicatedReport { get; init; }
 }
 
+public enum CableReadPlan : byte { CatalogOnly, CatalogFirst, StandardFirst }
+
 public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, LinkState Connection,
     Vendor Vendor = Vendor.Other, int? SystemPercent = null, IReadOnlyList<HidInterface>? Interfaces = null,
     string? ConfirmedIdentity = null, Failure DiscoveryError = Failure.None, string? Label = null, bool PreviewProtocol = false)
@@ -177,6 +179,9 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     };
     public bool IsSystemGamepad => Link is LinkKind.GamepadWireless or LinkKind.GamepadWired;
     public bool StandardBatteryPreview { get; init; }
+    // Passed to a single read after automatic admission. Never a discovery flag.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public CableReadPlan CablePlan { get; init; }
     // Derived from the current descriptors. These fields do not grant access to a device.
     [System.Text.Json.Serialization.JsonIgnore]
     public BatteryMethod Method { get; init; }
@@ -184,6 +189,10 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public string? BatteryProtocol { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool AutoReadCandidate { get; init; }
+    // Only catalogued single-device layouts may share one activity budget
+    // between two separate pointer collections.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool DualPointer { get; init; }
     // Some radio firmware treats a status read as activity or drops the link
     // after a burst of requests. This is assigned by the compiled profile.
     [System.Text.Json.Serialization.JsonIgnore]
@@ -260,6 +269,10 @@ public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Fai
     string? BindingToken = null, DeviceFeatures? Features = null, bool IsSnapshot = false)
 {
     public const int MaxParts = 32;
+    // A nearby radio can be another person's headset. Never include this
+    // preview in Cells, persisted readings, diagnostics, history or alerts.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public EarbudSignal? NearbyEarbuds { get; init; }
     // A protocol-confirmed, vendor-scoped digest of one unit across transports.
     // Never a raw serial number or a replacement for the receiver's BindingToken.
     [System.Text.Json.Serialization.JsonIgnore]
@@ -268,6 +281,7 @@ public sealed record Observation(LinkState State, IReadOnlyList<Cell> Cells, Fai
     public ReceiverLink? RadioLink { get; init; }
     // Diagnostics only. A valid fallback reading remains a successful observation.
     public Failure DirectReadError { get; init; }
+    public ReadStage Stage { get; init; }
     public DeviceKind? ReportedKind { get; init; }
     public string? ReportedModel { get; init; }
     // A few single-cell peripherals report a placeholder for several seconds after waking.

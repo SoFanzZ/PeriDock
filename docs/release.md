@@ -1,6 +1,13 @@
-# PeriDock 2.0.0-beta.3
+# PeriDock 2.0.0-beta.4
 
 **Windows 10 / 11 x64 本地测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [公开测试版 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
+
+## 自动读取与故障恢复
+
+- 11 款华硕独立鼠标接收器和 Ninjutso Sora V2 1K 接收器满足接口要求后可自动试读。无需先到诊断页开启。此前主动停用的连接保持停用。
+- 未收录型号的 USB 外设如果独立声明了标准剩余电量百分比，也有机会直接显示电量。部分有线设备支持两种读取方式，系统会记住成功的标准通道。
+- 接口临时被占用或超时后会退避。设备重新接入时复核身份和访问权限。真实的格式冲突仍会停用读取。
+- 部分耳机在没有系统电量时可在首页显示“附近估读（未核实）”。该值可能来自其他耳机，最多保留两分钟，不参与提醒、任务栏和电量历史。
 
 ## 一台外设，一份电量历史
 
@@ -16,7 +23,7 @@
 
 ## 如何试用
 
-本次本地包 **PeriDock-2.0.0-beta.3-win-x64-desktop-runtime.zip** 需要 .NET 10 桌面运行时 x64。完整解压到新目录后运行 `PeriDock.exe`。该包未签名。
+本次本地包 **PeriDock-2.0.0-beta.4-win-x64-desktop-runtime.zip** 需要 .NET 10 桌面运行时 x64。完整解压到新目录后运行 `PeriDock.exe`。该包未签名。
 
 **先退出旧版，完整备份 `%LOCALAPPDATA%\PeriDock`。** 安装版与便携版共用设置和历史。保存新的耳机广播读数后，1.2.0 可能以只读方式打开。回退时先退出 Beta，再还原备份和原程序。1.2.0 的常规更新检查会跳过此测试版。
 
@@ -29,7 +36,7 @@
 
 ## 欢迎重点测试
 
-- **Ninjutso Sora V2**。有线 AE11 满足条件后自动试读。AE12 至 AE16 及 AE1C、AE8A、AE8C 接收器需在诊断页确认试读。请先关闭厂商工具与网页驱动。
+- **Ninjutso Sora V2**。关闭厂商工具与网页驱动，唤醒鼠标。有线 AE11 和 1K 接收器 AE1C 满足条件后自动试读。AE12 至 AE16 有线和 AE8A、AE8C 接收器仍需在诊断页确认。
 - **AirPods Pro**。在 Windows 配对并连接。系统没有电量时，可在“诊断 → 查看附近广播”检查。Apple 广播约 10% 一档。归属未核实的结果仅供临时对照。
 
 欢迎按[试用与反馈说明](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/beta-testing.md)提交设备型号、连接方式和结果。请勿公开蓝牙地址、序列号、原始报文或个人配置。

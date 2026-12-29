@@ -677,6 +677,12 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             Failure.AccessDenied => card.Device.IsBluetooth ? "请检查蓝牙授权和设备访问权限。其他设备仍会更新。" :
                 "请检查设备访问权限或关闭占用接口的工具。其他设备仍会更新。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
+            Failure.Unsupported when card.Active.ReadStage == ReadStage.InterfacePath =>
+                "已识别型号，但状态接口与已知版本不同，未发送查询。可预览适配报告。",
+            Failure.Unsupported when card.Active.ReadStage == ReadStage.ReportLayout =>
+                "已找到状态接口，电量报告格式未通过核对，未发送查询。可预览适配报告。",
+            Failure.Timeout when card.Active.ReadStage == ReadStage.Echo =>
+                "只收到了查询回显，尚无电量回复。请唤醒设备后重试。",
             Failure.Unsupported when card.Device.ConflictingUsbIdentity =>
                 "USB 接口的设备信息不一致，已暂停读取。请在“管理设备”中用“查找 USB”核对连接。",
             Failure.Unsupported when card.Device.UsbMatch == UsbMatch.Ambiguous =>

@@ -51,6 +51,6 @@ internal static partial class BatteryProtocols
             Failure.Timeout => LinkState.NoResponse,
             Failure.Disconnected => LinkState.Offline,
             _ => LinkState.Unknown
-        });
+        }) with { Stage = ex is DeviceException device ? device.Stage : ReadStage.Unknown };
     }
 }

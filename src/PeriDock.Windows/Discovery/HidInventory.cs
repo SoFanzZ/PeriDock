@@ -76,7 +76,9 @@ internal static class HidInventory
             device = device with { Kind = owner };
         // Identity must be checked before merging equal percentages, considering
         // a generic Feature or allowing even a previously verified cable query.
-        if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device))
+        if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device) ||
+            device is { Link: LinkKind.Receiver, AutoReadCandidate: true, ListenOnly: false } &&
+            ConflictingRadioIdentity(group, device))
             return device with
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
@@ -87,7 +89,27 @@ internal static class HidInventory
             battery.Percent.HasValue && ConflictingOwner(group, device.Kind))
             return device with { UsbProperty = UsbBatteryProperty.Conflicting, AutoReadCandidate = false };
         device = WithBatteryProperty(device, battery);
-        if (device.PreviewProtocol || device.SystemPercent.HasValue) return device;
+        if (device.SystemPercent.HasValue) return device;
+        if (device.PreviewProtocol)
+        {
+            // Do not let an unnamed standard collection borrow the product of
+            // a catalog status port. Keep the verified vendor route intact.
+            if (device is { Link: LinkKind.Cable, AutoReadCandidate: true })
+                for (int i = 0; i < interfaces.Length; i++)
+                {
+                    var node = group[i];
+                    if (node.Info.BatteryFeature != null && (node.UsesBusName ||
+                        !string.Equals(node.Product, name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        // A second unverifiable field also makes selection ambiguous.
+                        for (int j = 0; j < interfaces.Length; j++)
+                            if (interfaces[j].BatteryFeature != null)
+                                interfaces[j] = interfaces[j] with { BatteryFeature = null };
+                        break;
+                    }
+                }
+            return device;
+        }
         for (int i = 0; i < interfaces.Length; i++)
         {
             var node = group[i];
@@ -146,6 +168,33 @@ internal static class HidInventory
             owner = kind;
         }
         return owner;
+    }
+
+    // An active single-device radio needs its own HID product string. A
+    // bus fallback, an updater or a different named mouse on the same USB
+    // device cannot authorize the command, even with an earlier approval.
+    private static bool ConflictingRadioIdentity(IReadOnlyList<Collection> group, Endpoint device)
+    {
+        if (HidCatalog.Match(device) is not { } target) return true;
+        foreach (var node in group)
+        {
+            var name = node.Product.AsSpan().Trim();
+            bool sameName = name.Equals(device.Name, StringComparison.OrdinalIgnoreCase);
+            if (node.Info.HandleKey == target.Collection.HandleKey)
+            {
+                if (node.UsesBusName || !sameName) return true;
+                continue;
+            }
+            if (sameName || name.IsEmpty) continue;
+            if (name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("firmware", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("DFU", StringComparison.OrdinalIgnoreCase)) return true;
+            if (HidCatalog.FunctionOf(node.Info) != device.Kind && !HidCatalog.NamedReceiver(node.Product)) continue;
+            if (HidCatalog.Match(device with { Name = node.Product }) is not { Link: LinkKind.Receiver } alias ||
+                alias.Model != target.Model || alias.Protocol != target.Protocol ||
+                alias.Collection.HandleKey != target.Collection.HandleKey) return true;
+        }
+        return false;
     }
 
     private static bool ConflictingIdentity(IReadOnlyList<Collection> group, Endpoint device)
@@ -247,8 +296,9 @@ internal static class HidInventory
     internal static Endpoint WithBatteryProperty(Endpoint device, BatteryProperties properties)
     {
         if (device is not { Link: LinkKind.Usb or LinkKind.Cable, Key.Slot: null, ConflictingUsbIdentity: false,
-                Kind: DeviceKind.Keyboard or DeviceKind.Mouse or DeviceKind.Headset or DeviceKind.Gamepad,
                 Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None } ||
+            device.Kind is not (DeviceKind.Keyboard or DeviceKind.Mouse or DeviceKind.Headset or DeviceKind.Gamepad) &&
+                !StandardBatteryAdapter.HasStandaloneGauge(device) ||
             HidCatalog.NamedReceiver(device.Name)) return device;
         // Recognizing a new direct cable protocol must never suppress a working Windows
         // property or turn a previously silent device into an automatic vendor query.

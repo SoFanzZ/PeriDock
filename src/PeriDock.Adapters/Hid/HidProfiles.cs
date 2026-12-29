@@ -73,7 +73,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     // Both discovery and the offline catalogue use this policy. A candidate
     // still needs the monitor's permission and the transport's handle checks.
     internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && !PollSensitive && Slots == 0 && SecondRole == null &&
-        Channel.Page >= 0xff00 && (HidCatalog.IsListenOnly(Protocol) || IsReviewedCable);
+        Channel.Page >= 0xff00 && (HidCatalog.IsListenOnly(Protocol) || IsReviewedCable || IsReviewedReceiver);
 
     // Length alone can distinguish two collections for a manual trial, never for
     // automatic access. A shared report within one collection is still excluded.
@@ -110,6 +110,15 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     // collection (ID 00) is distinct from incomplete report metadata (null).
     private bool IsReviewedCable => Link == LinkKind.Cable && Products.Length == 1 &&
         BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true;
+
+    // A reviewed cable does not grant its receiver permission. Multi-device
+    // receivers and unknown firmware families never inherit a mouse rule.
+    private bool IsReviewedReceiver => Link == LinkKind.Receiver && Kind == DeviceKind.Mouse && Protocol switch
+    {
+        HidProtocol.RogDirect => RogDirect.IsReviewedLayout(this),
+        HidProtocol.NinjaStatus => NinjaForce.ReviewedReceiver(this),
+        _ => false
+    };
 
     internal bool HasName(string value)
     {

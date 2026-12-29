@@ -12,7 +12,8 @@ internal static class CatalogMarkdown
         int automatic = rules.Count(p => p.AutoReadCandidate);
         int listeners = rules.Count(p => p.AutoReadCandidate && HidCatalog.IsListenOnly(p.Protocol));
         int compX = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.CompX);
-        int asus = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect);
+        int asus = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect && p.Link == LinkKind.Cable);
+        int radios = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect && p.Link == LinkKind.Receiver);
         int ninja = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.NinjaStatus);
         var builder = new StringBuilder();
         void Line(string value = "") => builder.Append(value).Append('\n');
@@ -23,7 +24,8 @@ internal static class CatalogMarkdown
         Line(FormattableString.Invariant($"共 {rules.Count} 条匹配规则，其中 A 级默认读取 {direct} 条，B 级自动读取候选 {automatic} 条，C 级需确认 {rules.Count - direct - automatic} 条。"));
         Line();
         Line(FormattableString.Invariant($"- B 级可关闭。{listeners} 条仅监听专用状态上报。{compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求，输入和输出都必须符合对应的独立报告要求。"));
-        Line(FormattableString.Invariant($"- {ninja} 条有线 Ninjutso 规则要求独立的 32 字节 Feature 报告 05。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
+        Line(FormattableString.Invariant($"- {radios} 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。"));
+        Line(FormattableString.Invariant($"- {ninja} 条 Ninjutso 规则（有线 AE11 和 1K 接收器 AE1C）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
         Line("- B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。");
         Line("- 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。");
         Line("- C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。");

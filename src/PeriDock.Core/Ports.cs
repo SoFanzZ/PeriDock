@@ -125,9 +125,13 @@ public interface IBatteryService
         CancellationToken cancellationToken);
 }
 
+// Stages describe only the operation that failed, never a path, handle or report payload.
+public enum ReadStage { Unknown, Selection, InterfacePath, Open, ReportLayout, Send, Receive, Echo, Decode, Subscription, Complete }
+
 public sealed class DeviceException(Failure reason) : Exception(reason.ToString())
 {
     public Failure Reason { get; } = reason;
+    public ReadStage Stage { get; init; }
 }
 
 public static class DeviceErrors

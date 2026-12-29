@@ -13,10 +13,13 @@ public sealed class HidTransactionTests
     private sealed class Transcript(params byte[][] replies) : MemoryStream
     {
         private int index;
+        public Exception? WriteError { get; init; }
+        public Exception? ReadError { get; init; }
         public List<byte[]> Writes { get; } = [];
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (ReadError != null) return ValueTask.FromException<int>(ReadError);
             if (index == replies.Length) return ValueTask.FromResult(0);
             byte[] frame = replies[index++];
             frame.CopyTo(buffer);
@@ -26,6 +29,7 @@ public sealed class HidTransactionTests
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (WriteError != null) return ValueTask.FromException(WriteError);
             Writes.Add(buffer.ToArray());
             return ValueTask.CompletedTask;
         }
@@ -53,7 +57,25 @@ public sealed class HidTransactionTests
         var error = await Assert.ThrowsAsync<DeviceException>(() =>
             WindowsHid.TransferAsync(loopback, port, request, () => { }, default));
         Assert.Equal(Failure.InvalidReport, error.Reason);
+        Assert.Equal(ReadStage.Echo, error.Stage);
         Assert.Single(loopback.Writes);
+    }
+
+    [Fact]
+    public async Task FailedStreamOperationsKeepTheirReasonAndIndicateWhichDirectionFailed()
+    {
+        var port = new HidInterface("sim", 0x373b, 0x108b, 1, 2, 0xffb2, 1, 64, 64, 0);
+        var request = Evision.Request(LinkKind.Cable);
+        using var blocked = new Transcript { WriteError = new UnauthorizedAccessException() };
+        var send = await Assert.ThrowsAsync<DeviceException>(() =>
+            WindowsHid.TransferAsync(blocked, port, request, () => { }, default));
+        Assert.Equal((Failure.AccessDenied, ReadStage.Send), (send.Reason, send.Stage));
+        Assert.Empty(blocked.Writes);
+        using var removed = new Transcript { ReadError = new IOException("sim", unchecked((int)0x8007048F)) };
+        var receive = await Assert.ThrowsAsync<DeviceException>(() =>
+            WindowsHid.TransferAsync(removed, port, request, () => { }, default));
+        Assert.Equal((Failure.Disconnected, ReadStage.Receive), (receive.Reason, receive.Stage));
+        Assert.Single(removed.Writes);
     }
 
     [Fact]

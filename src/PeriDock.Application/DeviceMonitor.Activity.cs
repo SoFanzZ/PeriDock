@@ -34,7 +34,8 @@ public sealed partial class DeviceMonitor
         var session = route.Session;
         var device = route.Device;
         if (session.ActivityUsed || session.ReadingDetails || session.Adapter == null || session.Subscription != null ||
-            session.Watch?.RetryBattery == true || !route.Present || !route.ReadCooldown.Due ||
+            session.Watch?.RetryBattery == true || !route.Present ||
+            !route.ReadCooldown.Due && !(route.SessionDelay && route.Samples.Error == Failure.Timeout) ||
             route.Samples.Error is not (Failure.Disconnected or Failure.Timeout or Failure.Pending) ||
             route.Samples.HasPendingZero || route.Samples.NeedsWakeConfirmation || route.Samples.HasLiveEvidence ||
             device is not { Link: LinkKind.Receiver or LinkKind.NearLink, Kind: DeviceKind.Mouse or DeviceKind.Keyboard,
@@ -53,10 +54,12 @@ public sealed partial class DeviceMonitor
             if (string.IsNullOrEmpty(port.HandleKey)) return null;
             var source = port.InputSourceAlias ?? port.HandleKey;
             if (key == null) key = source;
-            // The verified single-mouse receiver exposes both a primary and a
-            // secondary collection. They share one session and one read budget.
-            else if (device.UsbMatch == UsbMatch.VerifiedPath && alternate == null &&
-                key != source && session.Watch is { Link.Online: false }) alternate = source;
+            // Only explicitly identified single-mouse layouts may share
+            // one session and a single wake read across two collections.
+            else if (alternate == null && key != source &&
+                (device.UsbMatch == UsbMatch.VerifiedPath && session.Watch is { Link.Online: false } ||
+                 device is { DualPointer: true, AutoReadCandidate: true, Kind: DeviceKind.Mouse,
+                     Link: LinkKind.Receiver, UsbMatch: UsbMatch.Preview })) alternate = source;
             else return null;
         }
         if (key == null) return null;
@@ -82,6 +85,9 @@ public sealed partial class DeviceMonitor
                 if (active.PreviewId != target.Session || active.WakeTarget != null || active.Running ||
                     ActivityTarget(route) != target) continue;
                 // Let the radio settle. A burst of input cannot postpone this deadline.
+                // An exact input source can end a timeout backoff once, never
+                // the busy, permission, or poll-sensitive protections.
+                if (route.SessionDelay && route.Samples.Error == Failure.Timeout) route.ReadCooldown = default;
                 active.WakeTarget = target;
                 active.WakeDelay = new(time, TimeSpan.FromMilliseconds(450));
                 return true;

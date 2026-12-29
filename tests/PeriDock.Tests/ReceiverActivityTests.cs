@@ -34,9 +34,69 @@ public sealed class ReceiverActivityTests
     private static async Task AllowAsync(DeviceMonitor monitor, params Endpoint[] radios)
     {
         await monitor.RefreshAsync();
-        foreach (var d in radios)
-            if (d.PreviewProtocol) monitor.SetPreview(d.Id, true);
-        if (radios.Any(d => d.PreviewProtocol)) await monitor.RefreshAsync(true);
+        var manual = radios.Where(d => d.PreviewProtocol && !d.AutoReadCandidate).ToArray();
+        foreach (var d in manual) monitor.SetPreview(d.Id, true);
+        if (manual.Length != 0) await monitor.RefreshAsync(true);
+    }
+
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(6, false)]
+    public async Task DualPointerUsesASingleHintOnlyOnAnExactKnownLayout(int length, bool known)
+    {
+        var profile = Radios.Single(p => p.Vid == 0x1915 && p.Pid == 0xae1c);
+        var raw = CatalogTests.Fixture(profile);
+        var status = raw.Interfaces![0] with { Revision = 0x0200 };
+        var mouse = status with { HandleKey = "main", Interface = 0, Page = 1, Usage = 2,
+            InputLength = length, FeatureLength = 0 };
+        var aux = mouse with { HandleKey = "aux", Interface = 1, InputLength = 8 };
+        var keyboard = aux with { HandleKey = "keyboard", Usage = 6, InputLength = 16 };
+        var media = aux with { HandleKey = "media", Page = 12, Usage = 1, InputLength = 3 };
+        var d = HidCatalog.Classify(raw with { Key = new(new string('A', 32), LinkKind.Usb),
+            ContainerHint = new string('B', 32), Interfaces = [media, aux, status, mouse, keyboard] });
+        Assert.Equal(known, d.DualPointer);
+        int reads = 0;
+        var adapter = new TestBrand((_, _) => Task.FromResult(++reads == 1
+            ? Observation.Fault(Failure.Disconnected, LinkState.Offline) : Observation.Report(clock.Cell(73))));
+        await using var monitor = new DeviceMonitor(new Inventory(d), [adapter], new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, reads);
+        if (!known)
+        {
+            Assert.Empty(monitor.ReceiverActivityTargets());
+            return;
+        }
+        var hint = Assert.Single(monitor.ReceiverActivityTargets());
+        Assert.True(hint.Matches(DeviceKind.Mouse, "main"));
+        Assert.True(hint.Matches(DeviceKind.Mouse, "aux"));
+        Assert.False(hint.Matches(DeviceKind.Keyboard, "keyboard"));
+        Assert.True(monitor.RequestReceiverWake(hint));
+        Assert.False(monitor.RequestReceiverWake(hint));
+        clock.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal(2, reads);
+        Assert.Equal(73, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task RepeatedTimeoutBlocksForcedPollingButNotOneVerifiedActivityHint()
+    {
+        var profile = Radios.First(p => p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol));
+        var d = Fixture(profile, 'A');
+        var reads = 0;
+        var adapter = new TestBrand((_, _) => Task.FromResult(++reads <= 3
+            ? Observation.Fault(Failure.Timeout) : Observation.Report(clock.Cell(67))));
+        await using var monitor = new DeviceMonitor(new Inventory(d), [adapter], new(), clock, automaticReadReady: () => true);
+        for (int i = 0; i < 4; i++) await monitor.RefreshAsync(true);
+        Assert.Equal(3, reads);
+        var target = Assert.Single(monitor.ReceiverActivityTargets());
+        Assert.True(monitor.RequestReceiverWake(target));
+        Assert.False(monitor.RequestReceiverWake(target));
+        clock.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal(4, reads);
+        Assert.Equal(67, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Empty(monitor.ReceiverActivityTargets());
     }
 
     [Fact]

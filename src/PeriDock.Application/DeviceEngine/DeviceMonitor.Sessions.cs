@@ -25,6 +25,7 @@ public sealed partial class DeviceMonitor
         public bool ResolvedPlaceholder;
         public IDeviceAdapter? Adapter;
         public bool AdapterConflict;
+        public ReadStage ReadStage;
         public DeviceKind? ReportedKind;
         public string? SlotModel;
         public Capability Capabilities;
@@ -56,7 +57,17 @@ public sealed partial class DeviceMonitor
         public bool Present = true;
         public long LastSeen;
         public PollDelay LinkCooldown;
-        public PollDelay ReadCooldown;
+        public bool SessionDelay { get; private set; }
+        public PollDelay ReadCooldown
+        {
+            get;
+            set { field = value; SessionDelay = false; }
+        }
+        public void DelaySession(PollDelay delay)
+        {
+            ReadCooldown = delay;
+            SessionDelay = true;
+        }
         public bool PreviewEnabled;
         public string? ReadingFingerprint;
         public ReadingMode Mode;
@@ -99,7 +110,13 @@ public sealed partial class DeviceMonitor
 
     private void MarkAbsent(Route route, Failure error)
     {
-        RetireBrokenPipeDelay(route, error);
+        // Busy and poll-sensitive locks survive unplugging. Reset only a
+        // temporary communication delay, independent of the last UI error.
+        if (error == Failure.None && !route.Device.PollSensitive)
+        {
+            if (route.SessionDelay) route.ReadCooldown = default;
+            route.ReadingErrors = 0;
+        }
         if (error == Failure.None && route.Present) MarkTransition(route);
         route.Present = false;
         route.StopTrial(PreviewStop.Connection);

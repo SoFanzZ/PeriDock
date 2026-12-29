@@ -121,21 +121,10 @@ public sealed partial class DeviceMonitor
             Accept(route, Observation.Fault(failure,
                 failure == Failure.Disconnected ? LinkState.Offline : LinkState.Unknown));
             if (failure == Failure.Disconnected && route.Mode is ReadingMode.Automatic or ReadingMode.Remembered)
-                route.ReadCooldown = route.Poll;
+                route.DelaySession(route.Poll);
             Track(CloseSubscriptionAsync(route.Device.BusId, stream));
         }
         PublishChange();
-    }
-
-    // A pipe can terminate before Windows reports a USB removal. Preserve the
-    // backoff for repeated scans of a broken pipe, but let the new listener
-    // attach immediately after an actual removal and fresh authorization.
-    private static void RetireBrokenPipeDelay(Route route, Failure removalError)
-    {
-        if (removalError == Failure.None && route.Device is { ListenOnly: true, PollSensitive: false } &&
-            route.Session.Subscription == null && route.Samples.Error == Failure.Disconnected &&
-            route.Mode is ReadingMode.Automatic or ReadingMode.Remembered)
-            route.ReadCooldown = default;
     }
 
     private void Received(Route route, Session active, Registration attempt, Observation update)

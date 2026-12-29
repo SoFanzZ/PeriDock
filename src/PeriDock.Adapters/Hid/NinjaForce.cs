@@ -9,14 +9,15 @@ internal static class NinjaForce
 {
     private const string Sora = "Ninjutso Sora V2", Fast = "Ninjutso Sora V2 8K", Prime = "Sprime PM1";
     private static readonly HidShape Legacy = new(0xffa0, 1, 0, 0, 704, 1);
+    private static readonly ImmutableArray<string> ReceiverNames =
+        [Sora, Sora + " Receiver", Sora + " Dongle", Sora + " 1K", Sora + " 1K Receiver",
+         Sora + " 1K Dongle", Sora + " Receiver 1K", Sora + " Wireless Mouse",
+         "Sora V2", "Sora V2 Receiver", "Sora V2 Dongle", "Sora V2 1K Receiver"];
 
     internal static IEnumerable<HidProfile> Profiles()
     {
         yield return Status(0xae11, Sora, LinkKind.Cable, [Sora]) with { ReviewedForAutomatic = true };
-        yield return Status(0xae1c, Sora, LinkKind.Receiver,
-            [Sora, Sora + " Receiver", Sora + " Dongle", Sora + " 1K", Sora + " 1K Receiver",
-             Sora + " 1K Dongle", Sora + " Receiver 1K", Sora + " Wireless Mouse",
-             "Sora V2", "Sora V2 Receiver", "Sora V2 Dongle", "Sora V2 1K Receiver"]);
+        yield return Status(0xae1c, Sora, LinkKind.Receiver, ReceiverNames) with { ReviewedForAutomatic = true };
         foreach (ushort pid in new ushort[] { 0xae8a, 0xae8c })
             yield return Status(pid, Fast, LinkKind.Receiver,
                 [Fast, Fast + " Receiver", Fast + " Dongle", Sora + " Receiver 8K", Sora + " Receiver",
@@ -50,6 +51,40 @@ internal static class NinjaForce
     internal static bool ReviewedCable(HidProfile profile) =>
         profile is { Vid: 0x1915, Pid: 0xae11, Kind: DeviceKind.Mouse, Link: LinkKind.Cable, Products: [Sora] } &&
         profile.Channel == Legacy;
+
+    // Only the single-mouse 1K receiver has corroborated status-only reads.
+    // Neither the 8K profile command nor the configuration report is needed.
+    internal static bool ReviewedReceiver(HidProfile profile) =>
+        profile is { Vid: 0x1915, Pid: 0xae1c, Revision: null, Kind: DeviceKind.Mouse, Link: LinkKind.Receiver,
+            Protocol: HidProtocol.NinjaStatus, Model: Sora, Companion: null, Reports: null, SecondRole: null, Slots: 0,
+            StatusProduct: null, Source: "ninja-status", Vendor: Vendor.Other } &&
+        profile.Capabilities == (Capability.Percent | Capability.Charging) &&
+        profile.Channel == Legacy && profile.Products.AsSpan().SequenceEqual(ReceiverNames.AsSpan());
+
+    // Two pointer collections and an emulated keyboard belong to one mouse
+    // in this exact layout. No key events participate in mouse wake hints.
+    internal static bool HasDualPointerLayout(HidInterface port, IReadOnlyList<HidInterface> all)
+    {
+        if (all.Count != 5 || port is not { Vid: 0x1915, Interface: 1, Page: 0xffa0, Usage: 1,
+                InputLength: 0, OutputLength: 0, FeatureLength: 704 } ||
+            (port.Pid, port.Revision) is not ((0xae1c, 0x0200) or (0xae11, 0x0100))) return false;
+        int seen = 0;
+        foreach (var peer in all)
+        {
+            if (peer.Vid != port.Vid || peer.Pid != port.Pid || peer.Revision != port.Revision || peer.OutputLength != 0)
+                return false;
+            seen |= (peer.Interface, peer.Page, peer.Usage, peer.InputLength, peer.FeatureLength) switch
+            {
+                (0, 1, 2, 7, 0) => 1,
+                (1, 1, 2, 8, 0) => 2,
+                (1, 1, 6, 16, 0) => 4,
+                (1, 12, 1, 3, 0) => 8,
+                _ when peer == port => 16,
+                _ => 0
+            };
+        }
+        return seen == 31;
+    }
 
     internal static StatusRequest Request(HidTarget target, StatusQuery query)
     {

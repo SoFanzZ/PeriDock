@@ -150,6 +150,8 @@ public static partial class HidCatalog
             Vendor = target.Vendor, Kind = target.Kind, Label = target.Model,
             PreviewProtocol = target.Preview, UsbMatch = result,
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
+            DualPointer = target is { Protocol: HidProtocol.NinjaStatus, Link: LinkKind.Receiver } &&
+                device.Name == "Ninjutso Sora V2" && NinjaForce.HasDualPointerLayout(match.Channel, device.Interfaces!),
             PollSensitive = target.PollSensitive,
             BatteryProtocol = target.Protocol.ToString(),
             Method = BatteryProtocols.MethodOf(target.Protocol, target.Link),

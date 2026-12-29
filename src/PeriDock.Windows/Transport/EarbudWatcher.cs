@@ -30,6 +30,7 @@ internal static class EarbudWatcher
             try
             {
                 if (args.IsAnonymous || args.BluetoothAddress is 0 or >= 0xFFFFFFFFFFFF ||
+                    args.BluetoothAddressType is not (BluetoothAddressType.Public or BluetoothAddressType.Random) ||
                     Decode(args.Advertisement, args.Timestamp) is not { } report) return;
                 var hint = BluetoothInventory.RadioHint(args.BluetoothAddress.ToString("X12", CultureInfo.InvariantCulture));
                 if (hint != null && !token.IsCancellationRequested)

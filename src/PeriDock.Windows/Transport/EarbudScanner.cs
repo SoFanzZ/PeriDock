@@ -27,7 +27,7 @@ public sealed class EarbudScanner : IEarbudBatterySource
         token.ThrowIfCancellationRequested();
         if (!IEarbudBatterySource.CanRead(endpoint)) return null;
         var results = await CollectAsync(endpoint, false, token).ConfigureAwait(false);
-        return results is [{ Verified: true } one] ? one : null;
+        return results is [var one] ? one : null;
     }
 
     // Explicit UI inspection only. Unverified readings never become device
@@ -122,6 +122,8 @@ public sealed class EarbudScanner : IEarbudBatterySource
         private readonly Dictionary<(string Sender, bool Public), EarbudBroadcast> nearby = [];
         private EarbudBroadcast? exact;
         private bool conflict;
+        private EarbudPacket? candidate;
+        private bool repeated, ambiguous;
 
         internal void Observe(EarbudPacket packet, DateTimeOffset now)
         {
@@ -140,8 +142,13 @@ public sealed class EarbudScanner : IEarbudBatterySource
                 if (exact == null || at >= exact.Cells[0].SampledAt) exact = report;
                 return;
             }
-            if (!inspect || packet.Strength is < -75 or > 20 ||
+            if (packet.Strength is < -75 or > 20 ||
                 target.AppleModel.HasValue && report.AppleModel != target.AppleModel) return;
+            if (!inspect)
+            {
+                ConsiderNearby(packet, at);
+                return;
+            }
             var key = (packet.Sender, packet.Public);
             // No cross-frame splicing. A later report missing the case must
             // not be decorated with another message's stale case percentage.
@@ -149,10 +156,49 @@ public sealed class EarbudScanner : IEarbudBatterySource
                 nearby[key] = report;
         }
 
+        // A rotating address never becomes the paired address. Only retain one
+        // possible radio for this scan, never stitch the two sides or a case
+        // together. An equally plausible second sender vetoes even a strong one.
+        private void ConsiderNearby(EarbudPacket packet, DateTimeOffset at)
+        {
+            var model = packet.Report.AppleModel;
+            if (ambiguous || (model.HasValue ? !EarbudModels.IsApple(target) : EarbudModels.IsApple(target))) return;
+            if (packet.Public || packet.Strength > 0)
+            {
+                // A different public address or an unusable signal is not a
+                // candidate. Do not suggest another simultaneous radio instead.
+                ambiguous = true;
+                return;
+            }
+            if (candidate is { } prior)
+            {
+                if (prior.Sender != packet.Sender || model != prior.Report.AppleModel)
+                {
+                    ambiguous = true;
+                    return;
+                }
+                if (at <= prior.Report.Cells[0].SampledAt) return;
+                // A name or Fast Pair format alone cannot narrow this to an
+                // exact model. Require repeated, consistent nearby messages.
+                repeated = false;
+                foreach (var cell in packet.Report.Cells)
+                    foreach (var other in prior.Report.Cells)
+                        if (cell.Position == other.Position && cell.Percent is int level && other.Percent is int earlier)
+                        {
+                            if (Math.Abs(level - earlier) > (model.HasValue ? 10 : 2)) ambiguous = true;
+                            else repeated = true;
+                        }
+            }
+            candidate = packet;
+        }
+
         internal EarbudSignal[] Results(DateTimeOffset now)
         {
             if (now < started || now - started > TimeSpan.FromSeconds(4)) return [];
             if (exact != null && !conflict) return [exact.Signal(true)];
+            if (!inspect && !ambiguous && !conflict && candidate is { Strength: >= -70 } near &&
+                (repeated || target.AppleModel.HasValue && near.Strength >= -60))
+                return [near.Report.Signal(false)];
             return inspect ? nearby.Values.OrderByDescending(r => r.Cells[0].SampledAt)
                 .Select(r => r.Signal(false)).ToArray() : [];
         }

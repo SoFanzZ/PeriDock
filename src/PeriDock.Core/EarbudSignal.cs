@@ -5,12 +5,28 @@ namespace PeriDock.Core;
 public sealed record EarbudSignal(string Model, IReadOnlyList<Cell> Cells, bool Verified)
 {
     public bool Approximate => Cells.Any(c => c.TenPercentSteps);
+    // A model match can narrow a preview, never establish identity. A Fast Pair
+    // battery notification doesn't contain a model. Do not guess a product ID.
+    public ushort? AppleProduct { get; init; }
+
+    public bool MayPreview(Endpoint target) => !Verified && IEarbudBatterySource.CanRead(target) &&
+        (AppleProduct.HasValue
+            ? EarbudModels.IsKnown(AppleProduct) && (target.AppleModel.HasValue
+                ? target.AppleModel == AppleProduct : EarbudModels.IsApple(target))
+            : !target.AppleModel.HasValue && !EarbudModels.IsApple(target));
+
+    // An unknown model cannot rule out a competing endpoint, even when Windows
+    // supplies a battery for that endpoint or it is hidden from the panel.
+    public bool HasOtherTarget(Endpoint target, Endpoint other) => other.Id != target.Id &&
+        other is { IsBluetooth: true, Kind: DeviceKind.Headset, Connection: LinkState.Online } &&
+        (AppleProduct == null || other.AppleModel == null || other.AppleModel == AppleProduct);
 }
 
 public interface IEarbudBatterySource
 {
     // A scan skipped during the quiet interval is Pending. A completed
-    // scan without an attributable report returns null.
+    // scan may return a display-only, unverified nearby signal. Only an
+    // exact match may enter the measurement path.
     Task<EarbudSignal?> ReadAsync(Endpoint endpoint, CancellationToken token);
 
     static bool CanRead(Endpoint endpoint) => endpoint is

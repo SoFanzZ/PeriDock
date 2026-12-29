@@ -1,5 +1,11 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.4 · 单鼠标接收器
+
+- 对照 [MyFinder #2904 的描述符及评论](https://github.com/wushuai0802/myfinder-device-battery/issues/2904)及其[有效数据长度算法](https://github.com/wushuai0802/myfinder-device-battery/blob/1ef6b8cf08a551799cd6e92d0a4ae83b6c7d0331/engine/hid_inventory.py#L123-L151)。Windows 报告的有效字段位数可能仅能说明最小值。仅对 1915:AE1C 修订 0200 和 AE11 修订 0100 的精确产品、完整五集合、MI01 Col04、最大 704 字节且 04 和 05 各 16 位的组合，另行验证系统解析器可本地初始化两个报告编号。仍只发送一次 05/15，不读取 04。
+- [接收器反馈 #479](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/479)、[用户报告 #252](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/252)和[读取等待参考](https://github.com/Fan4Metal/mouse_tray/blob/master/mouse_tray/drivers/vendor/ninjutso.py#L28-L39)用于核对状态时序。首次读取留 90 毫秒，限制 GET 次数，丢弃回显。外部报告不计入本项目实测。
+- 华硕沿用下文 [BatteryTray 接口、刻度及设备表](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L60-L254)和 [Battery Hub 报告长度](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L772-L817)的交叉核对。自动查询限定 11 条独立鼠标接收器规则，仍使用本项目的 RogDirect 实现。本轮仅参考公开规格、问题记录和行为，没有引入外部源码、脚本或运行库。
+
 ## 2.0 · 标准 HID 和蓝牙电池服务
 
 - 对照 [Bluetooth SIG Assigned Numbers §2.4.2.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html) 与 [Battery Service §3.2.1.3](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/BAS_v1.1/out/en/index-en.html) 核对部件标识。状态中的编号与同服务的有效格式描述必须一致。当前拒绝大于 0x0110 的保留值，0x010D、0x010E 可标记左右，0x0106 主电池和 0x0110 外部电池均不能单独证明是充电盒。

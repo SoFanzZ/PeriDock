@@ -35,8 +35,12 @@ public sealed partial class DeviceMonitor
             if (removedWhileScanning is { Count: > 0 } lost && lost.Any(item => item.Affects(original))) continue;
             if (!seen.Add(original.Id)) continue;
             routes.TryGetValue(original.Id, out var route);
-            var device = original is { PhysicalIdentity: null, RecentTransition: false, SkipPhysicalIdentityProbe: false }
-                ? original : original with { PhysicalIdentity = null, RecentTransition = false, SkipPhysicalIdentityProbe = false };
+            var device = original is { PhysicalIdentity: null, RecentTransition: false, SkipPhysicalIdentityProbe: false,
+                CablePlan: CableReadPlan.CatalogOnly } ? original : original with
+                {
+                    PhysicalIdentity = null, RecentTransition = false, SkipPhysicalIdentityProbe = false,
+                    CablePlan = CableReadPlan.CatalogOnly
+                };
             if (!original.FixedReceiverRoles && original.Key is { Slot: not null, Child: null })
             {
                 var token = preferences.Bindings.GetValueOrDefault(original.Id) ?? route?.Device.Key.Child;

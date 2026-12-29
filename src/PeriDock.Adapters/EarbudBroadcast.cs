@@ -8,7 +8,7 @@ namespace PeriDock.Adapters;
 internal sealed record EarbudBroadcast(ushort? AppleModel, IReadOnlyList<Cell> Cells)
 {
     internal EarbudSignal Signal(bool verified) =>
-        new(EarbudModels.Name(AppleModel) ?? "Fast Pair 耳机", Cells, verified);
+        new(EarbudModels.Name(AppleModel) ?? "Fast Pair 耳机", Cells, verified) { AppleProduct = AppleModel };
 
     private static Cell Reading(BatteryPosition position, int value, bool charging, DateTimeOffset at) =>
         new(position switch

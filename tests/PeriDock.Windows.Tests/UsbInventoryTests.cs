@@ -9,6 +9,41 @@ public sealed class UsbInventoryTests
 {
     private static readonly Endpoint Usb = new(new("hid", LinkKind.Usb), "Test", DeviceKind.Keyboard, LinkState.Unknown);
 
+    [Theory]
+    [InlineData(6)]
+    [InlineData(12)]
+    public void StandaloneGaugeWorksWithoutAnInputClassButNeverBorrowsFromAnotherCollection(int page)
+    {
+        var port = new HidInterface("single", 0x7abc, 0x4310, 1, 0, (ushort)page, 1, 0, 0, 2)
+            { BatteryFeature = new(3, 0, 8, 0, 100, false) { Field = BatteryField.RelativeStateOfCharge } };
+        var node = new HidInventory.Collection(new string('A', 32), "Example Audio X", "fixture", port,
+            new string('C', 32), null, null);
+        var feature = HidInventory.Assemble([node]);
+        Assert.Equal(DeviceKind.Other, feature.Kind);
+        Assert.True(feature.AutoReadCandidate);
+        Assert.True(feature.StandardBatteryPreview);
+        var os = HidInventory.Assemble([node with { BatteryPercent = 0 }]);
+        Assert.True(new UsbPropertyAdapter(TimeProvider.System).Matches(os));
+        Assert.Equal(0, os.SystemPercent);
+        Assert.False(os.PreviewProtocol);
+        Assert.False(os.AutoReadCandidate);
+        foreach (var raw in new[]
+        {
+            node with { Product = "USB Receiver" }, node with { Product = "Firmware DFU" },
+            node with { Product = "" }, node with { Info = port with { OutputLength = 1 } },
+            node with { Info = port with { BatteryFeature = port.BatteryFeature! with { Field = BatteryField.Strength } } },
+            node with { Info = port with { BatteryFeature = null } },
+            node with { Info = port with { Vid = 0x19f5, Pid = 0x2620 } }
+        })
+        {
+            Assert.False(HidInventory.Assemble([raw]).AutoReadCandidate);
+            Assert.Null(HidInventory.Assemble([raw with { BatteryPercent = 75 }]).SystemPercent);
+        }
+        var peer = node with { Info = port with { HandleKey = "b", BatteryFeature = null } };
+        Assert.False(HidInventory.Assemble([node, peer]).AutoReadCandidate);
+        Assert.Null(HidInventory.Assemble([node with { BatteryPercent = 90 }, peer]).SystemPercent);
+    }
+
     private static Endpoint WithLevels(Endpoint device, IEnumerable<int?> levels)
     {
         var properties = new BatteryProperties();

@@ -75,10 +75,17 @@ internal static class RogDirect
             Capabilities: (tier ? Capability.Tier : Capability.Percent) |
                 (charge ? Capability.Charging : Capability.None))
         {
-            ReviewedForAutomatic = cable && pid is 0x1a18 or 0x197d or 0x1a70 or 0x1b0a or 0x1a92 or 0x1b67 or
-                0x1b63 or 0x1c69 or 0x1a66 or 0x1b16 or 0x1c0c or 0x1d4c or 0x1977 or 0x1af3 or 0x1cd5 or
-                0x1947 or 0x18e3 or 0x195e or 0x1a57 or 0x1906
+            ReviewedForAutomatic = ReviewedMouse(pid, cable)
         };
+
+    // Only dedicated 12 07 receivers with a corroborated port, scale and
+    // charging convention. 18E5 returns quarters, 1A8D has no charge flag.
+    private static bool ReviewedMouse(ushort pid, bool cable) => cable
+        ? pid is 0x1a18 or 0x197d or 0x1a70 or 0x1b0a or 0x1a92 or 0x1b67 or 0x1b63 or 0x1c69 or
+            0x1a66 or 0x1b16 or 0x1c0c or 0x1d4c or 0x1977 or 0x1af3 or 0x1cd5 or
+            0x1947 or 0x18e3 or 0x195e or 0x1a57 or 0x1906
+        : pid is 0x1a1a or 0x197f or 0x1a72 or 0x1b0c or 0x1a94 or 0x1a68 or
+            0x1979 or 0x1a8d or 0x1af5 or 0x1cd3 or 0x18e5;
 
     private static HidProfile Board(ushort pid, string label, bool cable = false) =>
         new(0x0b05, pid, null, [label], label, DeviceKind.Keyboard, cable ? LinkKind.Cable : LinkKind.Receiver,
@@ -92,14 +99,22 @@ internal static class RogDirect
     // layouts. Never fall back to another collection by length or page alone.
     internal static bool IsReviewedLayout(HidProfile profile)
     {
-        if (profile is not { Vid: 0x0b05, Companion: null, Reports: null, Source: "rog-direct" } ||
-            profile.Products[0] != profile.Model) return false;
+        if (profile is not { Vid: 0x0b05, Companion: null, Reports: null, Source: "rog-direct",
+            Products.Length: 1, Link: LinkKind.Cable or LinkKind.Receiver } || profile.Products[0] != profile.Model)
+            return false;
         if (profile.Kind == DeviceKind.Keyboard)
-            return profile.Channel == new HidShape(0xff00, 1, 65, 65, 0, 1, DedicatedReport: 0);
+            return profile.Link == LinkKind.Cable &&
+                profile.Channel == new HidShape(0xff00, 1, 65, 65, 0, 1, DedicatedReport: 0);
+        if (profile.Kind != DeviceKind.Mouse || !ReviewedMouse(profile.Pid, profile.Link == LinkKind.Cable)) return false;
+        if (profile.Link == LinkKind.Receiver)
+        {
+            var expected = profile.Pid == 0x18e5 ? Capability.Tier : Capability.Percent;
+            if (profile.Pid != 0x1a8d) expected |= Capability.Charging;
+            if (profile.Capabilities != expected) return false;
+        }
         int size = profile.Pid is 0x1b63 or 0x1c69 or 0x1c0c or 0x1d4c ? 64 : 65;
-        int port = profile.Pid == 0x1cd5 ? 3 : 0;
-        return profile.Kind == DeviceKind.Mouse &&
-            profile.Channel == new HidShape(0xff01, 1, size, size, 0, port, DedicatedReport: 0);
+        int port = profile.Pid is 0x1cd3 or 0x1cd5 ? 3 : 0;
+        return profile.Channel == new HidShape(0xff01, 1, size, size, 0, port, DedicatedReport: 0);
     }
 
     internal static StatusRequest Request(HidTarget target)
@@ -120,6 +135,10 @@ internal static class RogDirect
     {
         if (!Matches(target, frame)) return Observation.Fault(Failure.InvalidReport);
         bool keyboard = target.Kind == DeviceKind.Keyboard;
+        // The dedicated receiver reports FF AA while the mouse is asleep or
+        // switched off. Use the receiver back-off; do not poll every 30 seconds.
+        if (frame[1] == 0xff && target is { Link: LinkKind.Receiver, Kind: DeviceKind.Mouse, AutoReadCandidate: true })
+            return Observation.Fault(Failure.Disconnected, LinkState.Offline);
         if (frame[1] == 0xff || keyboard && frame[6] == 0xff && frame[7] == 0xaa)
             return Observation.Fault(Failure.Pending, LinkState.NoResponse);
         int at = target.Collection.Pid switch

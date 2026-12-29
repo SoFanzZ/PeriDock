@@ -131,6 +131,46 @@ public sealed class BluetoothDiscoveryFallbackTests
     }
 
     [Fact]
+    public void EarbudEstimateDoesNotPopulateTheRealGaugeOrSurviveAnotherConnectedPair()
+    {
+        var original = Card();
+        var estimate = Nearby()[0] with { AppleProduct = 0x2014 };
+        var now = estimate.Cells[0].ReadAt;
+        var channel = original.Active with { Error = Failure.Unavailable, NearbyEarbuds = estimate };
+        var device = Assert.Single(DeviceLayout.Cards([channel], new()));
+        var vm = new PanelViewModel();
+        vm.Display([device], now, false);
+        var row = Assert.Single(vm.Rows);
+        Assert.True(row.HasNearbyEstimate);
+        Assert.Contains("附近估读", row.NearbyEstimate);
+        Assert.Contains("未核实", row.NearbyEstimate);
+        Assert.Contains("左约80%", row.NearbyEstimate);
+        Assert.Contains("右约60%", row.NearbyEstimate);
+        Assert.Contains("归属未核实", row.NearbyDisclaimer);
+        Assert.Null(row.Percent);
+        Assert.False(row.HasReading);
+        Assert.False(row.HasParts);
+        Assert.Null(vm.Lowest);
+        vm.Open(device.Id);
+        Assert.True(vm.Selected!.HasNearbyEstimate);
+        var second = channel with { Device = channel.Device with
+            { Key = new("other", LinkKind.Bluetooth), RadioHint = new string('C', 32) } };
+        vm.Display(DeviceLayout.Cards([channel, second], new()), now, false);
+        Assert.False(row.HasNearbyEstimate);
+        Assert.All(vm.Rows, item => Assert.False(item.HasNearbyEstimate));
+        vm.Display([device], now.AddMinutes(3), false);
+        Assert.False(row.HasNearbyEstimate);
+        vm.Display([device], now, false);
+        Assert.False(row.HasNearbyEstimate);
+        var fresh = estimate with { Cells = estimate.Cells.Select(c =>
+            c with { SampledAt = now.AddMinutes(4), ReadAt = now.AddMinutes(4) }).ToArray() };
+        vm.Display(DeviceLayout.Cards([channel with { NearbyEarbuds = fresh }], new()), now.AddMinutes(4), false);
+        Assert.True(row.HasNearbyEstimate);
+        vm.SetPaused(true);
+        Assert.False(row.HasNearbyEstimate);
+    }
+
+    [Fact]
     public void PrecisionFollowsTheReadingEvenIfWindowsProvidesNoModelAndTheUserRenamesIt()
     {
         var original = Card();
@@ -234,12 +274,22 @@ public sealed partial class DesktopTests
     private static void RenderEarbudPreview(PanelViewModel vm, FrameworkElement root, Action<string, double, int> layout)
     {
         var card = BluetoothDiscoveryFallbackTests.Card();
+        var example = BluetoothDiscoveryFallbackTests.Nearby()[0];
+        var batteryCase = example.Cells[0] with { Part = "case", Percent = 100, Position = BatteryPosition.Case };
+        var auto = example with { AppleProduct = 0x2014, Cells = [.. example.Cells, batteryCase] };
+        var channel = card.Active with { Error = Failure.Unavailable, NearbyEarbuds = auto };
+        card = card with { Active = channel, Channels = [channel] };
         vm.Navigate();
         vm.Display([card], DateTimeOffset.UtcNow, false);
+        layout("earbud-estimate", 1.5, 345);
+        Assert.Contains(Descendants<System.Windows.Controls.TextBlock>(root),
+            text => text.Text.Contains("盒约100%") && text.ActualHeight > 0);
         vm.Open(card.Id);
         layout("earbud-diagnosis", 1, 430);
+        Assert.True(vm.Selected!.HasNearbyEstimate);
         var details = Assert.Single(Descendants<DeviceDetails>(root));
         _ = vm.InspectEarbudsAsync(card, (_, _) => Task.FromResult(BluetoothDiscoveryFallbackTests.Nearby()));
+        Assert.False(vm.Selected.HasNearbyEstimate);
         root.UpdateLayout();
         details.DetailsScroll.ScrollToVerticalOffset(details.InspectEarbuds.TranslatePoint(default, details.DetailSections).Y - 62);
         layout("earbud-preview", 1.5, 358);

@@ -109,6 +109,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     ResolvedPlaceholder = r.Session.ResolvedPlaceholder,
                     BusReleased = released, Handoff = handoff,
                     AdapterConflict = r.Present && r.Session.AdapterConflict,
+                    ReadStage = r.Present && !view.Paused ? r.Session.ReadStage : ReadStage.Unknown,
                     ReadingMode = r.Mode, CanRememberReading = CanRemember(r),
                     AutomaticCandidate = r.ReadingFingerprint != null && r.Device.AutoReadCandidate,
                     InterruptedBy = r.Device.PreviewProtocol ? r.InterruptedBy : PreviewStop.None,
@@ -189,6 +190,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 // A watcher becoming ready midway cannot vouch for the first half of a scan.
                 readingInventoryReady = initialWatch == watchGeneration && automaticReadReady?.Invoke() == true;
                 Reconcile(scan);
+                foreach (var route in routes.Values) DiscardAmbiguousPreview(route);
                 if (UsbError == Failure.None) RecordUsbRemovals();
                 else originalUsb = null;
                 inventoryReady = true;
@@ -305,6 +307,14 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
         var target = route.Session.CheckedPhysicalIdentity
             ? route.Device with { SkipPhysicalIdentityProbe = true } : route.Device;
+        if (target is { Link: LinkKind.Cable, AutoReadCandidate: true, StandardBatteryPreview: false } &&
+            route.Mode is ReadingMode.Automatic or ReadingMode.Remembered && preferences.AutomaticReading &&
+            route.ReadingFingerprint is { } stamp && target.Interfaces?.Any(p => p.BatteryFeature != null) == true)
+        {
+            var standard = preferences.Last.GetValueOrDefault(target.Id) is
+                [{ Value.Source: Origin.StandardHid, StandardCableFingerprint: { } saved }] && saved == stamp;
+            target = target with { CablePlan = standard ? CableReadPlan.StandardFirst : CableReadPlan.CatalogFirst };
+        }
         var job = ReadAsync(route, route.Session, target, adapter, route.UpdateNumber, fresh, prior, returning);
         Track(job);
         return job;
@@ -386,7 +396,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 // A missing optional notification service must not invalidate a valid system property.
                 if (route.UpdateNumber == start || endpoint.IsBluetooth && reason == Failure.Disconnected)
                     Accept(route, Observation.Fault(reason,
-                        reason == Failure.Timeout ? LinkState.NoResponse : LinkState.Unknown));
+                        reason == Failure.Timeout ? LinkState.NoResponse : LinkState.Unknown) with
+                    { Stage = ex is DeviceException device ? device.Stage : ReadStage.Unknown });
                 FinishPower(route, active, power);
                 if (returning) ScheduleBluetoothReview(route);
                 if (active.Subscription != null) active.SnapshotDeadline = route.Poll;
@@ -429,7 +440,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         // quiet interval. Keep the original age and reminder state. Neither
         // a failed scan nor a previous connection may be reused here.
         if (report is { Error: Failure.Pending, State: LinkState.Online, Cells.Count: 0 } &&
-            IEarbudBatterySource.CanRead(route.Device) && route.Samples.HasLiveBroadcast)
+            IEarbudBatterySource.CanRead(route.Device) && (route.Samples.HasLiveBroadcast || route.Samples.UnverifiedPreview != null))
         {
             if (route.Poll.Due) SetDue(route, Failure.Pending);
             return;
@@ -525,6 +536,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
              route.Samples.Error == Failure.Disconnected && report is { State: LinkState.Online, Error: Failure.None, Cells.Count: > 0 }))
             MarkTransition(route);
         bool stored = route.Samples.Apply(report, now, route.Device.SystemPercent, OfflineLevel(route));
+        if (report.NearbyEarbuds != null) DiscardAmbiguousPreview(route);
+        route.Session.ReadStage = stored ? ReadStage.Complete :
+            report.Stage != ReadStage.Unknown ? report.Stage :
+            route.Samples.Error == Failure.InvalidReport ? ReadStage.Decode :
+            route.Device.ListenOnly ? ReadStage.Subscription : ReadStage.Unknown;
         // This describes only the latest read, never a persisted device failure.
         route.Session.DirectReadError = report.DirectReadError;
         chargeReminders.EndInterruptedParts(route.Device.Id, route.Samples);
@@ -545,7 +561,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         {
             if (Preferences.HasRoom(preferences.Last, route.Device.Id))
             {
-                preferences.Last[route.Device.Id] = route.Samples.Last;
+                var latest = route.Samples.Last;
+                preferences.Last[route.Device.Id] = route.Device is { Link: LinkKind.Cable, StandardBatteryPreview: false } &&
+                    latest is [{ Value.Source: Origin.StandardHid } cell] &&
+                    route.Mode is ReadingMode.Automatic or ReadingMode.Remembered
+                    ? [cell with { StandardCableFingerprint = route.ReadingFingerprint }] : latest;
                 changed = true;
             }
             if (route.Device.ReceiverSlots == 0 || route.Device.Key.Child != null)
@@ -576,6 +596,6 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             : PollPolicy.Next(route.Device, error, route.Failures,
                 route.Session.Subscription is not null and not IBatteryLevelSubscription { CoversAllLevels: false } &&
                 !route.Samples.HasLiveBroadcast);
-        route.Poll = new(time, span);
+        route.Poll = new(time, PassiveEarbudInterval(route, error, span));
     }
 }

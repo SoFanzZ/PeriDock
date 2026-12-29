@@ -50,12 +50,18 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,144,38,291,18]);
-assert.match(element('about').textContent,/B 级自动尝试 182 条/);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,144,50,279,18]);
+assert.match(element('about').textContent,/B 级自动尝试 194 条/);
+assert.match(element('about').textContent,/2\.4G 查询 12 条/);
+assert.match(element('about').textContent,/有线 查询 38 条/);
 element('scope').value='B';
 search('1915:AE11');
 assert.match(results(),/Ninjutso Sora V2.*B 自动查询.*32 字节.*05/);
 search('1915:AE1C');
+assert.match(results(),/Ninjutso Sora V2.*B 自动查询.*32 字节.*05/);
+search('0B05:1A94');
+assert.match(results(),/B 自动查询.*无编号报告/);
+search('1915:AE8A');
 assert.equal(results(),'');
 for(const id of ['0B05:1A83','0B05:1B63','0B05:1947']){
  search(id);

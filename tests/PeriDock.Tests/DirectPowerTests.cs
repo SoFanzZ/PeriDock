@@ -1,10 +1,95 @@
 using PeriDock.Adapters.Hid;
+using PeriDock.Application;
 using PeriDock.Core;
 
 namespace PeriDock.Tests;
 
 public sealed class DirectPowerTests
 {
+    [Fact]
+    public void ReviewedMouseReceiversCannotLendTheirAutomaticApprovalToDifferentProtocolsOrScales()
+    {
+        foreach (var p in HidCatalog.Profiles.Where(p => p is
+            { Link: LinkKind.Receiver, Protocol: HidProtocol.RogDirect, AutoReadCandidate: true }))
+        {
+            Assert.False((p with { Vid = 0x1234 }).AutoReadCandidate);
+            Assert.False((p with { Pid = 0x1ace }).AutoReadCandidate);
+            Assert.False((p with { Pid = 0x1ad0 }).AutoReadCandidate);
+            Assert.False((p with { Capabilities = p.Capabilities ^ Capability.Charging }).AutoReadCandidate);
+            Assert.False((p with { Capabilities = p.Capabilities ^ (Capability.Tier | Capability.Percent) }).AutoReadCandidate);
+            Assert.False((p with { Channel = p.Channel with { AlternateInterface = 5 } }).AutoReadCandidate);
+            Assert.False((p with { Companion = p.Channel }).AutoReadCandidate);
+            Assert.False((p with { Source = "different-rule" }).AutoReadCandidate);
+            var raw = CatalogTests.Fixture(p);
+            var port = Assert.Single(raw.Interfaces!);
+            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { Interface = 2 }] }).AutoReadCandidate);
+            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { FeatureLength = 64 }] }).AutoReadCandidate);
+            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { OutputLength = 64 }] }).AutoReadCandidate);
+            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { Usage = 2 }] }).AutoReadCandidate);
+        }
+    }
+
+    [Theory]
+    [InlineData(0x197f, 64, 64, ChargeState.Charging)]
+    [InlineData(0x1a8d, 25, 25, ChargeState.Unknown)]
+    [InlineData(0x18e5, 3, null, ChargeState.Charging)]
+    public async Task SleepingWirelessMouseBacksOffThenRestoresOnlyItsOwnReading(
+        int pid, byte level, int? percent, ChargeState charging)
+    {
+        var profile = HidCatalog.Profiles.Single(p => p.Vid == 0x0b05 && p.Pid == pid);
+        var endpoint = HidCatalog.Classify(CatalogTests.Fixture(profile) with
+        {
+            Key = new(new string('A', 32), LinkKind.Usb), ContainerHint = new string('B', 32)
+        });
+        byte[] asleep = new byte[65], awake = new byte[65];
+        asleep[1] = 0xff;
+        asleep[2] = 0xaa;
+        asleep[5] = 44; // a stale field cannot override the receiver's offline response
+        awake[1] = 0x12;
+        awake[2] = 7;
+        awake[5] = level;
+        awake[10] = 1;
+        var replay = new HidReplay(asleep, awake);
+        var clock = new Clock();
+        await using var monitor = new DeviceMonitor(new Inventory(endpoint),
+            [new HidBatteryAdapter(replay, clock)], new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        var sleeping = Assert.Single(monitor.Snapshot());
+        Assert.Equal(Failure.Disconnected, sleeping.Active.Error);
+        Assert.False(sleeping.Online);
+        Assert.Null(sleeping.Percent);
+        clock.Advance(2);
+        await monitor.RefreshAsync();
+        Assert.Equal([StatusQuery.Battery], replay.Queries);
+        clock.Advance();
+        await monitor.RefreshAsync();
+        var restored = Assert.Single(monitor.Snapshot());
+        Assert.True(restored.Online);
+        var cell = Assert.Single(restored.Active.Current).Value;
+        Assert.Equal(percent, cell.Percent);
+        Assert.Equal(charging, cell.Charge);
+        if (percent == null) Assert.Equal(BatteryTier.High, cell.Tier);
+        Assert.Equal([StatusQuery.Battery, StatusQuery.Battery], replay.Queries);
+        Assert.False(replay.Claimed);
+    }
+
+    [Fact]
+    public async Task OnlyAnExplicitRadioSleepHeaderQualifiesForTheDisconnectedState()
+    {
+        var receiver = HidReplay.At(0x0b05, 0x1a72);
+        var request = HidCatalog.Request(HidCatalog.Match(receiver)!, StatusQuery.Battery);
+        var pending = await new HidReplay(request.Payload).ReadAsync(receiver);
+        Assert.Equal(Failure.Pending, pending.Error);
+        Assert.Equal(LinkState.NoResponse, pending.State);
+        var partial = request.Payload.ToArray();
+        partial[1] = 0xff;
+        Assert.False(request.IsReply(partial));
+        partial[2] = 0xaa;
+        Assert.False(request.IsReply(partial.AsMemory(0, partial.Length - 1)));
+        var wired = HidReplay.At(0x0b05, 0x1a70);
+        Assert.Equal(Failure.Pending, (await new HidReplay(partial).ReadAsync(wired)).Error);
+    }
+
     [Fact]
     public async Task EveryDirectProfileNeedsTheMatchingReportAndRejectsEmptySleepAndInvalidLevels()
     {

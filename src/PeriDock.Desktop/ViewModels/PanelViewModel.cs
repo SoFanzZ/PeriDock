@@ -468,6 +468,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
     {
         if (MonitoringPaused == paused) return;
         MonitoringPaused = paused;
+        if (paused) RefreshEarbudEstimates();
         UpdateHomeAssociation();
         RefreshCardEstimates();
         if (paused)
@@ -582,6 +583,7 @@ public sealed partial class PanelViewModel : INotifyPropertyChanged
                 Selected = same;
             }
         }
+        RefreshEarbudEstimates();
         RefreshNotificationBlock();
         UpdateRows(previousHeader);
         if (sortChanged)

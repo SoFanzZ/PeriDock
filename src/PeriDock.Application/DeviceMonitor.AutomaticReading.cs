@@ -102,6 +102,19 @@ public sealed partial class DeviceMonitor
             save = ProtectPreviousClass(device, stamp);
             if (save) route.Mode = SavedMode(route);
             var choice = preferences.ReadingChoices.GetValueOrDefault(device.Id);
+            // Moving an already approved single-radio path from manual to
+            // automatic eligibility is not a new interface. Require an exact
+            // match on every other field, and preserve both opt-outs and locks.
+            if (device is { Link: LinkKind.Receiver, AutoReadCandidate: true, ListenOnly: false,
+                    PollSensitive: false, ReceiverSlots: 0, FixedReceiverRoles: false } &&
+                choice is { Protected: false } && choice.Fingerprint != stamp &&
+                choice.Fingerprint == Fingerprint(device with { AutoReadCandidate = false }))
+            {
+                choice = choice with { Fingerprint = stamp };
+                preferences.ReadingChoices[device.Id] = choice;
+                route.Mode = SavedMode(route);
+                save = true;
+            }
             // Retire an obsolete grant even if the old layout later reappears.
             if ((choice?.Fingerprint ?? previous) is { } old && old != stamp &&
                 (choice != null || device.AutoReadCandidate) && Preferences.HasRoom(preferences.ReadingChoices, device.Id))
@@ -196,19 +209,30 @@ public sealed partial class DeviceMonitor
         switch (error)
         {
             case Failure.InvalidReport:
-            case Failure.AccessDenied:
             case Failure.Unsupported:
                 break;
+            case Failure.AccessDenied:
+                // The OS can revoke access while the vendor tool owns the HID
+                // interface. Do not convert this to a saved opt-out. A device
+                // change starts a fresh session, otherwise wait for the user.
+                route.Poll = PollDelay.Disabled;
+                route.DelaySession(new(time, TimeSpan.FromSeconds(10)));
+                return;
             case Failure.Timeout when route.Session.Subscription is IStatusSubscription:
                 // A quiet listening stream can remain healthy while the peripheral sleeps.
                 return;
             case Failure.Timeout:
             case Failure.Unavailable:
             case Failure.SystemError:
-                if (++route.ReadingErrors < 3) return;
-                break;
+                // Silence is not proof of an incompatible protocol. Retain
+                // permission and respect backoff even on repeated refreshes.
+                route.ReadingErrors = Math.Min(3, route.ReadingErrors + 1);
+                if (route.ReadingErrors >= 3 && route.Poll.Scheduled && route.Session.Subscription == null)
+                    route.DelaySession(route.Poll);
+                return;
             case Failure.Busy:
                 // Do not let repeated manual refreshes compete with a vendor application.
+                route.ReadingErrors = 0;
                 route.ReadCooldown = route.Poll;
                 return;
             default:
@@ -222,7 +246,9 @@ public sealed partial class DeviceMonitor
             StopAutomaticReading();
         route.Mode = ReadingMode.Protected;
         route.StopTrial(error == Failure.InvalidReport ? PreviewStop.InvalidReport : PreviewStop.None);
+        var stage = route.Session.ReadStage;
         Invalidate(route, LinkState.Unknown, error);
+        route.Session.ReadStage = stage;
         route.Poll = PollDelay.Disabled;
         Save();
     }

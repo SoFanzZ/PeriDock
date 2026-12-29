@@ -28,7 +28,7 @@ public sealed class NinjaFeatureTests
         Assert.Equal(DeviceKind.Mouse, endpoint.Kind);
         Assert.Equal(pid == 0xae11 ? LinkKind.Cable : LinkKind.Receiver, endpoint.Link);
         Assert.Equal(status, HidCatalog.Match(endpoint)?.Collection);
-        Assert.Equal(pid == 0xae11, endpoint.AutoReadCandidate);
+        Assert.Equal(pid is 0xae11 or 0xae1c, endpoint.AutoReadCandidate);
         Assert.True(endpoint.PreviewProtocol);
         var wrong = HidInventory.Assemble([Node(mouse, name), Node(status, "Bootloader")]);
         Assert.Null(HidCatalog.Match(wrong));
@@ -74,15 +74,91 @@ public sealed class NinjaFeatureTests
     [Theory]
     [InlineData(0xae11)]
     [InlineData(0xae1c)]
-    public void OriginalInterfacesRequireTheExpectedVendorCollection(int product)
+    public void OriginalInterfacesCanRenumberAValidatedVendorMailboxWithoutChangingThePhysicalInterface(int product)
     {
         var port = new HidInterface("vendor", 0x1915, (ushort)product, 1, 1, 0xffa0, 1, 0, 0, 704);
         string prefix = $@"\\?\HID#VID_1915&PID_{product:X4}";
         Assert.True(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col04#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_02&Col04#fixture", port));
-        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#fixture", port));
+        Assert.True(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#fixture", port));
+        Assert.True(WindowsHid.MatchesFeaturePath(prefix + "&mi_01&col0a#fixture", port));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#fixture", port with { InputLength = 1 }));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#fixture", port with { OutputLength = 1 }));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#fixture", port with { FeatureLength = 74 }));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#fixture", port with { Interface = 0 }));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col00#fixture", port));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col0Z#fixture", port));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#", port));
+        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col040#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "#fixture&MI_01&Col04#", port));
+    }
+
+    [Theory]
+    [InlineData(0xae1c, 0x0200, LinkKind.Receiver)]
+    [InlineData(0xae11, 0x0100, LinkKind.Cable)]
+    public void SoraDataMinimaAreRestrictedToTheTwoObservedRevisionsAndTheirCompleteTopology(int pid,
+        int revision, LinkKind link)
+    {
+        // Metadata only, from the two descriptor summaries in MyFinder #2904.
+        // The subsequent status transaction is synthetic, not a hardware test.
+        var port = new HidInterface("status", 0x1915, (ushort)pid, (ushort)revision, 1, 0xffa0, 1, 0, 0, 704);
+        var pointer = port with { HandleKey = "pointer", Interface = 0, Page = 1, Usage = 2, InputLength = 7, FeatureLength = 0 };
+        var auxiliary = pointer with { HandleKey = "aux", Interface = 1, InputLength = 8 };
+        var keys = auxiliary with { HandleKey = "keys", Usage = 6, InputLength = 16 };
+        var media = auxiliary with { HandleKey = "media", Page = 12, Usage = 1, InputLength = 3 };
+        HidInventory.Collection Node(HidInterface p) => new("fixture", "Ninjutso Sora V2", "unused", p,
+            DeviceNames.ContainerHint(Guid.Parse("40B58D5A-FDBB-4AED-BA15-C980C8D0F8BD")), null, null);
+        var endpoint = HidInventory.Assemble([Node(port), Node(pointer), Node(auxiliary), Node(keys), Node(media)]);
+        Assert.Equal(link, endpoint.Link);
+        Assert.True(endpoint.AutoReadCandidate);
+        var request = HidCatalog.Request(HidCatalog.Match(endpoint)!, StatusQuery.Battery);
+        string prefix = $@"\\?\hid#vid_1915&pid_{pid:x4}&mi_01&col";
+        string path = prefix + "04#fixture";
+        bool Allowed(Endpoint e) => WindowsHid.MatchesSoraMinimumFingerprint(e, port, path, request);
+        Assert.True(Allowed(endpoint));
+        Assert.True(Allowed(endpoint with { Interfaces = [media, keys, auxiliary, pointer, port] }));
+        Assert.False(Allowed(endpoint with { Name = "Ninjutso Sora V2 Receiver" }));
+        Assert.False(Allowed(endpoint with { ContainerHint = null }));
+        Assert.False(Allowed(endpoint with { Key = endpoint.Key with { Slot = 2 } }));
+        Assert.False(Allowed(endpoint with { UsbMatch = UsbMatch.Ambiguous }));
+        Assert.False(Allowed(endpoint with { PreviewProtocol = false }));
+        Assert.False(Allowed(endpoint with { Interfaces = [port, pointer, auxiliary, keys] }));
+        Assert.False(Allowed(endpoint with { Interfaces = [port, pointer, auxiliary, keys, keys] }));
+        Assert.False(Allowed(endpoint with { Interfaces = [port, pointer, auxiliary, keys, media with { InputLength = 4 }] }));
+        var alternate = port with { Revision = 0x0300 };
+        Assert.False(WindowsHid.MatchesSoraMinimumFingerprint(endpoint with
+        {
+            Interfaces = endpoint.Interfaces!.Select(x => x with { Revision = 0x0300 }).ToArray()
+        }, alternate, path, request));
+        Assert.False(WindowsHid.MatchesSoraMinimumFingerprint(endpoint, port, prefix + "03#fixture", request));
+        Assert.False(WindowsHid.MatchesSoraMinimumFingerprint(endpoint, port, path, request with { ReplyLength = 704 }));
+        request.Payload[1] = 0x0d;
+        Assert.False(Allowed(endpoint));
+        request.Payload[1] = 0x15;
+        request.Payload[^1] = 1;
+        Assert.False(Allowed(endpoint));
+    }
+
+    [Fact]
+    public void BothMinimumBitCountsAreRequiredAndNeverReplaceFullReportVerificationOnOtherProducts()
+    {
+        var layout = new FeatureReportLayout(5, 32, 4, 704);
+        var first = Field(4, 2);
+        var second = Field(5, 2);
+        Assert.False(NativeDevices.MatchesFeatureLayout([first, second], 704, layout));
+        Assert.True(NativeDevices.MatchesSoraDataMinima([first, second], 704, layout));
+        Assert.True(NativeDevices.MatchesSoraDataMinima([Field(5, 1), first, Field(5, 1)], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, second], 74, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, second], 704, layout with { Length = 3 }));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, second, Field(6, 1)], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, second with { IsAlias = 1 }], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, second with { IsRange = 1 }], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, Field(5, 1)], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([first, Field(5, 31)], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([Field(4, 703), second], 704, layout));
+        Assert.False(NativeDevices.MatchesSoraDataMinima([Field(4, 703), Field(5, 30)], 704, layout));
     }
 
     [Theory]
@@ -118,6 +194,7 @@ public sealed class NinjaFeatureTests
         var timeout = await Assert.ThrowsAsync<DeviceException>(() =>
             WindowsHid.TransferFeatureAsync(port, status, Mailbox, () => { }, default));
         Assert.Equal(Failure.Timeout, timeout.Reason);
+        Assert.Equal(ReadStage.Echo, timeout.Stage);
         Assert.Equal((1, 3), (sets, gets));
 
         sets = gets = 0;
@@ -137,13 +214,32 @@ public sealed class NinjaFeatureTests
         Assert.Equal((1, 0), (sets, gets));
 
         sets = gets = 0;
-        await Assert.ThrowsAsync<DeviceException>(() =>
+        var mismatch = await Assert.ThrowsAsync<DeviceException>(() =>
             WindowsHid.TransferFeatureAsync(port with { FeatureLength = length + 1 }, status, Mailbox, () => { }, default));
+        Assert.Equal(ReadStage.ReportLayout, mismatch.Stage);
         using var stop = new CancellationTokenSource();
         stop.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             WindowsHid.TransferFeatureAsync(port, status, Mailbox, () => { }, stop.Token));
         Assert.Equal((0, 0), (sets, gets));
+    }
+
+    [Fact]
+    public async Task AStaleOrUnrelatedReceivedFrameIsNotAStatusEcho()
+    {
+        var port = new HidInterface("status", 0x1915, 0xae1c, 0x0200, 1, 0xffa0, 1, 0, 0, 704);
+        var request = HidCatalog.Request(new(HidProtocol.NinjaStatus, port, "Ninjutso Sora V2", Vendor.Other,
+            DeviceKind.Mouse, LinkKind.Receiver), StatusQuery.Battery);
+        int sets = 0;
+        var error = await Assert.ThrowsAsync<DeviceException>(() => WindowsHid.TransferFeatureAsync(port, request,
+            (data, set) =>
+            {
+                if (set) sets++;
+                else data[1] = 0x0d;
+            }, () => { }, default));
+        Assert.Equal(1, sets);
+        Assert.Equal(Failure.Timeout, error.Reason);
+        Assert.Equal(ReadStage.Receive, error.Stage);
     }
 
     [Fact]

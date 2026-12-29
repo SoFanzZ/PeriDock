@@ -16,15 +16,15 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         var lease = new Mutex(initiallyOwned: false, name, out var created);
         if (created) return lease;
         lease.Dispose();
-        throw new DeviceException(Failure.Busy);
+        throw new DeviceException(Failure.Busy) { Stage = ReadStage.Open };
     }
 
     public async Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var target = HidCatalog.Match(endpoint) ?? throw new DeviceException(Failure.Unsupported);
+        var target = HidCatalog.Match(endpoint) ?? throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Selection };
         if (target.RequiresPreview && (!endpoint.PreviewProtocol || !discovery.HidWatchReady))
-            throw new DeviceException(Failure.PreviewDisabled);
+            throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         var request = HidCatalog.Request(target, query);
         var iface = target.PortFor(query);
         bool safeCollection = iface.Page >= 0xff00 ||
@@ -33,7 +33,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             (target.Protocol == HidProtocol.MchoseGlw && target.Link == LinkKind.Cable &&
                 iface is { Vid: 0x3837, Pid: 0x2015, Interface: 1, Page: 1, Usage: 0,
                     InputLength: 65, OutputLength: 65, FeatureLength: 0 });
-        if (!safeCollection || !Fits(iface, request)) throw new DeviceException(Failure.Unsupported);
+        if (!safeCollection || !Fits(iface, request))
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         int timeout = target.Protocol switch
@@ -49,17 +50,19 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         deadline.CancelAfter(TimeSpan.FromMilliseconds(timeout));
         var ct = deadline.Token;
         bool listen = request.Exchange == HidExchange.Listen && request.FollowUp == null;
-        var path = discovery.ResolveHid(iface.HandleKey);
-        if (!MatchesFeaturePath(path, iface)) throw new DeviceException(Failure.Unsupported);
+        var path = ResolvePath(iface);
+        if (!MatchesFeaturePath(path, iface))
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.InterfacePath };
         using var handle = OpenChecked(path, iface, endpoint.Name, readOnly: listen, metadataOnly: request.FeatureLayout.HasValue,
             expectedStatusReport: request.ExpectedReport, reports: target.Reports);
-        if (request.FeatureLayout is { } required && !NativeDevices.HasFeatureLayout(handle, required))
-            throw new DeviceException(Failure.Unsupported);
+        if (request.FeatureLayout is { } required && !NativeDevices.HasFeatureLayout(handle, required,
+            MatchesSoraMinimumFingerprint(endpoint, iface, path, request)))
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
         ct.ThrowIfCancellationRequested();
         void CheckWatch()
         {
             if (target.RequiresPreview && !discovery.HidWatchReady)
-                throw new DeviceException(Failure.PreviewDisabled);
+                throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         }
 
         try
@@ -83,13 +86,51 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            throw new DeviceException(Failure.Timeout);
+            throw new DeviceException(Failure.Timeout) { Stage = ReadStage.Receive };
         }
     }
 
-    internal static bool MatchesFeaturePath(string path, HidInterface port) =>
-        port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c, Page: 0xffa0, Usage: 1 } ||
-        path.StartsWith($@"\\?\hid#vid_1915&pid_{port.Pid:x4}&mi_01&col04#", StringComparison.OrdinalIgnoreCase);
+    private string ResolvePath(HidInterface port)
+    {
+        try { return discovery.ResolveHid(port.HandleKey); }
+        catch (DeviceException ex) { throw new DeviceException(ex.Reason) { Stage = ReadStage.InterfacePath }; }
+    }
+
+    internal static bool MatchesFeaturePath(string path, HidInterface port)
+    {
+        if (port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c, Page: 0xffa0, Usage: 1 }) return true;
+        // ColXX is an ordinal, not the function of the collection. The unique
+        // vendor-only mailbox and both report lengths must still match on the
+        // handle. Never accept a different physical interface or a path alias.
+        if (port is not { Interface: 1, InputLength: 0, OutputLength: 0, FeatureLength: 704 }) return false;
+        string prefix = $@"\\?\hid#vid_1915&pid_{port.Pid:x4}&mi_01&col";
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var tail = path.AsSpan(prefix.Length);
+        return tail.Length > 3 && tail[2] == '#' && char.IsAsciiHexDigit(tail[0]) && char.IsAsciiHexDigit(tail[1]) &&
+            (tail[0] != '0' || tail[1] != '0');
+    }
+
+    // MyFinder #2904: two revisions expose only data-bit minima for BOTH
+    // features on Windows. The exception is tied to their entire five-
+    // collection footprint. Inspect sibling metadata only, never their input.
+    internal static bool MatchesSoraMinimumFingerprint(Endpoint endpoint, HidInterface port, string path,
+        StatusRequest request)
+    {
+        if (port is not { Vid: 0x1915, Interface: 1, Page: 0xffa0, Usage: 1, InputLength: 0, OutputLength: 0,
+                FeatureLength: 704 } ||
+            (port.Pid, port.Revision, endpoint.Link, endpoint.Key.Slot) is not
+                ((0xae1c, 0x0200, LinkKind.Receiver, 1) or (0xae11, 0x0100, LinkKind.Cable, null)) ||
+            endpoint is not { Name: "Ninjutso Sora V2", Kind: DeviceKind.Mouse, ContainerHint.Length: 32,
+                Interfaces: { Count: 5 } all, UsbMatch: UsbMatch.Preview, PreviewProtocol: true, Key.Child: null,
+                ReceiverSlots: 0, BatteryProtocol: nameof(HidProtocol.NinjaStatus) } ||
+            !path.StartsWith($@"\\?\hid#vid_1915&pid_{port.Pid:x4}&mi_01&col04#", StringComparison.OrdinalIgnoreCase) ||
+            request is not { Exchange: HidExchange.Feature, FeatureLayout: { Id: 5, Length: 32, OtherId: 4, OtherLength: 704 },
+                Payload.Length: 32, ReplyLength: 32, FollowUp: null } ||
+            request.Payload is not [5, 0x15, 0, 0, 1, ..] ||
+            request.Payload.AsSpan(5).ContainsAnyExcept((byte)0)) return false;
+
+        return NinjaForce.HasDualPointerLayout(port, all);
+    }
 
     internal static bool Fits(HidInterface iface, StatusRequest request) => request.ReplyLength > 0 &&
         (request.ExpectedReport is not byte id || request.Payload.Length > 0 && request.Payload[0] == id) &&
@@ -111,43 +152,64 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         StatusRequest request, Action checkWatch, CancellationToken ct, StatusReportPair? reports = null)
     {
         int limit = request.ExchangeLimit;
-        if (limit is < 1 or > 3) throw new DeviceException(Failure.Unsupported);
+        if (limit is < 1 or > 3) throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
         for (int step = 0; step < limit; step++)
         {
             ct.ThrowIfCancellationRequested();
             checkWatch();
             if (!Fits(iface, request) || request.Exchange == HidExchange.Feature ||
                 reports is { } pair && request.Exchange != HidExchange.Listen && request.Payload[0] != pair.Output)
-                throw new DeviceException(Failure.Unsupported);
+                throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
             if (request.Exchange == HidExchange.SetOutput)
             {
                 // Never switch between transfer methods as an automatic fallback.
-                if (stream is not FileStream file) throw new DeviceException(Failure.Unsupported);
+                if (stream is not FileStream file)
+                    throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Send };
                 var handle = file.SafeFileHandle;
                 using var cancel = ct.Register(() => CancelIoEx(handle, 0));
                 ct.ThrowIfCancellationRequested();
                 SetOutput(handle, request.Payload);
             }
             else if (request.Exchange == HidExchange.Output)
-                await stream.WriteAsync(request.Payload, ct).ConfigureAwait(false);
+            {
+                try { await stream.WriteAsync(request.Payload, ct).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+                {
+                    throw new DeviceException(DeviceErrors.From(ex)) { Stage = ReadStage.Send };
+                }
+            }
 
             var data = new byte[request.ReplyLength];
-            bool matched = false;
+            bool matched = false, echoOnly = true;
             for (var n = 0; n < 16; n++)
             {
-                var count = await stream.ReadAsync(data, ct).ConfigureAwait(false);
-                if (count == 0) throw new DeviceException(Failure.Disconnected);
-                if (count != data.Length) throw new DeviceException(Failure.InvalidReport);
-                if (reports is { } ids && data[0] != ids.Input || !request.IsReply(data)) continue;
+                int count;
+                try { count = await stream.ReadAsync(data, ct).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+                {
+                    throw new DeviceException(DeviceErrors.From(ex)) { Stage = ReadStage.Receive };
+                }
+                if (count == 0) throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.Receive };
+                if (count != data.Length) throw new DeviceException(Failure.InvalidReport) { Stage = ReadStage.Receive };
+                if (reports is { } ids && data[0] != ids.Input || !request.IsReply(data))
+                {
+                    echoOnly &= data.AsSpan().SequenceEqual(request.Payload);
+                    continue;
+                }
                 matched = true;
                 break;
             }
-            if (!matched) throw new DeviceException(Failure.InvalidReport);
+            if (!matched) throw new DeviceException(Failure.InvalidReport)
+                { Stage = echoOnly ? ReadStage.Echo : ReadStage.Decode };
             ct.ThrowIfCancellationRequested();
             if (request.FollowUp == null) return data;
-            request = request.FollowUp(data);
+            try { request = request.FollowUp(data); }
+            catch (DeviceException ex) when (ex.Stage == ReadStage.Unknown)
+            {
+                throw new DeviceException(ex.Reason) { Stage = ReadStage.Decode };
+            }
         }
-        throw new DeviceException(Failure.InvalidReport);
+        throw new DeviceException(Failure.InvalidReport) { Stage = ReadStage.Decode };
     }
 
     [LibraryImport("hid.dll", SetLastError = true)]
@@ -157,7 +219,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
     {
         fixed (byte* bytes = data)
             if (HidD_SetOutputReport(handle, bytes, data.Length) == 0)
-                throw new DeviceException(NativeFailure(Marshal.GetLastPInvokeError()));
+                throw new DeviceException(NativeFailure(Marshal.GetLastPInvokeError())) { Stage = ReadStage.Send };
     }
 
     [LibraryImport("hid.dll", SetLastError = true)]
@@ -172,7 +234,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         fixed (byte* buffer = payload)
         {
             var success = send ? HidD_SetFeature(handle, buffer, payload.Length) : HidD_GetFeature(handle, buffer, payload.Length);
-            if (success == 0) throw new DeviceException(NativeFailure(Marshal.GetLastPInvokeError()));
+            if (success == 0) throw new DeviceException(NativeFailure(Marshal.GetLastPInvokeError()))
+                { Stage = send ? ReadStage.Send : ReadStage.Receive };
         }
     }
 
@@ -180,7 +243,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         Action<byte[], bool> transfer, Action checkWatch, CancellationToken token)
     {
         if (request.Exchange != HidExchange.Feature || !Fits(port, request))
-            throw new DeviceException(Failure.Unsupported);
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
         token.ThrowIfCancellationRequested();
         checkWatch();
         // HidD_*Feature takes the collection's FeatureReportByteLength even
@@ -193,26 +256,34 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             request.Payload.CopyTo(outgoing, 0);
         }
         transfer(outgoing, true);
-        // Never resend the command on an empty reply. Allow a delayed mailbox
-        // update using GET_FEATURE only and keep existing legacy timings.
+        // Never resend a command on an empty reply. Read the 05/15 mailbox
+        // after it has settled (AE1C, Wireless Battery #252). A delayed
+        // reply still has two GET attempts without another SET or wake-up.
         int reads = request.FeatureLayout.HasValue ? 3 : 6;
         int delay = request.FeatureLayout?.Id == 6 ? 30 : 20;
+        bool status = request.FeatureLayout is { Id: 5, Length: 32, OtherId: 4 } && request.Payload[1] == 0x15;
+        bool echoOnly = true;
         ReadOnlyMemory<byte> provisional = default;
         for (var i = 0; i < reads; i++)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(delay), token).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(status && i == 0 ? 90 : delay), token).ConfigureAwait(false);
             checkWatch();
+            token.ThrowIfCancellationRequested();
             byte[] reply = new byte[port.FeatureLength];
             reply[0] = request.Payload[0];
             transfer(reply, false);
             token.ThrowIfCancellationRequested();
             var message = reply.AsMemory(0, request.ReplyLength);
-            if (!request.IsReply(message)) continue;
+            if (!request.IsReply(message))
+            {
+                echoOnly &= message.Span.SequenceEqual(request.Payload);
+                continue;
+            }
             if (request.ProvisionalReply?.Invoke(message) != true) return message;
             provisional = message;
         }
         if (!provisional.IsEmpty) return provisional;
-        throw new DeviceException(Failure.Timeout);
+        throw new DeviceException(Failure.Timeout) { Stage = echoOnly ? ReadStage.Echo : ReadStage.Receive };
     }
 
     private static Failure NativeFailure(int error) => error switch
@@ -226,27 +297,32 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
     {
         token.ThrowIfCancellationRequested();
         if (!endpoint.StandardBatteryPreview || !endpoint.PreviewProtocol || !discovery.HidWatchReady)
-            throw new DeviceException(Failure.PreviewDisabled);
+            throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         if (StandardBatteryAdapter.Select(endpoint) is not { BatteryFeature: { } feature } iface)
-            throw new DeviceException(Failure.Unsupported);
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
         using var lease = Claim(endpoint);
         // As in descriptor enumeration, access mask zero never opens an input stream.
         // A driver refusing this query is not retried with wider access.
-        using var handle = OpenChecked(discovery.ResolveHid(iface.HandleKey), iface, endpoint.Name, standardBatteryOnly: true);
+        using var handle = OpenChecked(ResolvePath(iface), iface, endpoint.Name, standardBatteryOnly: true);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromMilliseconds(800));
         using var stop = deadline.Token.Register(() => CancelIoEx(handle, 0));
         var report = new byte[iface.FeatureLength];
         report[0] = feature.ReportId;
         deadline.Token.ThrowIfCancellationRequested();
-        if (!discovery.HidWatchReady) throw new DeviceException(Failure.PreviewDisabled);
+        if (!discovery.HidWatchReady) throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         fixed (byte* bytes = report)
             if (HidD_GetFeature(handle, bytes, report.Length) == 0)
-                throw new DeviceException(NativeFailure(Marshal.GetLastPInvokeError()));
+                throw new DeviceException(NativeFailure(Marshal.GetLastPInvokeError())) { Stage = ReadStage.Receive };
         deadline.Token.ThrowIfCancellationRequested();
-        var result = NativeDevices.BatteryValue(handle, feature, report);
+        BatteryFeatureSample result;
+        try { result = NativeDevices.BatteryValue(handle, feature, report); }
+        catch (DeviceException ex) when (ex.Stage == ReadStage.Unknown)
+        {
+            throw new DeviceException(ex.Reason) { Stage = ReadStage.Decode };
+        }
         deadline.Token.ThrowIfCancellationRequested();
-        if (!discovery.HidWatchReady) throw new DeviceException(Failure.PreviewDisabled);
+        if (!discovery.HidWatchReady) throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         return result;
     }
 
@@ -276,20 +352,26 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         {
             var error = Marshal.GetLastPInvokeError();
             handle.Dispose();
-            throw new DeviceException(NativeFailure(error));
+            throw new DeviceException(NativeFailure(error)) { Stage = ReadStage.Open };
         }
         try
         {
             NativeDevices.Attributes attr = new() { Size = Marshal.SizeOf<NativeDevices.Attributes>() };
             if (NativeDevices.HidD_GetAttributes(handle, ref attr) == 0 ||
                 attr.Vid != expected.Vid || attr.Pid != expected.Pid || attr.Revision != expected.Revision ||
-                !CheckProduct(handle, path, expected, product, standardBatteryOnly) ||
-                !NativeDevices.TryCaps(handle, out var caps, out var feature, expectedStatusReport, reports) ||
+                !CheckProduct(handle, path, expected, product, standardBatteryOnly))
+                throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.Open };
+            if (!NativeDevices.TryCaps(handle, out var caps, out var feature, expectedStatusReport, reports) ||
                 feature != expected.BatteryFeature ||
                 caps.Page != expected.Page || caps.Usage != expected.Usage ||
                 caps.Input != expected.InputLength || caps.Output != expected.OutputLength || caps.Feature != expected.FeatureLength)
-                throw new DeviceException(Failure.Disconnected);
+                throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.ReportLayout };
             return handle;
+        }
+        catch (DeviceException ex) when (ex.Stage == ReadStage.Unknown)
+        {
+            handle.Dispose();
+            throw new DeviceException(ex.Reason) { Stage = ReadStage.ReportLayout };
         }
         catch { handle.Dispose(); throw; }
     }

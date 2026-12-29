@@ -49,13 +49,20 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
         {
             var signal = await earbuds!.ReadAsync(endpoint, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (signal is not { Verified: true, Cells.Count: > 0 and <= 3 })
+            if (signal is not { Cells.Count: > 0 and <= 3 })
                 return Missing(Failure.Unavailable);
             var now = time.GetUtcNow();
-            if (!signal.Cells.All(c => c is { IsValid: true, Source: Origin.BluetoothAdvert, Percent: not null,
-                    SampledAt: { } at } && c.ReadAt <= now && now - at <= TimeSpan.FromSeconds(4)) ||
+            if (endpoint.AppleModel.HasValue && endpoint.AppleModel != signal.AppleProduct ||
+                !signal.Cells.All(c => c is { IsValid: true, Source: Origin.BluetoothAdvert, Percent: not null,
+                    SampledAt: { } at } && c.ReadAt <= now && now - at <= TimeSpan.FromSeconds(4) &&
+                    at == signal.Cells[0].SampledAt) ||
                 signal.Cells.Select(c => c.Position).Distinct().Count() != signal.Cells.Count)
                 return Missing(Failure.InvalidReport);
+            if (!signal.Verified)
+                return Missing(Failure.Unavailable) with
+                {
+                    NearbyEarbuds = signal.MayPreview(endpoint) ? signal : null
+                };
             return new Observation(LinkState.Online, signal.Cells, IsSnapshot: true);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

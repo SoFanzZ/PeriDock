@@ -37,6 +37,7 @@ public sealed class CatalogTests
     public void AutomaticCandidatesRequireAnExplicitReviewAndASingleSafeStatusPath()
     {
         int listeners = 0, manual = 0, ninja = 0;
+        var receivers = new List<string>();
         var cables = new List<string>();
         var asus = new List<ushort>();
         foreach (var profile in HidCatalog.Profiles)
@@ -77,15 +78,24 @@ public sealed class CatalogTests
                 Assert.Empty(request.Payload);
                 continue;
             }
-            Assert.Equal(LinkKind.Cable, target.Link);
+            if (target.Link == LinkKind.Receiver)
+            {
+                receivers.Add(first.ProductId);
+                Assert.Equal(DeviceKind.Mouse, target.Kind);
+                Assert.Null(profile.Companion);
+                Assert.False((profile with { Link = LinkKind.Cable }).AutoReadCandidate);
+                Assert.False((profile with { Kind = DeviceKind.Keyboard }).AutoReadCandidate);
+                Assert.False((profile with { Slots = 1 }).AutoReadCandidate);
+            }
+            else Assert.Equal(LinkKind.Cable, target.Link);
             if (target.Protocol == HidProtocol.NinjaStatus)
             {
                 ninja++;
-                Assert.Equal("1915:AE11", first.ProductId);
+                Assert.Equal(target.Link == LinkKind.Cable ? "1915:AE11" : "1915:AE1C", first.ProductId);
                 Assert.Equal(HidExchange.Feature, request.Exchange);
                 Assert.Equal(new FeatureReportLayout(5, 32, 4, 704), request.FeatureLayout);
                 Assert.Equal(32, request.Payload.Length);
-                Assert.False((profile with { Link = LinkKind.Receiver }).AutoReadCandidate);
+                if (target.Link == LinkKind.Cable) Assert.False((profile with { Link = LinkKind.Receiver }).AutoReadCandidate);
                 Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
                 Assert.False((profile with { Channel = profile.Channel with { Interface = null } }).AutoReadCandidate);
                 continue;
@@ -94,7 +104,7 @@ public sealed class CatalogTests
             Assert.True(HidCatalog.NeedsReportMetadata(first.Vid, first.Pid));
             if (target.Protocol == HidProtocol.RogDirect)
             {
-                asus.Add(first.Pid);
+                if (target.Link == LinkKind.Cable) asus.Add(first.Pid);
                 Assert.Equal(0x0b05, first.Vid);
                 Assert.Equal((byte)0, request.ExpectedReport);
                 Assert.Equal((byte)0, first.DedicatedReport);
@@ -104,7 +114,7 @@ public sealed class CatalogTests
                 Assert.Equal(0x12, request.Payload[1]);
                 Assert.Equal(profile.Kind == DeviceKind.Mouse ? 7 : 1, request.Payload[2]);
                 Assert.False(request.Payload.AsSpan(3).ContainsAnyExcept((byte)0));
-                Assert.False((profile with { Link = LinkKind.Receiver }).AutoReadCandidate);
+                if (target.Link == LinkKind.Cable) Assert.False((profile with { Link = LinkKind.Receiver }).AutoReadCandidate);
                 Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
                 Assert.False((profile with { Channel = profile.Channel with { Interface = null } }).AutoReadCandidate);
                 Assert.False(HidCatalog.Classify(raw with { Interfaces = [first with { DedicatedReport = null }] }).AutoReadCandidate);
@@ -127,8 +137,11 @@ public sealed class CatalogTests
             }
         }
         Assert.Equal(144, listeners);
-        Assert.Equal(291, manual);
-        Assert.Equal(1, ninja);
+        Assert.Equal(279, manual);
+        Assert.Equal(2, ninja);
+        Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
+            "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],
+            receivers.Order(StringComparer.Ordinal));
         Assert.Equal<ushort>([0x18e3, 0x1906, 0x193c, 0x1947, 0x195e, 0x1977, 0x197d, 0x1a18,
             0x1a57, 0x1a66, 0x1a70, 0x1a83, 0x1a92, 0x1aae, 0x1af3, 0x1b04, 0x1b0a, 0x1b16,
             0x1b3f, 0x1b63, 0x1b67, 0x1b78, 0x1c0c, 0x1c24, 0x1c69, 0x1cd5, 0x1cef, 0x1d4c], asus.Order());

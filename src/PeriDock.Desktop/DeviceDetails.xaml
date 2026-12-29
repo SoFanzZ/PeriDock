@@ -586,6 +586,10 @@
                              VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,5,0"/>
                 </DockPanel>
                 <TextBlock Style="{StaticResource Body}" Text="{Binding Selected.EarbudHelp}" Margin="0,4,0,0"/>
+                <StackPanel Margin="0,7,0,0" Visibility="{Binding Selected.HasNearbyEstimate,Converter={StaticResource Show}}">
+                  <TextBlock Text="{Binding Selected.NearbyEstimate}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Selected.NearbyDisclaimer}" Style="{StaticResource Body}" Margin="0,3,0,0"/>
+                </StackPanel>
                 <TextBlock x:Name="EarbudReadings" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"
                     AutomationProperties.LiveSetting="Polite" Text="{Binding EarbudResult}" LineHeight="18"
                     Visibility="{Binding ShowingEarbuds,Converter={StaticResource Show}}"/>

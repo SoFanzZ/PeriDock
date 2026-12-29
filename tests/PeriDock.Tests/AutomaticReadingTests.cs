@@ -42,7 +42,7 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
         PreviewIntent.From(Card(monitor)) with { Enable = true, Remember = true };
 
     [Fact]
-    public async Task AsusAutomaticReadingRequiresAReviewedCableAndActiveWatcher()
+    public async Task AsusAutomaticReadingRequiresAReviewedStatusPortAndActiveWatcher()
     {
         foreach (var profile in HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.RogDirect))
         {
@@ -66,8 +66,9 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
             ready = true;
             await monitor.RefreshAsync();
             await monitor.RefreshAsync();
-            if (profile.Link == LinkKind.Receiver)
+            if (!profile.AutoReadCandidate)
             {
+                Assert.Equal(LinkKind.Receiver, profile.Link);
                 Assert.Empty(replay.Queries);
                 Assert.False(device.AutoReadCandidate);
                 continue;
@@ -300,11 +301,7 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(Failure.Timeout, 3)]
-    [InlineData(Failure.Unavailable, 3)]
-    [InlineData(Failure.SystemError, 3)]
     [InlineData(Failure.InvalidReport, 1)]
-    [InlineData(Failure.AccessDenied, 1)]
     [InlineData(Failure.Unsupported, 1)]
     public async Task FaultProtectionSurvivesRestartUntilExplicitConfirmation(Failure error, int attempts)
     {
@@ -326,6 +323,91 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
         Assert.NotNull(next.ApplyPreview(Always(next)));
         await next.RefreshAsync();
         Assert.Equal(68, Card(next).Percent);
+    }
+
+    [Fact]
+    public async Task DenialDoesNotRevokePermissionOrCreateBackgroundPermissionRetries()
+    {
+        var device = Cable();
+        inventory.Items = [device];
+        failure = Failure.AccessDenied;
+        await using var monitor = Monitor();
+        await monitor.RefreshAsync();
+        Assert.Equal(1, reads);
+        Assert.Empty(monitor.Settings.ReadingChoices);
+        Assert.True(Card(monitor).Active.PreviewEnabled);
+        await monitor.RefreshAsync(true);
+        clock.Advance(60);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, reads);
+        failure = Failure.None;
+        inventory.Remove(new(device.BusId));
+        await monitor.RefreshAsync();
+        Assert.Equal(68, Card(monitor).Percent);
+        Assert.Equal(2, reads);
+    }
+
+    [Theory]
+    [InlineData(Failure.Timeout)]
+    [InlineData(Failure.Unavailable)]
+    [InlineData(Failure.SystemError)]
+    [InlineData(Failure.AccessDenied)]
+    public async Task PhysicalRemovalClearsOnlyTransientDelays(Failure reason)
+    {
+        var device = Cable();
+        inventory.Items = [device];
+        failure = reason;
+        await using var monitor = Monitor();
+        await monitor.RefreshAsync();
+        await monitor.RefreshAsync(true);
+        await monitor.RefreshAsync(true);
+        int before = reads;
+        Assert.Equal(reason == Failure.AccessDenied ? 1 : 3, before);
+        inventory.Remove(new(device.BusId));
+        failure = Failure.None;
+        await monitor.RefreshAsync();
+        Assert.Equal(before + 1, reads);
+        Assert.Equal(68, Card(monitor).Percent);
+    }
+
+    [Theory]
+    [InlineData(Failure.Timeout)]
+    [InlineData(Failure.Unavailable)]
+    [InlineData(Failure.SystemError)]
+    public async Task TransientOutageRecoversAfterBackoffWithoutReauthorization(Failure reason)
+    {
+        inventory.Items = [Cable()];
+        failure = reason;
+        await using var monitor = Monitor();
+        for (int i = 0; i < 4; i++) await monitor.RefreshAsync(true);
+        Assert.Equal(3, reads);
+        Assert.Empty(monitor.Settings.ReadingChoices);
+        Assert.False(monitor.HasDueReads());
+        failure = Failure.None;
+        clock.Advance(61);
+        await monitor.RefreshAsync();
+        Assert.Equal(4, reads);
+        Assert.Equal(68, Card(monitor).Percent);
+        Assert.Equal(ReadStage.Complete, Card(monitor).Active.ReadStage);
+    }
+
+    [Fact]
+    public async Task FailedCheckSurvivesProtectionInScopedReportOnly()
+    {
+        var device = Cable();
+        inventory.Items = [device];
+        var error = new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
+        var adapter = new TestBrand((_, _) => Task.FromResult(BatteryProtocols.ReadFailure(error)));
+        await using var monitor = new DeviceMonitor(inventory, [adapter], new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        var card = Card(monitor);
+        Assert.Equal(ReadingMode.Protected, card.Active.ReadingMode);
+        Assert.Equal(ReadStage.ReportLayout, card.Active.ReadStage);
+        string Report(bool detailed) => DiagnosticReport.Create([card], new Version(10, 0), Failure.None,
+            Failure.None, clock.GetUtcNow(), includeHardware: detailed);
+        Assert.DoesNotContain("readStage", Report(false));
+        Assert.Contains("ReportLayout", Report(true));
+        Assert.DoesNotContain(device.Name, Report(true));
     }
 
     [Fact]

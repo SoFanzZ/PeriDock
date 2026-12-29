@@ -43,6 +43,7 @@ jobs:
         run: |
           ./eng/Update-HidCatalog.ps1 -Check
           ./eng/Get-CompatibilityCoverage.ps1 -SelfTest | Format-Table
+          ./eng/Get-FirstReadReport.ps1 -SelfTest
           ./eng/New-CompatibilityGuide.ps1
           node eng/Test-CompatibilityGuide.mjs
       - name: Verify offline rule and read-only widget contracts

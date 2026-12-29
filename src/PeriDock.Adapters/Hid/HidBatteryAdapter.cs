@@ -31,7 +31,45 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         return ValueTask.FromResult<IAsyncDisposable?>(listener.Listen(endpoint, update, time, cancellationToken));
     }
 
-    public async Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
+    {
+        if (endpoint.CablePlan == CableReadPlan.CatalogOnly || transport is not IStandardBatteryReader reader)
+            return ReadCatalogAsync(endpoint, cancellationToken);
+        var alternate = endpoint with { StandardBatteryPreview = true };
+        return StandardBatteryAdapter.Select(alternate) == null ? ReadCatalogAsync(endpoint, cancellationToken)
+            : ReadDualAsync(endpoint, alternate, reader, cancellationToken);
+    }
+
+    private async Task<Observation> ReadDualAsync(Endpoint endpoint, Endpoint alternate,
+        IStandardBatteryReader reader, CancellationToken cancellationToken)
+    {
+        // Same cancellation budget, no second vendor command. Release the claim
+        // between reads. Refusal, malformed data, timeout and removal end the attempt.
+        async Task<Observation> StandardAsync()
+        {
+            try
+            {
+                await using var standard = new StandardBatteryAdapter(reader, time);
+                return await standard.ReadAsync(alternate, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                return BatteryProtocols.ReadFailure(ex);
+            }
+        }
+
+        bool standardFirst = endpoint.CablePlan == CableReadPlan.StandardFirst;
+        var first = standardFirst ? await StandardAsync().ConfigureAwait(false) :
+            await ReadCatalogAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        if (first is not { Error: Failure.Unsupported or Failure.Unavailable, State: not LinkState.Offline,
+                Stage: ReadStage.Unknown or ReadStage.Receive or ReadStage.Decode,
+                Cells.Count: 0, RadioLink: null, Status: null }) return first;
+        cancellationToken.ThrowIfCancellationRequested();
+        return standardFirst ? await ReadCatalogAsync(endpoint, cancellationToken).ConfigureAwait(false)
+            : await StandardAsync().ConfigureAwait(false);
+    }
+
+    private async Task<Observation> ReadCatalogAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { } target ||
