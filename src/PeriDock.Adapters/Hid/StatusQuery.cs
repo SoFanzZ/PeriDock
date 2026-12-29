@@ -33,6 +33,7 @@ public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, st
     public bool RequiresPreview { get; init; } = true;
     public bool PushOnly { get; init; }
     internal bool RespondingToInput { get; init; }
+    internal bool AutomaticRead { get; init; }
     internal bool AutoReadCandidate { get; init; }
     internal bool PollSensitive { get; init; }
     public Capability Capabilities { get; init; }
@@ -124,9 +125,10 @@ public static partial class HidCatalog
     public static Endpoint Classify(Endpoint device)
     {
         if (device.BatteryProtocol != null || device.AutoReadCandidate || device.Method != BatteryMethod.Unspecified ||
-            device.AutomaticTrigger != AutomaticReadTrigger.Poll)
+            device.AutomaticTrigger != AutomaticReadTrigger.Poll || device.AutomaticRead || device.RespondingToInput)
             device = device with { BatteryProtocol = null, AutoReadCandidate = false, Method = BatteryMethod.Unspecified,
-                AutomaticTrigger = AutomaticReadTrigger.Poll, ListenOnly = false };
+                AutomaticTrigger = AutomaticReadTrigger.Poll, ListenOnly = false, AutomaticRead = false,
+                RespondingToInput = false };
         // This revision acknowledges the WH80 battery query with FF and no value.
         // A present direct keyboard proves the wired connection only. Keep it out of Match.
         if (device.Link == LinkKind.Usb && Node75Cable(device))

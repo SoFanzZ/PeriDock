@@ -95,6 +95,7 @@ public sealed partial class DeviceMonitor
         if (!route.Present || !ReferenceEquals(route.Session, work.Session) ||
             !ReferenceEquals(route.Device, work.Device) || route.UpdateNumber != work.UpdateNumber ||
             work.ReadEndpoint.ListenOnly != route.ReadEndpoint.ListenOnly ||
+            work.ReadEndpoint.AutomaticRead != route.ReadEndpoint.AutomaticRead ||
             route.Session.Running || route.Session.Subscription is IStatusSubscription || Paused(route) ||
             (route.Device.PreviewProtocol && !route.PreviewEnabled) ||
             !routes.TryGetValue(route.DiscoveryId, out var current) || !ReferenceEquals(current, route))

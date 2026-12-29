@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using PeriDock.Core;
 
@@ -16,13 +17,15 @@ internal interface IRazerMailbox : IDisposable
 
 // A narrowly typed, feature-only path. No HID input or output stream is opened,
 // even when Windows publishes this mailbox on a mouse or consumer-control collection.
-internal static class RazerStatus
+internal static partial class RazerStatus
 {
     private readonly record struct Model(ushort Pid, string Name, LinkKind Link, byte Transaction,
         int DelayMs, bool Charging, bool Consumer);
     internal const int Size = 91;
 
     private static readonly FrozenDictionary<ushort, Model> Rules = Models().ToFrozenDictionary(x => x.Pid);
+    private static readonly FrozenDictionary<ushort, HidProfile> Catalog =
+        Rules.Values.Select(Profile).ToFrozenDictionary(x => x.Pid);
     private sealed record UnsupportedCharge(HidInterface Port, long Since);
     private static readonly ConditionalWeakTable<BatterySessionHint, UnsupportedCharge> Unsupported = new();
 
@@ -73,7 +76,7 @@ internal static class RazerStatus
         // No charge request on AA/AAA devices or on variants without a reliable response.
         yield return new(0x0083, "Basilisk X HyperSpeed", radio, 0xff, 31, false, false);
         yield return new(0x0094, "Orochi V2", radio, 0x1f, 400, false, false);
-        yield return new(0x0095, "Orochi V2", radio, 0x1f, 400, false, false);
+        // 0095 is the Bluetooth identity. Never use the USB mailbox on that PID.
         yield return new(0x00e0, "Orochi V2", radio, 0x1f, 400, false, false);
         yield return new(0x009a, "Pro Click Mini", radio, 0x1f, 31, false, false);
         yield return new(0x009c, "DeathAdder V2 X HyperSpeed", radio, 0x1f, 31, false, false);
@@ -84,19 +87,43 @@ internal static class RazerStatus
         yield return new(0x00d4, "Basilisk Mobile", radio, 0x1f, 31, false, false);
     }
 
-    internal static IEnumerable<HidProfile> Profiles()
+    // A new manual rule, even for an existing model, does not extend this list.
+    // Generic HyperPolling receivers and docks cannot attribute a report by PID.
+    private static bool Reviewed(Model model) => model.Link switch
     {
-        foreach (var model in Rules.Values.OrderBy(p => p.Pid))
+        LinkKind.Cable => model.Pid is 0x0070 or 0x0073 or 0x007a or 0x007c or 0x0080 or 0x0086 or
+            0x008f or 0x009e or 0x00a5 or 0x00a7 or 0x00aa or 0x00af or 0x00b6 or 0x00be or 0x00c0 or
+            0x00c2 or 0x00c4 or 0x00c7 or 0x00cc or 0x00d0 or 0x00d3 or 0x00d6 or 0x00da or 0x00de or 0x00e5,
+        LinkKind.Receiver => model.Pid is 0x006f or 0x0072 or 0x0077 or 0x007b or 0x007d or 0x0083 or
+            0x0088 or 0x0090 or 0x0094 or 0x009a or 0x009c or 0x009f or 0x00a6 or 0x00a8 or 0x00ab or
+            0x00b0 or 0x00b4 or 0x00b7 or 0x00b8 or 0x00b9 or 0x00bf or 0x00c1 or 0x00c3 or 0x00c5 or
+            0x00c8 or 0x00cd or 0x00d1 or 0x00d4 or 0x00d7 or 0x00db or 0x00df or 0x00e0 or 0x00e6,
+        _ => false
+    };
+
+    private static HidProfile Profile(Model model)
+    {
+        string name = "Razer " + model.Name;
+        var shape = model.Consumer ? new HidShape(0x0c, 1, 0, 0, Size, 3) :
+            new HidShape(1, 2, null, 0, Size, 0);
+        ImmutableArray<string> products = model.Link == LinkKind.Receiver
+            ? [name, model.Name, name + " Dongle"] : [name, model.Name];
+        // Additional iProduct values limited to their recorded cable or receiver PIDs.
+        products = model.Pid switch
         {
-            string name = "Razer " + model.Name;
-            var shape = model.Consumer ? new HidShape(0x0c, 1, 0, 0, Size, 3) :
-                new HidShape(1, 2, null, 0, Size, 0);
-            yield return new(0x1532, model.Pid, null,
-                model.Link == LinkKind.Receiver ? [name, model.Name, name + " Dongle"] : [name, model.Name],
-                name, DeviceKind.Mouse, model.Link, HidProtocol.RazerFeature, shape, "razer-feature",
-                Capabilities: model.Charging ? Capability.Percent | Capability.Charging : Capability.Percent);
-        }
+            0x009a => products.Add("ProClickM"),
+            0x009f => products.Add("Razer Viper Mini Signature Edition"),
+            0x00c7 or 0x00c8 => products.Add("Razer Pro Click V2 Vertical Edition"),
+            0x00d6 or 0x00d7 => products.Add("Razer Basilisk V3 Pro 35K"),
+            _ => products
+        };
+        return new(0x1532, model.Pid, null, products,
+            name, DeviceKind.Mouse, model.Link, HidProtocol.RazerFeature, shape, "razer-feature",
+            Capabilities: model.Charging ? Capability.Percent | Capability.Charging : Capability.Percent)
+            { ReviewedForAutomatic = Reviewed(model) };
     }
+
+    internal static IEnumerable<HidProfile> Profiles() => Catalog.Values.OrderBy(p => p.Pid);
 
     internal sealed class Request
     {
@@ -104,6 +131,7 @@ internal static class RazerStatus
         private readonly byte command;
         internal int DelayMs { get; }
         internal ushort Pid { get; }
+        internal bool IsBattery => command == 0x80;
 
         internal Request(ushort pid, bool charging)
         {
@@ -158,6 +186,8 @@ internal static class RazerStatus
         if (target.Protocol != HidProtocol.RazerFeature || port.Vid != 0x1532 ||
             !Rules.TryGetValue(port.Pid, out var spec) || target.Link != spec.Link)
             throw new DeviceException(Failure.Unsupported);
+        if (target.AutomaticRead && !AdmitsAutomaticRead(target))
+            throw new DeviceException(Failure.PreviewDisabled);
         UnsupportedCharge? prior = null;
         if (hint != null) Unsupported.Remove(hint, out prior);
         async Task<byte> Read(bool charging)
@@ -185,7 +215,9 @@ internal static class RazerStatus
         if (hint != null && prior != null && prior.Port == port &&
             time.GetElapsedTime(prior.Since) < TimeSpan.FromMinutes(15))
             Unsupported.AddOrUpdate(hint, prior);
-        else if (spec.Charging)
+        // Automatic use gets a single level exchange. No charging query,
+        // transaction fallback, pairing enumeration or retry after a busy reply.
+        else if (spec.Charging && !target.AutomaticRead)
         {
             try
             {

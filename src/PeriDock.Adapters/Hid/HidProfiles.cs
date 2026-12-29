@@ -73,8 +73,15 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 
     // Both discovery and the offline catalogue use this policy. A candidate
     // still needs the monitor's permission and the transport's handle checks.
-    internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && Slots == 0 && SecondRole == null &&
-        Channel.Page >= 0xff00 && AutomaticHidPolicy.Trigger(this) switch
+    internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && SecondRole == null &&
+        Protocol switch
+        {
+            HidProtocol.RazerFeature => !PollSensitive && Slots == 0 && RazerStatus.ReviewedLayout(this),
+            HidProtocol.HidPlus => !PollSensitive && (HidPlus.ReviewedCable(this) || HidPlus.ReviewedReceiver(this)),
+            _ => Slots == 0 && Channel.Page >= 0xff00 && ReviewedStandardPath
+        };
+
+    private bool ReviewedStandardPath => AutomaticHidPolicy.Trigger(this) switch
         {
             AutomaticReadTrigger.Push => true,
             AutomaticReadTrigger.Activity => !PollSensitive,
@@ -87,6 +94,10 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     // automatic access. A shared report within one collection is still excluded.
     internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
     {
+        if (Protocol == HidProtocol.RazerFeature)
+            return AutoReadCandidate && RazerStatus.AutomaticChannel(channel, all);
+        // HID++ always validates both short and long collections in AllowsSource.
+        if (Protocol == HidProtocol.HidPlus) return AutoReadCandidate;
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
             AutomaticHidPolicy.Trigger(this) != AutomaticReadTrigger.Push &&
             Protocol != HidProtocol.NinjaStatus && !HasDedicatedChannel(channel) ||
@@ -205,6 +216,7 @@ public static partial class HidCatalog
         if (ByProduct.TryGetValue((vid, pid), out var profiles))
             foreach (var profile in profiles)
                 if (profile.Protocol == HidProtocol.RapooLegacy || profile.Channel.DedicatedReport.HasValue ||
+                    profile.Protocol == HidProtocol.HidPlus && profile.AutoReadCandidate ||
                     profile.Companion?.DedicatedReport != null ||
                     profile.SecondRole?.DedicatedReport != null || profile.AutoReadCandidate && profile.Reports.HasValue)
                     return true;
@@ -230,6 +242,7 @@ public static partial class HidCatalog
         return new(profile.Protocol, match.Channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
         {
             RequiresPreview = profile.Preview,
+            AutomaticRead = device.AutomaticRead,
             AutoReadCandidate = eligible,
             RespondingToInput = eligible && device.RespondingToInput && device.AutoReadCandidate &&
                 device.AutomaticTrigger == AutomaticReadTrigger.Activity &&
@@ -297,6 +310,14 @@ public static partial class HidCatalog
             if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
                 continue;
             var channel = profile.Channel.Select(all, out bool ambiguous);
+            if (ambiguous && profile.Protocol == HidProtocol.RazerFeature &&
+                profile.Channel.Select(all, out _, descriptorOnly: true) is { } primary &&
+                (primary.Page == 1 ? RazerStatus.HasAuxiliaryPointer(primary, all) :
+                    RazerStatus.HasAuxiliaryConsumer(primary, all)))
+            {
+                ambiguous = false;
+                channel = primary;
+            }
             if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
             if (channel == null) continue;
             HidInterface? companion = null;

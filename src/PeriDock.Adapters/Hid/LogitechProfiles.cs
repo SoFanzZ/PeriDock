@@ -24,16 +24,17 @@ public static partial class HidCatalog
             LongReport with { Interface = 1 }, Capabilities: HidPlus.BatteryCapabilities, Slots: 2),
         new(0x046d, 0xc54f, null, ["USB Receiver", "Logitech Pro X3 Superstrike", "GPROX SUPERSTRIKE X3"],
             "Logitech PRO X3 SUPERSTRIKE", DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.HidPlus,
-            PassLong, "wdm-495", PassShort, Capabilities: HidPlus.BatteryCapabilities, Slots: 1),
+            PassLong, "wdm-495", PassShort, Capabilities: HidPlus.BatteryCapabilities, Slots: 1)
+            { ReviewedForAutomatic = true },
         new(0x046d, 0xc0a9, null, ["X3 SUPERSTRIKE"], "Logitech PRO X3 SUPERSTRIKE",
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.HidPlus, PassLong, "wdm-873", PassShort,
-            Capabilities: HidPlus.BatteryCapabilities),
+            Capabilities: HidPlus.BatteryCapabilities) { ReviewedForAutomatic = true },
         new(0x046d, 0xc0a4, null, ["G305 X SUPERLIGHT"], "Logitech G305 X SUPERLIGHT",
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.HidPlus, PassLong, "wdm-2633", PassShort,
-            Capabilities: HidPlus.BatteryCapabilities),
+            Capabilities: HidPlus.BatteryCapabilities) { ReviewedForAutomatic = true },
         new(0x046d, 0xc091, null, ["G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO"], "Logitech G903 HERO",
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.HidPlus, LongReport, "wdm-3647", ShortReport,
-            Capabilities: HidPlus.BatteryCapabilities),
+            Capabilities: HidPlus.BatteryCapabilities) { ReviewedForAutomatic = true },
         new(0x046d, 0x0aaa, null, ["PRO X"], "Logitech PRO X Wireless", DeviceKind.Headset, LinkKind.Receiver,
             HidProtocol.HidPlusAudio, AudioLong, "wdm-3197", new(0xff99, 1, 0, 18, 5, 3),
             Capabilities: HidPlus.BatteryCapabilities),
@@ -53,13 +54,13 @@ public static partial class HidCatalog
         AudioReceiver(0x0b35, "A20 X HID", "ASTRO A20 X", 711, 5),
         new(0x046d, 0xc09b, null, ["PRO X 2", "PRO X SUPERLIGHT 2"], "Logitech PRO X SUPERLIGHT 2",
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.HidPlus, LongReport, "wdm-2880", ShortReport,
-            Capabilities: HidPlus.BatteryCapabilities),
+            Capabilities: HidPlus.BatteryCapabilities) { ReviewedForAutomatic = true },
         new(0x046d, 0xc343, null, ["G915 TKL LIGHTSPEED Wireless RGB Mechanical Gaming Keyboard", "G915 TKL"],
             "Logitech G915 TKL", DeviceKind.Keyboard, LinkKind.Cable, HidProtocol.HidPlus, LongReport,
-            "wdm-1180", ShortReport, Capabilities: HidPlus.BatteryCapabilities),
+            "wdm-1180", ShortReport, Capabilities: HidPlus.BatteryCapabilities) { ReviewedForAutomatic = true },
         new(0x046d, 0xc352, null, ["PRO X TKL", "PRO X TKL LIGHTSPEED"],
             "Logitech PRO X TKL", DeviceKind.Keyboard, LinkKind.Cable, HidProtocol.HidPlus, LongReport,
-            "logi-tkl", ShortReport, Capabilities: HidPlus.BatteryCapabilities),
+            "logi-tkl", ShortReport, Capabilities: HidPlus.BatteryCapabilities) { ReviewedForAutomatic = true },
     ];
 
     private static HidProfile AudioReceiver(ushort pid, string name, string label, int issue, int mi = 3)
@@ -82,5 +83,6 @@ public static partial class HidCatalog
                 : ["USB Receiver", "Logitech USB Receiver"],
             family, DeviceKind.Receiver, LinkKind.Receiver, HidProtocol.HidPlus,
             preferShort ? ShortReport : LongReport, "hidpp", preferShort ? LongReport : ShortReport,
-            Capabilities: HidPlus.BatteryCapabilities, Slots: slots);
+            Capabilities: HidPlus.BatteryCapabilities, Slots: slots)
+            { ReviewedForAutomatic = slots == 1 && HidPlus.RequiresReceiverCheck(pid) };
 }

@@ -8,6 +8,10 @@ internal static class AutomaticHidPolicy
 {
     internal static AutomaticReadTrigger Trigger(HidProfile p)
     {
+        if (p is { Link: LinkKind.Receiver, Preview: true, ReviewedForAutomatic: true } &&
+            (p.Protocol == HidProtocol.HidPlus && HidPlus.ReviewedReceiver(p) ||
+             p.Protocol == HidProtocol.RazerFeature && RazerStatus.ReviewedLayout(p)))
+            return AutomaticReadTrigger.Activity;
         if (p is not { Link: LinkKind.Receiver, Preview: true, Revision: null, Slots: 0, SecondRole: null })
             return AutomaticReadTrigger.Poll;
         if (PushBattery.Supports(p)) return AutomaticReadTrigger.Push;
@@ -28,6 +32,10 @@ internal static class AutomaticHidPolicy
 
     internal static bool AllowsSource(HidProfile p, Endpoint device)
     {
+        if (p.Protocol == HidProtocol.RazerFeature)
+            return device.Key.Child == null && device.ReceiverSlots == 0 &&
+                (device.Key.Slot == null || device.Key.Slot == 1 && p.Link == LinkKind.Receiver);
+        if (p.Protocol == HidProtocol.HidPlus && !HidPlus.AllowsAutomaticSource(p, device)) return false;
         var trigger = Trigger(p);
         if (trigger == AutomaticReadTrigger.Poll) return true;
         if (trigger == AutomaticReadTrigger.Push)

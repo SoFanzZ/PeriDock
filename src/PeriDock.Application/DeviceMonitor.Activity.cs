@@ -38,7 +38,8 @@ public sealed partial class DeviceMonitor
             // The normal poll deadline is a minimum interval between two real
             // inputs, never a timer that talks to the receiver on its own.
             if (session.Running || !route.Poll.Due || !route.ReadCooldown.Due ||
-                device is not { AutoReadCandidate: true, Kind: DeviceKind.Mouse, Link: LinkKind.Receiver }) return null;
+                device is not { AutoReadCandidate: true, Link: LinkKind.Receiver } ||
+                device.Kind != DeviceKind.Mouse && !SingleMouseSlot(device)) return null;
         }
         else if (session.ActivityUsed ||
             !route.ReadCooldown.Due && !(route.SessionDelay && route.Samples.Error == Failure.Timeout) ||
@@ -47,19 +48,27 @@ public sealed partial class DeviceMonitor
             return null;
         if (session.ReadingDetails || session.Adapter == null || session.Subscription != null ||
             session.Watch?.RetryBattery == true || !route.Present || route.PushOnly ||
-            device is not { Link: LinkKind.Receiver or LinkKind.NearLink, Kind: DeviceKind.Mouse or DeviceKind.Keyboard,
+            device.ReceiverSlots != 0 && (!route.ActivityOnly || !SingleMouseSlot(device)) ||
+            device.Kind is not (DeviceKind.Mouse or DeviceKind.Keyboard) && !SingleMouseSlot(device) ||
+            device is not { Link: LinkKind.Receiver or LinkKind.NearLink,
                 UsbMatch: UsbMatch.VerifiedPath or UsbMatch.Preview, BatteryProtocol.Length: > 0,
-                Interfaces: { Count: > 0 } ports, ListenOnly: false, PollSensitive: false, ReceiverSlots: 0,
+                Interfaces: { Count: > 0 } ports, ListenOnly: false, PollSensitive: false,
                 FixedReceiverRoles: false, DiscoveryError: Failure.None } ||
             device.ConflictingUsbIdentity || device.PreviewProtocol && !route.PreviewEnabled ||
             !ReadingReady(route) || Paused(route) || OtherModeActive(route)) return null;
         if (!route.ActivityOnly && route.Samples.Error == Failure.Pending &&
             route.Samples.View(device, false, time.GetUtcNow()).State != LinkState.NoResponse) return null;
         string? key = null, alternate = null;
-        int usage = device.Kind == DeviceKind.Mouse ? 2 : 6;
+        var kind = SingleMouseSlot(device) ? DeviceKind.Mouse : device.Kind;
+        int usage = kind == DeviceKind.Mouse ? 2 : 6;
         foreach (var port in ports)
         {
             if (port.Page != 1 || port.Usage != usage || port.InputLength <= 0) continue;
+            // A reviewed Razer MI01 auxiliary pointer can represent macro
+            // activity. Only MI00 may authorize a wireless status request.
+            if (route.ActivityOnly && device.BatteryProtocol == "RazerFeature" &&
+                port is { Vid: 0x1532, Interface: 1, PointerReport: 10, InputLength: 9,
+                    OutputLength: 0, FeatureLength: 0 }) continue;
             if (string.IsNullOrEmpty(port.HandleKey)) return null;
             var source = port.InputSourceAlias ?? port.HandleKey;
             if (key == null) key = source;
@@ -72,12 +81,12 @@ public sealed partial class DeviceMonitor
             else return null;
         }
         if (key == null) return null;
-        var target = new ReceiverWakeTarget(device.Kind, key, session.PreviewId, alternate);
+        var target = new ReceiverWakeTarget(kind, key, session.PreviewId, alternate);
         foreach (var peer in routes.Values)
         {
             if (peer == route || !peer.Present) continue;
             if (peer.Device.BusId == device.BusId ||
-                peer.Device.Interfaces?.Any(p => target.Matches(device.Kind, p.InputSourceAlias ?? p.HandleKey)) == true)
+                peer.Device.Interfaces?.Any(p => target.Matches(kind, p.InputSourceAlias ?? p.HandleKey)) == true)
                 return null;
         }
         return target;

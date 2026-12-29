@@ -385,8 +385,10 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
                 !CheckProduct(handle, path, expected, product, standardBatteryOnly))
                 throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.Open };
             if (!NativeDevices.TryCaps(handle, out var caps, out var feature, expectedStatusReport, reports,
-                    reports.HasValue ? expected.DirectionalReports : null) ||
+                    reports.HasValue ? expected.DirectionalReports : null, hidPlus: attr.Vid == 0x046d) ||
                 feature != expected.BatteryFeature ||
+                expected.UnnumberedFeature && !NativeDevices.HasRazerFeature(handle, caps, attr.Pid,
+                    expected.Interface, NativeDevices.PointerReportId(handle, caps)) ||
                 caps.Page != expected.Page || caps.Usage != expected.Usage ||
                 caps.Input != expected.InputLength || caps.Output != expected.OutputLength || caps.Feature != expected.FeatureLength)
                 throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.ReportLayout };

@@ -9,6 +9,53 @@ internal static partial class NativeDevices
     [LibraryImport("hid.dll")]
     private static unsafe partial int HidP_InitializeReportForID(int type, byte id, nint data, byte* report, uint length);
 
+    // Read only the Feature descriptor. The mouse input collection is owned
+    // by Windows. No input data, GET or SET is needed to validate this layout.
+    internal static bool HasRazerFeature(SafeFileHandle handle, HidCaps caps, ushort pid, int mi, byte? pointer)
+    {
+        if (FixedMouseFeature(caps, pid, mi, pointer)) return true;
+        if (caps is not { Feature: 91, Output: 0, FeatureButtons: 0, FeatureValues: >= 1 and <= 64 } ||
+            caps is not ({ Page: 1, Usage: 2, Input: > 0 } or { Page: 12, Usage: 1, Input: 0 }) ||
+            HidD_GetPreparsedData(handle, out var data) == 0) return false;
+        try { return ReadReportId(data, FeatureReport, caps.FeatureValues, caps.Feature) == 0; }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
+    // Constant 90-byte arrays can have no reported value or button caps on
+    // Windows. Permit only trace-backed MI00 layouts with unnumbered mouse
+    // fields. A parser failure, numbered feature or padding alone cannot pass.
+    internal static bool FixedMouseFeature(HidCaps caps, ushort pid, int mi, byte? pointer) =>
+        mi == 0 && pointer == 0 && caps is { Page: 1, Usage: 2, Output: 0, Feature: 91,
+            FeatureButtons: 0, FeatureValues: 0, FeatureIndices: 0, InputValues: >= 1 and <= 64,
+            InputButtons: >= 1 and <= 64 } && caps.Input switch
+        {
+            14 => pid == 0x007a,
+            9 => pid is 0x007a or 0x007b or 0x007c or 0x007d or 0x0083 or 0x0088 or 0x008f or 0x009a or
+                0x009c or 0x009f or 0x00a5 or 0x00a6 or 0x00a7 or 0x00a8 or 0x00aa or 0x00ab or
+                0x00b0 or 0x00b4 or 0x00b6 or 0x00b7 or 0x00b8 or 0x00b9 or 0x00be or 0x00bf or 0x00c0 or 0x00c1 or
+                0x00c2 or 0x00c3 or 0x00c4 or 0x00c5 or 0x00c7 or 0x00c8 or 0x00cc or 0x00d1 or 0x00d4 or
+                0x00d6 or 0x00d7 or 0x00db or 0x00de or 0x00df,
+            _ => false
+        };
+
+    internal static unsafe byte? PointerReportId(SafeFileHandle handle, HidCaps caps)
+    {
+        if (caps is not { Page: 1, Usage: 2, Input: > 0, Output: 0, InputButtons: >= 1 and <= 64,
+                InputValues: >= 1 and <= 64 } || HidD_GetPreparsedData(handle, out var data) == 0) return null;
+        try
+        {
+            ushort buttons = caps.InputButtons;
+            BinaryCaps* entries = stackalloc BinaryCaps[buttons];
+            if (ReadReportId(data, 0, caps.InputValues, 0) is not byte id ||
+                HidP_GetButtonCaps(0, entries, ref buttons, data) != HidSuccess ||
+                buttons != caps.InputButtons) return null;
+            for (int i = 0; i < buttons; i++)
+                if (entries[i].IsAlias != 0 || entries[i].Report != id) return null;
+            return id;
+        }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
     // Validate the per-ID fields on the freshly opened handle. Merely seeing
     // a large enough collection or a report with the right ID never suffices.
     internal static unsafe bool HasFeatureLayout(SafeFileHandle handle, FeatureReportLayout required,

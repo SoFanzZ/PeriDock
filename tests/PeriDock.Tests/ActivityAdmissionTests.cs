@@ -27,7 +27,10 @@ public sealed class ActivityAdmissionTests
     [Fact]
     public async Task ColdStartForcedRefreshAndLongIdleNeverSendTrafficEvenAfterSuccess()
     {
-        var profiles = HidCatalog.Profiles.Where(p => AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity).ToArray();
+        // Generic single-status protocol replay. Typed sessions are exercised by
+        // AutomaticSessionTests and never construct generic requests.
+        var profiles = HidCatalog.Profiles.Where(p => AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity &&
+            p.Protocol is not (HidProtocol.RazerFeature or HidProtocol.HidPlus)).ToArray();
         Assert.Equal(11, profiles.Length);
         foreach (var profile in profiles)
         {

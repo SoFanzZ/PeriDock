@@ -27,7 +27,9 @@ internal static class CatalogMarkdown
         Line(FormattableString.Invariant($"共 {rules.Count} 条匹配规则，其中 A 级默认读取 {direct} 条，B 级自动读取候选 {automatic} 条，C 级需确认 {rules.Count - direct - automatic} 条。"));
         Line();
         Line(FormattableString.Invariant($"- B 级可关闭。{listeners + pushes} 条可自动监听，其中 {pushes} 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。"));
-        Line(FormattableString.Invariant($"- {activity} 条鼠标接收器规则只在这只鼠标有新活动后查询。多个指针、来源不明、监控暂停或有线绑定在用时不会触发。"));
+        Line(FormattableString.Invariant($"- {activity} 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。"));
+        Line("- 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。");
+        Line("- 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。");
         Line(FormattableString.Invariant($"- {compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。"));
         Line(FormattableString.Invariant($"- {radios} 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。"));
         Line(FormattableString.Invariant($"- {ninja} 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
@@ -108,6 +110,10 @@ internal static class CatalogMarkdown
                 if (p.Companion != null) layout += " + " + Shape(p.Companion.Value);
                 if (p.SecondRole is { } other) layout += " + " + Shape(other);
                 var trigger = AutomaticHidPolicy.Trigger(p);
+                if (p.AutoReadCandidate && p.Protocol == HidProtocol.HidPlus)
+                    layout += p.Link == LinkKind.Cable ? " · 双向 11 和 10" : " · 双向 11 和 10 · 仅单槽鼠标";
+                if (p.AutoReadCandidate && p.Protocol == HidProtocol.RazerFeature)
+                    layout += " · Feature 00 · 自动仅查电量";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Activity) layout += " · 仅活动后查询";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Push)
                     layout += p.Protocol == HidProtocol.Keychron8K ? " · 仅 M6 8K 单鼠标监听" : " · 自动只监听";

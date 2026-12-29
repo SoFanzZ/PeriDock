@@ -77,7 +77,10 @@ public sealed class UsbInventoryTests
             {
                 CatalogContractTests.StatusMetadata(profile, Port("status", profile.Channel))
             };
-            if (profile.Companion is { } other) ports.Add(Port("other", other));
+            if (profile.Companion is { } other) ports.Add(profile.Protocol == HidProtocol.HidPlus
+                ? CatalogContractTests.StatusMetadata(profile, Port("other", other)) : Port("other", other));
+            if (profile is { Protocol: HidProtocol.RazerFeature, Channel.Page: 12 })
+                ports.Add(Port("pointer", new(1, 2, 9, 0, 0, 0)));
             var candidate = HidCatalog.Classify(Usb with { Name = profile.Products[0], Interfaces = ports });
             Assert.True(candidate.AutoReadCandidate);
             var system = WithLevels(candidate, [0]);

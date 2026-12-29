@@ -56,6 +56,11 @@ public sealed partial class DeviceRow
         if (channel.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered && channel.PreviewEnabled)
         {
             var suffix = writable ? "" : " 设置只读，停用仅本次有效。";
+            if (channel.Device.BatteryProtocol == "RazerFeature")
+                return (channel.Device.Link == LinkKind.Receiver ? "移动鼠标后读取电量，静置时不查询。" : "已启用有线电量读取。") +
+                    "自动读取不额外查询充电状态。" + suffix;
+            if (channel.Device is { BatteryProtocol: "HidPlus", ReceiverSlots: 1 })
+                return "移动鼠标后核对接收器和设备身份。仅在确认是单槽鼠标时读取。" + suffix;
             if (channel.Device.AutomaticTrigger == AutomaticReadTrigger.Activity)
                 return "移动这只鼠标后按需读取，空闲时不查询。" + suffix;
             if (channel.Device.AutomaticTrigger == AutomaticReadTrigger.Push)
@@ -63,6 +68,9 @@ public sealed partial class DeviceRow
         }
         if (channel.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered)
             return ReadingLabel(channel) + (writable ? " · 停用后，重新连接也不会自动开启。" : " · 设置只读，停用仅在本次运行有效。");
+        if (!channel.PreviewEnabled && channel.ReadingMode == ReadingMode.Protected &&
+            channel.Device is { BatteryProtocol: "HidPlus", ReceiverSlots: 1 })
+            return "无法确认是原来的单槽鼠标，已暂停自动读取。核对配对后可手动试读。";
         if (!channel.PreviewEnabled && channel.ReadingMode == ReadingMode.Protected)
             return "接口有变化或读数异常，已停用。请核对设备和接口后再试。";
         if (channel.AutomaticCandidate && !channel.CanRememberReading)

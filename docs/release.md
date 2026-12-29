@@ -1,8 +1,15 @@
-# PeriDock 2.0.0-beta.5
+# PeriDock 2.0.0-beta.6
 
 **Windows 10 / 11 x64 本地测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [公开测试版 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
 
-## 自动读取与故障恢复
+## 雷蛇和罗技的按需读取
+
+- 相比 Beta 5，新增 31 条有线自动查询和 42 条鼠标活动后查询。优先使用可信的系统电量。此前停用的连接保持停用。
+- 雷蛇自动读取只请求电量，充电状态保留在支持该信息的手动试读中。已纠正一条 Orochi V2 蓝牙编号被列为 USB 的错误。
+- 罗技 LIGHTSPEED 在核实单槽、设备类型和身份后才使用读数。Bolt、Unifying、Nano 仍需确认。设备身份改变后不把新电量写入旧鼠标的历史。
+- 识别到常见厂商配置程序运行时，自动读取会让出接口。公开描述符回放与协议模拟已通过，真实功耗、固件兼容性和厂商工具共存待实机验证。
+
+## 沿用 Beta 5 的改进
 
 - 相比 Beta 4，另有 20 条规则可在满足条件后自动工作。4 条只接收设备上报，5 条读取有线设备，11 条等到对应鼠标有新活动后才查询。设备详情可单独停用。此前停用的连接不会因升级被重新启用。
 - 只报告电量档位的鼠标继续显示档位。部分耳机首次读数需等待电量变化。雷蛇和罗技的部分连接减少了重复请求，仍按用户授权工作。新增路径的实机表现待核对。
@@ -48,4 +55,4 @@
 
 ## 已知限制
 
-目录收录 475 条厂商规则。Sora V2 和 AirPods Pro 仍需实机对照。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。
+目录收录 474 条厂商规则。Sora V2 和 AirPods Pro 仍需实机对照。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。

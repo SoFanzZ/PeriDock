@@ -2,10 +2,12 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 475 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 214 条，C 级需确认 259 条。
+共 474 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 287 条，C 级需确认 185 条。
 
 - B 级可关闭。148 条可自动监听，其中 4 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
-- 11 条鼠标接收器规则只在这只鼠标有新活动后查询。多个指针、来源不明、监控暂停或有线绑定在用时不会触发。
+- 53 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
+- 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。
+- 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。
 - 9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。
 - 11 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。
 - 5 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
@@ -29,16 +31,16 @@
 
 **按设备类型统计**
 
-按 USB VID/PID 去重后共有 450 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
+按 USB VID/PID 去重后共有 449 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 149 | 188 | 1 | 2 | 200 | 136 | 338 |
-| 键盘 | 24 | 42 | 0 | 0 | 9 | 57 | 66 |
+| 鼠标 | 149 | 187 | 1 | 2 | 263 | 72 | 337 |
+| 键盘 | 24 | 42 | 0 | 0 | 11 | 55 | 66 |
 | 耳机 | 1 | 50 | 0 | 0 | 5 | 46 | 51 |
-| 通用接收器 | 0 | 14 | 0 | 0 | 0 | 14 | 14 |
+| 通用接收器 | 0 | 14 | 0 | 0 | 8 | 6 | 14 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 174 | 300 | 1 | 2 | 214 | 259 | 475 |
+| 全部规则 | 174 | 299 | 1 | 2 | 287 | 185 | 474 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -308,25 +310,25 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Logitech G903 HERO | 有线 | 046D:C091 | G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | [#3647](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3647) |
-| Logitech PRO X SUPERLIGHT 2 | 有线 | 046D:C09B | PRO X 2 / PRO X SUPERLIGHT 2 | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | [#2880](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2880) |
-| Logitech G305 X SUPERLIGHT | 有线 | 046D:C0A4 | G305 X SUPERLIGHT | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 | C 需确认 | [#2633](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2633) |
-| Logitech PRO X3 SUPERSTRIKE | 有线 | 046D:C0A9 | X3 SUPERSTRIKE | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 | C 需确认 | [#873](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/873) |
-| Logitech G915 TKL | 有线 | 046D:C343 | G915 TKL LIGHTSPEED Wireless RGB Mechanical Gaming Keyboard / G915 TKL | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | [#1180](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1180) |
-| Logitech PRO X TKL | 有线 | 046D:C352 | PRO X TKL / PRO X TKL LIGHTSPEED | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | logi-tkl |
+| Logitech G903 HERO | 有线 | 046D:C091 | G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#3647](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3647) |
+| Logitech PRO X SUPERLIGHT 2 | 有线 | 046D:C09B | PRO X 2 / PRO X SUPERLIGHT 2 | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#2880](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2880) |
+| Logitech G305 X SUPERLIGHT | 有线 | 046D:C0A4 | G305 X SUPERLIGHT | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#2633](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2633) |
+| Logitech PRO X3 SUPERSTRIKE | 有线 | 046D:C0A9 | X3 SUPERSTRIKE | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#873](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/873) |
+| Logitech G915 TKL | 有线 | 046D:C343 | G915 TKL LIGHTSPEED Wireless RGB Mechanical Gaming Keyboard / G915 TKL | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#1180](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1180) |
+| Logitech PRO X TKL | 有线 | 046D:C352 | PRO X TKL / PRO X TKL LIGHTSPEED | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | logi-tkl |
 | 罗技 Unifying | 2.4G · 6 槽 | 046D:C52B | USB Receiver / Logitech USB Receiver | FF00:0001 7/7/0 MI2 + FF00:0002 20/20/0 MI2 | C 需确认 | hidpp |
 | 罗技 Unifying | 2.4G · 6 槽 | 046D:C532 | USB Receiver / Logitech USB Receiver | FF00:0001 7/7/0 MI2 + FF00:0002 20/20/0 MI2 | C 需确认 | hidpp |
 | 罗技 Nano | 2.4G · 2 槽 | 046D:C534 | USB Receiver | FF00:0001 7/7/0 MI1 + FF00:0002 20/20/0 MI1 | C 需确认 | [#5246](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5246) |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C539 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C53A | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C53D | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C53F | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C541 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C545 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C547 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C539 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C53A | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C53D | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C53F | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C541 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C545 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C547 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
 | Logi Bolt | 2.4G · 6 槽 | 046D:C548 | USB Receiver / Logi Bolt Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| 罗技 LIGHTSPEED | 2.4G | 046D:C54D | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
-| Logitech PRO X3 SUPERSTRIKE | 2.4G | 046D:C54F | USB Receiver / Logitech Pro X3 Superstrike / GPROX SUPERSTRIKE X3 | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 | C 需确认 | [#495](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/495) |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C54D | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| Logitech PRO X3 SUPERSTRIKE | 2.4G | 046D:C54F | USB Receiver / Logitech Pro X3 Superstrike / GPROX SUPERSTRIKE X3 | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | [#495](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/495) |
 
 ## HidPlusAudio（3）
 
@@ -631,69 +633,68 @@
 | Razer BlackShark V3 | 2.4G | 1532:057A | BlackShark V3 HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 · 自动只监听 | B 自动监听 | [#1150](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1150) |
 | Razer BlackShark V3 PS | 2.4G | 1532:101E | BlackShark V3 PS HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 | C 需确认 | [#2795](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2795) |
 
-## RazerFeature（59）
+## RazerFeature（58）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Razer Lancehead Wireless | 2.4G | 1532:006F | Razer Lancehead Wireless / Lancehead Wireless / Razer Lancehead Wireless Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Lancehead Wireless | 有线 | 1532:0070 | Razer Lancehead Wireless / Lancehead Wireless | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Mamba Wireless | 2.4G | 1532:0072 | Razer Mamba Wireless / Mamba Wireless / Razer Mamba Wireless Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Mamba Wireless | 有线 | 1532:0073 | Razer Mamba Wireless / Mamba Wireless | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click | 2.4G | 1532:0077 | Razer Pro Click / Pro Click / Razer Pro Click Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper Ultimate | 有线 | 1532:007A | Razer Viper Ultimate / Viper Ultimate | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper Ultimate | 2.4G | 1532:007B | Razer Viper Ultimate / Viper Ultimate / Razer Viper Ultimate Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V2 Pro | 有线 | 1532:007C | Razer DeathAdder V2 Pro / DeathAdder V2 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V2 Pro | 2.4G | 1532:007D | Razer DeathAdder V2 Pro / DeathAdder V2 Pro / Razer DeathAdder V2 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click | 有线 | 1532:0080 | Razer Pro Click / Pro Click | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk X HyperSpeed | 2.4G | 1532:0083 | Razer Basilisk X HyperSpeed / Basilisk X HyperSpeed / Razer Basilisk X HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk Ultimate | 有线 | 1532:0086 | Razer Basilisk Ultimate / Basilisk Ultimate | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk Ultimate | 2.4G | 1532:0088 | Razer Basilisk Ultimate / Basilisk Ultimate / Razer Basilisk Ultimate Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Naga Pro | 有线 | 1532:008F | Razer Naga Pro / Naga Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Naga Pro | 2.4G | 1532:0090 | Razer Naga Pro / Naga Pro / Razer Naga Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Orochi V2 | 2.4G | 1532:0094 | Razer Orochi V2 / Orochi V2 / Razer Orochi V2 Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Orochi V2 | 2.4G | 1532:0095 | Razer Orochi V2 / Orochi V2 / Razer Orochi V2 Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click Mini | 2.4G | 1532:009A | Razer Pro Click Mini / Pro Click Mini / Razer Pro Click Mini Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V2 X HyperSpeed | 2.4G | 1532:009C | Razer DeathAdder V2 X HyperSpeed / DeathAdder V2 X HyperSpeed / Razer DeathAdder V2 X HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper Mini SE | 有线 | 1532:009E | Razer Viper Mini SE / Viper Mini SE | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper Mini SE | 2.4G | 1532:009F | Razer Viper Mini SE / Viper Mini SE / Razer Viper Mini SE Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V2 Pro | 有线 | 1532:00A5 | Razer Viper V2 Pro / Viper V2 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V2 Pro | 2.4G | 1532:00A6 | Razer Viper V2 Pro / Viper V2 Pro / Razer Viper V2 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Naga V2 Pro | 有线 | 1532:00A7 | Razer Naga V2 Pro / Naga V2 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Naga V2 Pro | 2.4G | 1532:00A8 | Razer Naga V2 Pro / Naga V2 Pro / Razer Naga V2 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 Pro | 有线 | 1532:00AA | Razer Basilisk V3 Pro / Basilisk V3 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 Pro | 2.4G | 1532:00AB | Razer Basilisk V3 Pro / Basilisk V3 Pro / Razer Basilisk V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Cobra Pro | 有线 | 1532:00AF | Razer Cobra Pro / Cobra Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Cobra Pro | 2.4G | 1532:00B0 | Razer Cobra Pro / Cobra Pro / Razer Cobra Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Naga V2 HyperSpeed | 2.4G | 1532:00B4 | Razer Naga V2 HyperSpeed / Naga V2 HyperSpeed / Razer Naga V2 HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V3 Pro | 有线 | 1532:00B6 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V3 Pro | 2.4G | 1532:00B7 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro / Razer DeathAdder V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V3 HyperSpeed | 2.4G | 1532:00B8 | Razer Viper V3 HyperSpeed / Viper V3 HyperSpeed / Razer Viper V3 HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 X HyperSpeed | 2.4G | 1532:00B9 | Razer Basilisk V3 X HyperSpeed / Basilisk V3 X HyperSpeed / Razer Basilisk V3 X HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V4 Pro | 有线 | 1532:00BE | Razer DeathAdder V4 Pro / DeathAdder V4 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V4 Pro | 2.4G | 1532:00BF | Razer DeathAdder V4 Pro / DeathAdder V4 Pro / Razer DeathAdder V4 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V3 Pro | 有线 | 1532:00C0 | Razer Viper V3 Pro / Viper V3 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V3 Pro | 2.4G | 1532:00C1 | Razer Viper V3 Pro / Viper V3 Pro / Razer Viper V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V3 Pro | 有线 | 1532:00C2 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V3 Pro | 2.4G | 1532:00C3 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro / Razer DeathAdder V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V3 HyperSpeed | 有线 | 1532:00C4 | Razer DeathAdder V3 HyperSpeed / DeathAdder V3 HyperSpeed | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer DeathAdder V3 HyperSpeed | 2.4G | 1532:00C5 | Razer DeathAdder V3 HyperSpeed / DeathAdder V3 HyperSpeed / Razer DeathAdder V3 HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click V2 Vertical | 有线 | 1532:00C7 | Razer Pro Click V2 Vertical / Pro Click V2 Vertical | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click V2 Vertical | 2.4G | 1532:00C8 | Razer Pro Click V2 Vertical / Pro Click V2 Vertical / Razer Pro Click V2 Vertical Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 Pro 35K | 有线 | 1532:00CC | Razer Basilisk V3 Pro 35K / Basilisk V3 Pro 35K | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 Pro 35K | 2.4G | 1532:00CD | Razer Basilisk V3 Pro 35K / Basilisk V3 Pro 35K / Razer Basilisk V3 Pro 35K Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click V2 | 有线 | 1532:00D0 | Razer Pro Click V2 / Pro Click V2 | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Pro Click V2 | 2.4G | 1532:00D1 | Razer Pro Click V2 / Pro Click V2 / Razer Pro Click V2 Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk Mobile | 有线 | 1532:00D3 | Razer Basilisk Mobile / Basilisk Mobile | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk Mobile | 2.4G | 1532:00D4 | Razer Basilisk Mobile / Basilisk Mobile / Razer Basilisk Mobile Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 Pro 35K Phantom Green | 有线 | 1532:00D6 | Razer Basilisk V3 Pro 35K Phantom Green / Basilisk V3 Pro 35K Phantom Green | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Basilisk V3 Pro 35K Phantom Green | 2.4G | 1532:00D7 | Razer Basilisk V3 Pro 35K Phantom Green / Basilisk V3 Pro 35K Phantom Green / Razer Basilisk V3 Pro 35K Phantom Green Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Cobra HyperSpeed | 有线 | 1532:00DA | Razer Cobra HyperSpeed / Cobra HyperSpeed | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Cobra HyperSpeed | 2.4G | 1532:00DB | Razer Cobra HyperSpeed / Cobra HyperSpeed / Razer Cobra HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V3 Pro SE | 有线 | 1532:00DE | Razer Viper V3 Pro SE / Viper V3 Pro SE | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V3 Pro SE | 2.4G | 1532:00DF | Razer Viper V3 Pro SE / Viper V3 Pro SE / Razer Viper V3 Pro SE Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Orochi V2 | 2.4G | 1532:00E0 | Razer Orochi V2 / Orochi V2 / Razer Orochi V2 Dongle | 0001:0002 ＊/0/91 MI0 | C 需确认 | razer-feature |
-| Razer Viper V4 Pro | 有线 | 1532:00E5 | Razer Viper V4 Pro / Viper V4 Pro | 000C:0001 0/0/91 MI3 | C 需确认 | razer-feature |
-| Razer Viper V4 Pro | 2.4G | 1532:00E6 | Razer Viper V4 Pro / Viper V4 Pro / Razer Viper V4 Pro Dongle | 000C:0001 0/0/91 MI3 | C 需确认 | razer-feature |
+| Razer Lancehead Wireless | 2.4G | 1532:006F | Razer Lancehead Wireless / Lancehead Wireless / Razer Lancehead Wireless Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Lancehead Wireless | 有线 | 1532:0070 | Razer Lancehead Wireless / Lancehead Wireless | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Mamba Wireless | 2.4G | 1532:0072 | Razer Mamba Wireless / Mamba Wireless / Razer Mamba Wireless Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Mamba Wireless | 有线 | 1532:0073 | Razer Mamba Wireless / Mamba Wireless | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Pro Click | 2.4G | 1532:0077 | Razer Pro Click / Pro Click / Razer Pro Click Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper Ultimate | 有线 | 1532:007A | Razer Viper Ultimate / Viper Ultimate | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Viper Ultimate | 2.4G | 1532:007B | Razer Viper Ultimate / Viper Ultimate / Razer Viper Ultimate Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer DeathAdder V2 Pro | 有线 | 1532:007C | Razer DeathAdder V2 Pro / DeathAdder V2 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer DeathAdder V2 Pro | 2.4G | 1532:007D | Razer DeathAdder V2 Pro / DeathAdder V2 Pro / Razer DeathAdder V2 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Pro Click | 有线 | 1532:0080 | Razer Pro Click / Pro Click | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Basilisk X HyperSpeed | 2.4G | 1532:0083 | Razer Basilisk X HyperSpeed / Basilisk X HyperSpeed / Razer Basilisk X HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Basilisk Ultimate | 有线 | 1532:0086 | Razer Basilisk Ultimate / Basilisk Ultimate | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Basilisk Ultimate | 2.4G | 1532:0088 | Razer Basilisk Ultimate / Basilisk Ultimate / Razer Basilisk Ultimate Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Naga Pro | 有线 | 1532:008F | Razer Naga Pro / Naga Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Naga Pro | 2.4G | 1532:0090 | Razer Naga Pro / Naga Pro / Razer Naga Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Orochi V2 | 2.4G | 1532:0094 | Razer Orochi V2 / Orochi V2 / Razer Orochi V2 Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Pro Click Mini | 2.4G | 1532:009A | Razer Pro Click Mini / Pro Click Mini / Razer Pro Click Mini Dongle / ProClickM | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer DeathAdder V2 X HyperSpeed | 2.4G | 1532:009C | Razer DeathAdder V2 X HyperSpeed / DeathAdder V2 X HyperSpeed / Razer DeathAdder V2 X HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper Mini SE | 有线 | 1532:009E | Razer Viper Mini SE / Viper Mini SE | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Viper Mini SE | 2.4G | 1532:009F | Razer Viper Mini SE / Viper Mini SE / Razer Viper Mini SE Dongle / Razer Viper Mini Signature Edition | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper V2 Pro | 有线 | 1532:00A5 | Razer Viper V2 Pro / Viper V2 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Viper V2 Pro | 2.4G | 1532:00A6 | Razer Viper V2 Pro / Viper V2 Pro / Razer Viper V2 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Naga V2 Pro | 有线 | 1532:00A7 | Razer Naga V2 Pro / Naga V2 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Naga V2 Pro | 2.4G | 1532:00A8 | Razer Naga V2 Pro / Naga V2 Pro / Razer Naga V2 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 Pro | 有线 | 1532:00AA | Razer Basilisk V3 Pro / Basilisk V3 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 Pro | 2.4G | 1532:00AB | Razer Basilisk V3 Pro / Basilisk V3 Pro / Razer Basilisk V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Cobra Pro | 有线 | 1532:00AF | Razer Cobra Pro / Cobra Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Cobra Pro | 2.4G | 1532:00B0 | Razer Cobra Pro / Cobra Pro / Razer Cobra Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Naga V2 HyperSpeed | 2.4G | 1532:00B4 | Razer Naga V2 HyperSpeed / Naga V2 HyperSpeed / Razer Naga V2 HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer DeathAdder V3 Pro | 有线 | 1532:00B6 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer DeathAdder V3 Pro | 2.4G | 1532:00B7 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro / Razer DeathAdder V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper V3 HyperSpeed | 2.4G | 1532:00B8 | Razer Viper V3 HyperSpeed / Viper V3 HyperSpeed / Razer Viper V3 HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 X HyperSpeed | 2.4G | 1532:00B9 | Razer Basilisk V3 X HyperSpeed / Basilisk V3 X HyperSpeed / Razer Basilisk V3 X HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer DeathAdder V4 Pro | 有线 | 1532:00BE | Razer DeathAdder V4 Pro / DeathAdder V4 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer DeathAdder V4 Pro | 2.4G | 1532:00BF | Razer DeathAdder V4 Pro / DeathAdder V4 Pro / Razer DeathAdder V4 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper V3 Pro | 有线 | 1532:00C0 | Razer Viper V3 Pro / Viper V3 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Viper V3 Pro | 2.4G | 1532:00C1 | Razer Viper V3 Pro / Viper V3 Pro / Razer Viper V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer DeathAdder V3 Pro | 有线 | 1532:00C2 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer DeathAdder V3 Pro | 2.4G | 1532:00C3 | Razer DeathAdder V3 Pro / DeathAdder V3 Pro / Razer DeathAdder V3 Pro Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer DeathAdder V3 HyperSpeed | 有线 | 1532:00C4 | Razer DeathAdder V3 HyperSpeed / DeathAdder V3 HyperSpeed | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer DeathAdder V3 HyperSpeed | 2.4G | 1532:00C5 | Razer DeathAdder V3 HyperSpeed / DeathAdder V3 HyperSpeed / Razer DeathAdder V3 HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Pro Click V2 Vertical | 有线 | 1532:00C7 | Razer Pro Click V2 Vertical / Pro Click V2 Vertical / Razer Pro Click V2 Vertical Edition | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Pro Click V2 Vertical | 2.4G | 1532:00C8 | Razer Pro Click V2 Vertical / Pro Click V2 Vertical / Razer Pro Click V2 Vertical Dongle / Razer Pro Click V2 Vertical Edition | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 Pro 35K | 有线 | 1532:00CC | Razer Basilisk V3 Pro 35K / Basilisk V3 Pro 35K | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 Pro 35K | 2.4G | 1532:00CD | Razer Basilisk V3 Pro 35K / Basilisk V3 Pro 35K / Razer Basilisk V3 Pro 35K Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Pro Click V2 | 有线 | 1532:00D0 | Razer Pro Click V2 / Pro Click V2 | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Pro Click V2 | 2.4G | 1532:00D1 | Razer Pro Click V2 / Pro Click V2 / Razer Pro Click V2 Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Basilisk Mobile | 有线 | 1532:00D3 | Razer Basilisk Mobile / Basilisk Mobile | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Basilisk Mobile | 2.4G | 1532:00D4 | Razer Basilisk Mobile / Basilisk Mobile / Razer Basilisk Mobile Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 Pro 35K Phantom Green | 有线 | 1532:00D6 | Razer Basilisk V3 Pro 35K Phantom Green / Basilisk V3 Pro 35K Phantom Green / Razer Basilisk V3 Pro 35K | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Basilisk V3 Pro 35K Phantom Green | 2.4G | 1532:00D7 | Razer Basilisk V3 Pro 35K Phantom Green / Basilisk V3 Pro 35K Phantom Green / Razer Basilisk V3 Pro 35K Phantom Green Dongle / Razer Basilisk V3 Pro 35K | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Cobra HyperSpeed | 有线 | 1532:00DA | Razer Cobra HyperSpeed / Cobra HyperSpeed | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Cobra HyperSpeed | 2.4G | 1532:00DB | Razer Cobra HyperSpeed / Cobra HyperSpeed / Razer Cobra HyperSpeed Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper V3 Pro SE | 有线 | 1532:00DE | Razer Viper V3 Pro SE / Viper V3 Pro SE | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Viper V3 Pro SE | 2.4G | 1532:00DF | Razer Viper V3 Pro SE / Viper V3 Pro SE / Razer Viper V3 Pro SE Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Orochi V2 | 2.4G | 1532:00E0 | Razer Orochi V2 / Orochi V2 / Razer Orochi V2 Dongle | 0001:0002 ＊/0/91 MI0 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
+| Razer Viper V4 Pro | 有线 | 1532:00E5 | Razer Viper V4 Pro / Viper V4 Pro | 000C:0001 0/0/91 MI3 · Feature 00 · 自动仅查电量 | B 自动查询 | razer-feature |
+| Razer Viper V4 Pro | 2.4G | 1532:00E6 | Razer Viper V4 Pro / Viper V4 Pro / Razer Viper V4 Pro Dongle | 000C:0001 0/0/91 MI3 · Feature 00 · 自动仅查电量 · 仅活动后查询 | B 自动查询 | razer-feature |
 
 ## Retro87（2）
 

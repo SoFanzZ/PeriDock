@@ -148,10 +148,11 @@ internal static partial class NativeDevices
     internal static partial SafeFileHandle Open(string path, uint access, uint share, nint security, uint creation, uint flags, nint template);
 
     internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps, out BatteryFeature? battery,
-        byte? expectedStatusReport = null, StatusReportPair? reports = null, HidReportIds? expectedDirectional = null)
+        byte? expectedStatusReport = null, StatusReportPair? reports = null, HidReportIds? expectedDirectional = null,
+        bool hidPlus = false)
     {
         if (!TryCaps(handle, out caps, out battery, out _, out var actual, false, expectedDirectional.HasValue,
-            expectedStatusReport, reports)) return false;
+            expectedStatusReport, reports, hidPlus)) return false;
         if (expectedDirectional is { } expected && (actual != expected ||
             reports != new StatusReportPair(expected.Output, expected.Input)))
             throw new DeviceException(Failure.Unsupported);
@@ -160,7 +161,7 @@ internal static partial class NativeDevices
 
     internal static bool TryCaps(SafeFileHandle handle, out HidCaps caps, out BatteryFeature? battery,
         out byte? dedicatedReport, out HidReportIds? directional, bool inspectReports, bool inspectDirectional,
-        byte? expectedStatusReport = null, StatusReportPair? reports = null)
+        byte? expectedStatusReport = null, StatusReportPair? reports = null, bool hidPlus = false)
     {
         caps = default;
         battery = null;
@@ -173,7 +174,7 @@ internal static partial class NativeDevices
             if (inspectDirectional)
                 directional = DirectionalReports(data, caps);
             else if (inspectReports || expectedStatusReport.HasValue)
-                dedicatedReport = DedicatedReport(data, caps);
+                dedicatedReport = DedicatedReport(data, caps, hidPlus);
             if (expectedStatusReport is byte report && dedicatedReport != report)
                 throw new DeviceException(Failure.Unsupported);
             if (!inspectDirectional && reports is { } pair && (!MayHaveStatusReports(caps) ||

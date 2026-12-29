@@ -16,10 +16,10 @@ internal interface IHidPlusSession : IAsyncDisposable
     Task<ReadOnlyMemory<byte>> ExchangeAsync(HidPlus.Request request, CancellationToken token);
 }
 
-// HID++ 2.x. One session is scoped to a single, explicitly selected physical path and slot.
-// Only root discovery, type, identity and advertised battery getters are sent. No writes
+// One physical path and slot per session. Only two receiver-local read-only HID++ 1
+// registers and HID++ 2 discovery, type, identity and battery getters. No writes
 // to pairing registers, feature configuration, device modes or event masks.
-internal static class HidPlus
+internal static partial class HidPlus
 {
     internal const Capability BatteryCapabilities =
         Capability.Percent | Capability.Tier | Capability.Voltage | Capability.Charging;
@@ -70,6 +70,15 @@ internal static class HidPlus
     {
         internal ReadOnlyMemory<byte> Data { get; }
         internal bool IsPing => Data.Span[2] == 0 && (Data.Span[3] >> 4) == 1;
+        internal bool IsReceiverCheck => Data.Span[2] == 0x83;
+
+        // These are the only two local queries. HID++ 1.0 long-register
+        // reads take a short command and return a long response. 0x03 is
+        // receiver information and 0x20 describes the first pairing.
+        private Request(bool capacity) =>
+            Data = new byte[] { 0x10, 0xff, 0x83, 0xb5, capacity ? (byte)3 : (byte)0x20, 0, 0 };
+        internal static Request ReceiverCapacity() => new(true);
+        internal static Request FirstPairing() => new(false);
 
         private Request(int length, byte address, byte feature, int function, ushort value, byte nonce)
         {
@@ -123,6 +132,7 @@ internal static class HidPlus
             var sent = Data.Span;
             if (frame[1] != sent[1]) return false;
             if (frame[2] is 0xff or 0x8f) return frame[3] == sent[2] && frame[4] == sent[3];
+            if (IsReceiverCheck) return frame.Length == 20 && frame[2..5].SequenceEqual(sent[2..5]);
             if (frame[2] != sent[2] || frame[3] != sent[3]) return false;
             // A looped-back root query must never be mistaken for a discovered
             // feature index. A coincidentally identical root reply is ambiguous.
@@ -139,6 +149,14 @@ internal static class HidPlus
                 throw new DeviceException(frame[5] is 0x08 or 0x09 ? Failure.Disconnected : Failure.Unsupported);
             if (frame[2] == 0xff)
                 throw new DeviceException(frame[5] == 0x08 ? Failure.Busy : Failure.Unsupported);
+            if (IsReceiverCheck)
+            {
+                // Receiver serial numbers are neither needed nor retained.
+                // Never fall back to a presumed capacity, slot, or device type.
+                if (Data.Span[4] == 3 ? frame[10] != 1 :
+                    (frame[11] & 15) != 2 || BinaryPrimitives.ReadUInt16BigEndian(frame[7..]) is 0 or 0xffff)
+                    throw new DeviceException(Failure.Unsupported);
+            }
             if (IsPing && frame[4] < 2) throw new DeviceException(Failure.Unsupported);
         }
     }
@@ -147,6 +165,12 @@ internal static class HidPlus
     {
         bool audio = target.Protocol == HidProtocol.HidPlusAudio;
         if (target.Protocol != HidProtocol.HidPlus && !audio || target.Collection.Vid != 0x046d ||
+            endpoint.AutomaticRead != target.AutomaticRead ||
+            endpoint.AutomaticRead && (audio || !endpoint.AutoReadCandidate || !target.AutoReadCandidate ||
+                endpoint.Kind != target.Kind || endpoint.ListenOnly || endpoint.PollSensitive ||
+                target.Collection.DedicatedReport != 0x11 || target.Companion?.DedicatedReport != 0x10 ||
+                endpoint.Link == LinkKind.Receiver && (!target.RespondingToInput || target.Slots != 1) ||
+                endpoint.Link == LinkKind.Cable && endpoint.AutomaticTrigger != AutomaticReadTrigger.Poll) ||
             target.Link != endpoint.Link || target.Slots != endpoint.ReceiverSlots ||
             audio && (target.Kind != DeviceKind.Headset || endpoint.Link != LinkKind.Receiver ||
                 endpoint.Key.Slot != 1 || endpoint.Key.Child != null) ||
@@ -168,10 +192,17 @@ internal static class HidPlus
         // error or identity failure returns the next read to full discovery.
         if (hint != null) Preferred.Remove(hint, out prior);
         int size = target.Collection.OutputLength;
+        bool activeReceiver = endpoint.AutomaticRead && endpoint.Link == LinkKind.Receiver;
+        long started = time.GetTimestamp();
         async Task<ReadOnlyMemory<byte>> Send(Request request, CancellationToken? limit = null)
         {
             var ct = limit ?? token;
             ct.ThrowIfCancellationRequested();
+            // Do not start another exchange on delayed activity. In particular
+            // two slow USB-local checks must never release a late radio query.
+            if (activeReceiver && time.GetElapsedTime(started) >=
+                TimeSpan.FromMilliseconds(request.IsReceiverCheck || request.IsPing ? 400 : 1800))
+                throw new DeviceException(Failure.Timeout);
             var data = await session.ExchangeAsync(request, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             request.Check(data.Span);
@@ -185,6 +216,11 @@ internal static class HidPlus
             return index;
         }
 
+        if (activeReceiver && RequiresReceiverCheck(target.Collection.Pid))
+        {
+            await Send(Request.ReceiverCapacity()).ConfigureAwait(false);
+            await Send(Request.FirstPairing()).ConfigureAwait(false);
+        }
         await Send(Request.Ping(size, address)).ConfigureAwait(false);
         byte info = 0;
         byte type = 0;
@@ -198,20 +234,26 @@ internal static class HidPlus
                 var identity = await Send(Request.Get(size, address, info, Info)).ConfigureAwait(false);
                 child = IdentityDigest(identity.Span, endpoint.BusId);
             }
-            if (child == null && (target.Slots > 1 || endpoint.Key.Child != null))
+            if (child == null && (activeReceiver || target.Slots > 1 || endpoint.Key.Child != null))
                 return Observation.Fault(Failure.Unavailable);
+            // A replacement cannot inherit the old mouse's permission or
+            // history. A user-initiated trial may verify the new owner below.
+            if (activeReceiver && endpoint.Key.Child != null && endpoint.Key.Child != child)
+                return Observation.Fault(Failure.InvalidReport);
 
             type = await Find(Type).ConfigureAwait(false);
             if (type != 0)
             {
                 if (type == info) throw new DeviceException(Failure.InvalidReport);
                 var description = await Send(Request.Get(size, address, type, Type)).ConfigureAwait(false);
+                if (activeReceiver && description.Span[4] != 3) return Observation.Fault(Failure.Unsupported);
                 kind = description.Span[4] switch
                 {
                     0 or 2 => DeviceKind.Keyboard, 3 or 5 => DeviceKind.Mouse, 8 => DeviceKind.Headset,
                     10 or 11 or 12 => DeviceKind.Gamepad, _ => null
                 };
             }
+            else if (activeReceiver) return Observation.Fault(Failure.Unsupported);
         }
 
         // A missing feature (index zero) is the only reason to try the next one.

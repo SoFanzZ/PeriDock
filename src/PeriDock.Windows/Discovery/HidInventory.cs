@@ -190,6 +190,9 @@ internal static class HidInventory
             if (name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("firmware", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("DFU", StringComparison.OrdinalIgnoreCase)) return true;
+            if (target.Protocol is HidProtocol.HidPlus or HidProtocol.RazerFeature &&
+                (node.Info.HandleKey == target.Companion?.HandleKey ||
+                 node.Info is { Page: 1, Usage: 2 or 6 } && !sameName)) return true;
             if (HidCatalog.FunctionOf(node.Info) != device.Kind && !HidCatalog.NamedReceiver(node.Product)) continue;
             if (HidCatalog.Match(device with { Name = node.Product }) is not { Link: LinkKind.Receiver } alias ||
                 alias.Model != target.Model || alias.Protocol != target.Protocol ||
@@ -326,11 +329,16 @@ internal static class HidInventory
         };
     }
 
-    // Keep only the ordinal for the one vendor interface where it is essential.
+    // Keep only the ordinal for the vendor interfaces that check it.
     // Never infer a collection from the serial number or the instance suffix.
-    internal static byte? MchoseCollection(string path)
+    internal static byte? MchoseCollection(string path) =>
+        CollectionOrdinal(path, @"\\?\hid#vid_3837&pid_4031&mi_02&col");
+
+    internal static byte? RazerCollection(string path, ushort pid) =>
+        CollectionOrdinal(path, $@"\\?\hid#vid_1532&pid_{pid:x4}&mi_01&col");
+
+    private static byte? CollectionOrdinal(string path, string prefix)
     {
-        const string prefix = @"\\?\hid#vid_3837&pid_4031&mi_02&col";
         if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
         var tail = path.AsSpan(prefix.Length);
         return tail.Length > 3 && tail[2] == '#' && char.IsAsciiHexDigit(tail[0]) && char.IsAsciiHexDigit(tail[1]) &&
@@ -348,17 +356,23 @@ internal static class HidInventory
         Attributes attr = new() { Size = Marshal.SizeOf<Attributes>() };
         if (HidD_GetAttributes(file, ref attr) == 0 ||
             !TryCaps(file, out var caps, out var feature, out byte? report, out var directional,
-                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid), attr is { Vid: 0x2dc8, Pid: 0x2028 })) return null;
+                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid), attr is { Vid: 0x2dc8, Pid: 0x2028 },
+                hidPlus: attr.Vid == 0x046d)) return null;
         int index = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
         int mi = index >= 0 && path.Length >= index + 6 && int.TryParse(path.AsSpan(index + 4, 2),
             NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
         var container = ContainerId(set, device);
+        var pointer = attr.Vid == 0x1532 && mi is 0 or 1 ? PointerReportId(file, caps) : null;
         string bus = DeviceNames.Key($"hid:{attr.Vid:x4}:{attr.Pid:x4}:{container?.ToString() ?? path}");
         var iface = new HidInterface(DeviceNames.Key(path), attr.Vid, attr.Pid, attr.Revision,
             mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature)
             {
                 BatteryFeature = feature, DedicatedReport = report, DirectionalReports = directional,
-                CollectionNumber = attr is { Vid: 0x3837, Pid: 0x4031 } && mi == 2 ? MchoseCollection(path) : null,
+                PointerReport = pointer,
+                UnnumberedFeature = attr.Vid == 0x1532 && HasRazerFeature(file, caps, attr.Pid, mi, pointer),
+                CollectionNumber = attr is { Vid: 0x3837, Pid: 0x4031 } && mi == 2 ? MchoseCollection(path) :
+                    attr.Vid == 0x1532 && mi == 1 && (caps.Page, caps.Usage) is (1, 2) or (12, 1)
+                        ? RazerCollection(path, attr.Pid) : null,
                 InputSourceAlias = DeviceNames.InputSourceAlias(path, caps.Page, caps.Usage)
             };
         int? level = ByteProperty(set, device, BatteryLife);

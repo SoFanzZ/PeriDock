@@ -44,6 +44,71 @@ public sealed class RazerFeatureTests
         }
     }
 
+    [Fact]
+    public async Task EveryAutomaticProfileIsLimitedToOneLevelWithoutChargeOrSlotQueries()
+    {
+        var profiles = RazerStatus.Profiles().ToArray();
+        Assert.Equal(25, profiles.Count(p => p.Link == LinkKind.Cable));
+        Assert.Equal(33, profiles.Count(p => p.Link == LinkKind.Receiver));
+        foreach (var p in profiles)
+        {
+            var device = HidCatalog.Classify(CatalogTests.ApprovedFixture(p));
+            bool radio = p.Link == LinkKind.Receiver;
+            Assert.True(device.AutoReadCandidate);
+            Assert.Equal(radio ? AutomaticReadTrigger.Activity : AutomaticReadTrigger.Poll, device.AutomaticTrigger);
+            var active = device with { AutomaticRead = true, RespondingToInput = radio };
+            var bus = new Mailbox();
+            await using var adapter = new HidBatteryAdapter(bus, new Clock());
+            Assert.Equal(Capability.Percent, adapter.Capabilities(active));
+            Assert.Equal(p.Capabilities, adapter.Capabilities(device));
+            var level = Assert.Single((await adapter.ReadAsync(active, default)).Cells);
+            Assert.Equal(61, level.Percent);
+            Assert.Equal(ChargeState.Unknown, level.Charge);
+            var request = Assert.Single(bus.Queries);
+            Assert.Equal(0x80, request[8]);
+            Assert.Equal(0x85, request[89]);
+            Assert.DoesNotContain((byte)0x9f, request);
+            Assert.Equal(1, bus.Closed);
+            Assert.False(bus.Lease.Claimed);
+            Assert.False(RazerStatus.ReviewedLayout(p with { Products = ["Receiver"] }));
+            Assert.False(RazerStatus.ReviewedLayout(p with { Link = radio ? LinkKind.Cable : LinkKind.Receiver }));
+        }
+    }
+
+    [Theory]
+    [InlineData(0x00c1)]
+    [InlineData(0x00e6)]
+    [InlineData(0x00a8)]
+    public async Task MissingFreshPointerOrInvalidatedLayoutNeverFallsBackToManual(int product)
+    {
+        var profile = RazerStatus.Profiles().Single(p => p.Pid == product);
+        var active = HidCatalog.Classify(CatalogTests.ApprovedFixture(profile)) with
+            { AutomaticRead = true, RespondingToInput = true };
+        var ports = active.Interfaces!.ToArray();
+        ports[0] = ports[0] with { UnnumberedFeature = false };
+        foreach (var rejected in new[] { active with { RespondingToInput = false },
+                     active with { Interfaces = ports }, active with { AutoReadCandidate = false },
+                     active with { AutomaticTrigger = AutomaticReadTrigger.Poll } })
+        {
+            var bus = new Mailbox();
+            await using var adapter = new HidBatteryAdapter(bus, new Clock());
+            var result = await adapter.ReadAsync(rejected, default);
+            Assert.Empty(result.Cells);
+            Assert.Empty(bus.Queries);
+            Assert.False(bus.Lease.Claimed);
+        }
+    }
+
+    [Fact]
+    public void BluetoothOrochiAndGenericDocksCannotUseTheUsbMailbox()
+    {
+        foreach (ushort pid in new ushort[] { 0x0095, 0x00a4, 0x00b3 })
+        {
+            Assert.DoesNotContain(RazerStatus.Profiles(), p => p.Pid == pid);
+            Assert.Throws<DeviceException>(() => new RazerStatus.Request(pid, false));
+        }
+    }
+
     [Theory]
     [InlineData(0x00c0)]
     [InlineData(0x00c1)]

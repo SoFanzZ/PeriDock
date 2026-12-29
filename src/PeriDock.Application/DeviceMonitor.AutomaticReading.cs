@@ -9,14 +9,27 @@ public sealed partial class DeviceMonitor
     private bool readingInventoryReady;
     private int watchGeneration;
 
+    // Only a reviewed single-slot mouse may request a receiver-local capacity
+    // check. A slot number alone does not prove that it contains a mouse.
+    private static bool SingleMouseSlot(Endpoint device) => device is
+        { PreviewProtocol: true, AutoReadCandidate: true, AutomaticTrigger: AutomaticReadTrigger.Activity,
+          Kind: DeviceKind.Mouse or DeviceKind.Receiver, Link: LinkKind.Receiver, Key.Slot: 1,
+          BatteryProtocol: "HidPlus", ReceiverSlots: 1, FixedReceiverRoles: false, PollSensitive: false };
+
+    // Opt-out and protection belong to the USB connection. Samples, history
+    // and bindings still belong to the independently verified child.
+    private static string ReadingId(Endpoint device) =>
+        SingleMouseSlot(device) && device.Key.Child != null ? (device.Key with { Child = null }).Id : device.Id;
+
     // Permissions are scoped to one Windows connection. Display names, card ownership and
     // connection binding can never authorize a sibling. Tools without a watcher stay manual.
     private static string? Fingerprint(Endpoint device)
     {
         if (device is not { PreviewProtocol: true, BatteryProtocol.Length: > 0,
-                Interfaces: { Count: > 0 } ports, ReceiverSlots: 0, FixedReceiverRoles: false,
+                Interfaces: { Count: > 0 } ports, FixedReceiverRoles: false,
                 ContainerHint.Length: 32, SystemPercent: null } ||
-            !device.ContainerHint.All(char.IsAsciiHexDigitUpper) || !ReadingChoice.ValidChannel(device.Id) ||
+            device.ReceiverSlots != 0 && !SingleMouseSlot(device) ||
+            !device.ContainerHint.All(char.IsAsciiHexDigitUpper) || !ReadingChoice.ValidChannel(ReadingId(device)) ||
             (device.StandardBatteryPreview ? device.UsbMatch != UsbMatch.Unknown : device.UsbMatch != UsbMatch.Preview))
             return null;
 
@@ -31,12 +44,14 @@ public sealed partial class DeviceMonitor
         }) + (device.StandardBatteryPreview && p.BatteryProductKey != null
             ? "/product/" + p.BatteryProductKey : "") +
             (p.DirectionalReports is { } ids ? $"/reports/{ids.Output:X2}/{ids.Input:X2}" : "") +
-            (p.CollectionNumber is byte collection ? $"/collection/{collection:X2}" : "")).Order(StringComparer.Ordinal);
+            (p.CollectionNumber is byte collection ? $"/collection/{collection:X2}" : "") +
+            (p.UnnumberedFeature ? "/feature/00" : "") +
+            (p.PointerReport is byte pointer ? $"/pointer/{pointer:X2}" : "")).Order(StringComparer.Ordinal);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
             Scope = device is { AutoReadCandidate: true, AutomaticTrigger: not AutomaticReadTrigger.Poll }
                 ? $"PeriDock/reading/v1/{device.AutomaticTrigger}" : "PeriDock/reading/v1",
-            device.Id, device.ContainerHint, device.Name, device.Label,
+            Id = ReadingId(device), device.ContainerHint, device.Name, device.Label,
             device.BatteryProtocol, device.Vendor, device.Kind, device.ListenOnly, device.StandardBatteryPreview,
             device.AutoReadCandidate, device.ConfirmedIdentity, device.PollSensitive, Layout = layout
         });
@@ -45,7 +60,26 @@ public sealed partial class DeviceMonitor
 
     private bool CanRemember(Route route) => route.Present && route.ReadingFingerprint != null &&
         route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic) &&
-        Preferences.HasRoom(preferences.ReadingChoices, route.Device.Id);
+        Preferences.HasRoom(preferences.ReadingChoices, ReadingId(route.Device));
+
+    // Beta 5 did not inspect these vendor reports. Only reuse a remembered
+    // choice when the *entire* previously observable connection still matches.
+    // No previously slotted receiver could have such a grant.
+    private static bool MatchesPreviousGrant(Endpoint device, string stamp)
+    {
+        if (device is not { AutoReadCandidate: true, ListenOnly: false, PollSensitive: false,
+                ReceiverSlots: 0, FixedReceiverRoles: false, Interfaces: { } ports }) return false;
+        var prior = device with { AutoReadCandidate = false };
+        if (device.BatteryProtocol is "RazerFeature" or "HidPlus")
+        {
+            prior = prior with { Interfaces = ports.Select(p => p with
+            {
+                DedicatedReport = null, PointerReport = null, CollectionNumber = null, UnnumberedFeature = false
+            }).ToArray() };
+        }
+        else if (device.Link != LinkKind.Receiver) return false;
+        return stamp == Fingerprint(prior);
+    }
 
     private bool ReadingReady(Route route) => readingInventoryReady && automaticReadReady?.Invoke() == true &&
         UsbError == Failure.None && route.Device.DiscoveryError == Failure.None &&
@@ -54,7 +88,7 @@ public sealed partial class DeviceMonitor
     private ReadingMode SavedMode(Route route)
     {
         if (route.ReadingFingerprint == null) return ReadingMode.Manual;
-        if (!preferences.ReadingChoices.TryGetValue(route.Device.Id, out var choice))
+        if (!preferences.ReadingChoices.TryGetValue(ReadingId(route.Device), out var choice))
             return ReadingMode.Manual;
         if (choice.Protected || choice.Fingerprint != route.ReadingFingerprint) return ReadingMode.Protected;
         return choice.Enabled ? ReadingMode.Remembered : ReadingMode.Disabled;
@@ -67,7 +101,7 @@ public sealed partial class DeviceMonitor
     {
         var choices = preferences.ReadingChoices;
         if (choices.Count == 0) return false;
-        string id = device.Id;
+        string id = ReadingId(device);
         bool known = false;
         List<string>? retire = null;
         foreach (var (channel, choice) in choices)
@@ -106,25 +140,21 @@ public sealed partial class DeviceMonitor
         {
             save = ProtectPreviousClass(device, stamp);
             if (save) route.Mode = SavedMode(route);
-            var choice = preferences.ReadingChoices.GetValueOrDefault(device.Id);
-            // Moving an already approved single-radio path from manual to
-            // automatic eligibility is not a new interface. Require an exact
-            // match on every other field, and preserve both opt-outs and locks.
-            if (device is { Link: LinkKind.Receiver, AutoReadCandidate: true, ListenOnly: false,
-                    PollSensitive: false, ReceiverSlots: 0, FixedReceiverRoles: false } &&
-                choice is { Protected: false } && choice.Fingerprint != stamp &&
-                choice.Fingerprint == Fingerprint(device with { AutoReadCandidate = false }))
+            var readingId = ReadingId(device);
+            var choice = preferences.ReadingChoices.GetValueOrDefault(readingId);
+            if (choice is { Protected: false } && choice.Fingerprint != stamp &&
+                MatchesPreviousGrant(device, choice.Fingerprint))
             {
                 choice = choice with { Fingerprint = stamp };
-                preferences.ReadingChoices[device.Id] = choice;
+                preferences.ReadingChoices[readingId] = choice;
                 route.Mode = SavedMode(route);
                 save = true;
             }
             // Retire an obsolete grant even if the old layout later reappears.
             if ((choice?.Fingerprint ?? previous) is { } old && old != stamp &&
-                (choice != null || device.AutoReadCandidate) && Preferences.HasRoom(preferences.ReadingChoices, device.Id))
+                (choice != null || device.AutoReadCandidate) && Preferences.HasRoom(preferences.ReadingChoices, readingId))
             {
-                preferences.ReadingChoices[device.Id] = new(stamp, false) { Protected = true };
+                preferences.ReadingChoices[readingId] = new(stamp, false) { Protected = true };
                 route.Mode = ReadingMode.Protected;
                 save = true;
             }
@@ -144,7 +174,7 @@ public sealed partial class DeviceMonitor
         if (route.Mode != ReadingMode.Remembered)
         {
             if (!preferences.AutomaticReading || !device.AutoReadCandidate ||
-                !Preferences.HasRoom(preferences.ReadingChoices, device.Id)) return save;
+                !Preferences.HasRoom(preferences.ReadingChoices, ReadingId(device))) return save;
             route.Mode = ReadingMode.Automatic;
         }
         route.PreviewEnabled = true;
@@ -186,8 +216,9 @@ public sealed partial class DeviceMonitor
         if (remember || stop)
         {
             if (route.ReadingFingerprint is not { } stamp) return false;
-            if (Preferences.HasRoom(preferences.ReadingChoices, route.Device.Id))
-                preferences.ReadingChoices[route.Device.Id] = new(stamp, enabled);
+            var id = ReadingId(route.Device);
+            if (Preferences.HasRoom(preferences.ReadingChoices, id))
+                preferences.ReadingChoices[id] = new(stamp, enabled);
             else
                 StopAutomaticReading();
         }
@@ -196,7 +227,8 @@ public sealed partial class DeviceMonitor
         else if (route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic)) route.Mode = ReadingMode.Manual;
         route.InterruptedBy = PreviewStop.None;
         route.ReadingErrors = 0;
-        if (route.PreviewEnabled == enabled && !route.PushOnly && !route.ActivityOnly)
+        if (route.PreviewEnabled == enabled && !route.PushOnly && !route.ActivityOnly &&
+            !route.ReadEndpoint.AutomaticRead)
             route.Session.ExpirePreview(); // upgrading an open trial needs no second query
         else
         {
@@ -245,8 +277,9 @@ public sealed partial class DeviceMonitor
                 return;
         }
 
-        if (Preferences.HasRoom(preferences.ReadingChoices, route.Device.Id))
-            preferences.ReadingChoices[route.Device.Id] = new(stamp, false) { Protected = true };
+        var id = ReadingId(route.Device);
+        if (Preferences.HasRoom(preferences.ReadingChoices, id))
+            preferences.ReadingChoices[id] = new(stamp, false) { Protected = true };
         else
             StopAutomaticReading();
         route.Mode = ReadingMode.Protected;

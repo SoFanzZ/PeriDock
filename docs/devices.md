@@ -16,9 +16,9 @@ Use **Ctrl+F** to find a model or choose a brand. Check the column for the conne
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |
 
-**37 个品牌分组**及其他设备，共 313 个型号、系列和接收器条目，对应 475 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
+**37 个品牌分组**及其他设备，共 313 个型号、系列和接收器条目，对应 474 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
 
-**37 brand groups** plus other devices. The 313 model, series and receiver entries combine 475 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
+**37 brand groups** plus other devices. The 313 model, series and receiver entries combine 474 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
 
 [接口、硬件编号与来源 / USB IDs and sources](hid-catalog.md) · [实机记录 / Hardware checks](compatibility.md) · [反馈设备 / Report a device](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
 
@@ -255,20 +255,20 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
 | Logi Bolt | 通用接收器 / Receiver | C | — |
-| Logitech G305 X SUPERLIGHT | 鼠标 / Mouse | — | C |
+| Logitech G305 X SUPERLIGHT | 鼠标 / Mouse | — | B · 查询 / Query |
 | Logitech G325 LIGHTSPEED | 耳机 / Audio | C | — |
 | Logitech G522 LIGHTSPEED | 耳机 / Audio | C | — |
 | Logitech G733 | 耳机 / Audio | C | — |
 | Logitech G735 | 耳机 / Audio | C | — |
-| Logitech G903 HERO | 鼠标 / Mouse | — | C |
-| Logitech G915 TKL | 键盘 / Keyboard | — | C |
+| Logitech G903 HERO | 鼠标 / Mouse | — | B · 查询 / Query |
+| Logitech G915 TKL | 键盘 / Keyboard | — | B · 查询 / Query |
 | Logitech PRO X 2 LIGHTSPEED | 耳机 / Audio | C | — |
 | Logitech PRO X 3 LIGHTSPEED | 耳机 / Audio | C | — |
-| Logitech PRO X SUPERLIGHT 2 | 鼠标 / Mouse | — | C |
-| Logitech PRO X TKL | 键盘 / Keyboard | — | C |
+| Logitech PRO X SUPERLIGHT 2 | 鼠标 / Mouse | — | B · 查询 / Query |
+| Logitech PRO X TKL | 键盘 / Keyboard | — | B · 查询 / Query |
 | Logitech PRO X Wireless | 耳机 / Audio | C | — |
-| Logitech PRO X3 SUPERSTRIKE | 鼠标 / Mouse | C | C |
-| 罗技 LIGHTSPEED | 通用接收器 / Receiver | C | — |
+| Logitech PRO X3 SUPERSTRIKE | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| 罗技 LIGHTSPEED | 通用接收器 / Receiver | B · 查询 / Query | — |
 | 罗技 Nano | 通用接收器 / Receiver | C | — |
 | 罗技 Unifying | 通用接收器 / Receiver | C | — |
 
@@ -394,41 +394,41 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
 | Razer Barracuda X Chroma | 耳机 / Audio | C | — |
-| Razer Basilisk Mobile | 鼠标 / Mouse | C | C |
-| Razer Basilisk Ultimate | 鼠标 / Mouse | C | C |
-| Razer Basilisk V3 Pro | 鼠标 / Mouse | C | C |
-| Razer Basilisk V3 Pro 35K | 鼠标 / Mouse | C | C |
-| Razer Basilisk V3 Pro 35K Phantom Green | 鼠标 / Mouse | C | C |
-| Razer Basilisk V3 X HyperSpeed | 鼠标 / Mouse | C | — |
-| Razer Basilisk X HyperSpeed | 鼠标 / Mouse | C | — |
+| Razer Basilisk Mobile | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Basilisk Ultimate | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Basilisk V3 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Basilisk V3 Pro 35K | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Basilisk V3 Pro 35K Phantom Green | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Basilisk V3 X HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
+| Razer Basilisk X HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
 | Razer BlackShark V2 HyperSpeed | 耳机 / Audio | C | C |
 | Razer BlackShark V3 | 耳机 / Audio | B | — |
 | Razer BlackShark V3 PS | 耳机 / Audio | C | — |
-| Razer Cobra HyperSpeed | 鼠标 / Mouse | C | C |
-| Razer Cobra Pro | 鼠标 / Mouse | C | C |
-| Razer DeathAdder V2 Pro | 鼠标 / Mouse | C | C |
-| Razer DeathAdder V2 X HyperSpeed | 鼠标 / Mouse | C | — |
-| Razer DeathAdder V3 HyperSpeed | 鼠标 / Mouse | C | C |
-| Razer DeathAdder V3 Pro | 鼠标 / Mouse | C | C |
-| Razer DeathAdder V4 Pro | 鼠标 / Mouse | C | C |
+| Razer Cobra HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Cobra Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer DeathAdder V2 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer DeathAdder V2 X HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
+| Razer DeathAdder V3 HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer DeathAdder V3 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer DeathAdder V4 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | Razer Kraken V4 | 耳机 / Audio | C | — |
-| Razer Lancehead Wireless | 鼠标 / Mouse | C | C |
-| Razer Mamba Wireless | 鼠标 / Mouse | C | C |
-| Razer Naga Pro | 鼠标 / Mouse | C | C |
-| Razer Naga V2 HyperSpeed | 鼠标 / Mouse | C | — |
-| Razer Naga V2 Pro | 鼠标 / Mouse | C | C |
-| Razer Orochi V2 | 鼠标 / Mouse | C | — |
-| Razer Pro Click | 鼠标 / Mouse | C | C |
-| Razer Pro Click Mini | 鼠标 / Mouse | C | — |
-| Razer Pro Click V2 | 鼠标 / Mouse | C | C |
-| Razer Pro Click V2 Vertical | 鼠标 / Mouse | C | C |
-| Razer Viper Mini SE | 鼠标 / Mouse | C | C |
-| Razer Viper Ultimate | 鼠标 / Mouse | C | C |
-| Razer Viper V2 Pro | 鼠标 / Mouse | C | C |
-| Razer Viper V3 HyperSpeed | 鼠标 / Mouse | C | — |
-| Razer Viper V3 Pro | 鼠标 / Mouse | C | C |
-| Razer Viper V3 Pro SE | 鼠标 / Mouse | C | C |
-| Razer Viper V4 Pro | 鼠标 / Mouse | C | C |
+| Razer Lancehead Wireless | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Mamba Wireless | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Naga Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Naga V2 HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
+| Razer Naga V2 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Orochi V2 | 鼠标 / Mouse | B · 查询 / Query | — |
+| Razer Pro Click | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Pro Click Mini | 鼠标 / Mouse | B · 查询 / Query | — |
+| Razer Pro Click V2 | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Pro Click V2 Vertical | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Viper Mini SE | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Viper Ultimate | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Viper V2 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Viper V3 HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
+| Razer Viper V3 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Viper V3 Pro SE | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Razer Viper V4 Pro | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 
 ### Redragon
 

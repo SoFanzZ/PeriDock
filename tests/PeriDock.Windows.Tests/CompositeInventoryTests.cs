@@ -17,6 +17,10 @@ public sealed partial class CatalogContractTests
         if (!profile.AutoReadCandidate) return port;
         return profile switch
         {
+            { Protocol: HidProtocol.RazerFeature } => port with
+                { UnnumberedFeature = true, InputLength = port.Page == 1 ? 9 : 0 },
+            { Protocol: HidProtocol.HidPlus } => port with
+                { DedicatedReport = port.InputLength == 20 ? (byte)0x11 : (byte)0x10 },
             { Vid: 0x3837, Pid: 0x4031 } => port with { DedicatedReport = 0x4d, CollectionNumber = 2 },
             { Vid: 0x2dc8, Pid: 0x2028 } => port with { DedicatedReport = null, DirectionalReports = new(0x81, 2) },
             _ => port with { DedicatedReport = profile.Channel.DedicatedReport ?? profile.Reports?.Input }
@@ -36,7 +40,13 @@ public sealed partial class CatalogContractTests
         {
             var status = CableNode(p);
             var group = new List<Collection> { status };
-            if (p.Companion is { } other) group.Add(Node(p, "companion", other));
+            if (p.Companion is { } other)
+            {
+                var peer = Node(p, "companion", other);
+                group.Add(p.Protocol == HidProtocol.HidPlus ? peer with { Info = StatusMetadata(p, peer.Info) } : peer);
+            }
+            if (p is { Protocol: HidProtocol.RazerFeature, Channel.Page: 12 })
+                group.Add(Node(p, "pointer", new(1, 2, 9, 0, 0, 0)));
             if (p.SecondRole is { } role) group.Add(Node(p, "role", role));
             Assert.Equal(LinkKind.Cable, Assemble(group).Link);
             Assert.Equal(p.AutoReadCandidate, Assemble(group).AutoReadCandidate);

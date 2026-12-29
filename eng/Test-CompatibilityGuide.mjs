@@ -50,12 +50,22 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,148,66,259,18]);
-assert.match(element('about').textContent,/B 级自动尝试 214 条/);
-assert.match(element('about').textContent,/2\.4G 查询 23 条/);
-assert.match(element('about').textContent,/有线 查询 43 条/);
-assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,11);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,148,139,185,18]);
+assert.match(element('about').textContent,/B 级自动尝试 287 条/);
+assert.match(element('about').textContent,/2\.4G 查询 65 条/);
+assert.match(element('about').textContent,/有线 查询 74 条/);
+assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,53);
 element('scope').value='B';
+search('046D:C539');
+assert.match(results(),/B 自动查询.*请移动这只鼠标.*核实单槽鼠标/);
+search('046D:C09B');
+assert.match(results(),/HID\+\+ 报告通道/);
+search('1532:00C1');
+assert.match(results(),/B 自动查询.*请移动这只鼠标.*雷蛇自动读取只查电量/);
+for (const id of ['046D:C548','046D:C52B','046D:C532','046D:C534','1532:0095']) {
+  search(id);
+  assert.equal(results(),'');
+}
 search('3554:F508');
 assert.match(results(),/Pulsar X2 V2.*请移动这只鼠标/);
 assert.doesNotMatch(results(),/X2H Mini/);

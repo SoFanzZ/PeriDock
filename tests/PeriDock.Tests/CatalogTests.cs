@@ -26,6 +26,26 @@ public sealed class CatalogTests
         var raw = Fixture(p, keychron ? "Keychron M6 8K" : null);
         var ports = raw.Interfaces!.ToList();
         var status = ports[0];
+        if (p.Protocol == HidProtocol.RazerFeature)
+        {
+            ports[0] = status with { UnnumberedFeature = true, InputLength = status.Page == 1 ? 9 : 0 };
+            if (status.Page == 12) ports.Add(Make(p, new(1, 2, 9, 0, 0, 0), "pointer"));
+            return raw with { Interfaces = ports };
+        }
+        if (p.Protocol == HidProtocol.HidPlus && p.AutoReadCandidate)
+        {
+            ports[0] = status with { DedicatedReport = 0x11 };
+            ports[1] = ports[1] with { DedicatedReport = 0x10 };
+            if (p.Pid == 0xc54f)
+            {
+                ports.Add(Make(p, new(1, 2, 14, 0, 0, 0), "pointer"));
+                ports.Add(Make(p, new(1, 6, 17, 2, 0, 1), "keyboard"));
+                ports.Add(Make(p, new(12, 1, 5, 0, 0, 1), "media"));
+            }
+            else if (p.Link == LinkKind.Receiver)
+                ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
+            return raw with { Interfaces = ports };
+        }
         if (p is { Vid: 0x3837, Pid: 0x4031 }) ports[0] = status with { CollectionNumber = 2 };
         else if (p is { Vid: 0x2dc8, Pid: 0x2028 }) ports[0] = status with { DirectionalReports = new(0x81, 2) };
         else if (p.Reports is { } pair && pair.Output == pair.Input)
@@ -52,6 +72,7 @@ public sealed class CatalogTests
     public void AutomaticCandidatesRequireAnExplicitReviewAndASingleSafeStatusPath()
     {
         int listeners = 0, manual = 0, ninja = 0, pushes = 0, activity = 0, special = 0;
+        int razer = 0, logitech = 0;
         var receivers = new List<string>();
         var cables = new List<string>();
         var asus = new List<ushort>();
@@ -73,6 +94,27 @@ public sealed class CatalogTests
             Assert.True(endpoint.PreviewProtocol);
             if (endpoint.AutomaticTrigger != AutomaticReadTrigger.Push) Assert.False(endpoint.PollSensitive);
             Assert.False(endpoint.FixedReceiverRoles);
+            if (profile.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
+            {
+                if (profile.Protocol == HidProtocol.RazerFeature) razer++;
+                else logitech++;
+                Assert.Equal(profile.Link == LinkKind.Receiver ? AutomaticReadTrigger.Activity : AutomaticReadTrigger.Poll,
+                    endpoint.AutomaticTrigger);
+                Assert.Equal(profile is { Protocol: HidProtocol.HidPlus, Link: LinkKind.Receiver } ? 1 : 0,
+                    endpoint.ReceiverSlots);
+                var sequence = HidCatalog.Match(endpoint)!;
+                Assert.True(sequence.AutoReadCandidate, profile.Model);
+                Assert.True(sequence.RequiresPreview);
+                Assert.Equal(BatteryMethod.StatusSequence, endpoint.Method);
+                foreach (var query in new[] { StatusQuery.Battery, StatusQuery.Charging, StatusQuery.ReceiverLink })
+                    Assert.Throws<DeviceException>(() => HidCatalog.Request(sequence, query));
+                Assert.False(HidCatalog.Classify(raw with { Name = "Unknown" }).AutoReadCandidate);
+                Assert.False(HidCatalog.Classify(raw with { SystemPercent = 80 }).AutoReadCandidate);
+                Assert.False(HidCatalog.Classify(raw with { Interfaces = [.. ports, first with { HandleKey = "alias" }] }).AutoReadCandidate);
+                Assert.False(HidCatalog.Classify(raw with { Interfaces = [first with { DedicatedReport = null,
+                    UnnumberedFeature = false }, .. ports.Skip(1)] }).AutoReadCandidate);
+                continue;
+            }
             Assert.Equal(0, endpoint.ReceiverSlots);
             Assert.True(first.Page >= 0xff00);
             bool push = endpoint.AutomaticTrigger == AutomaticReadTrigger.Push;
@@ -175,7 +217,7 @@ public sealed class CatalogTests
             }
         }
         Assert.Equal(144, listeners);
-        Assert.Equal(259, manual);
+        Assert.Equal((58, 15, 185), (razer, logitech, manual));
         Assert.Equal((5, 4, 11, 2), (ninja, pushes, activity, special));
         Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
             "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],

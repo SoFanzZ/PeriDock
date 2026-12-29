@@ -127,6 +127,11 @@ public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, usho
     public byte? DedicatedReport { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public HidReportIds? DirectionalReports { get; init; }
+    // Local descriptor proof only. Never inferred from the maximum Feature length.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool UnnumberedFeature { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte? PointerReport { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public byte? CollectionNumber { get; init; }
 }
@@ -207,6 +212,10 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public bool AutoReadCandidate { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public AutomaticReadTrigger AutomaticTrigger { get; init; }
+    // Set by the monitor for the duration of an admitted automatic operation.
+    // A protocol must never fall back to a manual sequence if this is true.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AutomaticRead { get; init; }
     // Ephemeral evidence for one admitted read only, never carried over from discovery.
     [System.Text.Json.Serialization.JsonIgnore]
     public bool RespondingToInput { get; init; }

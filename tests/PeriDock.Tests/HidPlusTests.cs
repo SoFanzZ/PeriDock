@@ -13,10 +13,14 @@ public sealed class HidPlusTests
         internal List<byte[]> Packets { get; } = [];
         internal List<ushort> Searches { get; } = [];
         internal Dictionary<ushort, byte> Map { get; } = new() { [3] = 1, [5] = 2, [0x1004] = 3 };
-        internal bool Closed;
+        internal bool Opened, Closed;
         internal byte Unit = 42;
         internal bool ChangeOwner;
         internal bool StallInfo;
+        internal byte ReceiverCapacity = 1;
+        internal byte PairedKind = 2;
+        internal byte ReportedType = 3;
+        internal readonly Clock Clock = new();
         internal bool Percent = true;
         internal byte Levels = 15;
         internal byte[] Status = [53, 4, 1];
@@ -26,7 +30,7 @@ public sealed class HidPlusTests
         public IDisposable Claim(Endpoint endpoint) => Lease.Claim(endpoint);
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token) =>
             throw new InvalidOperationException();
-        public IHidPlusSession OpenHidPlus(Endpoint endpoint) => this;
+        public IHidPlusSession OpenHidPlus(Endpoint endpoint) { Opened = true; return this; }
         public Task<ReadOnlyMemory<byte>> ExchangeAsync(HidPlus.Request request, CancellationToken token)
         {
             Assert.True(Lease.Claimed && !Closed);
@@ -35,7 +39,13 @@ public sealed class HidPlusTests
             var data = new byte[20];
             p.AsSpan(0, 4).CopyTo(data);
             data[0] = 0x11;
-            if (request.IsPing) { data[4] = 4; data[6] = p[6]; }
+            if (request.IsReceiverCheck)
+            {
+                data[4] = p[4];
+                if (p[4] == 3) data[10] = ReceiverCapacity;
+                else { data[7] = 0x42; data[8] = 5; data[11] = PairedKind; }
+            }
+            else if (request.IsPing) { data[4] = 4; data[6] = p[6]; }
             else if (p[2] == 0)
             {
                 var id = BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(4));
@@ -49,7 +59,7 @@ public sealed class HidPlusTests
                 data[5] = ChangeOwner && identities++ > 0 ? (byte)99 : Unit;
                 data[11] = 3;
             }
-            else if (p[2] == 2) data[4] = 3;
+            else if (p[2] == 2) data[4] = ReportedType;
             else if (p[2] == 3 && p[3] < 16 || p[2] == 4 && p[3] >= 16)
             {
                 data[4] = Levels;
@@ -67,14 +77,168 @@ public sealed class HidPlusTests
         public ValueTask DisposeAsync() { Closed = true; return ValueTask.CompletedTask; }
         internal async Task<Observation> Run(Endpoint endpoint, CancellationToken token = default)
         {
-            await using var adapter = new HidBatteryAdapter(this, new Clock());
+            await using var adapter = new HidBatteryAdapter(this, Clock);
             try { return await adapter.ReadAsync(endpoint, token); }
-            finally { Assert.True(Closed && !Lease.Claimed); }
+            finally { Assert.True(Closed == Opened && !Lease.Claimed); }
         }
     }
 
     private static Endpoint Bolt(int slot) => HidReplay.At(0x046d, 0xc548) with
         { Key = new("bus", LinkKind.Receiver, slot) };
+
+    private static Endpoint Automatic(ushort pid)
+    {
+        var profile = HidCatalog.Profiles.Single(p => p.Vid == 0x046d && p.Pid == pid);
+        return HidCatalog.Classify(CatalogTests.ApprovedFixture(profile)) with
+            { AutomaticRead = true, RespondingToInput = profile.Link == LinkKind.Receiver };
+    }
+
+    [Fact]
+    public async Task AutomaticReadsAreRestrictedToReviewedLinksAndBothReportIds()
+    {
+        var approved = HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.HidPlus && p.AutoReadCandidate).ToArray();
+        Assert.Equal(6, approved.Count(p => p.Link == LinkKind.Cable));
+        Assert.Equal(9, approved.Count(p => p.Link == LinkKind.Receiver));
+        foreach (var p in approved)
+        {
+            var device = Automatic(p.Pid);
+            Assert.True(device.AutoReadCandidate);
+            Assert.False((p with { Products = ["Generic"] }).AutoReadCandidate);
+            Assert.False((p with { Pid = 0x8888 }).AutoReadCandidate);
+            Assert.False((p with { Slots = 2 }).AutoReadCandidate);
+            Assert.False((p with { Companion = null }).AutoReadCandidate);
+            var first = new Script();
+            var result = await first.Run(device);
+            Assert.Equal(53, Assert.Single(result.Cells).Percent);
+            if (p.Link == LinkKind.Cable)
+            {
+                Assert.All(first.Packets, packet =>
+                {
+                    Assert.Equal(20, packet.Length);
+                    Assert.Equal(0xff, packet[1]);
+                    Assert.NotEqual(0x83, packet[2]);
+                });
+            }
+            else
+            {
+                Assert.Equal(AutomaticReadTrigger.Activity, device.AutomaticTrigger);
+                Assert.Equal(DeviceKind.Mouse, result.ReportedKind);
+                Assert.NotNull(result.BindingToken);
+                Assert.NotNull(result.PhysicalIdentity);
+                int checks = p.Pid == 0xc54f ? 0 : 2;
+                if (checks == 2)
+                {
+                    Assert.Equal(new byte[] { 0x10, 0xff, 0x83, 0xb5, 3, 0, 0 }, first.Packets[0]);
+                    Assert.Equal(new byte[] { 0x10, 0xff, 0x83, 0xb5, 0x20, 0, 0 }, first.Packets[1]);
+                }
+                Assert.Equal(9 + checks, first.Packets.Count);
+                Assert.All(first.Packets.Skip(checks), packet => Assert.Equal(1, packet[1]));
+                var idle = new Script();
+                Assert.Empty((await idle.Run(device with { RespondingToInput = false })).Cells);
+                Assert.False(idle.Opened);
+                Assert.Empty(idle.Packets);
+            }
+            foreach (var index in new[] { 0, 1 })
+            {
+                var ports = device.Interfaces!.ToArray();
+                ports[index] = ports[index] with { DedicatedReport = null };
+                var invalid = new Script();
+                var skipped = await invalid.Run(device with { Interfaces = ports });
+                Assert.Empty(skipped.Cells);
+                Assert.False(invalid.Opened);
+                Assert.Empty(invalid.Packets);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task MultipleSlotsWrongChildAndAmbiguousDescriptorsNeverGainPermission()
+    {
+        var multi = new Script();
+        Assert.Empty((await multi.Run(Bolt(1) with
+            { AutomaticRead = true, AutoReadCandidate = true, RespondingToInput = true })).Cells);
+        Assert.False(multi.Opened);
+        Assert.Empty(multi.Packets);
+        var exact = Automatic(0xc54f);
+        var missing = new Script();
+        Assert.Empty((await missing.Run(exact with { Interfaces = exact.Interfaces!.Take(4).ToArray() })).Cells);
+        Assert.False(missing.Opened);
+        Assert.Empty(missing.Packets);
+        var mismatch = new Script();
+        Assert.Empty((await mismatch.Run(exact with { Key = new("usb", LinkKind.Receiver, 2) })).Cells);
+        Assert.Empty(mismatch.Packets);
+        var old = new Script();
+        var original = await old.Run(exact);
+        var assigned = exact with { Key = exact.Key with { Child = original.BindingToken } };
+        var denied = new Script { Unit = 45 };
+        var rejected = await denied.Run(assigned);
+        Assert.Equal(Failure.InvalidReport, rejected.Error);
+        Assert.Empty(rejected.Cells);
+        Assert.Null(rejected.BindingToken);
+        Assert.Equal([3], denied.Searches.Select(i => (int)i));
+        var replacement = new Script { Unit = 45 };
+        var changed = await replacement.Run(assigned with { AutomaticRead = false, RespondingToInput = false });
+        Assert.NotNull(changed.BindingToken);
+        Assert.NotEqual(original.BindingToken, changed.BindingToken);
+        Assert.NotEqual(original.PhysicalIdentity, changed.PhysicalIdentity);
+    }
+
+    [Theory]
+    [InlineData(0, 2, 1)]
+    [InlineData(2, 2, 1)]
+    [InlineData(6, 2, 1)]
+    [InlineData(1, 1, 2)]
+    [InlineData(1, 0xff, 2)]
+    public async Task GenericRadioStopsAtTheReceiverIfItCannotProveASingleMouse(int capacity, int kind, int count)
+    {
+        var script = new Script { ReceiverCapacity = (byte)capacity, PairedKind = (byte)kind };
+        Assert.Equal(Failure.Unsupported, (await script.Run(Automatic(0xc547))).Error);
+        Assert.Equal(count, script.Packets.Count);
+        Assert.All(script.Packets, p => Assert.Equal(0xff, p[1]));
+        Assert.Empty(script.Searches);
+    }
+
+    [Fact]
+    public async Task ReceiverGuardRejectsMissingPairingDataDelayedActivityAndNonmatchingReplies()
+    {
+        var device = Automatic(0xc539);
+        var empty = new Script { Mutate = p => { if (p[4] == 0x20) p[7] = p[8] = 0; } };
+        Assert.Equal(Failure.Unsupported, (await empty.Run(device)).Error);
+        Assert.Equal(2, empty.Packets.Count);
+        var stale = new Script();
+        stale.Mutate = p => { if (p[4] == 0x20) stale.Clock.AdvanceSeconds(1); };
+        Assert.Equal(Failure.Timeout, (await stale.Run(device)).Error);
+        Assert.Equal(2, stale.Packets.Count);
+        var unrelated = new Script { Mutate = p => p[4]++ };
+        Assert.Equal(Failure.InvalidReport, (await unrelated.Run(device)).Error);
+        Assert.Single(unrelated.Packets);
+        var unsupported = new Script { Mutate = p => { p[2] = 0x8f; p[3] = 0x83; p[4] = 0xb5; p[5] = 2; } };
+        Assert.Equal(Failure.Unsupported, (await unsupported.Run(device)).Error);
+        Assert.Single(unsupported.Packets);
+    }
+
+    [Theory]
+    [InlineData(0xc539)]
+    [InlineData(0xc54f)]
+    public async Task ActivityCannotReplaceDeviceIdentityAndMouseTypeChecks(int pid)
+    {
+        var d = Automatic((ushort)pid);
+        var absent = new Script { Unit = 0 };
+        Assert.Empty((await absent.Run(d)).Cells);
+        Assert.Equal([3], absent.Searches.Select(i => (int)i));
+        var keyboard = new Script { ReportedType = 0 };
+        Assert.Empty((await keyboard.Run(d)).Cells);
+        Assert.Equal([3, 5], keyboard.Searches.Select(i => (int)i));
+        var unknown = new Script();
+        unknown.Map.Remove(5);
+        Assert.Empty((await unknown.Run(d)).Cells);
+        Assert.Equal([3, 5], unknown.Searches.Select(i => (int)i));
+        var changed = await new Script { ChangeOwner = true }.Run(d);
+        Assert.Equal(Failure.Disconnected, changed.Error);
+        Assert.Empty(changed.Cells);
+        Assert.Null(changed.BindingToken);
+        Assert.Null(changed.PhysicalIdentity);
+    }
 
     private static Script VoltageOnly(byte index = 5)
     {

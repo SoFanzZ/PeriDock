@@ -45,12 +45,41 @@ internal static partial class NativeDevices
 
     // Only inspect the parser's descriptor metadata. Never read an input report
     // to learn its ID. Reject mixed or ambiguous reports before the first write.
-    private static byte? DedicatedReport(nint data, HidCaps caps)
+    private static byte? DedicatedReport(nint data, HidCaps caps, bool hidPlus)
     {
+        if (hidPlus && HidPlusReport(caps) is byte report)
+            return HidPlusDirection(data, 0, caps.InputValues, caps.InputButtons, report, caps.Input) &&
+                HidPlusDirection(data, 1, caps.OutputValues, caps.OutputButtons, report, caps.Output) ? report : null;
         if (!MayHaveStatusReports(caps)) return null;
-        byte? input = ReadReportId(data, 0, caps.InputValues);
-        return input is byte id && ReadReportId(data, 1, caps.OutputValues) == id ? id : null;
+        byte? input = ReadReportId(data, 0, caps.InputValues, 0);
+        return input is byte id && ReadReportId(data, 1, caps.OutputValues, 0) == id ? id : null;
     }
+
+    internal static byte? HidPlusReport(HidCaps caps) => caps switch
+    {
+        { Input: 7, Output: 7, Feature: 0 } when (caps.Page, caps.Usage) is
+            (0xff00, 1) or (0xff43, 0x301) => 0x10,
+        { Input: 20, Output: 20, Feature: 0 } when (caps.Page, caps.Usage) is
+            (0xff00, 2) or (0xff43, 0x302) => 0x11,
+        _ => null
+    };
+
+    // HID++ is often a single Data,Array,Absolute item. Windows can expose it
+    // as a button array with no value widths. Never infer a size for a mixed
+    // report, multiple arrays or a different top-level collection.
+    private static unsafe bool HidPlusDirection(nint data, int direction, ushort values, ushort buttons,
+        byte id, int length)
+    {
+        if (buttons == 0 && values is >= 1 and <= 64)
+            return ReadReportId(data, direction, values, length) == id;
+        if (values != 0 || buttons != 1) return false;
+        BinaryCaps field;
+        return HidP_GetButtonCaps(direction, &field, ref buttons, data) == HidSuccess &&
+            buttons == 1 && HidPlusArray(field, id);
+    }
+
+    internal static bool HidPlusArray(BinaryCaps field, byte id) => id is 0x10 or 0x11 &&
+        field.Report == id && field.IsAlias == 0 && (field.Flags & 0x107) == 0;
 
     private static unsafe HidReportIds? DirectionalReports(nint data, HidCaps caps)
     {
@@ -81,13 +110,22 @@ internal static partial class NativeDevices
         { Page: >= 0xff00, InputButtons: 0, OutputButtons: 0,
           InputValues: >= 1 and <= 64, OutputValues: >= 1 and <= 64 };
 
-    private static unsafe byte? ReadReportId(nint data, int direction, ushort expected)
+    private static unsafe byte? ReadReportId(nint data, int direction, ushort expected, int bytes)
     {
         ushort count = expected;
         ValueCaps* fields = stackalloc ValueCaps[expected];
         if (HidP_GetValueCaps(direction, fields, ref count, data) != HidSuccess || count != expected) return null;
         byte id = fields[0].Report;
-        return MatchesReportFields(new ReadOnlySpan<ValueCaps>(fields, count), id) ? id : null;
+        return SinglePayload(new ReadOnlySpan<ValueCaps>(fields, count), id, bytes) ? id : null;
+    }
+
+    internal static bool SinglePayload(ReadOnlySpan<ValueCaps> fields, byte id, int bytes)
+    {
+        if (!MatchesReportFields(fields, id)) return false;
+        if (bytes == 0) return true;
+        foreach (ref readonly var field in fields)
+            if (field.IsRange != 0 || field.Bits != 8) return false;
+        return HasStatusFields(fields, id, bytes);
     }
 
     // Unlike a dedicated report, a numbered status channel can contain several

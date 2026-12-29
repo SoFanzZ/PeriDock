@@ -14,13 +14,16 @@ public sealed class HidPlusStreamTests
         private int index;
         public int Writes;
         public int Outstanding;
+        public Action<ReadOnlyMemory<byte>>? Sent;
+        public byte[]? Response;
         public override async ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken token = default)
         {
             Outstanding++;
             try
             {
-                if (index >= reports.Length) await Task.Delay(Timeout.Infinite, token);
-                var data = reports[index++];
+                if (Response == null && index >= reports.Length) await Task.Delay(Timeout.Infinite, token);
+                var data = Response ?? reports[index++];
+                Response = null;
                 data.CopyTo(destination);
                 return data.Length;
             }
@@ -29,8 +32,113 @@ public sealed class HidPlusStreamTests
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
         {
             Writes++;
+            Sent?.Invoke(buffer);
             return ValueTask.CompletedTask;
         }
+    }
+
+    // End-to-end replay with synthetic Windows streams. Receiver-local and
+    // device calls use different output collections on the same USB instance.
+    private sealed class Transcript(Port main, Port auxiliary) : IStatusTransport, IHidPlusTransport
+    {
+        public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
+            => throw new InvalidOperationException();
+
+        public IHidPlusSession OpenHidPlus(Endpoint endpoint)
+        {
+            var target = HidCatalog.Match(endpoint)!;
+            return new HidPlusStreams(main, target.Collection.InputLength, auxiliary, target.Companion!.InputLength,
+                () => true, HidPlus.Address(endpoint, target), target.Collection.Pid, endpoint.AutomaticRead);
+        }
+    }
+
+    [Theory]
+    [InlineData(0xc539)]
+    [InlineData(0xc53a)]
+    [InlineData(0xc53d)]
+    [InlineData(0xc53f)]
+    [InlineData(0xc541)]
+    [InlineData(0xc545)]
+    [InlineData(0xc547)]
+    [InlineData(0xc54d)]
+    public async Task VerifiedSingleMouseUsesLocalShortCommandsThenOneAddressAndChecksIdentityAgain(int id)
+    {
+        var pid = (ushort)id;
+        // Both MI0 and MI1 host mouse collections in published layouts.
+        // None of the keyboard, media or secondary vendor ports is opened.
+        bool legacy = id is 0xc539 or 0xc53f;
+        int mi = legacy ? 1 : 0;
+        var ports = new List<HidInterface>
+        {
+            new("short", 0x046d, pid, 1, 2, 0xff00, 1, 7, 7, 0) { DedicatedReport = 0x10 },
+            new("long", 0x046d, pid, 1, 2, 0xff00, 2, 20, 20, 0) { DedicatedReport = 0x11 },
+            new("pointer", 0x046d, pid, 1, mi, 1, 2, legacy ? 9 : 14, 0, 0),
+            new("keyboard", 0x046d, pid, 1, 1 - mi, 1, 6, id == 0xc539 ? 9 : legacy ? 13 : 17, 2, 0),
+            new("media", 0x046d, pid, 1, 1, 12, 1, 5, 0, 0),
+            new("system", 0x046d, pid, 1, 1, 1, 0x80, 2, 0, 0)
+        };
+        if (legacy)
+        {
+            ports.Add(new("extra", 0x046d, pid, 1, 1, 0xffbc, 0x88, 2, 0, 0));
+            ports.Add(new("vendor", 0x046d, pid, 1, 2, 0xff00, 4, 32, 32, 0));
+        }
+        var device = HidCatalog.Classify(new Endpoint(new("usb", LinkKind.Usb), "USB Receiver",
+            DeviceKind.Other, LinkState.Unknown, Interfaces: ports)) with { AutomaticRead = true, RespondingToInput = true };
+        Assert.True(device.AutoReadCandidate);
+        using var main = new Port();
+        using var auxiliary = new Port();
+        var packets = new List<byte[]>();
+        auxiliary.Sent = buffer =>
+        {
+            var packet = buffer.ToArray();
+            packets.Add(packet);
+            main.Response = packet[4] == 3
+                ? [0x11, 0xff, 0x83, 0xb5, 3, 0x12, 0x34, 0x56, 0x78, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                : [0x11, 0xff, 0x83, 0xb5, 0x20, 0, 1, 0x41, 0x12, 0, 0, 0x12, 0, 0, 0, 0, 0, 0, 0, 0];
+        };
+        main.Sent = buffer =>
+        {
+            var packet = buffer.ToArray();
+            packets.Add(packet);
+            byte[] payload = packets.Count switch
+            {
+                3 => [4, 0, packet[6]], // ping
+                4 => [1, 0, 0], // device identity index
+                5 or 11 => [1, 1, 2, 3, 4, 0, 4, 0x41, 0x12, 0, 0, 0, 0],
+                6 => [2, 0, 0], // type index
+                7 => [3, 0, 0], // mouse
+                8 => [4, 0, 0], // unified battery index
+                9 => [15, 2, 0], // levels and precision
+                10 => [64, 4, 0],
+                _ => throw new InvalidOperationException()
+            };
+            main.Response = new byte[20];
+            packet.AsSpan(0, 4).CopyTo(main.Response);
+            payload.CopyTo(main.Response, 4);
+        };
+        await using var reader = new HidBatteryAdapter(new Transcript(main, auxiliary), TimeProvider.System);
+        var report = await reader.ReadAsync(device, default);
+        Assert.Equal(64, Assert.Single(report.Cells).Percent);
+        Assert.Equal(DeviceKind.Mouse, report.ReportedKind);
+        Assert.NotNull(report.BindingToken);
+        Assert.NotNull(report.PhysicalIdentity);
+        Assert.Equal(2, auxiliary.Writes);
+        Assert.Equal(9, main.Writes);
+        Assert.Equal(new byte[] { 0x10, 0xff, 0x83, 0xb5, 3, 0, 0 }, packets[0]);
+        Assert.Equal(new byte[] { 0x10, 0xff, 0x83, 0xb5, 0x20, 0, 0 }, packets[1]);
+        Assert.All(packets.Skip(2), p =>
+        {
+            Assert.Equal(20, p.Length);
+            Assert.Equal(0x11, p[0]);
+            Assert.Equal(1, p[1]);
+            Assert.NotEqual(0, p[3] & 15);
+            Assert.False(p.AsSpan(7).ContainsAnyExcept((byte)0));
+        });
+        Assert.Equal(["0:1:0000", "0:0:0003", "1:0:0000", "0:0:0005", "2:2:0000",
+            "0:0:1004", "4:0:0000", "4:1:0000", "1:0:0000"],
+            packets.Skip(2).Select(p => $"{p[2]}:{p[3] >> 4}:{p[4]:X2}{p[5]:X2}"));
+        Assert.False(main.CanRead || auxiliary.CanRead);
+        Assert.Equal(0, main.Outstanding + auxiliary.Outstanding);
     }
 
     [Theory]
@@ -57,6 +165,74 @@ public sealed class HidPlusStreamTests
         await io.DisposeAsync();
         Assert.False(primary.CanRead || companion.CanRead);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => io.ExchangeAsync(request, default));
+    }
+
+    [Fact]
+    public async Task AutomaticLightspeedRequiresTwoLocalChecksBeforeItsOnlyWirelessAddress()
+    {
+        var ping = HidPlus.Request.Ping(20, 1);
+        var handshake = ping.Data.ToArray();
+        handshake[4] = 4;
+        var capacity = new byte[20];
+        capacity[0] = 0x11;
+        capacity[1] = 0xff;
+        capacity[2] = 0x83;
+        capacity[3] = 0xb5;
+        capacity[4] = 3;
+        capacity[10] = 1;
+        var pairing = capacity.ToArray();
+        pairing[4] = 0x20;
+        pairing[7] = 0x41;
+        pairing[8] = 2;
+        pairing[11] = 2;
+        using var primary = new Port(capacity, pairing, handshake);
+        using var shortPort = new Port();
+        await using var io = new HidPlusStreams(primary, 20, shortPort, 7, () => true, 1, 0xc539, automatic: true);
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(ping, default));
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.FirstPairing(), default));
+        Assert.Equal(0, primary.Writes + shortPort.Writes);
+        Assert.Equal(capacity, (await io.ExchangeAsync(HidPlus.Request.ReceiverCapacity(), default)).ToArray());
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(ping, default));
+        Assert.Equal(pairing, (await io.ExchangeAsync(HidPlus.Request.FirstPairing(), default)).ToArray());
+        Assert.Equal(0, primary.Writes);
+        Assert.Equal(2, shortPort.Writes);
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.ReceiverCapacity(), default));
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.Ping(20, 2), default));
+        Assert.Equal(handshake, (await io.ExchangeAsync(ping, default)).ToArray());
+        Assert.Equal(1, primary.Writes);
+        Assert.Equal(0, primary.Outstanding + shortPort.Outstanding);
+    }
+
+    [Theory]
+    [InlineData(0xc54f, 1, true)]
+    [InlineData(0xc091, 255, true)]
+    [InlineData(0xc539, 1, false)]
+    [InlineData(0xc539, 2, true)]
+    [InlineData(0xc548, 1, true)]
+    public async Task ReceiverLocalGettersCannotBeSentToOtherProfilesOrManualReaders(int product, int slot, bool automatic)
+    {
+        using var primary = new Port();
+        using var companion = new Port();
+        await using var io = new HidPlusStreams(primary, 20, companion, 7, () => true, (byte)slot, (ushort)product, automatic);
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.ReceiverCapacity(), default));
+        await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.FirstPairing(), default));
+        Assert.Equal(0, primary.Writes + companion.Writes);
+    }
+
+    [Fact]
+    public async Task ForeignClientResponseOnOtherCollectionStopsAutomaticSequence()
+    {
+        var request = HidPlus.Request.Ping(20, 1);
+        var reply = request.Data.ToArray();
+        reply[4] = 4;
+        using var primary = new Port(reply);
+        using var companion = new Port([0x10, 1, 1, 0x1d, 2, 3, 4]);
+        await using var io = new HidPlusStreams(primary, 20, companion, 7, () => true, 1, 0xc54f, automatic: true);
+        var error = await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(request, default));
+        Assert.Equal(Failure.Busy, error.Reason);
+        Assert.Equal(1, primary.Writes);
+        Assert.Equal(0, companion.Writes);
+        Assert.Equal(0, primary.Outstanding + companion.Outstanding);
     }
 
     [Fact]

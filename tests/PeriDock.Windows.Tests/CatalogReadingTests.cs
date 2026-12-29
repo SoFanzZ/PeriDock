@@ -19,8 +19,13 @@ public sealed partial class CatalogContractTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class Replay : IStatusTransport, IPassiveHidTransport, IStatusSubscription
+    private sealed class Replay : IStatusTransport, IPassiveHidTransport, IStatusSubscription, IRazerTransport, IHidPlusTransport
     {
+        // Exercise the real automatic grant up to the typed transport, then
+        // model a busy vendor tool. Full protocol transcripts have separate tests.
+        internal List<Endpoint> Opened { get; } = [];
+        public IRazerMailbox OpenRazer(Endpoint d) { Opened.Add(d); throw new DeviceException(Failure.Busy); }
+        public IHidPlusSession OpenHidPlus(Endpoint d) { Opened.Add(d); throw new DeviceException(Failure.Busy); }
         private readonly TaskCompletionSource<Failure> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<Failure> Completion => done.Task;
         internal List<StatusQuery> Queries { get; } = [];
@@ -130,7 +135,22 @@ public sealed partial class CatalogContractTests
         if (p.Companion is { } other) ports.Add(Port(p, "sibling", other));
         if (p.SecondRole is { } role) ports.Add(Port(p, "alternate", role));
         bool m6 = p is { Vid: 0x3434, Pid: 0xd028 };
-        if (m6 || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
+        if (p.Protocol == HidProtocol.RazerFeature)
+        {
+            if (p.Channel.Page == 12) ports.Add(Port(p, "pointer", new(1, 2, 9, 0, 0, 0)));
+        }
+        else if (p.Protocol == HidProtocol.HidPlus && p.AutoReadCandidate)
+        {
+            ports[1] = StatusMetadata(p, ports[1]);
+            if (p.Link == LinkKind.Receiver)
+                ports.Add(Port(p, "pointer", new(1, 2, p.Pid == 0xc54f ? 14 : 8, 0, 0, 0)));
+            if (p.Pid == 0xc54f)
+            {
+                ports.Add(Port(p, "kb", new(1, 6, 17, 2, 0, 1)));
+                ports.Add(Port(p, "cc", new(12, 1, 5, 0, 0, 1)));
+            }
+        }
+        else if (m6 || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
             ports.Add(Port(p, "pointer", InputFunction(DeviceKind.Mouse)));
         return HidInventory.Assemble(ports.Select(port => new HidInventory.Collection(
             new string('A', 32), m6 ? "Keychron M6 8K" : p.Products[0], "unused", port, new string('B', 32), null, null)).ToArray());
@@ -194,9 +214,22 @@ public sealed partial class CatalogContractTests
         var radios = HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver &&
             p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
             AutomaticHidPolicy.Trigger(p) != AutomaticReadTrigger.Push).ToArray();
-        Assert.Equal(23, radios.Length);
+        Assert.Equal(65, radios.Length);
         foreach (var p in radios)
         {
+            if (p.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
+            {
+                var d = Discovered(p);
+                Assert.True(d.AutoReadCandidate, p.Model);
+                var nodes = d.Interfaces!.Select(port => new HidInventory.Collection(d.BusId,
+                    d.Name, "unused", port, d.ContainerHint, null, null)).ToArray();
+                var foreign = Node(p, "foreign", new(1, 6, 9, 2, 0, 4));
+                Assert.False(HidInventory.Assemble([.. nodes, foreign with { Product = "DFU Bootloader" }]).AutoReadCandidate);
+                Assert.False(HidInventory.Assemble([.. nodes, foreign with { Product = "Other wireless receiver" }]).AutoReadCandidate);
+                Assert.False(HidInventory.Assemble(nodes.Select(n => n.Info.HandleKey == "status"
+                    ? n with { UsesBusName = true } : n).ToArray()).AutoReadCandidate);
+                continue;
+            }
             var status = Node(p, "status", p.Channel);
             status = status with { Info = StatusMetadata(p, status.Info) };
             HidInventory.Collection[] companion = p.Companion is { } sibling ? [Node(p, "companion", sibling)] : [];
@@ -241,13 +274,14 @@ public sealed partial class CatalogContractTests
             {
                 await monitor.RefreshAsync(true);
                 Assert.Empty(replay.Queries);
+                Assert.Empty(replay.Opened);
                 Assert.Equal(0, replay.Listeners);
                 monitor.SetAutomaticReading(true);
                 await monitor.RefreshAsync();
                 var card = Assert.Single(monitor.Snapshot());
                 Assert.Equal(ReadingMode.Automatic, card.Active.ReadingMode);
                 Assert.Equal(device.AutomaticTrigger == AutomaticReadTrigger.Activity ? 0 : 1,
-                    replay.Listeners + replay.Queries.Count);
+                    replay.Listeners + replay.Queries.Count + replay.Opened.Count);
                 Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(card)));
                 preferences = monitor.Settings;
             }
@@ -263,9 +297,10 @@ public sealed partial class CatalogContractTests
             Assert.Equal(ReadingMode.Disabled, restored.Active.ReadingMode);
             Assert.Null(restored.Percent);
             Assert.Empty(after.Queries);
+            Assert.Empty(after.Opened);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(214, count);
+        Assert.Equal(287, count);
     }
 
     [Theory]
@@ -383,6 +418,7 @@ public sealed partial class CatalogContractTests
             await monitor.RefreshAsync();
             if (profile.Preview && !profile.AutoReadCandidate)
             {
+                Assert.Empty(replay.Opened);
                 Assert.Empty(replay.Queries);
                 Assert.Equal(0, replay.Listeners);
                 Assert.All(monitor.Snapshot(), card => Assert.Null(card.Percent));
@@ -390,6 +426,7 @@ public sealed partial class CatalogContractTests
             }
             if (d.AutomaticTrigger != AutomaticReadTrigger.Poll)
             {
+                Assert.Empty(replay.Opened);
                 Assert.Empty(replay.Queries);
                 var candidate = Assert.Single(monitor.Snapshot());
                 Assert.Equal(ReadingMode.Automatic, candidate.Active.ReadingMode);
@@ -403,6 +440,18 @@ public sealed partial class CatalogContractTests
                 Assert.Empty(replay.Queries);
                 Assert.Empty(monitor.ReceiverActivityTargets());
                 Assert.Equal(ReadingMode.Disabled, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
+                continue;
+            }
+            if (profile.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
+            {
+                Assert.Empty(replay.Queries);
+                var attempted = Assert.Single(replay.Opened);
+                Assert.True(attempted.AutomaticRead);
+                Assert.Equal(LinkKind.Cable, attempted.Link);
+                var busy = Assert.Single(monitor.Snapshot());
+                Assert.Equal(Failure.Busy, busy.Active.Error);
+                await monitor.RefreshAsync(true);
+                Assert.Single(replay.Opened);
                 continue;
             }
             if (d.ListenOnly)

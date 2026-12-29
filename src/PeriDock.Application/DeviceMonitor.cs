@@ -306,6 +306,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
         var target = route.ReadEndpoint;
+        if (target is { AutomaticRead: true, Link: LinkKind.Cable, BatteryProtocol: "HidPlus" or "RazerFeature" })
+            route.ReadCooldown = new(time, TimeSpan.FromSeconds(15));
         if (route.ActivityOnly && onActivity) target = target with { RespondingToInput = true };
         if (route.Session.CheckedPhysicalIdentity) target = target with { SkipPhysicalIdentityProbe = true };
         if (target is { Link: LinkKind.Cable, AutoReadCandidate: true, StandardBatteryPreview: false } &&
@@ -500,10 +502,15 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             }
             else route.Session.SlotModel = model;
         }
+        if (route.ActivityOnly && SingleMouseSlot(route.Device) &&
+            report is { State: LinkState.Online, Error: Failure.None } &&
+            (report.BindingToken == null || report.ReportedKind != DeviceKind.Mouse ||
+             route.Device.Key.Child != null && route.Device.Key.Child != report.BindingToken))
+            report = Observation.Fault(Failure.InvalidReport);
         if (route.Device.Key.Slot.HasValue && report.State == LinkState.Online && report.Error == Failure.None &&
             report.BindingToken is { } child && route.Device.Key.Child != child)
         {
-            if (route.ReadingFingerprint != null)
+            if (route.ReadingFingerprint != null && !SingleMouseSlot(route.Device))
                 report = Observation.Fault(Failure.InvalidReport);
             else
             {
@@ -604,6 +611,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             : PollPolicy.Next(route.Device, error, route.Failures,
                 route.Session.Subscription is not null and not IBatteryLevelSubscription { CoversAllLevels: false } &&
                 !route.Samples.HasLiveBroadcast);
+        // A verified HID++ read takes several exchanges. Limit the whole
+        // sequence, including empty replies and wake confirmations.
+        if (route.ActivityOnly && SingleMouseSlot(route.Device) && span < TimeSpan.FromMinutes(5))
+            span = TimeSpan.FromMinutes(5);
         route.Poll = new(time, PassiveEarbudInterval(route, error, span));
     }
 }
