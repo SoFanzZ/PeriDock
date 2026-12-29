@@ -30,7 +30,7 @@
 
 **2.0 新版**支持按需读取。对于兼容的接收器，PeriDock 会在你移动鼠标或使用键盘后查询电量，减少空闲查询。同一台设备的多种连接可以共用设置和历史曲线。
 
-[2.0 版本说明](docs/release.md) · [更新日志](CHANGELOG.md) · [上一正式版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)
+[2.0.0 正式版说明](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0) · [本地预览版变更](docs/release.md) · [更新日志](CHANGELOG.md)
 
 ## 下载与安装
 

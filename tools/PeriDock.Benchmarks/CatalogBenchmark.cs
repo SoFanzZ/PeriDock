@@ -8,19 +8,36 @@ internal static class CatalogBenchmark
 {
     public static void Run()
     {
-        var known = HidCatalog.Profiles.Select(Fixture).ToArray();
+        var profiles = HidCatalog.Profiles.ToArray();
+        var known = profiles.Select(Fixture).ToArray();
         var names = known.Select(d => d with { Name = "Not in the catalog" }).ToArray();
+        var firmware = known.Select(d => d with { Name = "Firmware Updater" }).ToArray();
         var unknown = known.Select(d => d with
         {
             Interfaces = d.Interfaces!.Select(i => i with { Vid = 0xeeee }).ToArray()
         }).ToArray();
         Console.WriteLine("workload,signatures,lookups,matched,milliseconds,bytesPerLookup");
-        Measure("known", known, true);
-        Measure("wrongName", names, false);
-        Measure("unknownVendor", unknown, false);
+        // The fixture has no mouse/keyboard input. Only reviewed audio families
+        // can match an unlisted label on this exact layout. Assert each identity
+        // before timing so a false match cannot cancel out a miss in the total.
+        int audio = 0;
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            var p = profiles[i];
+            bool accepts = p.Kind == DeviceKind.Headset &&
+                (p.FamilyMatch || RadioHeadsets.RequiresAudioSource(p.Protocol, p.Vid));
+            var match = HidCatalog.Match(names[i]);
+            if (accepts ? match?.Protocol != p.Protocol || match.Link != p.Link : match != null)
+                throw new InvalidOperationException($"Unexpected unlisted-name result for {p.Model}");
+            if (accepts) audio++;
+        }
+        Measure("known", known, known.Length);
+        Measure("unlistedName", names, audio);
+        Measure("firmware", firmware, 0);
+        Measure("unknownVendor", unknown, 0);
     }
 
-    private static void Measure(string workload, Endpoint[] endpoints, bool expected)
+    private static void Measure(string workload, Endpoint[] endpoints, int expectedPerPass)
     {
         int Count(int repeat)
         {
@@ -39,7 +56,7 @@ internal static class CatalogBenchmark
         int matched = Count(loops);
         var elapsed = Stopwatch.GetElapsedTime(start);
         var bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        if (matched != (expected ? total : 0)) throw new InvalidOperationException("Unexpected catalog result");
+        if (matched != expectedPerPass * loops) throw new InvalidOperationException("Unexpected catalog result");
         Console.WriteLine(FormattableString.Invariant(
             $"{workload},{endpoints.Length},{total},{matched},{elapsed.TotalMilliseconds:F3},{(double)bytes / total:F2}"));
     }

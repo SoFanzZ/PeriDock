@@ -30,7 +30,7 @@ Pin your peripherals to the taskbar, choose **bars or rings** and hover for deta
 
 **New in 2.0** · Eligible receivers check the battery after you move the mouse or use the keyboard, reducing idle queries. Linked connections now share settings and battery history.
 
-[Release notes](docs/release.md) · [Changelog](CHANGELOG.md) · [Previous release 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)
+[2.0.0 stable release notes](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0) · [Local preview notes](docs/release.md) · [Changelog](CHANGELOG.md)
 
 ## Downloads
 

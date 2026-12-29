@@ -1,34 +1,24 @@
-# PeriDock 2.0.0
+# PeriDock 2.0.1-preview.1
 
-Windows 10 / 11 x64 · [支持的设备](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0/docs/devices.md) · [使用手册](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0/docs/portable.md) · [反馈问题](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
+Windows 10 / 11 x64 本地预览版 · 2026-12-30
 
-## 下载
+本轮集中修复电量读取、设备切换和任务栏显示。原有设备设置和历史格式保持不变。[2.0.0 正式版与回退说明](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0)仍然可用。
 
-三个版本功能相同，任选一个即可。首次使用推荐自包含便携版。
+## 外设与电量
 
-| 版本 | 适用场景 |
-| --- | --- |
-| [自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-self-contained.zip) | 自带运行时，完整解压后运行 PeriDock.exe |
-| [中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-setup.exe) | 自带运行时，为当前用户安装并创建开始菜单快捷方式 |
-| [轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-desktop-runtime.zip) | 适合已经安装 .NET 10 桌面运行时 x64 的电脑 |
+- 接收器只显示 Wireless Mouse 或 Wireless Keyboard 时，程序会结合 Windows 提供的型号和接口规格进行核对。只有符合条件的外设才会自动读取。若仍在等待活动，移动对应鼠标或在该键盘上按一下 Shift。
+- 通过专用通道主动上报电量的部分耳机和键盘也可使用总线型号辅助识别。仅监听状态，设备静默时可能暂时没有百分比。
+- 手动“查看附近广播”从点击起监听约 3 秒。未确认归属的耳机读数仅供对照。部分无线耳机等待下一次电量回复时不再立即清空百分比，已确认断开仍立即隐藏。
+- 绑定多个无线模式时，旧模式的过期读数不再阻止另一条连接恢复。原先的有线优先、手动停用和查询冷却保持有效。
+- 对支持独立链路检查的 ATK 接收器，持续打字时也有机会发现鼠标已休眠。若接收器无法区分关机与休眠，界面不推断具体原因。
 
-## 主要变化
+## 任务栏与诊断
 
-- **外设识别**　整合 Windows 电量属性、蓝牙电池服务、标准 HID 电池字段和厂商协议。支持更多产品名称和接口布局，减少无关驱动干扰读取的情况。
-- **无线唤醒**　部分鼠标和键盘可在活动后按需查询。监听异常时分别恢复。读数过期后隐藏旧百分比，任务栏可短暂保留图标位置。
-- **多模式连接**　同一外设的有线、2.4G 和蓝牙连接可以绑定，共用显示与提醒设置。合并查看历史时保留原连接的记录，解绑后可分别查看。
-- **耳机电量**　按设备上报显示左右耳与充电盒电量。未核实的附近广播只作临时参考，不进入任务栏、历史记录或提醒。
-- **诊断**　区分设备未上报、软件冲突、访问受限、回复超时和数据过期等情况。用户可以先预览适配报告，再决定是否分享。
+- 同步显示到多块屏幕时，设置会汇总显示成功的屏幕数及异常原因。任务栏只容纳一个图标时，悬停可分页查看其余设备。
+- 适配报告包含读取方式、监听异常和冷却等状态。可在分享前预览，程序不会自动上传。
 
-## 升级与回退
+## 试用须知
 
-请先从托盘退出旧版，备份整个 `%LOCALAPPDATA%\PeriDock` 文件夹。安装版运行新版安装程序，便携版解压至新文件夹。安装版与便携版共用当前用户的数据。回退到 [1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) 前，请退出新版并恢复升级前的备份。
+本版未签名。运行前请退出旧版并备份整个 `%LOCALAPPDATA%\PeriDock`，便携包请完整解压到独立目录。不同版本共用当前用户的数据。若需回退，退出预览版后使用备份和原版程序。
 
-## 兼容性与限制
-
-专用协议目录收录 1,375 条规则，涵盖 587 个型号、系列及接收器条目。实际可读信息取决于连接方式、固件和系统提供的接口。部分设备需要在诊断页确认试读。
-
-- TYPE33ES、Sora V2 和 AirPods Pro 的部分固件与使用场景仍待实物核对。NuPhy Node 75 LP 的 0043 接收器、0028 有线接口目前仅识别连接。
-- 新增旧款 HyperX Cloud Flight 规则仅显示电压。原生 Windows 11 x64 同包实机验收和长期耗电对照仍待完成。详见[兼容性说明](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0/docs/compatibility.md)与[已知问题](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0/docs/known-issues.md)。
-
-本版未签名。请从本仓库下载，并使用 [SHA-256 校验清单](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-SHA256SUMS.txt) 核对文件完整性。
+本轮验证使用合成接口、模拟时钟和离线测试。真实设备固件、原生 Windows 11 x64、实际功耗和多屏布局仍需复核。详见[兼容性清单](compatibility.md)、[已知问题](known-issues.md)和[验证记录](validation.md)。
