@@ -13,7 +13,7 @@ internal static class CatalogMarkdown
         int listeners = rules.Count(p => p.AutoReadCandidate && HidCatalog.IsListenOnly(p.Protocol));
         int pushes = rules.Count(p => p.AutoReadCandidate && AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Push);
         int activity = rules.Count(p => p.AutoReadCandidate && AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity);
-        int compX = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.CompX && p.Link == LinkKind.Cable);
+        int compX = rules.Count(p => p.AutoReadCandidate && p.Protocol is HidProtocol.CompX or HidProtocol.CompXPower && p.Link == LinkKind.Cable);
         int asus = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect && p.Link == LinkKind.Cable);
         int radios = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect &&
             p.Link == LinkKind.Receiver && AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Poll);
@@ -27,7 +27,9 @@ internal static class CatalogMarkdown
         Line(FormattableString.Invariant($"共 {rules.Count} 条匹配规则，其中 A 级默认读取 {direct} 条，B 级自动读取候选 {automatic} 条，C 级需确认 {rules.Count - direct - automatic} 条。"));
         Line();
         Line(FormattableString.Invariant($"- B 级可关闭。{listeners + pushes} 条可自动监听，其中 {pushes} 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。"));
-        Line(FormattableString.Invariant($"- {activity} 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。"));
+        Line(FormattableString.Invariant($"- {activity} 条无线规则只在对应鼠标或键盘有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。"));
+        Line("- 同协议匹配允许不同商品名，需要专用状态接口和唯一的对应输入来源。表外的 CompX 与罗技 G 系列候选还需额外证据，不计入表中。");
+        Line("- RapooVt 列出 19 字节主布局，部分固件有 13 或 16 字节只监听布局，13 字节仅限指定型号。");
         Line("- 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。");
         Line("- 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。");
         Line("- 赛睿 Nova 系列仅在独立的 FF00 事件口监听。VGN V98Pro V4 接收器只收电量推送，静默、断开或重连时不补发电量命令。");
@@ -138,6 +140,8 @@ internal static class CatalogMarkdown
                     HidCatalog.IsListenOnly(p.Protocol) || trigger == AutomaticReadTrigger.Push ? "B 自动监听" : "B 自动查询";
                 var source = p.Source switch
                 {
+                    "taskbar-family" => "[Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers)",
+                    "drivercore-family" => "[DriverCore](drivercore-beta9.md)",
                     "lunafury" => "[LunaFury](https://mouse.lunafury.games/)",
                     "r5-cable" => "[BatteryHub #14](https://github.com/champion3k/batteryhub-rust/issues/14)",
                     "akitsu" => "[OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md)",
@@ -154,7 +158,9 @@ internal static class CatalogMarkdown
                         $"[#{p.Source[4..]}](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/{p.Source[4..]})",
                     _ => Escape(p.Source)
                 };
-                Line($"| {Escape(p.Model)} | {mode} | {id} | {string.Join(" / ", p.Products.Select(Escape))} | {layout} | {level} | {source} |");
+                string names = p.FamilyMatch || RadioHeadsets.Supports(p.Protocol)
+                    ? "同协议匹配" : string.Join(" / ", p.Products.Select(Escape));
+                Line($"| {Escape(p.Model)} | {mode} | {id} | {names} | {layout} | {level} | {source} |");
             }
         }
         Line();

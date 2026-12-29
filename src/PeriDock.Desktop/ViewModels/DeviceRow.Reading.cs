@@ -62,7 +62,9 @@ public sealed partial class DeviceRow
             if (channel.Device is { BatteryProtocol: "HidPlus", ReceiverSlots: 1 })
                 return "移动鼠标后核对接收器和设备身份。仅在确认是单槽鼠标时读取。" + suffix;
             if (channel.Device.AutomaticTrigger == AutomaticReadTrigger.Activity)
-                return "移动这只鼠标后按需读取，空闲时不查询。" + suffix;
+                return (channel.Device.Kind == DeviceKind.Keyboard
+                    ? "轻按这把键盘的 Shift 键即可读取，空闲时不查询。"
+                    : "移动这只鼠标后按需读取，空闲时不查询。") + suffix;
             if (channel.Device.AutomaticTrigger == AutomaticReadTrigger.Push)
                 return "只接收设备上报，首次读数可能要等电量变化。停用后可手动试读。" + suffix;
         }

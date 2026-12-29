@@ -20,7 +20,9 @@ public sealed partial class CatalogContractTests
             var port = Port(p, "status", p.Channel);
             // 0001:0004 (joystick) specifically rules out a Retro 87. Use its
             // published mouse companion for the positive case instead.
-            var extra = Port(p, "ordinary", p.Protocol == HidProtocol.Retro87 ?
+            // Audio receivers must not be part of a joystick/mouse composite.
+            var extra = Port(p, "ordinary", RadioHeadsets.Supports(p.Protocol) ?
+                new(12, 1, 3, 0, 0, 0) : p.Protocol == HidProtocol.Retro87 ?
                 new(1, 2, 6, 0, 0, 0) : new(1, 4, 17, 0, 0, 0));
             var ports = new List<HidInterface> { extra, port };
             if (p.Companion is { } companion) ports.Add(Port(p, "second", companion));

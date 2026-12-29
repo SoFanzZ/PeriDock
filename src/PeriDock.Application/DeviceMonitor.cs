@@ -615,6 +615,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         // sequence, including empty replies and wake confirmations.
         if (route.ActivityOnly && SingleMouseSlot(route.Device) && span < TimeSpan.FromMinutes(5))
             span = TimeSpan.FromMinutes(5);
+        if (route.ActivityOnly && route.Device.Kind == DeviceKind.Keyboard && span < TimeSpan.FromMinutes(15))
+            span = TimeSpan.FromMinutes(15);
         route.Poll = new(time, PassiveEarbudInterval(route, error, span));
     }
 }

@@ -1,0 +1,175 @@
+using System.Buffers.Binary;
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+internal static partial class SharedBattery
+{
+    private static int sequence;
+    private static byte Sum(ReadOnlySpan<byte> frame)
+    {
+        int sum = 0;
+        foreach (byte value in frame) sum += value;
+        return unchecked((byte)sum);
+    }
+
+    // Only the battery operation. Do not ask for product information, settings,
+    // charging state on a second channel, or a separate "wake" before a read.
+    internal static StatusRequest Request(HidTarget target)
+    {
+        if (target.AutomaticRead && (!target.AutoReadCandidate || target.Link != LinkKind.Cable && !target.RespondingToInput))
+            throw new DeviceException(Failure.PreviewDisabled);
+        var (shape, reports) = Layout(target.Protocol);
+        if (target.Protocol == HidProtocol.SinoMouse)
+            return new(HidExchange.Feature, [5, 0x90, 0, 0, 0, 0, 0, 0], 8,
+                r => r.Span is [5, 0x90, 0x11, _, _, _, _, _])
+                { FeatureLayout = new(5, 8), FeatureReadIntervalMs = 100 };
+
+        var bytes = new byte[shape.Output!.Value];
+        bytes[0] = reports!.Value.Output;
+        switch (target.Protocol)
+        {
+            case HidProtocol.CompXPower:
+                bytes = CompX.Request(StatusQuery.Battery).Payload;
+                break;
+            case HidProtocol.BitMouse:
+                bytes[2] = 0x72;
+                bytes[3] = 2;
+                bytes[5] = target.Link == LinkKind.Cable && target.Collection.Pid != 0x124c ? (byte)0 : (byte)1;
+                bytes[6] = 7;
+                bytes[7] = 1;
+                bytes[1] = Sum(bytes.AsSpan(2, 6));
+                break;
+            case HidProtocol.Raigor:
+                bytes[1] = 5;
+                break;
+            case HidProtocol.Iqunix:
+                bytes[3] = 0x1a;
+                break;
+            case HidProtocol.HecateCable:
+                bytes[1] = 0x35;
+                bytes[2] = 0xbb;
+                bytes[3] = 1;
+                break;
+            case HidProtocol.Icarus:
+                bytes[1] = 5;
+                break;
+            case HidProtocol.EvisionKeys:
+            case HidProtocol.EvisionHubKeys:
+            case HidProtocol.EvisionMouse:
+            case HidProtocol.EvisionG3:
+                ushort ticket = target.Protocol == HidProtocol.EvisionG3 ? (ushort)0x20 :
+                    (ushort)(1 + ((uint)Interlocked.Increment(ref sequence) % ushort.MaxValue));
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(1), ticket);
+                bytes[3] = 0x1a;
+                bytes[4] = target.Protocol switch
+                {
+                    HidProtocol.EvisionMouse => 2, HidProtocol.EvisionKeys => 0, _ => 6
+                };
+                break;
+            case HidProtocol.ScyroxCard:
+                bytes[1] = 0x2e;
+                bytes[^1] = Sum(bytes);
+                break;
+            case HidProtocol.YjxMouse:
+                ((ReadOnlySpan<byte>)[0x55, 0x30, 0xa5, 0x0b, 0x2e, 1, 1, 1]).CopyTo(bytes.AsSpan(1));
+                break;
+            case HidProtocol.Crociris:
+                bytes[1] = 0xaa;
+                bytes[2] = 0x12;
+                break;
+            case HidProtocol.LauncherMouse:
+                bytes[1] = LauncherOp(target);
+                bytes[3] = 0x81;
+                bytes[4] = 1;
+                bytes[^1] = unchecked((byte)(0xa1 - Sum(bytes)));
+                break;
+            case HidProtocol.NearMouse:
+                bytes[1] = 2;
+                break;
+            case HidProtocol.SemicoKeys:
+            case HidProtocol.SemicoMouse:
+                ((ReadOnlySpan<byte>)[0xaa, 0x55, 0xcc, 0x33, 0x0e]).CopyTo(bytes.AsSpan(1));
+                break;
+            default: throw new DeviceException(Failure.Unsupported);
+        }
+
+        int size = shape.Input!.Value;
+        var exchange = target.Protocol == HidProtocol.Icarus ? HidExchange.SetOutput : HidExchange.Output;
+        return new(exchange, bytes, size, r =>
+        {
+            var f = r.Span;
+            if (f.Length != size || f.SequenceEqual(bytes)) return false;
+            if (target.Protocol is HidProtocol.EvisionMouse or HidProtocol.EvisionKeys or
+                HidProtocol.EvisionHubKeys or HidProtocol.EvisionG3)
+                if (f[1] != bytes[1] || f[2] != bytes[2] || f[8] == 0 && f[9] == 0) return false;
+            return Parse(target, f).HasValue;
+        }) { ExpectedReport = reports.Value.Input == reports.Value.Output ? reports.Value.Input : null };
+    }
+
+    private static byte LauncherOp(HidTarget target) => target.Link == LinkKind.Cable ? (byte)1 : (byte)0x41;
+    private readonly record struct Value(byte Percent, ChargeState State = ChargeState.Unknown);
+    private static ChargeState Charge(byte flag) => flag == 0 ? ChargeState.NotCharging : ChargeState.Charging;
+
+    // Check framing again at the decoder boundary, independently of the live
+    // exchange filter. No battery sample is manufactured from an offline flag.
+    private static Value? Parse(HidTarget target, ReadOnlySpan<byte> f)
+    {
+        var protocol = target.Protocol;
+        if (!IsFamily(protocol)) return null;
+        var shape = Layout(protocol).Item1;
+        if (f.Length != (shape.Input == 0 ? shape.Feature : shape.Input)) return null;
+        switch (protocol)
+        {
+            case HidProtocol.Icarus when f is [6, 5, 0x24 or 0x26, ..]:
+                return new(f[13]);
+            case HidProtocol.Icarus when f is [6, 0xfa, 3, _, _, 3, _, <= 1, ..]:
+                return new(f[6], Charge(f[7]));
+            case HidProtocol.HecateCable when f is [0xe0, 0x35, 0xbb, 7, 0, <= 1, _, <= 1, ..]:
+                return new(f[6], Charge(f[7]));
+            case HidProtocol.Iqunix when f is [4, 0, 0, 0x1a, 0, 0, 0, 1, ..]:
+                return new(f[8]);
+            case HidProtocol.CompXPower when f is [8, 4, 0, 0, 0, <= 10, _, <= 1, ..] && Sum(f) == 0x55:
+                if (target.Collection is { Vid: 0x373b, Pid: 0x111a } && f[5] < 2) return null;
+                return new(f[6], f[5] == 1 ? ChargeState.Unknown : Charge(f[7]));
+            case HidProtocol.BitMouse when f is [8, 0x72, _, _, _, 7, 1, ..]:
+                return new(f[2] == 0xff ? (byte)0 : f[7]);
+            case HidProtocol.Raigor when f is [0xb5, 5, 0x94, 4, ..] or [0xb5, 0x67, ..]:
+                byte value = f[1] == 5 ? f[6] : f[7];
+                return new(value == 0x40 ? (byte)0 : value);
+            case HidProtocol.SinoMouse when f is [5, 0x90, 0x11, ..]:
+                return new(f[3]);
+            case HidProtocol.EvisionMouse:
+            case HidProtocol.EvisionG3:
+            case HidProtocol.EvisionHubKeys:
+            case HidProtocol.EvisionKeys:
+                if (f is not [4, _, _, 0x1a, _, 0, 0, _, _, <= 2, ..] || (f[1] | f[2]) == 0) return null;
+                if (protocol != HidProtocol.EvisionG3) return new(f[8], Charge(f[9]));
+                if (f[1] != 0x20 || f[2] != 0) return null;
+                bool charging = f[9] == 2 || f[9] == 1 && target.Link == LinkKind.Cable && f[8] < 100;
+                return new(f[8], charging ? ChargeState.Charging : ChargeState.NotCharging);
+            case HidProtocol.ScyroxCard when f is [8, 0x0e, ..] or [8, 0x2e, _, _, _, _, 1, ..]:
+                return f[5] <= 1 ? new(f[4], Charge(f[5])) : null;
+            case HidProtocol.YjxMouse when f is [0, 0xaa, 0x30, ..] && f[10] <= 1:
+                return new(f[9], Charge(f[10]));
+            case HidProtocol.Crociris when f is [0, 0x55, 0x12, >= 2 and <= 60, _, <= 1, ..]:
+                return new(f[6], f[3] >= 3 && f[7] == 1 && f[6] == 100 ? ChargeState.Full : Charge(f[5]));
+            case HidProtocol.LauncherMouse when f is [0, _, _, 0x8c or 0x8e, 1, ..] && f[1] == LauncherOp(target):
+                if ((f[1] == 0x41 || f[3] == 0x8e) && Sum(f) != 0xa1) return null;
+                if (f[3] == 0x8c) return new(f[7], Charge(f[6]));
+                return f[6] > 3 ? null : new(f[7], f[6] == 2 ? ChargeState.Full : Charge(f[6]));
+            case HidProtocol.NearMouse when f is [0xa1, 2, ..] && f[20] == 2 && f[21] == 0x25:
+                return new(f[22]);
+            case HidProtocol.SemicoKeys or HidProtocol.SemicoMouse when f is [0, 0xaa, 0x55, 0xcc, 0x33, 0x0e, _, <= 3, ..]:
+                return new(f[7] == 0 ? (byte)0 : f[6]);
+            default: return null;
+        }
+    }
+
+    internal static Observation Decode(HidTarget target, ReadOnlySpan<byte> frame, DateTimeOffset now)
+    {
+        if (Parse(target, frame) is not { Percent: <= 100 } sample) return Observation.Fault(Failure.InvalidReport);
+        if (sample.Percent == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        return Observation.Report(new Cell(Cell.Main, sample.Percent, null, Origin.VendorHid, now, now, sample.State));
+    }
+}

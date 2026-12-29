@@ -10,6 +10,11 @@ $docs = (Resolve-Path -LiteralPath "$PSScriptRoot/../docs").Path
 # and verify every kind/link/grade subtotal before writing the reader's index.
 function Get-DeviceCategory([string]$Family, [string]$Model) {
     switch -Regex ($Family) {
+        '^(Icarus)$' { return '鼠标' }
+        '^Iqunix$' { return '键盘' }
+        '^(HecateCable|HecateRadio|BlkRadio|XiberiaRadio)$' { return '耳机' }
+        '^(CompXPower|BitMouse|LauncherMouse|EvisionMouse|EvisionG3|SinoMouse|Raigor|ScyroxCard|YjxMouse|Crociris|NearMouse|SemicoMouse)$' { return '鼠标' }
+        '^(EvisionKeys|EvisionHubKeys|SemicoKeys)$' { return '键盘' }
         '^(Aerox2|AjazzNearLink|Aula8K|Aurora|CompX(Control|Single)?|DriverCore|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
         '^(ByControl|ByKeyboard|ByShared|ByV4|CherryBoard2?|CounterBoard|MchoseGlw|NuPhy|Retro87|SemicoKeyboard|SonixInfo|SonixLevel|SonixPage|SonixWide|VgnBoard)$' { return '键盘' }
         '^(Arctis7Plus|AtkN9|AulaG9|BragiAudio|Centurion(F2)?|CloudAlpha|CloudClassic|CloudFlight2|CloudIII|GameBuds|Hecate|HidPlusAudio|MHub|MchoseMc|MchoseTurbo|MchoseV9|Nova5|Nova7|NovaHub|NovaStation|RazerAudio|RogAudio)$' { return '耳机' }
@@ -27,11 +32,14 @@ function Get-DeviceCategory([string]$Family, [string]$Model) {
 $brands = '8BitDo','AJAZZ','ASUS','ASTRO','ATK','Attack Shark','AULA','CHERRY','CORSAIR','CRDRAKO','EWEADN',
     'Flydigi','GameSir','GANSS','HECATE','Hitscan','HyperX','Incott','Inphic','Keychron','LAMZU',
     'Logitech','LunaFury','MCHOSE','Ninjutso','NuPhy','Pulsar','Rapoo','Razer','Redragon','SCYROX','SKN','Sprime','SteelSeries',
-    'Vancer','VGN','VXE','Weikav','WLmouse','Zaopin'
+    'Vancer','VGN','VXE','Weikav','WLmouse','Zaopin','G-Wolves','Thunderobot','Pwnage','Darmoshark',
+    'Noir','EVGA','Unius','Glorious','Higround','CROCIRIS','DAREU','ENDORFY','Lenovo','IQUNIX','HUAWEI','Press Play'
+$brands = ($brands + 'XIBERIA','FIFINE','iKF','Picun','DaiLing','TAIDU') | Sort-Object
 function Get-Brand([string]$Family, [string]$Model) {
     if ($Family -eq 'VgnKc2') { return 'VGN' }
     $name = $Model -replace '^无线(键盘|鼠标) · ', ''
     switch -Regex ($name) {
+        '^(CompX|Evision|Raigor|Semico|Sinowealth|NearLink|YJX|Crave|Graphite|Lomz|Lunacy) ' { return 'Other' }
         '^(Aerox|Apex|Arctis|CS2) ' { return 'SteelSeries' }
         '^(ROG|TUF) ' { return 'ASUS' }
         '^(罗技|Logi) ' { return 'Logitech' }
@@ -139,7 +147,7 @@ $($links -join ' · ') · [NuPhy 仅识别 / Identification only](#nuphy-receive
 | 标记 | 读取方式 | How it works |
 | :---: | --- | --- |
 | **A** | 匹配后默认读取 | Read by default on a match |
-| **B** | 条件满足时自动监听。标有“查询”的设备会发送状态请求，部分接收器等到对应鼠标活动后才查。可在设置中关闭 | Listens automatically after checks. “Query” sends status requests. Some receivers require input from the corresponding mouse. Optional in Settings |
+| **B** | 条件满足时自动监听。标有“查询”的设备会发送状态请求，部分接收器等到对应鼠标或键盘活动后才查。可在设置中关闭 | Listens automatically after checks. “Query” sends status requests. Some receivers require input from the corresponding mouse or keyboard. Optional in Settings |
 | **C** | 用户确认后尝试读取。多槽接收器的授权仅本次有效 | Try after confirmation. Multi-slot receivers require a new confirmation each session |
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |

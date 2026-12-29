@@ -1,0 +1,168 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+// USB IDs grouped by status command and transport. No configuration commands.
+// Provenance and exceptions: docs/taskbar-beta9.md.
+internal static partial class SharedBattery
+{
+    private static ImmutableArray<HidProfile> BuildProfiles()
+    {
+        var result = ImmutableArray.CreateBuilder<HidProfile>();
+        void Add(HidProtocol protocol, LinkKind link, ushort vid, string model, params ReadOnlySpan<ushort> products)
+        {
+            foreach (var pid in products) result.Add(Create(vid, pid, protocol, link, model));
+        }
+
+        Add(HidProtocol.BitMouse, LinkKind.Cable, 0x373b, "ATK / VXE Bitmouse", 0x11db, 0x1211, 0x1213, 0x1214,
+            0x1215, 0x1222, 0x1223, 0x1224, 0x123a, 0x124c, 0x124d, 0x1251, 0x1263, 0x1264, 0x1268, 0x127b,
+            0x1287, 0x1288, 0x128f, 0x1299, 0x129a, 0x129e, 0x12a3, 0x12b1, 0x12ce, 0x12d0, 0x12d2, 0x12d8,
+            0x12d9, 0x12dc, 0x12de, 0x12e1, 0x12e3, 0x12ec, 0x12f1, 0x1300, 0x1301, 0x1304, 0x1305, 0x1306,
+            0x1307, 0x1308, 0x130b, 0x130e, 0x130f, 0x1310, 0x1311, 0x1312, 0x1314, 0x1324, 0x1325, 0x1326,
+            0x1331, 0x1337, 0x1338, 0x133c, 0x133d, 0x1343, 0x1344, 0x1345, 0x134c, 0x134d, 0x134e, 0x134f,
+            0x1350, 0x1357, 0x135a, 0x135b, 0x135c, 0x135d, 0x135e, 0x1366, 0x1367, 0x1368, 0x1369, 0x1371,
+            0x1372, 0x1374, 0x1376, 0x137e, 0x1385);
+        Add(HidProtocol.BitMouse, LinkKind.Receiver, 0x373b, "ATK / VXE Bitmouse", 0x11dc, 0x1216, 0x1290,
+            0x1291, 0x12af, 0x12d1, 0x12ea, 0x1302, 0x1315, 0x1332, 0x133e, 0x133f, 0x1346, 0x1347, 0x1348,
+            0x134b, 0x1375);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x046a, "CompX 鼠标", 0x0330);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x1b1c, "Corsair CompX", 0x2b2a, 0x2b34);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x25aa, "CompX 鼠标", 0x400f);
+        Add(HidProtocol.CompXPower, LinkKind.Cable, 0x260d, "DAREU CompX", 0x1143, 0x1196);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x260d, "DAREU CompX", 0x1108, 0x1112, 0x1114, 0x1115,
+            0x1118, 0x1154, 0x1156, 0x1219, 0x1227, 0x1257, 0x1261, 0x1288, 0x1334);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x3299, "ENDORFY CompX", 0x00a6, 0x00a7);
+        Add(HidProtocol.CompXPower, LinkKind.Cable, 0x3554, "CompX 鼠标", 0xf502, 0xf506, 0xf507, 0xf50a, 0xf526,
+            0xf54d, 0xf57d, 0xf58c, 0xf58f, 0xf5ca, 0xfb09, 0xfb14, 0xfb36, 0xfb3d, 0xfb43, 0xfb51, 0xfb53,
+            0xfb55, 0xfb59);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x3554, "CompX 鼠标", 0xf509, 0xf50b, 0xf514, 0xf517,
+            0xf520, 0xf527, 0xf52d, 0xf539, 0xf53c, 0xf53e, 0xf545, 0xf548, 0xf54b, 0xf54f, 0xf553, 0xf55d,
+            0xf567, 0xf575, 0xf57c, 0xf58a, 0xf58e, 0xf5a9, 0xf5ac, 0xf5bc, 0xf5c4, 0xf5cc, 0xf5e4, 0xfb07,
+            0xfb08, 0xfb0a, 0xfb16, 0xfb23, 0xfb2a, 0xfb35, 0xfb3e, 0xfb3f, 0xfb40, 0xfb44, 0xfb49, 0xfb4a,
+            0xfb4b, 0xfb50, 0xfb52, 0xfb54, 0xfb58, 0xfb5a, 0xfb5c);
+        Add(HidProtocol.CompXPower, LinkKind.Cable, 0x35bb, "HECATE CompX", 0xd010, 0xd012, 0xd016, 0xd018,
+            0xd3fa, 0xd3fc, 0xd3fd);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x35bb, "HECATE CompX", 0xd011, 0xd013, 0xd017, 0xd019);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x3662, "Pwnage Symm 3", 0x2012);
+        Add(HidProtocol.CompXPower, LinkKind.Cable, 0x3710, "Pulsar CompX", 0x3415);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x3710, "Pulsar CompX", 0x5501, 0x5504);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x3738, "CompX 鼠标", 0x00ae, 0x00b0, 0x00b1, 0x00b2);
+        Add(HidProtocol.CompXPower, LinkKind.Cable, 0x373b, "ATK / VXE CompX", 0x103f, 0x11b6);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x373b, "ATK / VXE CompX", 0x101a, 0x104d, 0x1085, 0x111a,
+            0x11f4, 0x1272, 0x1279, 0x1286);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x3770, "Hitscan Hyperlight", 0x0200);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x379a, "CompX 鼠标", 0x0cec, 0x0cef, 0x0cf0, 0x3308,
+            0x3319, 0x3328, 0x3331, 0x3608, 0x3901, 0x3904, 0x3906, 0x3907, 0x3930, 0xa202);
+        Add(HidProtocol.CompXPower, LinkKind.Cable, 0x391d, "CompX 鼠标", 0x1005, 0x101d, 0x1032, 0x1034, 0x1035,
+            0x1036, 0x1038, 0x1a33);
+        Add(HidProtocol.CompXPower, LinkKind.Receiver, 0x391d, "CompX 鼠标", 0x102d, 0x1039, 0x1a05, 0x1a1a,
+            0x1a2f, 0x1a30, 0x1a31, 0x1a32);
+        Add(HidProtocol.Crociris, LinkKind.Cable, 0x36f9, "CROCIRIS X7 系列", 0xaa10, 0xaa21, 0xaa23, 0xaa25);
+        Add(HidProtocol.Crociris, LinkKind.Receiver, 0x36f9, "CROCIRIS X7 系列", 0xaa20, 0xaa22);
+        Add(HidProtocol.EvisionG3, LinkKind.Cable, 0x320f, "HECATE G 系列", 0x706b);
+        Add(HidProtocol.EvisionG3, LinkKind.Receiver, 0x320f, "HECATE G 系列", 0x7062, 0x7063, 0x7064, 0x7065,
+            0x7067, 0x706a, 0x706e, 0x706f);
+        Add(HidProtocol.EvisionG3, LinkKind.Receiver, 0x35bb, "HECATE G 系列", 0xd00f);
+        Add(HidProtocol.EvisionHubKeys, LinkKind.Receiver, 0x320f, "ATK / VGN Evision 键盘", 0x22fb, 0x22fc,
+            0x22fd, 0x22fe);
+        Add(HidProtocol.EvisionHubKeys, LinkKind.Cable, 0x373b, "ATK / VGN Evision 键盘", 0x1013, 0x1028);
+        Add(HidProtocol.EvisionHubKeys, LinkKind.Receiver, 0x373b, "ATK / VGN Evision 键盘", 0x1029, 0x1186,
+            0x305f);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x17ef, "Evision 键盘", 0x614b, 0x61a2);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x24ae, "Evision 键盘", 0x407b);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x2717, "Evision 键盘", 0x50a9);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x320f, "Evision 键盘", 0x22aa, 0x50a0, 0x50bd, 0x50c1,
+            0x50e5, 0x511c, 0x5125, 0x5152);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x3233, "Evision 键盘", 0x0018, 0x001a, 0x001c);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x3738, "Evision 键盘", 0x00bb, 0x00bd, 0x00c1, 0x00c3,
+            0x00c5, 0x00c7);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x3783, "Evision 键盘", 0x9001);
+        Add(HidProtocol.EvisionKeys, LinkKind.Receiver, 0x379a, "Evision 键盘", 0x0903);
+        Add(HidProtocol.EvisionMouse, LinkKind.Receiver, 0x12d1, "Evision 鼠标", 0x10d1);
+        Add(HidProtocol.EvisionMouse, LinkKind.Receiver, 0x17ef, "Evision 鼠标", 0x6197, 0x6198, 0x627f);
+        Add(HidProtocol.EvisionMouse, LinkKind.Cable, 0x320f, "Evision 鼠标", 0x225a, 0x226d, 0x2271, 0x2289);
+        Add(HidProtocol.EvisionMouse, LinkKind.Receiver, 0x320f, "Evision 鼠标", 0x221d, 0x222f, 0x225b, 0x225f,
+            0x2260, 0x2261, 0x2275, 0x227c, 0x2284, 0x228a, 0x2298, 0x22af, 0x22b5, 0x22b6);
+        Add(HidProtocol.EvisionMouse, LinkKind.Receiver, 0x38ee, "Evision 鼠标", 0x000d);
+        Add(HidProtocol.LauncherMouse, LinkKind.Receiver, 0x0db0, "Darmoshark Launcher", 0xe52e);
+        Add(HidProtocol.LauncherMouse, LinkKind.Cable, 0x1915, "Darmoshark Launcher", 0x072d);
+        Add(HidProtocol.LauncherMouse, LinkKind.Receiver, 0x1915, "Darmoshark Launcher", 0x0723, 0x0724, 0x0725,
+            0x0734, 0x073a, 0x073e, 0x074e, 0x07a3, 0x0809, 0x0810, 0x3301);
+        Add(HidProtocol.NearMouse, LinkKind.NearLink, 0x12d1, "NearLink 鼠标", 0x10d8);
+        Add(HidProtocol.NearMouse, LinkKind.NearLink, 0x24ae, "NearLink 鼠标", 0x186a);
+        Add(HidProtocol.NearMouse, LinkKind.Cable, 0x369b, "NearLink 鼠标", 0x0043);
+        Add(HidProtocol.NearMouse, LinkKind.NearLink, 0x369b, "NearLink 鼠标", 0x0014, 0x0023, 0x0024, 0x0044,
+            0x00b3, 0x00f3, 0x0114, 0x0123, 0x0144, 0x0184, 0x0304);
+        Add(HidProtocol.NearMouse, LinkKind.NearLink, 0x3973, "NearLink 鼠标", 0x0212, 0x0213);
+        Add(HidProtocol.NearMouse, LinkKind.NearLink, 0xa8a9, "NearLink 鼠标", 0x2222);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x03f0, "Raigor 鼠标", 0x0066, 0x6241, 0x6341);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x046a, "Raigor 鼠标", 0xc124);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x056e, "Raigor 鼠标", 0x01c8, 0x10ad);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x09da, "Raigor 鼠标", 0x0025);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x145f, "Raigor 鼠标", 0x0326, 0x0343);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x17ef, "Raigor 鼠标", 0x6242);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x1956, "Raigor 鼠标", 0x3005);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x1ea7, "Raigor 鼠标", 0x0002, 0x0064, 0x0066, 0x0067, 0x0169);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x2717, "Raigor 鼠标", 0x5023);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x276d, "Raigor 鼠标", 0x1101, 0x1902, 0x2068, 0x3501, 0x3507);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x2b89, "Raigor 鼠标", 0x0912, 0x6206, 0x6209);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x3044, "Raigor 鼠标", 0xeac6);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x3285, "Raigor 鼠标", 0x0f04);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x32c2, "Raigor 鼠标", 0x0012, 0x0025, 0x0064, 0x0066, 0xff00);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x339b, "Raigor 鼠标", 0x4702);
+        Add(HidProtocol.Raigor, LinkKind.Receiver, 0x3938, "Raigor 鼠标", 0x1283);
+        Add(HidProtocol.ScyroxCard, LinkKind.Cable, 0x395a, "SCYROX 鼠标", 0x0003, 0x0005, 0x0007, 0x0009, 0x000b,
+            0x000d, 0x000f, 0x0011);
+        Add(HidProtocol.ScyroxCard, LinkKind.Receiver, 0x395a, "SCYROX 鼠标", 0x0004, 0x0008, 0x000a, 0x000c,
+            0x000e, 0x0010, 0x0012);
+        Add(HidProtocol.SemicoKeys, LinkKind.Cable, 0x1a2c, "Semico 键盘", 0xa034, 0xa036);
+        Add(HidProtocol.SemicoKeys, LinkKind.Receiver, 0x1a2c, "Semico 键盘", 0x8ff0, 0xa047);
+        Add(HidProtocol.SemicoMouse, LinkKind.Receiver, 0x17ef, "Lenovo MK9 Pro", 0x61e7);
+        Add(HidProtocol.SinoMouse, LinkKind.Receiver, 0x145f, "Sinowealth 鼠标", 0x0320);
+        Add(HidProtocol.SinoMouse, LinkKind.Receiver, 0x17ef, "Sinowealth 鼠标", 0x6166, 0x617e, 0x618b);
+        Add(HidProtocol.SinoMouse, LinkKind.Receiver, 0x258a, "Sinowealth 鼠标", 0x002e, 0x002f, 0x009a);
+        Add(HidProtocol.YjxMouse, LinkKind.Receiver, 0x04e8, "YJX 鼠标", 0x7021);
+        Add(HidProtocol.YjxMouse, LinkKind.Receiver, 0x1209, "YJX 鼠标", 0x3a88, 0x5a87);
+        Add(HidProtocol.YjxMouse, LinkKind.Receiver, 0x25aa, "YJX 鼠标", 0x2010);
+        Add(HidProtocol.YjxMouse, LinkKind.Cable, 0x3837, "YJX 鼠标", 0x418c);
+        Add(HidProtocol.YjxMouse, LinkKind.Receiver, 0x3837, "YJX 鼠标", 0x4245);
+        Add(HidProtocol.YjxMouse, LinkKind.Receiver, 0xa8a8, "YJX 鼠标", 0x3355);
+        Add(HidProtocol.EvisionMouse, LinkKind.Receiver, 0x320f, "Redragon Evision", 0x226f);
+        Add(HidProtocol.Iqunix, LinkKind.Receiver, 0x320f, "IQUNIX F97 系列", 0x5048);
+        Add(HidProtocol.Icarus, LinkKind.NearLink, 0x7768, "Press Play ICARUS V2", 0x6434);
+        Add(HidProtocol.Icarus, LinkKind.NearLink, 0x7768, "AJAZZ 星闪鼠标", 0x6425, 0x642d, 0x642e, 0x6d25, 0x6d26, 0x6438);
+        Add(HidProtocol.Icarus, LinkKind.NearLink, 0x7768, "Inphic IN9 SLE", 0x642c);
+        Add(HidProtocol.Icarus, LinkKind.NearLink, 0x12d1, "HUAWEI 星闪鼠标", 0x10e3, 0x10e5);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G5 Max", 0xa211, 0xa229);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G5 Max V2", 0xa23e);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G4 Max", 0xa22c);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G3 Max", 0xa225, 0xa22a);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G3", 0xa21f);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE G2 Max", 0xa238, 0xa249);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE V5 Max", 0xa232);
+        Add(HidProtocol.HecateCable, LinkKind.Cable, 0x35bb, "HECATE V3 Max", 0xa234);
+        return result.ToImmutable();
+    }
+
+    // ATK Hub lists both ends under some of these IDs. Direction comes from
+    // the interface and the live product string, never from the number alone.
+    private static readonly FrozenSet<ushort> Hub = new ushort[]
+    {
+        0x1014, 0x1015, 0x1016, 0x1017, 0x1018, 0x1019, 0x102e, 0x102f, 0x1030, 0x1031, 0x103c, 0x103d,
+        0x103e, 0x1045, 0x104a, 0x104b, 0x104c, 0x105b, 0x1065, 0x1066, 0x1067, 0x1068, 0x1069, 0x106a,
+        0x1084, 0x1086, 0x1087, 0x10ac, 0x10c7, 0x10c8, 0x10ca, 0x10cb, 0x10cc, 0x10e7, 0x10e8, 0x10e9,
+        0x10fd, 0x1106, 0x1107, 0x110d, 0x110e, 0x1115, 0x1116, 0x1117, 0x111b, 0x1135, 0x113e, 0x113f,
+        0x1149, 0x114a, 0x114b, 0x114c, 0x1157, 0x1158, 0x1159, 0x115b, 0x115c, 0x115d, 0x115e, 0x11a0,
+        0x11a6, 0x11a7, 0x11a9, 0x11aa, 0x11ab, 0x11b3, 0x11c8, 0x11cc, 0x11cd, 0x11ce, 0x11cf, 0x11d2,
+        0x11d8, 0x11dd, 0x11e3, 0x11e4, 0x11e5, 0x11e7, 0x11ec, 0x11ed, 0x11f0, 0x11f2, 0x11f3, 0x11f5,
+        0x11f6, 0x11f7, 0x11f9, 0x11fd, 0x1201, 0x120a, 0x120b, 0x120d, 0x120e, 0x121f, 0x1230, 0x1245,
+        0x1246, 0x1248, 0x1249, 0x124a, 0x124e, 0x1256, 0x125a, 0x1266, 0x1269, 0x126c, 0x126d, 0x126e,
+        0x126f, 0x1270, 0x1271, 0x1273, 0x1274, 0x127a, 0x127c, 0x127e, 0x127f, 0x1285, 0x1289, 0x128a,
+        0x128b, 0x128c, 0x128d, 0x128e, 0x1292, 0x1293, 0x1296, 0x129b, 0x129c, 0x129d, 0x12a2, 0x12a7,
+        0x12a8, 0x12a9, 0x12ab, 0x12af, 0x12b0, 0x12b3, 0x12b4, 0x12bf, 0x12c6, 0x12cc, 0x12d7, 0x12da,
+        0x12e9, 0x12f7, 0x12f9, 0x12fa, 0x12fb, 0x12ff, 0x1303, 0x1316, 0x131a, 0x132a, 0x132b, 0x133b,
+        0x1340, 0x1341, 0x1342, 0x1358, 0x1359, 0x1363
+    }.ToFrozenSet();
+}

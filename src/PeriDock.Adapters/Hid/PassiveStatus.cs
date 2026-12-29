@@ -33,10 +33,18 @@ internal static class PassiveStatus
             "AJAZZ AJ159 NearLink", DeviceKind.Mouse, LinkKind.NearLink, HidProtocol.AjazzNearLink,
             new(0xffb2, 1, 64, 64, 0, 1), "wdm-3352", new(0xffb3, 1, 10, 10, 0, 1),
             Capabilities: Capability.Percent) { ReviewedForAutomatic = true };
-        yield return Legacy(0x1205, "VT9 Pro");
+        yield return Legacy(0x1200, "VT9 Air");
+        yield return Legacy(0x1205, "VT9 Pro", aliases: ["Rapoo VT9 Pro 4K", "Rapoo VT9Pro 4K"]);
+        yield return Legacy(0x1211, "VT9 Pro");
         yield return Legacy(0x1215, "VT3 Pro");
         yield return Legacy(0x1233, "VT1 Pro Max");
-        yield return new(0x24ae, 0x1244, null, ["Rapoo VT3Pro", "Rapoo VT3 Pro Max", "Rapoo VT3Pro Max"],
+        yield return Legacy(0x1235, "VT1 Pro Max");
+        yield return Legacy(0x1601, "VT9 Pro", 12, aliases: ["HID MOUSE DEVICE", "HID KEYBOARD DEVICE"]);
+        yield return Legacy(0x185a, "VT9 Pro", null);
+        yield return Legacy(0x1870, "MT760", null);
+        yield return Legacy(0x4415, "VT3 Pro", 10, LinkKind.Cable);
+        yield return Legacy(0x4433, "VT1 Pro Max", 10, LinkKind.Cable);
+        yield return new(0x24ae, 0x1244, null, ["Rapoo VT3Pro", "Rapoo VT3 Pro Max", "Rapoo VT3Pro Max", "Rapoo Gaming Device"],
             "Rapoo VT3 Pro 系列", DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.RapooLegacy,
             new(0xff00, 2, 7, 7, 0, 1, 10), "wdm-2258") { ReviewedForAutomatic = true };
     }
@@ -46,10 +54,15 @@ internal static class PassiveStatus
             new(0xff90, 1, 64, 64, 0, 0), $"wdm-{issue}", new(0xff82, 1, 64, 64, 0, 0))
             { ReviewedForAutomatic = true };
 
-    private static HidProfile Legacy(ushort id, string name) =>
-        new(0x24ae, id, null, ["Rapoo " + name, "Rapoo " + name.Replace(" Pro", "Pro", StringComparison.Ordinal)],
-            "Rapoo " + name, DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.RapooLegacy,
-            new(0xff00, 2, 7, 7, 0, 1, 10), "rapoo-bb") { ReviewedForAutomatic = true };
+    private static HidProfile Legacy(ushort id, string name, int? sibling = 10,
+        LinkKind link = LinkKind.Receiver, params string[] aliases)
+    {
+        string[] products = ["Rapoo " + name, "Rapoo " + name.Replace(" Pro", "Pro", StringComparison.Ordinal),
+            "Rapoo Gaming Device", .. aliases];
+        return new(0x24ae, id, null, [.. products.Distinct(StringComparer.OrdinalIgnoreCase)],
+            "Rapoo " + name, DeviceKind.Mouse, link, HidProtocol.RapooLegacy,
+            new(0xff00, 2, 7, 7, 0, 1, sibling), "rapoo-bb") { ReviewedForAutomatic = true };
+    }
 
     internal static StatusRequest Listen(HidProtocol protocol) => protocol switch
     {
@@ -76,7 +89,8 @@ internal static class PassiveStatus
     internal static TimeSpan QuietInterval(HidTarget target) =>
         target.Protocol == HidProtocol.MchoseTurbo || target.PushOnly && target.Kind == DeviceKind.Headset
             ? TimeSpan.FromMinutes(10) :
-        target.Protocol == HidProtocol.AjazzNearLink ? TimeSpan.FromSeconds(75) :
+        target.Protocol == HidProtocol.AjazzNearLink ||
+            target.Protocol == HidProtocol.RapooLegacy && target.Collection.Pid == 0x1870 ? TimeSpan.FromSeconds(75) :
         target.Link == LinkKind.Cable || target.Protocol is HidProtocol.Incott or HidProtocol.ByV4 ? TimeSpan.FromMinutes(5) :
         target.Protocol == HidProtocol.AulaG9 ? TimeSpan.FromSeconds(15) : TimeSpan.FromSeconds(30);
 
@@ -124,6 +138,7 @@ internal static class PassiveStatus
         }
         if (percent > 100) return Observation.Fault(Failure.InvalidReport);
         if (percent == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
-        return Observation.Report(new Cell(Cell.Main, percent, null, Origin.PassiveHid, now, now, charge));
+        return Observation.Report(new Cell(Cell.Main, percent, null, Origin.PassiveHid, now,
+            target.Link == LinkKind.Cable ? null : now, charge));
     }
 }

@@ -208,7 +208,9 @@ public static class DeviceLayout
                         .FirstOrDefault(c => c is { CableModel: not null } && c.Kind == active.Device.Kind &&
                             c.Vendor == active.Device.Vendor)?.CableModel
                     : null;
-                name ??= active.Device.Label ?? active.Device.Name;
+                // The USB product is useful on screen. Only a catalogue label may be remembered.
+                name ??= active.Device.FamilyMatch && !string.IsNullOrWhiteSpace(active.Device.Name)
+                    ? active.Device.Name : active.Device.Label ?? active.Device.Name;
             }
             return new DeviceCard(group.Key, name,
                 options, active, ordered, settings.Pinned == group.Key)

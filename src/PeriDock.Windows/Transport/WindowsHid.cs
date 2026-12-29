@@ -28,7 +28,9 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         if (target.RequiresPreview && (!endpoint.PreviewProtocol || !discovery.HidWatchReady))
             throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         var request = HidCatalog.Request(target, query);
-        if (endpoint.AutomaticRead && (target.Link == LinkKind.Cable || target.Protocol == HidProtocol.DriverCore))
+        if (target.FamilyMatch && !target.AutoReadCandidate)
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Selection };
+        if (endpoint.AutomaticRead && (target.FamilyMatch || target.Link == LinkKind.Cable || target.Protocol == HidProtocol.DriverCore))
         {
             if (!target.AutoReadCandidate || query != StatusQuery.Battery || request.FollowUp != null)
                 throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
@@ -110,10 +112,16 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
 
     internal static bool MatchesFeaturePath(string path, HidInterface port)
     {
-        if (port is { Vid: 0x373e, Page: 0xffff, Usage: 0 } && DriverCore.Profiles.Any(p => p.Pid == port.Pid))
+        if (port is { Page: 0xffff, Usage: 0 } or { Vid: 0x3973, Page: 0xffa0, Usage: 2 } &&
+            DriverCore.Profiles.Any(p => p.Vid == port.Vid && p.Pid == port.Pid))
         {
-            string expected = $@"\\?\hid#vid_373e&pid_{port.Pid:x4}&mi_02#";
-            return port.Interface == 2 && path.Length > expected.Length && path.StartsWith(expected, StringComparison.OrdinalIgnoreCase);
+            string expected = $@"\\?\hid#vid_{port.Vid:x4}&pid_{port.Pid:x4}&mi_{port.Interface:x2}";
+            if (port.Interface is < 0 or > 255 || !path.StartsWith(expected, StringComparison.OrdinalIgnoreCase)) return false;
+            var suffix = path.AsSpan(expected.Length);
+            return suffix.Length > 1 && suffix[0] == '#' ||
+                suffix.Length > 7 && suffix.StartsWith("&col", StringComparison.OrdinalIgnoreCase) &&
+                char.IsAsciiHexDigit(suffix[4]) && char.IsAsciiHexDigit(suffix[5]) &&
+                (suffix[4] != '0' || suffix[5] != '0') && suffix[6] == '#';
         }
         if (port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c or 0xac11 or 0xac12 or 0xac13,
             Page: 0xffa0, Usage: 1 }) return true;
@@ -378,9 +386,11 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             : string.Equals(observed, label, StringComparison.OrdinalIgnoreCase);
 
     private static bool CheckProduct(SafeFileHandle handle, string path, HidInterface expected, string label,
-        bool standardBatteryOnly)
+        bool standardBatteryOnly, bool readOnly)
     {
         var observed = NativeDevices.Product(handle);
+        if (readOnly && !standardBatteryOnly && label == "Rapoo MT760" &&
+            Rapoo.Mt760Status(expected) && string.IsNullOrWhiteSpace(observed)) return true;
         var bus = standardBatteryOnly && expected.BatteryProductKey != null && string.IsNullOrWhiteSpace(observed)
             ? NativeDevices.CurrentBusProduct(path) : default;
         return ProductMatches(expected, label, observed, standardBatteryOnly, bus);
@@ -404,7 +414,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
             NativeDevices.Attributes attr = new() { Size = Marshal.SizeOf<NativeDevices.Attributes>() };
             if (NativeDevices.HidD_GetAttributes(handle, ref attr) == 0 ||
                 attr.Vid != expected.Vid || attr.Pid != expected.Pid || attr.Revision != expected.Revision ||
-                !CheckProduct(handle, path, expected, product, standardBatteryOnly))
+                !CheckProduct(handle, path, expected, product, standardBatteryOnly, readOnly))
                 throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.Open };
             bool wh80 = attr is { Vid: 0x19f5, Pid: 0xa011, Revision: 0x0116 } && expectedStatusReport == 0 &&
                 reports == new StatusReportPair(0, 0) && expected.DedicatedReport == 0;

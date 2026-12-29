@@ -27,6 +27,9 @@ public static class PollPolicy
     {
         if (device.IsBluetooth && device.Connection != LinkState.Online) return TimeSpan.MaxValue;
         if (error == Failure.Unsupported) return TimeSpan.MaxValue;
+        if (device is { Kind: DeviceKind.Headset, PollSensitive: true,
+            BatteryProtocol: "HecateRadio" or "BlkRadio" or "XiberiaRadio" })
+            return TimeSpan.FromMinutes(Math.Min(60, 10 * (1 << Math.Clamp(failures - 1, 0, 3))));
         // Leave a quiet window beyond the 30-minute idle timer of certain keyboards.
         // Stay inside the 35-minute expiry of a successfully measured keyboard level.
         var normal = TimeSpan.FromMinutes(device.Kind != DeviceKind.Keyboard ? 3 : device.PollSensitive ? 32 : 15);
@@ -36,7 +39,7 @@ public static class PollPolicy
             error is Failure.Pending or Failure.Disconnected) return normal;
         if (error == Failure.Pending)
             return device is { Link: LinkKind.Cable, AutoReadCandidate: true } ||
-                device.Link == LinkKind.Receiver && (device.PollSensitive ||
+                device.Link is LinkKind.Receiver or LinkKind.NearLink && (device.PollSensitive ||
                 device.AutomaticTrigger == AutomaticReadTrigger.Activity || device.BatteryProtocol == "RazerFeature")
                 ? normal : TimeSpan.FromSeconds(30);
         if (error is Failure.None or Failure.Cached) return subscribed && normal.TotalMinutes < 8 ? TimeSpan.FromMinutes(8) : normal;

@@ -49,7 +49,13 @@ internal static class HidInventory
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting
             };
-        var name = group.All(c => c.Product == first.Product)
+        bool unnamedMt760 = Rapoo.Mt760Layout(interfaces) && group.All(c =>
+            string.IsNullOrWhiteSpace(c.Product) || c.UsesBusName &&
+            !c.Product.Contains("boot", StringComparison.OrdinalIgnoreCase) &&
+            !c.Product.Contains("firmware", StringComparison.OrdinalIgnoreCase) &&
+            !c.Product.Contains("DFU", StringComparison.OrdinalIgnoreCase) &&
+            !c.Product.Contains("updater", StringComparison.OrdinalIgnoreCase));
+        var name = unnamedMt760 ? "Rapoo MT760" : group.All(c => c.Product == first.Product)
             ? DeviceNames.Display(first.Product, $"USB 设备 {first.Info.ProductId}")
             : SelectProduct(interfaces, group.Select(c => (c.Info, c.Product)));
         var vendor = DeviceNames.Brand(name, first.Info.Vid);
@@ -58,10 +64,10 @@ internal static class HidInventory
         // Enumeration can temporarily lose the vendor collection. Keep the
         // receiver address on the same bus but claim no model, child or level.
         // A partial layout must never pass through to a generic Feature read.
-        if (device.Link == LinkKind.Usb && HidCatalog.RadioOnly(first.Info.Vid, first.Info.Pid))
+        if (device.Link == LinkKind.Usb && HidCatalog.RadioTransport(first.Info.Vid, first.Info.Pid) is { } radio)
             return device with
             {
-                Key = new(device.BusId, LinkKind.Receiver, 1), Kind = DeviceKind.Receiver,
+                Key = new(device.BusId, radio, radio == LinkKind.Receiver ? 1 : null), Kind = DeviceKind.Receiver,
                 UsbMatch = device.UsbMatch == UsbMatch.Ambiguous ? UsbMatch.Ambiguous : UsbMatch.LayoutMismatch
             };
         // A lone radio is not evidence of multiple competing interfaces.
@@ -77,7 +83,9 @@ internal static class HidInventory
         // Identity must be checked before merging equal percentages, considering
         // a generic Feature or allowing even a previously verified cable query.
         if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device) ||
-            device.AutoReadCandidate && ConflictingStatusIdentity(group, device))
+            (device.AutoReadCandidate || device.PreviewProtocol && device.Kind == DeviceKind.Headset &&
+                HidCatalog.Match(device) is { } status && RadioHeadsets.Supports(status.Protocol)) &&
+                !unnamedMt760 && ConflictingStatusIdentity(group, device))
             return device with
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
@@ -90,6 +98,15 @@ internal static class HidInventory
             return device with { UsbProperty = UsbBatteryProperty.Conflicting, AutoReadCandidate = false };
         device = WithBatteryProperty(device, battery);
         if (device.SystemPercent.HasValue) return device;
+        // A family has no less restrictive manual transfer. Do not offer trial
+        // or remember buttons for an incomplete descriptor or ambiguous owner.
+        if (device is { FamilyMatch: true, AutoReadCandidate: false, PreviewProtocol: true } &&
+            HidCatalog.Match(device) is { AutoReadCandidate: false })
+            return device with
+            {
+                UsbMatch = UsbMatch.LayoutMismatch, PreviewProtocol = false, BatteryProtocol = null,
+                AutomaticTrigger = AutomaticReadTrigger.Poll, Method = BatteryMethod.Unspecified
+            };
         if (device.PreviewProtocol)
         {
             // Do not let an unnamed standard collection borrow the product of
@@ -189,6 +206,8 @@ internal static class HidInventory
             if (name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("firmware", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("DFU", StringComparison.OrdinalIgnoreCase)) return true;
+            if ((target.FamilyMatch || HidPlus.IsFamilyCable(target)) && (HidCatalog.FunctionOf(node.Info) == device.Kind ||
+                HidCatalog.NamedReceiver(node.Product))) return true;
             if (device.Link == LinkKind.Cable) continue; // already checked by ConflictingIdentity
             if (target.Protocol is HidProtocol.HidPlus or HidProtocol.RazerFeature &&
                 (node.Info.HandleKey == target.Companion?.HandleKey ||
@@ -357,7 +376,8 @@ internal static class HidInventory
         if (HidD_GetAttributes(file, ref attr) == 0 ||
             !TryCaps(file, out var caps, out var feature, out byte? report, out var directional,
                 HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid),
-                (attr.Vid, attr.Pid) is (0x2dc8, 0x2028) or (0x03f0, 0x0d97) or (0x391d, 0x1026) or (0x3434, 0xd048),
+                (attr.Vid, attr.Pid) is (0x2dc8, 0x2028) or (0x03f0, 0x0d97) or (0x391d, 0x1026) or (0x3434, 0xd048) ||
+                SharedBattery.NeedsDirectional(attr.Vid, attr.Pid),
                 hidPlus: attr.Vid == 0x046d)) return null;
         int index = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
         int mi = index >= 0 && path.Length >= index + 6 && int.TryParse(path.AsSpan(index + 4, 2),

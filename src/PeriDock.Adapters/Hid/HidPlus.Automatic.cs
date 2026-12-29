@@ -7,20 +7,21 @@ internal static partial class HidPlus
     // These LIGHTSPEED IDs also appear on keyboard receivers. The profile's
     // Slots=1 is the address limit of our reader, not the hardware capacity.
     internal static bool RequiresReceiverCheck(ushort pid) =>
-        pid is 0xc539 or 0xc53a or 0xc53d or 0xc53f or 0xc541 or 0xc545 or 0xc547 or 0xc54d;
+        pid is 0xc539 or 0xc53a or 0xc53d or 0xc53f or 0xc541 or 0xc543 or 0xc545 or 0xc547 or 0xc54d;
 
-    private static bool ReviewedChannels(HidProfile p)
+    private static bool ReviewedChannels(HidProfile p, int mi = 2)
     {
         if (p is not { Protocol: HidProtocol.HidPlus, Vid: 0x046d, Revision: null, Preview: true,
                 ReviewedForAutomatic: true, SecondRole: null, StatusProduct: null, Reports: null }) return false;
         return p.Pid is 0xc0a4 or 0xc0a9 or 0xc54f
             ? p.Channel == new HidShape(0xff43, 0x0302, 20, 20, 0, 2) &&
               p.Companion == new HidShape(0xff43, 0x0301, 7, 7, 0, 2)
-            : p.Channel == new HidShape(0xff00, 2, 20, 20, 0, 2) &&
-              p.Companion == new HidShape(0xff00, 1, 7, 7, 0, 2);
+            : p.Channel == new HidShape(0xff00, 2, 20, 20, 0, mi) &&
+              p.Companion == new HidShape(0xff00, 1, 7, 7, 0, mi);
     }
 
     internal static bool ReviewedCable(HidProfile p) =>
+        DirectMice.Contains(p) || ReviewedFamilyCable(p) ||
         p is { Link: LinkKind.Cable, Slots: 0 } && ReviewedChannels(p) && p switch
         {
             { Pid: 0xc091, Kind: DeviceKind.Mouse, Products: ["G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO"] } or

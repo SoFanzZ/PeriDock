@@ -39,7 +39,9 @@ public sealed partial class CatalogContractTests
     internal static IEnumerable<HidInterface> CableEvidence(HidProfile p)
     {
         if (p.Link != LinkKind.Cable) yield break;
-        if (p.Protocol == HidProtocol.DriverCore)
+        if (p.FamilyMatch)
+            yield return Port(p, p.Kind == DeviceKind.Keyboard ? "keyboard" : "pointer", InputFunction(p.Kind) with { Interface = 0 });
+        else if (p.Protocol == HidProtocol.DriverCore)
             yield return Port(p, "pointer", new(1, 2, 8, 0, 0, 0));
         if (p.Protocol is HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.NuPhy)
             yield return Port(p, "keyboard", new(1, 6, 9, 2, 0, 0));
@@ -236,12 +238,47 @@ public sealed partial class CatalogContractTests
     }
 
     [Fact]
+    public void HidPlusFallbackCannotCombineTwoDifferentGSeriesProducts()
+    {
+        const string product = "G999 LIGHTSPEED Wireless Gaming Mouse";
+        Collection Part(string key, int mi, ushort page, ushort usage, int input, int output, byte? report = null) =>
+            new(new string('A', 32), product, "unused",
+                new(key, 0x046d, 0xc0ac, 1, mi, page, usage, input, output, 0) { DedicatedReport = report },
+                new string('B', 32), null, null);
+        var pointer = Part("pointer", 0, 1, 2, 14, 0);
+        Collection[] peers = [
+            Part("keys", 1, 1, 6, 9, 2), Part("media", 1, 12, 1, 5, 0), Part("system", 1, 1, 0x80, 2, 0),
+            Part("short", 2, 0xff00, 1, 7, 7, 0x10), Part("long", 2, 0xff00, 2, 20, 20, 0x11)
+        ];
+        Assert.True(Assemble([pointer, .. peers]).AutoReadCandidate);
+        foreach (var label in new[] { "G998 LIGHTSPEED Wireless Gaming Mouse", "USB Receiver", "DFU Bootloader" })
+        {
+            var foreign = pointer with { Product = label };
+            foreach (var device in new[] { Assemble([foreign, .. peers]), Assemble([.. peers, foreign]) })
+            {
+                Assert.False(device.AutoReadCandidate);
+                Assert.Null(HidCatalog.Match(device));
+            }
+        }
+    }
+
+    [Fact]
     public void APartialRadioIsNeverAnOrdinaryUsbBattery()
     {
-        foreach (var p in HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver))
+        foreach (var p in HidCatalog.Profiles.Where(p => p.Link is LinkKind.Receiver or LinkKind.NearLink))
         {
             var only = Node(p, "generic", InputFunction(p.Kind));
+            // A NearLink receiver may only have a neutral display name while
+            // Windows is still enumerating the dedicated battery collection.
+            if (p.Link == LinkKind.NearLink) only = only with { Product = "Gaming Mouse" };
             var partial = Assemble([only with { BatteryPercent = 24, Charging = 1 }]);
+            if (p.Link == LinkKind.NearLink)
+            {
+                Assert.Equal(LinkKind.NearLink, partial.Link);
+                Assert.Null(partial.Key.Slot);
+                Assert.Equal(Discovered(p).Id, partial.Id);
+                Assert.True(HidCatalog.RadioOnly(p.Vid, p.Pid));
+            }
             Assert.Null(partial.SystemPercent);
             Assert.Null(partial.SystemCharging);
             Assert.False(partial.AutoReadCandidate);

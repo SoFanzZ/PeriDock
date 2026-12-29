@@ -42,14 +42,16 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
-            if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.DriverCore } mouse)
+            if (HidCatalog.Match(endpoint) is { } family &&
+                (family.FamilyMatch || family.Protocol == HidProtocol.DriverCore))
             {
-                Assert.True(endpoint.AutomaticRead && mouse.AutoReadCandidate);
-                Assert.Equal(mouse.Link == LinkKind.Receiver, mouse.RespondingToInput);
-                var status = HidCatalog.Request(mouse, query);
-                Assert.True(WindowsHid.Fits(mouse.Collection, status));
-                byte[] packet = new byte[65];
-                new byte[] { 0, 0xa1, 0, 2, 2, 0, 0x83, 0, 73 }.CopyTo(packet, 0);
+                Assert.True(endpoint.AutomaticRead && family.AutoReadCandidate);
+                Assert.Equal(StatusQuery.Battery, query);
+                Assert.Equal(family.Link is LinkKind.Receiver or LinkKind.NearLink, family.RespondingToInput);
+                var status = HidCatalog.Request(family, query);
+                Assert.True(WindowsHid.Fits(family.Collection, status));
+                Assert.Null(status.FollowUp);
+                byte[] packet = PeriDock.Tests.SharedBatteryFrames.Reply(family, status, 73);
                 Assert.True(status.IsReply(packet));
                 return Task.FromResult<ReadOnlyMemory<byte>>(packet);
             }
@@ -197,7 +199,7 @@ public sealed partial class CatalogContractTests
             }
         }
         else if (m6 || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
-            ports.Add(Port(p, "pointer", InputFunction(DeviceKind.Mouse)));
+            ports.Add(Port(p, p.Kind == DeviceKind.Keyboard ? "keyboard" : "pointer", InputFunction(p.Kind)));
         return HidInventory.Assemble(ports.Select(port => new HidInventory.Collection(
             new string('A', 32), m6 ? "Keychron M6 8K" : p.Products[0], "unused", port, new string('B', 32), null, null)).ToArray());
     }
@@ -205,15 +207,15 @@ public sealed partial class CatalogContractTests
     [Fact]
     public async Task OnlyIndependentNumberedSiblingsCanBeHandledWithoutAUserDecision()
     {
-        var profiles = HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.RapooLegacy ||
+        var profiles = HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.RapooLegacy && p.Channel.SiblingBytes != null ||
             p is { Vid: 0x373b, Pid: 0x10c7 }).ToArray();
-        Assert.Equal(5, profiles.Length);
+        Assert.Equal(11, profiles.Length);
         foreach (var profile in profiles)
         {
             var d = Discovered(profile);
             bool passive = d.ListenOnly;
             byte id = passive ? (byte)0xbb : (byte)8;
-            int length = passive ? 10 : 20;
+            int length = profile.Channel.SiblingBytes!.Value;
             var status = d.Interfaces![0] with { DedicatedReport = id };
             var other = status with { HandleKey = "settings", InputLength = length, OutputLength = length, DedicatedReport = 4 };
             Endpoint Combine(HidInterface battery, params HidInterface[] others)
@@ -257,10 +259,10 @@ public sealed partial class CatalogContractTests
     [Fact]
     public async Task ActiveRadiosRequireTheStatusProductAndNoCompetingMouseOrUpdater()
     {
-        var radios = HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver &&
+        var radios = HidCatalog.Profiles.Where(p => p.Link is LinkKind.Receiver or LinkKind.NearLink &&
             p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
             AutomaticHidPolicy.Trigger(p) != AutomaticReadTrigger.Push).ToArray();
-        Assert.Equal(72, radios.Length);
+        Assert.Equal(450, radios.Length);
         foreach (var p in radios)
         {
             if (p.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
@@ -280,17 +282,19 @@ public sealed partial class CatalogContractTests
             status = status with { Info = StatusMetadata(p, status.Info) };
             HidInventory.Collection[] companion = p.Companion is { } sibling ? [Node(p, "companion", sibling)] : [];
             // TYPE33 suffixes are separate SKUs. They share a transport, not an identity.
-            var mouse = Node(p, "mouse", InputFunction(p.Kind)) with
+            var primary = Node(p, "input", InputFunction(p.Kind)) with
                 { Product = p.Model == "LunaFury TYPE33" ? status.Product : p.Products[^1] };
-            var keyboard = Node(p, "keys", InputFunction(DeviceKind.Keyboard)) with { Product = "HID Keyboard Device" };
-            Assert.True(HidInventory.Assemble([keyboard, mouse, status, .. companion]).AutoReadCandidate, p.Model);
+            var secondary = p.Kind == DeviceKind.Keyboard
+                ? Node(p, "secondary", InputFunction(DeviceKind.Mouse)) with { Product = "HID Mouse Device" }
+                : Node(p, "keys", InputFunction(DeviceKind.Keyboard)) with { Product = "HID Keyboard Device" };
+            Assert.True(HidInventory.Assemble([secondary, primary, status, .. companion]).AutoReadCandidate, p.Model);
             foreach (var endpoint in new[]
             {
-                HidInventory.Assemble([mouse, status with { Product = "" }, .. companion]),
-                HidInventory.Assemble([status with { UsesBusName = true }, mouse, .. companion]),
-                HidInventory.Assemble([status, mouse with { Product = "Different mouse" }, .. companion]),
-                HidInventory.Assemble([mouse, keyboard with { Product = "DFU Bootloader" }, status, .. companion]),
-                HidInventory.Assemble([status, keyboard with { Product = "Other wireless receiver" }, mouse, .. companion])
+                HidInventory.Assemble([primary, status with { Product = "" }, .. companion]),
+                HidInventory.Assemble([status with { UsesBusName = true }, primary, .. companion]),
+                HidInventory.Assemble([status, primary with { Product = "Different peripheral" }, .. companion]),
+                HidInventory.Assemble([primary, secondary with { Product = "DFU Bootloader" }, status, .. companion]),
+                HidInventory.Assemble([status, secondary with { Product = "Other wireless receiver" }, primary, .. companion])
             })
             {
                 Assert.False(endpoint.AutoReadCandidate, p.Model);
@@ -348,7 +352,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Opened);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(335, count);
+        Assert.Equal(968, count);
     }
 
     [Theory]
@@ -498,9 +502,28 @@ public sealed partial class CatalogContractTests
                 Assert.Equal(pushOnly ? 1 : 0, replay.Listeners);
                 Assert.Equal(pushOnly ? 0 : 1, monitor.ReceiverActivityTargets().Count);
                 Assert.Null(candidate.Percent);
+                if (profile.FamilyMatch)
+                {
+                    var input = Assert.Single(monitor.ReceiverActivityTargets());
+                    Assert.Equal(profile.Kind, input.Kind);
+                    Assert.False(monitor.RequestReceiverWake(input with { InterfaceKey = "foreign" }));
+                    Assert.True(monitor.RequestReceiverWake(input));
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    await monitor.CheckReceiverLinksAsync(false);
+                    Assert.Equal([StatusQuery.Battery], replay.Queries);
+                    candidate = Assert.Single(monitor.Snapshot());
+                    Assert.True(candidate.Percent == 73, $"{profile.Model} {d.Link} {candidate.Active.Error}");
+                    var quiet = TimeSpan.FromMinutes(profile.Kind == DeviceKind.Keyboard ? 15 : 3);
+                    Assert.Equal(quiet, monitor.NextReceiverCheckDelay());
+                    Assert.Empty(monitor.ReceiverActivityTargets());
+                    clock.Advance(quiet);
+                    await monitor.CheckReceiverLinksAsync(true);
+                    Assert.Single(replay.Queries);
+                    Assert.Equal(input, Assert.Single(monitor.ReceiverActivityTargets()));
+                }
                 Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(candidate)));
                 await monitor.RefreshAsync(true);
-                Assert.Empty(replay.Queries);
+                Assert.Equal(profile.FamilyMatch ? 1 : 0, replay.Queries.Count);
                 Assert.Empty(monitor.ReceiverActivityTargets());
                 Assert.Equal(ReadingMode.Disabled, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
                 continue;

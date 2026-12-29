@@ -1,5 +1,9 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.9 · 协议族与读取条件
+
+参照 BatteryHub Taskbar [v3.1 源码与许可证](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1#license)（GPL-3.0-or-later），根据公开的 USB 编号、接口约束和电量字段独立编写 C#。未引入上游源文件、二进制、驱动、资源或构建脚本。具体协议与参考链接见[共享表和读取路径](taskbar-beta9.md)、[DriverCore](drivercore-beta9.md)、[罗技 HID++](logitech-beta9.md)和[雷柏被动上报](passive-beta9.md)。
+
 ## 2.0.0-beta.8 · DriverCore 鼠标
 
 ### 识别与传输
@@ -152,7 +156,7 @@ PeriDock 复用同一条状态读取流程。先核对正常工作模式的产�
 
 ## 只读监听
 
-- [BatteryTray / passive_mice](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/passive_mice.rs#L5-L36)与[旧型号编号对](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/passive_mice.rs#L213-L219)说明了雷柏 BB B0 与 Incott 09 状态格式。目录中 rapoo-bb 仅针对具体接收器。093A:522C 也用于其他品牌，未将 W1、SC900PRO 等产品纳入。
+- [BatteryTray / passive_mice](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/passive_mice.rs#L5-L36)与[旧型号编号对](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/passive_mice.rs#L213-L219)说明了雷柏 BB B0 与 Incott 09 状态格式。rapoo-bb 只监听指定接收器和两条有线连接，新增布局见 [Beta 9](passive-beta9.md)。093A:522C 也用于其他品牌，未将 W1、SC900PRO 等产品纳入。
 - [AULA G9 两种消息格式](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/aula.md#L105-L116)只核对连接字节与百分比。两个 PID 均要求 AULA G9 产品名和专用集合。不会使用音效字段或发送任何命令。
 
 ## 雷蛇鼠标

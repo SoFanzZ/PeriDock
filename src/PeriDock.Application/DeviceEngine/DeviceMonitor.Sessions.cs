@@ -79,7 +79,7 @@ public sealed partial class DeviceMonitor
         public bool PushOnly => Managed && Device.AutomaticTrigger == AutomaticReadTrigger.Push;
         public Endpoint ReadEndpoint => PushOnly
             ? Device with { ListenOnly = true, Method = BatteryMethod.PassiveReport, AutomaticRead = true }
-            : Managed && (Device.Method == BatteryMethod.StatusSequence || ReviewedStatusCable(Device) ||
+            : Managed && (Device.FamilyMatch || Device.Method == BatteryMethod.StatusSequence || ReviewedStatusCable(Device) ||
                 ActivityOnly && Device.BatteryProtocol == "DriverCore")
                 ? Device with { AutomaticRead = true } : Device;
         public int ReadingErrors;

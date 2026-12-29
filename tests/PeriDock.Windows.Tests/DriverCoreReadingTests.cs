@@ -13,7 +13,7 @@ public sealed partial class CatalogContractTests
     // Neither a real USB transaction nor a measurement on a physical mouse.
     private static HidInventory.Collection[] Type33(ushort pid)
     {
-        var profile = DriverCore.Profiles.Single(p => p.Pid == pid);
+        var profile = DriverCore.Profiles.Single(p => p.Vid == 0x373e && p.Pid == pid);
         HidInventory.Collection Part(string key, HidShape shape) => Node(profile, key, shape) with { Product = "TYPE33ES" };
         return [
             Part("mouse", new(1, 2, 8, 0, 0, 0)),

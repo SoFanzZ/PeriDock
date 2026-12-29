@@ -3,9 +3,8 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
 
-// Cross-checked receiver/cable pairs from the two MIT references in docs/protocol-sources.md.
-// Product IDs are only a routing hint. Require a matching dedicated collection and live report.
-// 1464/4664 deliberately omitted: conflicting uses of the same product IDs.
+// Only listen on the vendor status collection. See docs/passive-beta9.md
+// for the different generations of FF00:0002 and the link/status semantics.
 internal static class Rapoo
 {
     private readonly record struct Pair(ushort Receiver, ushort Cable, string Model);
@@ -24,6 +23,7 @@ internal static class Rapoo
         new(0x1423, 0x4623, "VT2 MAX"),
         new(0x1475, 0x4675, "VT2 MAX MASTER V2"),
         new(0x1b09, 0x4b09, "VT2 MAX V2"),
+        new(0x1b20, 0x4b20, "VT2 RT V2"),
         new(0x1468, 0x4668, "VT2 V2"),
         new(0x14a4, 0x46a4, "VT2K MAX"),
         new(0x1b13, 0x4b13, "VT2S Air MAX V2"),
@@ -45,6 +45,7 @@ internal static class Rapoo
         new(0x146e, 0x466e, "VT3S MAX MASTER V2"),
         new(0x1b07, 0x4b07, "VT3S MAX V2"),
         new(0x14a6, 0x46a6, "VT3S PRO V2"),
+        new(0x1464, 0x4664, "VT3S V2"),
         new(0x1b14, 0x4b14, "VT4 Air MAX V2"),
         new(0x1477, 0x4677, "VT4 MAX MASTER V2"),
         new(0x1b03, 0x4b03, "VT4 MAX V2"),
@@ -92,26 +93,82 @@ internal static class Rapoo
 
     private static HidProfile Profile(Pair pair, ushort pid, LinkKind link) => new(0x24ae, pid, null,
         ["Rapoo Gaming Device", "Rapoo " + pair.Model], "Rapoo " + pair.Model, DeviceKind.Mouse, link,
-        HidProtocol.RapooVt, new(0xff00, 2, 19, null, null), "rapoo-vt", StatusProduct: pair.Cable)
+        HidProtocol.RapooVt, pair.Receiver == 0x1464 ? new(0xff00, 2, 19, 19, 0, 1) : new(0xff00, 2, 19, null, null),
+        "rapoo-vt", StatusProduct: pair.Cable)
         { ReviewedForAutomatic = true };
 
-    internal static StatusRequest Listen() =>
-        new(HidExchange.Listen, [], 19, packet => packet.Length == 19 && packet.Span[0] == 7);
+    internal static bool Mt760Status(HidInterface port) =>
+        port is { Vid: 0x24ae, Pid: 0x1870, Interface: 1, Page: 0xff00, Usage: 2,
+            InputLength: 7, OutputLength: 7, FeatureLength: 0, DedicatedReport: null or 0xbb, DirectionalReports: null };
+
+    // The unnamed receiver is distinguishable by the complete composite
+    // layout. Only the BB collection may be opened and only for reading.
+    internal static bool Mt760Layout(HidInterface[] ports)
+    {
+        if (ports.Length != 7 || ports[0] is not { Vid: 0x24ae, Pid: 0x1870 }) return false;
+        int seen = 0;
+        foreach (var p in ports)
+            seen |= (p.Interface, p.Page, p.Usage, p.InputLength, p.OutputLength, p.FeatureLength) switch
+            {
+                (0, 1, 2, 8, 0, 0) => 1,
+                (1, 1, 6, 9, 2, 0) => 2,
+                (1, 1, 0x80, 2, 0, 0) => 4,
+                (1, 0x0c, 1, 3, 0, 0) => 8,
+                (1, 0xff00, 0x0e, 32, 32, 0) => 16,
+                (2, 0xff01, 0, 29, 29, 29) => 32,
+                _ => Mt760Status(p) ? 64 : 0
+            };
+        return seen == 127;
+    }
+
+    // Do not select a short sibling if a second FF00:0002 exists. Sixteen
+    // bytes still carry the body PID. The 13-byte layouts have no such field.
+    internal static HidInterface? ShortChannel(HidProfile profile, IReadOnlyList<HidInterface> ports)
+    {
+        if (profile.Vid != 0x24ae || profile.Pid is 0x1464 or 0x4664) return null;
+        var port = new HidShape(0xff00, 2, null, null, 0, 1).Select(ports, out bool ambiguous);
+        return !ambiguous && port != null && IsShort(port) ? port : null;
+    }
+
+    private static bool IsShort(HidInterface port) =>
+        port is { Vid: 0x24ae, Page: 0xff00, Usage: 2, Interface: 1, FeatureLength: 0,
+            DedicatedReport: null or 7 } &&
+        port.InputLength == port.OutputLength && port.Pid is not (0x1464 or 0x4664) &&
+        (port.InputLength == 16 || port.InputLength == 13 && port.Pid is 0x1413 or 0x4613 or 0x1417 or 0x1423 or 0x4616);
+
+    internal static StatusRequest Listen(HidTarget? target = null)
+    {
+        int length = target?.Collection.InputLength ?? 19;
+        if (length != 19 && !IsShort(target!.Collection)) throw new DeviceException(Failure.Unsupported);
+        return new(HidExchange.Listen, [], length, packet => packet.Length == length && packet.Span[0] == 7);
+    }
 
     internal static Observation Decode(HidTarget target, ReadOnlySpan<byte> packet, DateTimeOffset now)
     {
-        if (packet.Length != 19 || packet[0] != 7 || target.StatusProduct is not ushort body ||
-            BinaryPrimitives.ReadUInt16LittleEndian(packet[13..]) != body)
+        var port = target.Collection;
+        if (packet.Length != port.InputLength || packet.Length != 19 && !IsShort(port) ||
+            packet[0] != 7 || target.StatusProduct is not ushort body ||
+            packet.Length >= 15 && BinaryPrimitives.ReadUInt16LittleEndian(packet[13..]) != body)
             return Observation.Fault(Failure.InvalidReport);
         bool receiver = target.Link == LinkKind.Receiver;
-        if ((packet[1] & 15) != (receiver ? 0 : 2) || receiver && (packet[18] & 0x80) == 0)
+        bool shortVt7 = packet.Length == 13 && port.Pid is 0x1413 or 0x4613;
+        bool modeMatches = shortVt7 ? (packet[1] >> 4) == (receiver ? 2 : 1) :
+            (packet[1] & 15) == (receiver ? 0 : 2);
+        if (!modeMatches || receiver && packet.Length == 19 && (packet[18] & 0x80) == 0)
             return Observation.Fault(Failure.Disconnected, LinkState.Offline);
-        if (packet[7] is < 1 or > 3 || packet[8] > 100) return Observation.Fault(Failure.InvalidReport);
+        if (packet[7] > 3 || packet[8] > 100) return Observation.Fault(Failure.InvalidReport);
         bool charging = packet[7] is 2 or 3;
         // Firmware may send an unmeasured zero, or a constant charging/1% if switched off on the cable.
-        if (packet[8] == 0 || !receiver && charging && packet[8] == 1)
+        if (packet[8] == 0 || (shortVt7 || !receiver && charging) && packet[8] == 1)
             return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        // Two confirmed receiver firmwares use 00 for a valid discharging
+        // measurement. Elsewhere preserve a valid level only with both body
+        // and RF evidence, without claiming to know the charging direction.
+        if (packet[7] == 0 && !shortVt7 && (!receiver || packet.Length != 19))
+            return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        var charge = charging ? ChargeState.Charging :
+            packet[7] == 0 && !shortVt7 && port.Pid is not (0x1417 or 0x1421) ? ChargeState.Unknown : ChargeState.Discharging;
         return Observation.Report(new Cell(Cell.Main, packet[8], null, Origin.PassiveHid, now,
-            receiver ? now : null, charging ? ChargeState.Charging : ChargeState.Discharging));
+            receiver ? now : null, charge));
     }
 }

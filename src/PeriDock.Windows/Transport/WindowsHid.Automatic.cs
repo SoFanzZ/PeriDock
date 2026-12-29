@@ -15,7 +15,7 @@ public sealed partial class WindowsHid
     {
         if (!device.AutomaticRead) return;
         if (!device.AutoReadCandidate || device.BatteryProtocol != protocol.ToString() ||
-            device.Link == LinkKind.Receiver && !device.RespondingToInput)
+            device.Link is LinkKind.Receiver or LinkKind.NearLink && !device.RespondingToInput)
             throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         if (!AutomaticMailboxFree(protocol, IsRunning))
             throw new DeviceException(Failure.Busy) { Stage = ReadStage.Open };
@@ -47,7 +47,11 @@ public sealed partial class WindowsHid
                 HidProtocol.Evision => !running("ATK HUB") && !running("ATKHUB"),
                 HidProtocol.Haste2 or HidProtocol.Pulsefire => !running("NGenuity") && !running("HyperX NGENUITY"),
                 HidProtocol.Aurora => !running("LAMZU") && !running("WLmouse"),
-                HidProtocol.DriverCore => !running("DriverCore") && !running("LunaFury") && !running("batteryhub-taskbar"),
+                HidProtocol.DriverCore => !running("DriverCore") && !running("LunaFury") && !running("batteryhub-taskbar") &&
+                    !running("LAMZU") && !running("WLmouse") && !running("Glorious CORE") && !running("M HUB"),
+                _ when SharedBattery.IsFamily(protocol) => !running("batteryhub-taskbar") &&
+                    !running("ATK HUB") && !running("ATKHUB") && !running("VGN HUB") && !running("VXE HUB") &&
+                    !running("DriverCore"),
                 HidProtocol.NinjaPower => !running("Ninjutso") && !running("Ninjaforce"),
                 HidProtocol.Keychron8K => !running("Keychron Launcher"),
                 HidProtocol.HidPlus => !running("lghub_agent") && !running("lghub") &&

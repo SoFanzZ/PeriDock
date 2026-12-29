@@ -2,15 +2,17 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 488 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 335 条，C 级需确认 151 条。
+共 1163 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 968 条，C 级需确认 193 条。
 
-- B 级可关闭。162 条可自动监听，其中 15 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
-- 60 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
+- B 级可关闭。174 条可自动监听，其中 15 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
+- 438 条无线规则只在对应鼠标或键盘有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
+- 同协议匹配允许不同商品名，需要专用状态接口和唯一的对应输入来源。表外的 CompX 与罗技 G 系列候选还需额外证据，不计入表中。
+- RapooVt 列出 19 字节主布局，部分固件有 13 或 16 字节只监听布局，13 字节仅限指定型号。
 - 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。
 - 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。
 - 赛睿 Nova 系列仅在独立的 FF00 事件口监听。VGN V98Pro V4 接收器只收电量推送，静默、断开或重连时不补发电量命令。
 - 新增有线规则需核对独立的状态报告或 Feature。检测到已知的厂商配置进程会暂缓查询。HyperX Haste 2 首次读数和明显跳变需间隔复核。
-- 9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。
+- 48 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。
 - 11 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。
 - 5 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
 - B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。
@@ -25,7 +27,7 @@
 仅在勾选硬件详情时提供 batteryMethod。以下按连接方式分类，同一协议的有线与接收器路径可能不同。字段表示接口能力，实际读取还需要授权和会话检查。
 
 - `StandardFeature`（StandardHid）只读独立电池字段。档位保留原精度。
-- `StatusReport`（Aerox、Aerox2、Arctis7Plus、AtkN9、Aurora、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXSingle、CounterBoard、DriverCore、Evision、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateG5M、Keychron8K、MHub、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、Pulsefire、Retro87、RogDirect、SemicoKeyboard、SonixInfo、SonixLevel、SonixPage、SonixWide、VgnBoard、VgnKc2）按已审查的状态报告查询一次。
+- `StatusReport`（Aerox、Aerox2、Arctis7Plus、AtkN9、Aurora、BitMouse、BlkRadio、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXPower、CompXSingle、CounterBoard、Crociris、DriverCore、Evision、EvisionG3、EvisionHubKeys、EvisionKeys、EvisionMouse、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateCable、HecateG5M、HecateRadio、Icarus、Iqunix、Keychron8K、LauncherMouse、MHub、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NearMouse、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、Pulsefire、Raigor、Retro87、RogDirect、ScyroxCard、SemicoKeyboard、SemicoKeys、SemicoMouse、SinoMouse、SonixInfo、SonixLevel、SonixPage、SonixWide、VgnBoard、VgnKc2、XiberiaRadio、YjxMouse）按已审查的状态报告查询一次。
 - `StatusSequence`（Aula8K、ByShared、Centurion、CenturionF2、CloudAlpha、CloudClassic、CloudFlight2、CloudIII、CompX、CompXControl、Haste2、HidPlus、HidPlusAudio、Keychron8K、NinjaPower、Pulsefire、RazerAudio、RazerFeature、Retro87、RogAudio、RogReceiver、Slipstream）按协议完成必要的身份确认、分步查询或专用会话。
 - `PassiveReport`（AjazzNearLink、AulaG9、Incott、InphicKp、MchoseTurbo、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
 
@@ -33,16 +35,16 @@
 
 **按设备类型统计**
 
-按 USB VID/PID 去重后共有 463 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
+按 USB VID/PID 去重后共有 1138 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 153 | 194 | 2 | 2 | 286 | 61 | 349 |
-| 键盘 | 24 | 42 | 0 | 0 | 24 | 42 | 66 |
-| 耳机 | 1 | 52 | 0 | 0 | 17 | 36 | 53 |
-| 通用接收器 | 0 | 14 | 0 | 0 | 8 | 6 | 14 |
+| 鼠标 | 385 | 516 | 32 | 2 | 870 | 61 | 933 |
+| 键盘 | 28 | 75 | 0 | 0 | 61 | 42 | 103 |
+| 耳机 | 12 | 94 | 0 | 0 | 28 | 78 | 106 |
+| 通用接收器 | 0 | 15 | 0 | 0 | 9 | 6 | 15 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 178 | 308 | 2 | 2 | 335 | 151 | 488 |
+| 全部规则 | 425 | 706 | 32 | 2 | 968 | 193 | 1163 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -110,6 +112,130 @@
 | LAMZU Maya X | 有线 | 373E:001C | LAMZU MAYA X | FFFF:0000 0/0/65 MI2 · Feature 00 独占 65 字节 | B 自动查询 | aurora |
 | LAMZU Maya X | 2.4G | 373E:001E | LAMZU MAYA X / LAMZU MAYA X 8K DONGLE | FFFF:0000 ＊/＊/65 MI2 | C 需确认 | aurora |
 | LAMZU Maya 8K | 2.4G | 37B0:0015 | LAMZU MAYA 8K Receiver | FFFF:0000 0/0/65 MI2 | C 需确认 | [#2477](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2477) |
+
+## BitMouse（98）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| ATK / VXE Bitmouse | 有线 | 373B:11DB | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:11DC | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1211 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1213 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1214 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1215 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1216 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1222 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1223 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1224 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:123A | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:124C | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:124D | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1251 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1263 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1264 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1268 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:127B | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1287 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1288 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:128F | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1290 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1291 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1299 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:129A | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:129E | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12A3 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:12AF | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12B1 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12CE | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12D0 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:12D1 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12D2 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12D8 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12D9 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12DC | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12DE | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12E1 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12E3 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:12EA | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12EC | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:12F1 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1300 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1301 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1302 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1304 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1305 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1306 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1307 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1308 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:130B | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:130E | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:130F | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1310 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1311 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1312 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1314 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1315 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1324 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1325 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1326 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1331 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1332 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1337 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1338 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:133C | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:133D | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:133E | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:133F | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1343 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1344 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1345 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1346 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1347 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1348 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:134B | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:134C | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:134D | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:134E | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:134F | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1350 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1357 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:135A | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:135B | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:135C | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:135D | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:135E | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1366 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1367 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1368 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1369 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1371 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1372 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1374 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 2.4G | 373B:1375 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1376 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:137E | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE Bitmouse | 有线 | 373B:1385 | 同协议匹配 | FF05:0001 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## BlkRadio（16）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| XIBERIA S21GS Pro | 2.4G | 0D8C:0331 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| iKF V11 Max | 2.4G | 0D8C:0334 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Lunacy Louder | 2.4G | 0D8C:033B | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| MCHOSE V9 Pro | 2.4G | 0D8C:0343 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA K03S Wireless 7.1 | 2.4G | 0D8C:0347 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Picun G2 Pro | 2.4G | 0D8C:035A | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| TAIDU THS326 | 2.4G | 0D8C:035B | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Graphite 2 Pro | 2.4G | 0D8C:0379 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| MCHOSE G9 Pro | 2.4G | 0D8C:05C7 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| VXE V1 | 2.4G | 10D6:0019 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CORSAIR HS35 V3 Wireless | 2.4G | 1B1C:2A13 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Lomz Clear W | 2.4G | 2B0D:0168 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| FIFINE AmpliGame HT6 | 2.4G | 3142:00C3 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Crave Pro Wireless | 2.4G | 3299:2725 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DaiLing G3 / G4 | 2.4G | 3654:4255 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AULA A8 | 2.4G | 38A6:0020 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## BragiAudio（2）
 
@@ -241,6 +367,158 @@
 | 无线鼠标 · NK NANO | 2.4G | 373B:10C9 | NK mouse NANO dongle | FF02:0002 17/17/0 MI1（允许并存 20 字节） + FF04:0002 0/0/8 MI1 | C 需确认 | [#1958](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1958) |
 | 无线鼠标 · ATK 接收器 L | 2.4G | 373B:1278 | Wireless mouse 8k dongle-L | FF02:0002 17/17/0 MI1 + FF04:0002 0/0/8 MI1 | C 需确认 | [#1619](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1619) |
 
+## CompXPower（147）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| CompX 鼠标 | 2.4G | 046A:0330 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Corsair CompX | 2.4G | 1B1C:2B2A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Corsair CompX | 2.4G | 1B1C:2B34 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 25AA:400F | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1108 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1112 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1114 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1115 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1118 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 有线 | 260D:1143 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1154 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1156 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 有线 | 260D:1196 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1219 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1227 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1257 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1261 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1288 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| DAREU CompX | 2.4G | 260D:1334 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ENDORFY CompX | 2.4G | 3299:00A6 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ENDORFY CompX | 2.4G | 3299:00A7 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F502 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F506 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F507 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F509 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F50A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F50B | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F514 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F517 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F520 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F526 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F527 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F52D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F539 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F53C | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F53E | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F545 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F548 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F54B | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F54D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F54F | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F553 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F55D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F567 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F575 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F57C | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F57D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F58A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F58C | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F58E | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F58F | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F5A9 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F5AC | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F5BC | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F5C4 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:F5CA | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F5CC | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:F5E4 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB07 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB08 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB09 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB0A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB14 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB16 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB23 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB2A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB35 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB36 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB3D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB3E | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB3F | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB40 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB43 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB44 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB49 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB4A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB4B | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB50 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB51 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB52 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB53 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB54 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB55 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB58 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 3554:FB59 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB5A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3554:FB5C | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D010 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 2.4G | 35BB:D011 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D012 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 2.4G | 35BB:D013 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D016 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 2.4G | 35BB:D017 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D018 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 2.4G | 35BB:D019 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D3FA | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D3FC | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE CompX | 有线 | 35BB:D3FD | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Pwnage Symm 3 | 2.4G | 3662:2012 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Pulsar CompX | 有线 | 3710:3415 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Pulsar CompX | 2.4G | 3710:5501 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Pulsar CompX | 2.4G | 3710:5504 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3738:00AE | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3738:00B0 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3738:00B1 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 3738:00B2 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:101A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 有线 | 373B:103F | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:104D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:1085 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:111A | 同协议匹配 | FF02:0002 17/17/0 MI1 OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 有线 | 373B:11B6 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:11F4 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:1272 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:1279 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VXE CompX | 2.4G | 373B:1286 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Hitscan Hyperlight | 2.4G | 3770:0200 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:0CEC | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:0CEF | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:0CF0 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3308 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3319 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3328 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3331 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3608 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3901 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3904 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3906 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3907 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:3930 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 379A:A202 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1005 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:101D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:102D | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1032 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1034 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1035 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1036 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1038 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1039 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1A05 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1A1A | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1A2F | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1A30 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1A31 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 2.4G | 391D:1A32 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CompX 鼠标 | 有线 | 391D:1A33 | 同协议匹配 | FF02:0002 17/17/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
 ## CompXSingle（1）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
@@ -256,21 +534,208 @@
 | AJAZZ AK992 | 2.4G | 320F:50C3 | AJAZZ AK992 / AJAZZ AK992 Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | ak992 |
 | ATK Z87 | 2.4G | 373B:1012 | ATK Z87 Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | [#1194](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1194) |
 
-## DriverCore（11）
+## Crociris（6）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
+| CROCIRIS X7 系列 | 有线 | 36F9:AA10 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CROCIRIS X7 系列 | 2.4G | 36F9:AA20 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CROCIRIS X7 系列 | 有线 | 36F9:AA21 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CROCIRIS X7 系列 | 2.4G | 36F9:AA22 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CROCIRIS X7 系列 | 有线 | 36F9:AA23 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CROCIRIS X7 系列 | 有线 | 36F9:AA25 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## DriverCore（187）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Thunderobot ML903 | 2.4G | 2022:2865 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Thunderobot ML903 | 有线 | 2022:2867 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Thunderobot ML903 | 2.4G | 2022:2869 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Darmoshark 4K Dock | 2.4G | 2023:F006 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| MCHOSE A5 Pro / Pro Max | 2.4G | 2023:F013 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| MCHOSE A5 Pro / Pro Max | 2.4G | 2023:F015 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| MCHOSE A5 Pro | 有线 | 2023:F017 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| MCHOSE A5 Pro Max | 2.4G | 2023:F018 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| MCHOSE A5 Pro Max | 有线 | 2023:F019 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| MCHOSE AX5 | 2.4G | 2023:F024 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Noir M2 Pro | 2.4G | 2023:F038 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O Wireless | 有线 | 258A:2011 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D Wireless | 有线 | 258A:2012 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O- Wireless | 有线 | 258A:2013 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D- Wireless | 有线 | 258A:2014 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O PRO Wireless | 有线 | 258A:2015 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Series One PRO | 有线 | 258A:2018 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O 2 PRO | 有线 | 258A:2019 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D 2 PRO | 有线 | 258A:201A | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O 2 PRO 4K/8K | 有线 | 258A:201B | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D 2 PRO 4K/8K | 有线 | 258A:201C | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Series 2 PRO | 有线 | 258A:201D | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O Wireless | 2.4G | 258A:2022 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D Wireless | 2.4G | 258A:2023 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O- Wireless | 2.4G | 258A:2024 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D- Wireless | 2.4G | 258A:2025 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O PRO Wireless | 2.4G | 258A:2027 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D PRO Wireless | 2.4G | 258A:2029 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Series One PRO | 2.4G | 258A:2031 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O 2 PRO | 2.4G | 258A:2033 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D 2 PRO | 2.4G | 258A:2034 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model O 2 PRO 4K/8K | 2.4G | 258A:2035 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Model D 2 PRO 4K/8K | 2.4G | 258A:2036 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Glorious Series 2 PRO | 2.4G | 258A:2039 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX Mini | 有线 | 33E4:2708 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX Mini | 2.4G | 33E4:2717 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves Fenrir | 有线 | 33E4:3508 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves Fenrir | 2.4G | 33E4:3517 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves Fenrir Pro | 有线 | 33E4:3608 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves Fenrir Pro | 2.4G | 33E4:3617 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves Fenrir Max | 有线 | 33E4:3708 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves Fenrir Max | 2.4G | 33E4:3717 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTM Plus | 有线 | 33E4:3808 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves 3817 Receiver | 2.4G | 33E4:3817 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves VUK | 有线 | 33E4:3908 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves VUK | 2.4G | 33E4:3917 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Ultra | 有线 | 33E4:5308 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Ultra | 2.4G | 33E4:5317 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Plus ACE | 2.4G | 33E4:5403 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Plus ACE | 有线 | 33E4:5404 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Plus | 2.4G | 33E4:5407 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Plus | 有线 | 33E4:5408 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTS Plus | 2.4G | 33E4:5417 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTXU | 有线 | 33E4:5608 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTXU | 2.4G | 33E4:5617 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX ACE | 2.4G | 33E4:5703 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX ACE | 有线 | 33E4:5704 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX | 2.4G | 33E4:5707 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX | 有线 | 33E4:5708 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTX | 2.4G | 33E4:5717 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro ACE | 2.4G | 33E4:5803 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro ACE | 有线 | 33E4:5804 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro | 2.4G | 33E4:5807 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro | 有线 | 33E4:5808 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro | 2.4G | 33E4:5817 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Plus ACE | 2.4G | 33E4:5903 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Plus ACE | 有线 | 33E4:5904 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Plus | 2.4G | 33E4:5907 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Plus | 有线 | 33E4:5908 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Plus | 2.4G | 33E4:5917 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro 2.0 | 有线 | 33E4:6808 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Pro 2.0 | 2.4G | 33E4:6817 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Lite | 2.4G | 33E4:7203 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HSK Lite | 有线 | 33E4:7204 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTR | 有线 | 33E4:7704 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTR Pro | 有线 | 33E4:7708 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTR | 2.4G | 33E4:7713 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HTR Pro | 2.4G | 33E4:7717 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HT-S2 | 有线 | 33E4:7904 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HT-S2 Pro | 有线 | 33E4:7908 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HT-S2 | 2.4G | 33E4:7913 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| G-Wolves HT-S2 Pro | 2.4G | 33E4:7917 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Higround wireless mouse | 2.4G | 35AB:0004 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Higround wireless mouse | 2.4G | 35AB:0005 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Pwnage StormBreaker | 2.4G | 3662:2004 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Pwnage Trinity CF | 2.4G | 3662:2006 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X V2 | 2.4G | 36A7:A856 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X V2 | 有线 | 36A7:A857 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Huan M | 有线 | 36A7:A859 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast G | 2.4G | 36A7:A860 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast G | 有线 | 36A7:A861 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Huan / Huan M | 2.4G | 36A7:A863 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Huan | 有线 | 36A7:A864 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Mini Pro | 2.4G | 36A7:A868 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Mini Pro | 有线 | 36A7:A869 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Pro | 2.4G | 36A7:A870 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Strider | 2.4G | 36A7:A872 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Strider | 有线 | 36A7:A873 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Ying | 2.4G | 36A7:A874 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Ying | 有线 | 36A7:A875 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Sword X 8K | 2.4G | 36A7:A878 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Sword X 8K | 有线 | 36A7:A879 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Max | 2.4G | 36A7:A880 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Max | 有线 | 36A7:A881 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X 8K | 2.4G | 36A7:A883 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X 8K | 有线 | 36A7:A884 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Mini | 2.4G | 36A7:A885 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| WLmouse Beast X Mini | 有线 | 36A7:A886 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Vancer Akitsu 3395 | 有线 | 373E:0009 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
 | Vancer Akitsu 3395 | 2.4G | 373E:000A | Vancer Akitsu Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md) |
+| LAMZU Maya X V2 | 2.4G | 373E:0016 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya X | 2.4G | 373E:001D | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Attack Shark R6 | 有线 | 373E:0021 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
 | Attack Shark R6 | 2.4G | 373E:0022 | R6 Mouse 2.4G | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [#887](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/887) |
 | LunaFury LUNA33 | 有线 | 373E:0032 | Luna33-W / Luna33-B / LUNA33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
 | LunaFury LUNA33 | 2.4G | 373E:0033 | Luna33-W / Luna33-B / LUNA33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
+| Vancer Akitsu 3950 | 有线 | 373E:0038 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Vancer Akitsu 3950 | 2.4G | 373E:0039 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Attack Shark R8 | 有线 | 373E:003A | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Attack Shark R8 | 2.4G | 373E:003B | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Unius Black Lotus | 有线 | 373E:003C | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Unius Black Lotus | 2.4G | 373E:003D | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
 | Attack Shark R5 Ultra | 有线 | 373E:0046 | R5 Ultra Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [BatteryHub #14](https://github.com/champion3k/batteryhub-rust/issues/14) |
 | Attack Shark R5 Ultra | 2.4G | 373E:0047 | R5 Ultra Mouse 2.4G | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [#4028](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4028) |
 | LunaFury TYPE33 | 有线 | 373E:0054 | TYPE33ES / TYPE33EL / TYPE33EP / TYPE33EVO / TYPE33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
 | Vancer Akitsu Medium 3950 | 有线 | 373E:0066 | Vancer Akitsu Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md) |
 | Vancer Akitsu Medium 3950 | 2.4G | 373E:0067 | Vancer Akitsu Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md) |
+| CRDRAKO KO-ONE 8K | 有线 | 373E:006A | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
 | CRDRAKO KO-ONE 8K | 2.4G | 373E:006B | CRDRAKO KO-ONE 8K RECEIVER | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [#1268](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1268) |
 | LunaFury TYPE33 | 2.4G | 373E:0084 | TYPE33ES / TYPE33EL / TYPE33EP / TYPE33EVO / TYPE33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
+| Hitscan Hyperlight X | 有线 | 3770:0136 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Hitscan Hyperlight N | 有线 | 3770:0194 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Hitscan 8K Dongle | 2.4G | 3770:0300 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Aurora 8K Receiver | 2.4G | 37B0:0001 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Aurora 1K Receiver | 2.4G | 37B0:0003 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Tachi | 有线 | 37B0:0005 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Paro Aurora | 有线 | 37B0:0007 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Inca | 有线 | 37B0:0009 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Tachi | 2.4G | 37B0:000B | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Tachi | 2.4G | 37B0:000C | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Paro Aurora | 2.4G | 37B0:000D | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Paro Aurora | 2.4G | 37B0:000E | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Inca | 2.4G | 37B0:000F | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Inca | 2.4G | 37B0:0010 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya | 有线 | 37B0:0011 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya | 2.4G | 37B0:0013 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn | 有线 | 37B0:0017 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn | 2.4G | 37B0:0019 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn | 2.4G | 37B0:001B | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Tachi Lite | 有线 | 37B0:001C | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Tachi Lite | 2.4G | 37B0:001E | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya X V2 | 有线 | 37B0:001F | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn V2 | 有线 | 37B0:0021 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn V2 | 2.4G | 37B0:0023 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis OG Champion | 有线 | 37B0:0025 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis OG Champion | 2.4G | 37B0:0027 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis Mini | 有线 | 37B0:0028 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis Mini | 2.4G | 37B0:002A | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis Mini | 2.4G | 37B0:002B | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya M | 有线 | 37B0:002C | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU 8K Receiver V2 | 2.4G | 37B0:002E | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn V2 | 有线 | 37B0:0030 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn V2 | 2.4G | 37B0:0032 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU DM198 | 有线 | 37B0:0034 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Aurora 54H20 Receiver | 2.4G | 37B0:0036 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU DM198 OP | 有线 | 37B0:0038 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya X | 有线 | 37B0:003A | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya X | 2.4G | 37B0:003B | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya | 有线 | 37B0:003C | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis Mini | 有线 | 37B0:003E | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Atlantis Mini | 2.4G | 37B0:003F | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Thorn V2 | 有线 | 37B0:0040 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Orcus | 有线 | 37B0:0042 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya X | 有线 | 37B0:0044 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Mini | 有线 | 37B0:0046 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU LM20 8K Receiver | 2.4G | 37B0:0048 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya | 有线 | 37B0:0050 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Maya M | 有线 | 37B0:0052 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU LM20 8K Receiver | 2.4G | 37B0:0054 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Orcus V2 | 有线 | 37B0:0056 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU LX11 | 有线 | 37B0:0058 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| LAMZU Inca V2 | 有线 | 37B0:005A | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| EVGA X20 | 2.4G | 3842:2402 | 同协议匹配 | FFFF:0000 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Thunderobot X7s Pro | 星闪 | 3973:0210 | 同协议匹配 | FFA0:0002 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Thunderobot X7s Pro | 星闪 | 3973:0211 | 同协议匹配 | FFA0:0002 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Thunderobot X7s Ultra | 星闪 | 3973:0214 | 同协议匹配 | FFA0:0002 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
+| Thunderobot X7s Ultra | 星闪 | 3973:0215 | 同协议匹配 | FFA0:0002 0/0/65 MI＊ · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [DriverCore](drivercore-beta9.md) |
 
 ## Evision（2）
 
@@ -278,6 +743,92 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | ATK X1 Ultimate | 有线 | 373B:108B | ATK X1 ULTIMATE / X1 ULTIMATE / ATK X1 / X1 | FFB2:0001 64/64/＊ MI＊ OUT 04 → IN 04 · 仅 ATK X1 ULTIMATE 或 X1 ULTIMATE，Feature 长度为 0 | B 自动查询 | x1 |
 | ATK X1 Ultimate | 星闪 | 373B:108C | ATK X1 ULTIMATE / X1 ULTIMATE / ATK X1 / X1 | FFB3:0001 64/64/＊ MI＊ | C 需确认 | x1 |
+
+## EvisionG3（10）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HECATE G 系列 | 2.4G | 320F:7062 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:7063 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:7064 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:7065 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:7067 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:706A | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 有线 | 320F:706B | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:706E | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 320F:706F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G 系列 | 2.4G | 35BB:D00F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## EvisionHubKeys（9）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| ATK / VGN Evision 键盘 | 2.4G | 320F:22FB | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 2.4G | 320F:22FC | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 2.4G | 320F:22FD | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 2.4G | 320F:22FE | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 有线 | 373B:1013 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 有线 | 373B:1028 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 2.4G | 373B:1029 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 2.4G | 373B:1186 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| ATK / VGN Evision 键盘 | 2.4G | 373B:305F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## EvisionKeys（23）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Evision 键盘 | 2.4G | 17EF:614B | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 17EF:61A2 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 24AE:407B | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 2717:50A9 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:22AA | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:50A0 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:50BD | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:50C1 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:50E5 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:511C | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:5125 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 320F:5152 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3233:0018 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3233:001A | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3233:001C | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3738:00BB | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3738:00BD | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3738:00C1 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3738:00C3 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3738:00C5 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3738:00C7 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 3783:9001 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 键盘 | 2.4G | 379A:0903 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## EvisionMouse（24）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Evision 鼠标 | 2.4G | 12D1:10D1 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 17EF:6197 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 17EF:6198 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 17EF:627F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:221D | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:222F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 有线 | 320F:225A | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:225B | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:225F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:2260 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:2261 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 有线 | 320F:226D | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Redragon Evision | 2.4G | 320F:226F | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 有线 | 320F:2271 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:2275 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:227C | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:2284 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 有线 | 320F:2289 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:228A | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:2298 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:22AF | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:22B5 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 320F:22B6 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Evision 鼠标 | 2.4G | 38EE:000D | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## Flydigi（3）
 
@@ -324,19 +875,61 @@
 | HECATE G5 Max | 2.4G | 35BB:A00B | HECATE G5 Max / HECATE G5 Max无线版 | FF02:0002 64/64/0 MI3 · 报告 ID D0 | C 需确认 | [#498](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/498) |
 | HECATE G3 Max | 2.4G | 35BB:A226 | HECATE G3 Max / HECATE G3 Max无线版 | FF02:0002 64/64/0 MI3 · 报告 ID D0 | C 需确认 | [#3423](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3423) |
 
+## HecateCable（11）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HECATE G5 Max | 有线 | 35BB:A211 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G3 | 有线 | 35BB:A21F | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G3 Max | 有线 | 35BB:A225 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G5 Max | 有线 | 35BB:A229 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G3 Max | 有线 | 35BB:A22A | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G4 Max | 有线 | 35BB:A22C | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE V5 Max | 有线 | 35BB:A232 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE V3 Max | 有线 | 35BB:A234 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G2 Max | 有线 | 35BB:A238 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G5 Max V2 | 有线 | 35BB:A23E | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G2 Max | 有线 | 35BB:A249 | 同协议匹配 | FF02:0002 64/64/0 MI＊ OUT E0 → IN E0 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
 ## HecateG5M（1）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | HECATE G5M Pro | 2.4G | 35BB:D00B | HECATE G5M Pro | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 | C 需确认 | [VigilWatt](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/hecate.md) |
 
-## HidPlus（19）
+## HecateRadio（14）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
+| HECATE G5 | 2.4G | 35BB:A008 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE AIR 3 | 2.4G | 35BB:A213 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE GX03 Ultra | 2.4G | 35BB:A217 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G3 | 2.4G | 35BB:A220 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE GX05 Master | 2.4G | 35BB:A221 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G3 Max | 2.4G | 35BB:A22B | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G4 Max | 2.4G | 35BB:A22D | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE GX07 Ultra | 2.4G | 35BB:A22F | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE V5 Max | 2.4G | 35BB:A233 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE V3 Max | 2.4G | 35BB:A235 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G2 Max | 2.4G | 35BB:A239 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G5 Max V2 | 2.4G | 35BB:A23F | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE G2 Max | 2.4G | 35BB:A24A | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HECATE SX50 | 2.4G | 35BB:A250 | 同协议匹配 | FF02:0002 64/64/0 MI＊ · 报告 ID D0 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## HidPlus（27）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Logitech G903 | 有线 | 046D:C086 | Logitech G903 Wired/Wireless Gaming Mouse | FF00:0002 20/20/0 MI1 + FF00:0001 7/7/0 MI1 · 双向 11 和 10 | B 自动查询 | myfinder-2153 |
+| Logitech G PRO Wireless | 有线 | 046D:C088 | G Pro Wireless Gaming Mouse | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | myfinder-3447 |
+| Logitech G502 LIGHTSPEED | 有线 | 046D:C08D | G502 LIGHTSPEED Wireless Gaming Mouse | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | myfinder-3568 |
 | Logitech G903 HERO | 有线 | 046D:C091 | G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#3647](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3647) |
+| Logitech G PRO X SUPERLIGHT | 有线 | 046D:C094 | PRO X Wireless | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | myfinder-2555 |
+| Logitech PRO 2 LIGHTSPEED | 有线 | 046D:C09A | PRO 2 MOUSE | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | myfinder-3118 |
 | Logitech PRO X SUPERLIGHT 2 | 有线 | 046D:C09B | PRO X 2 / PRO X SUPERLIGHT 2 | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#2880](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2880) |
+| Logitech PRO X SUPERLIGHT 2c | 有线 | 046D:C09F | PRO X SUPERLIGHT 2c | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | myfinder-1986 |
 | Logitech G305 X SUPERLIGHT | 有线 | 046D:C0A4 | G305 X SUPERLIGHT | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#2633](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2633) |
+| Logitech G304 X LIGHTSPEED | 有线 | 046D:C0A7 | G304 X LIGHTSPEED | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | myfinder-2773 |
 | Logitech PRO X3 SUPERSTRIKE | 有线 | 046D:C0A9 | X3 SUPERSTRIKE | FF43:0302 20/20/0 MI2 + FF43:0301 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#873](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/873) |
 | Logitech G915 TKL | 有线 | 046D:C343 | G915 TKL LIGHTSPEED Wireless RGB Mechanical Gaming Keyboard / G915 TKL | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | [#1180](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1180) |
 | Logitech PRO X TKL | 有线 | 046D:C352 | PRO X TKL / PRO X TKL LIGHTSPEED | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 | B 自动查询 | logi-tkl |
@@ -348,6 +941,7 @@
 | 罗技 LIGHTSPEED | 2.4G | 046D:C53D | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
 | 罗技 LIGHTSPEED | 2.4G | 046D:C53F | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
 | 罗技 LIGHTSPEED | 2.4G | 046D:C541 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
+| 罗技 LIGHTSPEED | 2.4G | 046D:C543 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | myfinder-4503 |
 | 罗技 LIGHTSPEED | 2.4G | 046D:C545 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
 | 罗技 LIGHTSPEED | 2.4G | 046D:C547 | USB Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 · 双向 11 和 10 · 仅单槽鼠标 · 仅活动后查询 | B 自动查询 | hidpp |
 | Logi Bolt | 2.4G · 6 槽 | 046D:C548 | USB Receiver / Logi Bolt Receiver / Logitech USB Receiver | FF00:0002 20/20/0 MI2 + FF00:0001 7/7/0 MI2 | C 需确认 | hidpp |
@@ -362,6 +956,21 @@
 | Logitech PRO X Wireless | 2.4G | 046D:0ABA | PRO X Wireless Gaming Headset / PRO X Lightspeed Wireless Gaming Headset | FF43:0202 20/20/0 MI3 + FF00:0001 64/64/64 MI3 | C 需确认 | [#1103](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1103) |
 | Logitech G733 | 2.4G | 046D:0AFE | G733 Gaming Headset | FF43:0202 20/20/0 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#2152](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2152) |
 
+## Icarus（10）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HUAWEI 星闪鼠标 | 星闪 | 12D1:10E3 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HUAWEI 星闪鼠标 | 星闪 | 12D1:10E5 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AJAZZ 星闪鼠标 | 星闪 | 7768:6425 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Inphic IN9 SLE | 星闪 | 7768:642C | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AJAZZ 星闪鼠标 | 星闪 | 7768:642D | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AJAZZ 星闪鼠标 | 星闪 | 7768:642E | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Press Play ICARUS V2 | 星闪 | 7768:6434 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AJAZZ 星闪鼠标 | 星闪 | 7768:6438 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AJAZZ 星闪鼠标 | 星闪 | 7768:6D25 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| AJAZZ 星闪鼠标 | 星闪 | 7768:6D26 | 同协议匹配 | FFB2:0001 64/64/0 MI＊ OUT 06 → IN 06 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
 ## Incott（1）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
@@ -374,6 +983,12 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 英菲克 KP 8K | 2.4G | 1D57:FA65 | Inphic KP 8K | FF00:0001 5/0/0 MI2 + FF01:0002 64/64/0 MI2 | B 自动监听 | [VigilWatt](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/inphic.md) |
 
+## Iqunix（1）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| IQUNIX F97 系列 | 2.4G | 320F:5048 | 同协议匹配 | FF1C:0092 64/64/0 MI＊ OUT 04 → IN 04 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
 ## Keychron8K（7）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
@@ -385,6 +1000,24 @@
 | Keychron G6 HE 8K | 有线 | 3434:D09D | Keychron G6 HE 8K | FFC1:0001 64/64/0 MI2 + 008C:0001 33/33/0 MI3 | C 需确认 | [#1555](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1555) |
 | SKN Ultra-Link 8K | 2.4G | 362D:D028 | Ultra-Link 8K | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 | C 需确认 | [#2842](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2842) |
 | SKN Link-KM | 2.4G | 362D:D107 | Wireless Link-KM / JZM5 mouse | FFC1:0001 64/64/0 MI1 + 008C:0001 33/33/0 MI1 | C 需确认 | [#5000](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5000) |
+
+## LauncherMouse（13）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Darmoshark Launcher | 2.4G | 0DB0:E52E | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:0723 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:0724 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:0725 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 有线 | 1915:072D | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:0734 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:073A | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:073E | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:074E | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:07A3 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:0809 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:0810 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Darmoshark Launcher | 2.4G | 1915:3301 | 同协议匹配 | FF0A:0001 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## MHub（1）
 
@@ -428,6 +1061,28 @@
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | MCHOSE V9 Pro | 2.4G | 291D:385D | MCHOSE V9 PRO | FF90:0001 64/64/0 MI0 + FF21:0001 2/2/16 MI0 · 自动只监听 | B 自动监听 | [#407](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/407) |
+
+## NearMouse（17）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| NearLink 鼠标 | 星闪 | 12D1:10D8 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 24AE:186A | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0014 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0023 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0024 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 有线 | 369B:0043 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0044 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:00B3 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:00F3 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0114 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0123 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0144 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0184 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 369B:0304 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 3973:0212 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | 3973:0213 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| NearLink 鼠标 | 星闪 | A8A9:2222 | 同协议匹配 | FFA0:0002 64/64/0 MI＊ OUT A0 → IN A1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## NinjaPower（5）
 
@@ -503,16 +1158,63 @@
 | HyperX Pulsefire Haste Wireless | 有线 | 03F0:048E | HyperX Pulsefire Haste Wireless | FF00:0001 65/65/0 MI2 OUT 00 → IN 00 | B 自动查询 | [#1009](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1009) |
 | HyperX Pulsefire Dart | 2.4G | 0951:16E1 | HyperX Pulsefire Dart | FF00:0001 65/65/65 MI2 | C 需确认 | [#514](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/514) |
 
-## RapooLegacy（4）
+## Raigor（34）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Rapoo VT9 Pro | 2.4G | 24AE:1205 | Rapoo VT9 Pro / Rapoo VT9Pro | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
-| Rapoo VT3 Pro | 2.4G | 24AE:1215 | Rapoo VT3 Pro / Rapoo VT3Pro | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
-| Rapoo VT1 Pro Max | 2.4G | 24AE:1233 | Rapoo VT1 Pro Max / Rapoo VT1Pro Max | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
-| Rapoo VT3 Pro 系列 | 2.4G | 24AE:1244 | Rapoo VT3Pro / Rapoo VT3 Pro Max / Rapoo VT3Pro Max | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | [#2258](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2258) |
+| Raigor 鼠标 | 2.4G | 03F0:0066 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 03F0:6241 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 03F0:6341 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 046A:C124 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 056E:01C8 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 056E:10AD | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 09DA:0025 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 145F:0326 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 145F:0343 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 17EF:6242 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 1956:3005 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 1EA7:0002 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 1EA7:0064 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 1EA7:0066 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 1EA7:0067 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 1EA7:0169 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 2717:5023 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 276D:1101 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 276D:1902 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 276D:2068 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 276D:3501 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 276D:3507 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 2B89:0912 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 2B89:6206 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 2B89:6209 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 3044:EAC6 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 3285:0F04 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 32C2:0012 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 32C2:0025 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 32C2:0064 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 32C2:0066 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 32C2:FF00 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 339B:4702 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Raigor 鼠标 | 2.4G | 3938:1283 | 同协议匹配 | FFB5:0001 8/8/0 MI＊ OUT B5 → IN B5 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
-## RapooVt（136）
+## RapooLegacy（12）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rapoo VT9 Air | 2.4G | 24AE:1200 | Rapoo VT9 Air / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT9 Pro | 2.4G | 24AE:1205 | Rapoo VT9 Pro / Rapoo VT9Pro / Rapoo Gaming Device / Rapoo VT9 Pro 4K / Rapoo VT9Pro 4K | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT9 Pro | 2.4G | 24AE:1211 | Rapoo VT9 Pro / Rapoo VT9Pro / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT3 Pro | 2.4G | 24AE:1215 | Rapoo VT3 Pro / Rapoo VT3Pro / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT1 Pro Max | 2.4G | 24AE:1233 | Rapoo VT1 Pro Max / Rapoo VT1Pro Max / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT1 Pro Max | 2.4G | 24AE:1235 | Rapoo VT1 Pro Max / Rapoo VT1Pro Max / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT3 Pro 系列 | 2.4G | 24AE:1244 | Rapoo VT3Pro / Rapoo VT3 Pro Max / Rapoo VT3Pro Max / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | [#2258](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2258) |
+| Rapoo VT9 Pro | 2.4G | 24AE:1601 | Rapoo VT9 Pro / Rapoo VT9Pro / Rapoo Gaming Device / HID MOUSE DEVICE / HID KEYBOARD DEVICE | FF00:0002 7/7/0 MI1（允许并存 12 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT9 Pro | 2.4G | 24AE:185A | Rapoo VT9 Pro / Rapoo VT9Pro / Rapoo Gaming Device | FF00:0002 7/7/0 MI1 | B 自动监听 | rapoo-bb |
+| Rapoo MT760 | 2.4G | 24AE:1870 | Rapoo MT760 / Rapoo Gaming Device | FF00:0002 7/7/0 MI1 | B 自动监听 | rapoo-bb |
+| Rapoo VT3 Pro | 有线 | 24AE:4415 | Rapoo VT3 Pro / Rapoo VT3Pro / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+| Rapoo VT1 Pro Max | 有线 | 24AE:4433 | Rapoo VT1 Pro Max / Rapoo VT1Pro Max / Rapoo Gaming Device | FF00:0002 7/7/0 MI1（允许并存 10 字节） | B 自动监听 | rapoo-bb |
+
+## RapooVt（140）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -540,6 +1242,7 @@
 | Rapoo VT2S V2 | 2.4G | 24AE:145D | Rapoo Gaming Device / Rapoo VT2S V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT7 V2 | 2.4G | 24AE:1460 | Rapoo Gaming Device / Rapoo VT7 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT3 V2 | 2.4G | 24AE:1462 | Rapoo Gaming Device / Rapoo VT3 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
+| Rapoo VT3S V2 | 2.4G | 24AE:1464 | Rapoo Gaming Device / Rapoo VT3S V2 | FF00:0002 19/19/0 MI1 | B 自动监听 | rapoo-vt |
 | Rapoo VT9 V2 | 2.4G | 24AE:1466 | Rapoo Gaming Device / Rapoo VT9 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT2 V2 | 2.4G | 24AE:1468 | Rapoo Gaming Device / Rapoo VT2 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT1S V2 | 2.4G | 24AE:146A | Rapoo Gaming Device / Rapoo VT1S V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
@@ -584,6 +1287,7 @@
 | Rapoo VT2S Air MAX V2 | 2.4G | 24AE:1B13 | Rapoo Gaming Device / Rapoo VT2S Air MAX V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT4 Air MAX V2 | 2.4G | 24AE:1B14 | Rapoo Gaming Device / Rapoo VT4 Air MAX V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT8 Air MAX V2 | 2.4G | 24AE:1B15 | Rapoo Gaming Device / Rapoo VT8 Air MAX V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
+| Rapoo VT2 RT V2 | 2.4G | 24AE:1B20 | Rapoo Gaming Device / Rapoo VT2 RT V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT0 | 有线 | 24AE:4610 | Rapoo Gaming Device / Rapoo VT0 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT3S | 有线 | 24AE:4611 | Rapoo Gaming Device / Rapoo VT3S | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT3 | 有线 | 24AE:4612 | Rapoo Gaming Device / Rapoo VT3 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
@@ -608,6 +1312,7 @@
 | Rapoo VT2S V2 | 有线 | 24AE:465D | Rapoo Gaming Device / Rapoo VT2S V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT7 V2 | 有线 | 24AE:4660 | Rapoo Gaming Device / Rapoo VT7 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT3 V2 | 有线 | 24AE:4662 | Rapoo Gaming Device / Rapoo VT3 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
+| Rapoo VT3S V2 | 有线 | 24AE:4664 | Rapoo Gaming Device / Rapoo VT3S V2 | FF00:0002 19/19/0 MI1 | B 自动监听 | rapoo-vt |
 | Rapoo VT9 V2 | 有线 | 24AE:4666 | Rapoo Gaming Device / Rapoo VT9 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT2 V2 | 有线 | 24AE:4668 | Rapoo Gaming Device / Rapoo VT2 V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT1S V2 | 有线 | 24AE:466A | Rapoo Gaming Device / Rapoo VT1S V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
@@ -652,6 +1357,7 @@
 | Rapoo VT2S Air MAX V2 | 有线 | 24AE:4B13 | Rapoo Gaming Device / Rapoo VT2S Air MAX V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT4 Air MAX V2 | 有线 | 24AE:4B14 | Rapoo Gaming Device / Rapoo VT4 Air MAX V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 | Rapoo VT8 Air MAX V2 | 有线 | 24AE:4B15 | Rapoo Gaming Device / Rapoo VT8 Air MAX V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
+| Rapoo VT2 RT V2 | 有线 | 24AE:4B20 | Rapoo Gaming Device / Rapoo VT2 RT V2 | FF00:0002 19/＊/＊ MI＊ | B 自动监听 | rapoo-vt |
 
 ## RazerAudio（6）
 
@@ -806,11 +1512,58 @@
 | ROG Omni | 2.4G · 2 槽 | 0B05:1ACE | ROG OMNI RECEIVER | FF02:0001 64/64/0 MI2 · 报告 ID 01 + FF00:0001 64/64/0 MI2 · 报告 ID 02 + FF01:0001 64/64/0 MI2 · 报告 ID 03 | C 需确认 | [#1500](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1500) |
 | ROG SpeedNova 8K | 2.4G · 2 槽 | 0B05:1AD0 | ROG SPEEDNOVA 8K RECEIVER | FF02:0001 64/64/0 MI2 · 报告 ID 01 + FF00:0001 64/64/0 MI2 · 报告 ID 02 + FF01:0001 64/64/0 MI2 · 报告 ID 03 | C 需确认 | [#140](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/140) |
 
+## ScyroxCard（15）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| SCYROX 鼠标 | 有线 | 395A:0003 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:0004 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:0005 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:0007 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:0008 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:0009 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:000A | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:000B | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:000C | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:000D | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:000E | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:000F | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:0010 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 有线 | 395A:0011 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| SCYROX 鼠标 | 2.4G | 395A:0012 | 同协议匹配 | FF00:0002 64/64/0 MI＊ OUT 08 → IN 08 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
 ## SemicoKeyboard（1）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Attack Shark X98 | 2.4G | 1A2C:8FFF | X98 ATTACK SHARK / ATTACK SHARK X98 | FF02:0002 65/65/0 MI0 + FF01:FF01 4/0/0 MI3 | C 需确认 | [#818](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/818) |
+
+## SemicoKeys（4）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Semico 键盘 | 2.4G | 1A2C:8FF0 | 同协议匹配 | FF02:0002 65/65/0 MI0 OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Semico 键盘 | 有线 | 1A2C:A034 | 同协议匹配 | FF02:0002 65/65/0 MI0 OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Semico 键盘 | 有线 | 1A2C:A036 | 同协议匹配 | FF02:0002 65/65/0 MI0 OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Semico 键盘 | 2.4G | 1A2C:A047 | 同协议匹配 | FF02:0002 65/65/0 MI0 OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## SemicoMouse（1）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Lenovo MK9 Pro | 2.4G | 17EF:61E7 | 同协议匹配 | FF02:0002 65/65/0 MI0 OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## SinoMouse（7）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sinowealth 鼠标 | 2.4G | 145F:0320 | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Sinowealth 鼠标 | 2.4G | 17EF:6166 | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Sinowealth 鼠标 | 2.4G | 17EF:617E | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Sinowealth 鼠标 | 2.4G | 17EF:618B | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Sinowealth 鼠标 | 2.4G | 258A:002E | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Sinowealth 鼠标 | 2.4G | 258A:002F | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| Sinowealth 鼠标 | 2.4G | 258A:009A | 同协议匹配 | FF00:0001 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## Slipstream（3）
 
@@ -878,6 +1631,35 @@
 | Dragonfly 3 Turbo+ | 2.4G | 391D:1A21 | Dragonfly 3 Turbo+ | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 + 008C:0001 33/33/0 MI2 | C 需确认 | [#2222](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2222) |
 | Dragonfly F1 V5 Turbo | 2.4G | 391D:1A22 | Dragonfly F1 V5 Turbo | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 + 008C:0001 33/33/0 MI2 | C 需确认 | [#3735](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3735) |
 | Dragonfly F1 V5 Turbo+ | 2.4G | 391D:1A23 | Dragonfly F1 V5 Turbo+ | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 + 008C:0001 33/33/0 MI2 | C 需确认 | [#1082](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1082) |
+
+## XiberiaRadio（12）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| XIBERIA DM01 Max | 2.4G | 36F9:C004 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA WG600S | 2.4G | 36F9:C006 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA WG800 | 2.4G | 36F9:C007 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA K03S | 2.4G | 36F9:C009 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA K03S | 2.4G | 36F9:C010 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA WG550 | 2.4G | 36F9:D009 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA T10 | 2.4G | 36F9:F001 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA K06S | 2.4G | 36F9:F002 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA T7 | 2.4G | 36F9:F008 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| CROCIRIS T7 GT | 2.4G | 36F9:F009 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA K03S | 2.4G | 36F9:F016 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| XIBERIA K03S V2 Pro | 2.4G | 36F9:F027 | 同协议匹配 | FF90:0001 64/64/0 MI＊ · 报告 ID 55 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
+## YjxMouse（7）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| YJX 鼠标 | 2.4G | 04E8:7021 | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| YJX 鼠标 | 2.4G | 1209:3A88 | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| YJX 鼠标 | 2.4G | 1209:5A87 | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| YJX 鼠标 | 2.4G | 25AA:2010 | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| YJX 鼠标 | 有线 | 3837:418C | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| YJX 鼠标 | 2.4G | 3837:4245 | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| YJX 鼠标 | 2.4G | A8A8:3355 | 同协议匹配 | FF01:0010 65/65/0 MI＊ OUT 00 → IN 00 · 仅活动后查询 | B 自动查询 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## NuPhy U1 接收器 · 只识别连接
 

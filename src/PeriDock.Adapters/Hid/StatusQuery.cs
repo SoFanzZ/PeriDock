@@ -15,7 +15,10 @@ public enum HidProtocol
     HidPlusAudio, Centurion, Keychron8K, SonixWide, MchoseGlw, MchoseInfo, SemicoKeyboard, Hecate, RazerAudio,
     RogAudio, VgnKc2, RogReceiver, RogDirect, CompXSingle, CloudFlight2, CloudClassic, InphicKp, HecateG5M, Flydigi,
     Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream, NinjaStatus, NinjaPower,
-    MchoseTurbo, AjazzNearLink, DriverCore
+    MchoseTurbo, AjazzNearLink, DriverCore,
+    CompXPower, BitMouse, Raigor, SinoMouse, EvisionMouse, EvisionG3, EvisionKeys,
+    EvisionHubKeys, ScyroxCard, YjxMouse, Crociris, LauncherMouse, NearMouse, SemicoKeys, SemicoMouse,
+    Icarus, HecateCable, Iqunix, HecateRadio, BlkRadio, XiberiaRadio
 }
 internal readonly record struct StatusReportPair(byte Output, byte Input);
 
@@ -33,6 +36,7 @@ public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, st
     Vendor Vendor, DeviceKind Kind, LinkKind Link)
 {
     public bool RequiresPreview { get; init; } = true;
+    internal bool FamilyMatch { get; init; }
     public bool PushOnly { get; init; }
     internal bool RespondingToInput { get; init; }
     internal bool AutomaticRead { get; init; }
@@ -128,11 +132,11 @@ public static partial class HidCatalog
 
     public static Endpoint Classify(Endpoint device)
     {
-        if (device.BatteryProtocol != null || device.AutoReadCandidate || device.Method != BatteryMethod.Unspecified ||
+        if (device.BatteryProtocol != null || device.AutoReadCandidate || device.FamilyMatch || device.Method != BatteryMethod.Unspecified ||
             device.AutomaticTrigger != AutomaticReadTrigger.Poll || device.AutomaticRead || device.RespondingToInput)
             device = device with { BatteryProtocol = null, AutoReadCandidate = false, Method = BatteryMethod.Unspecified,
                 AutomaticTrigger = AutomaticReadTrigger.Poll, ListenOnly = false, AutomaticRead = false,
-                RespondingToInput = false };
+                RespondingToInput = false, FamilyMatch = false };
         // This revision acknowledges the WH80 battery query with FF and no value.
         // A present direct keyboard proves the wired connection only. Keep it out of Match.
         if (device.Link == LinkKind.Usb && Node75Cable(device))
@@ -164,6 +168,7 @@ public static partial class HidCatalog
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
             Vendor = target.Vendor, Kind = target.Kind, Label = target.DisplayModel(device.Name),
+            FamilyMatch = target.FamilyMatch,
             PreviewProtocol = target.Preview, UsbMatch = result,
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
             DualPointer = target is { Protocol: HidProtocol.NinjaStatus, Link: LinkKind.Receiver } &&

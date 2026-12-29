@@ -146,7 +146,14 @@ internal static partial class HidPlus
         {
             if (!Matches(frame)) throw new DeviceException(Failure.InvalidReport);
             if (frame[2] == 0x8f)
-                throw new DeviceException(frame[5] is 0x08 or 0x09 ? Failure.Disconnected : Failure.Unsupported);
+                // A sleeping child and a busy receiver are transient. A
+                // receiver resource error alone cannot prove disconnection.
+                throw new DeviceException(frame[5] switch
+                {
+                    0x04 or 0x08 => Failure.Disconnected,
+                    0x07 or 0x09 => Failure.Busy,
+                    _ => Failure.Unsupported
+                });
             if (frame[2] == 0xff)
                 throw new DeviceException(frame[5] == 0x08 ? Failure.Busy : Failure.Unsupported);
             if (IsReceiverCheck)

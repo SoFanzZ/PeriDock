@@ -70,7 +70,11 @@ public sealed class CatalogTests
             }
             if (p.Pid == 0xd048) ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
         }
-        if (keychron || p.Protocol == HidProtocol.DriverCore || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
+        if (p.FamilyMatch && p.Kind == DeviceKind.Headset)
+            ports.Add(Make(p, new(0x0b, 5, 9, 0, 0, 0), "headset"));
+        else if (p.FamilyMatch && p.Kind == DeviceKind.Keyboard)
+            ports.Add(Make(p, new(1, 6, 9, 2, 0, 0), "keyboard"));
+        else if (keychron || p.FamilyMatch || p.Protocol == HidProtocol.DriverCore || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
             ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
         return raw with { Interfaces = ports };
     }
@@ -92,7 +96,7 @@ public sealed class CatalogTests
     public void AutomaticCandidatesRequireAnExplicitReviewAndASingleSafeStatusPath()
     {
         int listeners = 0, manual = 0, ninja = 0, pushes = 0, activity = 0, special = 0;
-        int razer = 0, logitech = 0;
+        int razer = 0, logitech = 0, families = 0;
         var receivers = new List<string>();
         var cables = new List<string>();
         var asus = new List<ushort>();
@@ -114,6 +118,23 @@ public sealed class CatalogTests
             Assert.True(endpoint.PreviewProtocol);
             if (endpoint.AutomaticTrigger != AutomaticReadTrigger.Push) Assert.False(endpoint.PollSensitive);
             Assert.False(endpoint.FixedReceiverRoles);
+            if (profile.FamilyMatch)
+            {
+                families++;
+                Assert.Equal(profile.Link == LinkKind.Cable ? AutomaticReadTrigger.Poll : AutomaticReadTrigger.Activity,
+                    endpoint.AutomaticTrigger);
+                Assert.False(HidCatalog.Classify(raw with { Name = "Unknown" }).AutoReadCandidate);
+                if (profile.Kind != DeviceKind.Headset)
+                    Assert.False(HidCatalog.Classify(raw with { Interfaces = [first] }).AutoReadCandidate);
+                else
+                    Assert.False(HidCatalog.Classify(raw with { Interfaces = [first, ports[1] with { Page = 1, Usage = 2 }] }).AutoReadCandidate);
+                Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
+                Assert.False((profile with { Slots = 2 }).AutoReadCandidate);
+                if (profile.Reports != null)
+                    Assert.False(HidCatalog.Classify(raw with { Interfaces = [first with
+                        { DedicatedReport = null, DirectionalReports = null }, .. ports.Skip(1)] }).AutoReadCandidate);
+                continue;
+            }
             if (profile.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
             {
                 if (profile.Protocol == HidProtocol.RazerFeature) razer++;
@@ -273,8 +294,9 @@ public sealed class CatalogTests
                 Assert.False(missing.AutoReadCandidate);
             }
         }
-        Assert.Equal(147, listeners);
-        Assert.Equal((58, 15, 151), (razer, logitech, manual));
+        Assert.Equal(613, families);
+        Assert.Equal(159, listeners);
+        Assert.Equal((58, 23, 193), (razer, logitech, manual));
         Assert.Equal((5, 15, 18, 2), (ninja, pushes, activity, special));
         Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
             "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],

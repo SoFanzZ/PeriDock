@@ -16,11 +16,12 @@ public sealed partial class WindowsHid : IHidPlusTransport
             throw new DeviceException(Failure.Unsupported);
         byte address = HidPlus.Address(endpoint, target);
         if (endpoint.AutomaticRead) GuardAutomaticAccess(endpoint, target.Protocol);
+        bool verifyReports = endpoint.AutomaticRead || HidPlus.IsFamilyCable(target);
 
         FileStream OpenStream(HidInterface port, bool write)
         {
             var handle = OpenChecked(discovery.ResolveHid(port.HandleKey), port, endpoint.Name, readOnly: !write,
-                expectedStatusReport: endpoint.AutomaticRead ? port.DedicatedReport : null);
+                expectedStatusReport: verifyReports ? port.DedicatedReport : null);
             try { return new FileStream(handle, write ? FileAccess.ReadWrite : FileAccess.Read, 1, isAsync: true); }
             catch { handle.Dispose(); throw; }
         }

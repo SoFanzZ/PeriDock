@@ -210,6 +210,9 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public string? BatteryProtocol { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool AutoReadCandidate { get; init; }
+    // A shared protocol can identify the connection without identifying a retail model.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FamilyMatch { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public AutomaticReadTrigger AutomaticTrigger { get; init; }
     // Set by the monitor for the duration of an admitted automatic operation.

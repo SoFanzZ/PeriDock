@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../PeriDock.Tests/SharedBatteryFrames.cs" Link="SharedBatteryFrames.cs" />
     <ProjectReference Include="../../src/PeriDock.Desktop/PeriDock.Desktop.csproj" />
   </ItemGroup>
 </Project>

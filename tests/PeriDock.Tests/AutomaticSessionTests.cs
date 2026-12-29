@@ -92,7 +92,7 @@ public sealed class AutomaticSessionTests
     {
         var receivers = HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver && p.AutoReadCandidate &&
             p.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus).ToArray();
-        Assert.Equal(42, receivers.Length);
+        Assert.Equal(43, receivers.Length);
         foreach (var profile in receivers)
         {
             var d = Device(profile);

@@ -64,7 +64,8 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 {
     // New profiles stay manual, including new users of an existing decoder.
     internal bool ReviewedForAutomatic { get; init; }
-    internal bool PollSensitive => Protocol == HidProtocol.RazerAudio && Link != LinkKind.Cable ||
+    internal bool FamilyMatch { get; init; }
+    internal bool PollSensitive => RadioHeadsets.Supports(Protocol) || Protocol == HidProtocol.RazerAudio && Link != LinkKind.Cable ||
         Protocol is HidProtocol.ByShared or HidProtocol.RogAudio or HidProtocol.RogReceiver or
         HidProtocol.Flydigi or HidProtocol.HecateG5M or HidProtocol.Centurion or HidProtocol.CenturionF2 or
         HidProtocol.GameSirInfo or HidProtocol.GameSirNova ||
@@ -82,6 +83,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             HidProtocol.NinjaPower => !PollSensitive && Slots == 0 && NinjaForce.ReviewedPower(this),
             HidProtocol.NuPhy => !PollSensitive && Slots == 0 && NuPhyWh80.ReviewedCable(this),
             HidProtocol.DriverCore => DriverCore.Reviewed(this),
+            _ when FamilyMatch => SharedBattery.Reviewed(this),
             _ => Slots == 0 && Channel.Page >= 0xff00 && ReviewedStandardPath
         };
 
@@ -106,7 +108,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             return AutoReadCandidate && NinjaForce.AutomaticPowerChannel(channel, all);
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
             AutomaticHidPolicy.Trigger(this) != AutomaticReadTrigger.Push &&
-            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora or HidProtocol.DriverCore) && !HasDedicatedChannel(channel) ||
+            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora or HidProtocol.DriverCore or HidProtocol.SinoMouse) && !HasDedicatedChannel(channel) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
         if (Protocol == HidProtocol.MchoseInfo) return MchoseInfo.IsolatedCable(channel, all);
@@ -143,7 +145,9 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             other.DedicatedReport == channel.DedicatedReport) return false;
         return (Protocol, Vid, Pid, length, channel.DedicatedReport) is
             (HidProtocol.CompX, 0x373b, 0x10c7, 20, 8) or
-            (HidProtocol.RapooLegacy, 0x24ae, 0x1205 or 0x1215 or 0x1233 or 0x1244, 10, 0xbb);
+            (HidProtocol.RapooLegacy, 0x24ae, 0x1601, 12, 0xbb) or
+            (HidProtocol.RapooLegacy, 0x24ae, 0x1200 or 0x1205 or 0x1211 or 0x1215 or
+                0x1233 or 0x1235 or 0x1244 or 0x4415 or 0x4433, 10, 0xbb);
     }
 
     // Only single-request cable layouts. A positive match on an unnumbered
@@ -165,14 +169,31 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     {
         foreach (var product in Products)
             if (string.Equals(product, value, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
+        return Type33Name(value) != null;
+    }
+
+    private string? Type33Name(string value)
+    {
+        if (Protocol != HidProtocol.DriverCore || Vendor != Vendor.LunaFury || Pid is not (0x0054 or 0x0084) ||
+            value.Length > 96) return null;
+        // USB product strings may include a manufacturer, whitespace and a radio suffix.
+        // Never use substring/fuzzy matching: an upgrader or another SKU is not an alias.
+        string name = value.Replace(" ", "").Replace("-", "").ToUpperInvariant();
+        if (name.StartsWith("LUNAFURY", StringComparison.Ordinal)) name = name[8..];
+        if (Link == LinkKind.Receiver)
+        {
+            if (name.EndsWith("DONGLE", StringComparison.Ordinal)) name = name[..^6];
+            else if (name.EndsWith("RECEIVER", StringComparison.Ordinal)) name = name[..^8];
+            if (name.EndsWith("8K", StringComparison.Ordinal)) name = name[..^2];
+        }
+        return Products.Contains(name) ? name : null;
     }
 
     // A single interface rule covers several retail SKUs. Keep the exact
     // catalogue suffix visible, including in offline binding suggestions.
     internal string DisplayModel(string product) =>
         Protocol == HidProtocol.DriverCore && Vendor == Vendor.LunaFury && Pid is 0x0054 or 0x0084
-            ? "LunaFury " + Products.First(p => p.Equals(product, StringComparison.OrdinalIgnoreCase))
+            ? "LunaFury " + Type33Name(product)
             : Model;
 }
 
@@ -188,6 +209,8 @@ public static partial class HidCatalog
             "atk-arc", new(0xff04, 2, 0, 0, 8, 1), Vendor.Atk, Preview: false),
         Maya(0x001e, LinkKind.Receiver), Maya(0x001c, LinkKind.Cable),
         .. DriverCore.Profiles,
+        .. SharedBattery.Profiles,
+        .. RadioHeadsets.Profiles(),
         new(0x19f5, 0xa011, 0x0116, ["NUPHY WH80", "WH80"], "NuPhy WH80", DeviceKind.Keyboard,
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy,
             Reports: new(0, 0)) { ReviewedForAutomatic = true },
@@ -232,19 +255,29 @@ public static partial class HidCatalog
 
     // This negative check can withhold a property, never grant access or assign a
     // child/model. A VID/PID shared with a direct device cannot decide the link.
-    internal static bool RadioOnly(ushort vid, ushort pid) =>
-        vid == 0x19f5 && pid is 0x2620 or 0x3247 ||
-        ByProduct.TryGetValue((vid, pid), out var profiles) && profiles.All(p => p.Link == LinkKind.Receiver);
+    internal static bool RadioOnly(ushort vid, ushort pid) => RadioTransport(vid, pid) != null;
+
+    internal static LinkKind? RadioTransport(ushort vid, ushort pid)
+    {
+        if (vid == 0x19f5 && pid is 0x2620 or 0x3247) return LinkKind.Receiver;
+        if (!ByProduct.TryGetValue((vid, pid), out var profiles)) return null;
+        var link = profiles[0].Link;
+        if (link is not (LinkKind.Receiver or LinkKind.NearLink)) return null;
+        for (int i = 1; i < profiles.Length; i++)
+            if (profiles[i].Link != link) return null;
+        return link;
+    }
 
     internal static bool NeedsReportMetadata(ushort vid, ushort pid)
     {
-        if (ByProduct.TryGetValue((vid, pid), out var profiles))
-            foreach (var profile in profiles)
-                if (profile.Protocol == HidProtocol.RapooLegacy || profile.Channel.DedicatedReport.HasValue ||
-                    profile.Protocol == HidProtocol.HidPlus && profile.AutoReadCandidate ||
-                    profile.Companion?.DedicatedReport != null ||
-                    profile.SecondRole?.DedicatedReport != null || profile.AutoReadCandidate && profile.Reports.HasValue)
-                    return true;
+        if (!ByProduct.TryGetValue((vid, pid), out var profiles))
+            return HidPlus.CouldBeCable(vid, pid) || SharedBattery.CouldMatch(vid, pid);
+        foreach (var profile in profiles)
+            if (profile.Protocol == HidProtocol.RapooLegacy || profile.Channel.DedicatedReport.HasValue ||
+                profile.Protocol == HidProtocol.HidPlus && profile.AutoReadCandidate ||
+                profile.Companion?.DedicatedReport != null ||
+                profile.SecondRole?.DedicatedReport != null || profile.AutoReadCandidate && profile.Reports.HasValue)
+                return true;
         return false;
     }
 
@@ -267,6 +300,7 @@ public static partial class HidCatalog
         return new(profile.Protocol, match.Channel, profile.DisplayModel(device.Name), profile.Vendor, profile.Kind, profile.Link)
         {
             RequiresPreview = profile.Preview,
+            FamilyMatch = profile.FamilyMatch,
             AutomaticRead = device.AutomaticRead,
             AutoReadCandidate = eligible,
             RespondingToInput = eligible && device.RespondingToInput && device.AutoReadCandidate &&
@@ -315,7 +349,12 @@ public static partial class HidCatalog
         if (BatteryProtocols.RefusedRevision(first.Vid, first.Pid, first.Revision)) return null;
         if (subset == null)
         {
-            if (!ByProduct.TryGetValue((first.Vid, first.Pid), out subset)) return null;
+            if (!ByProduct.TryGetValue((first.Vid, first.Pid), out subset))
+            {
+                var fallback = HidPlus.CableFallback(device) ?? SharedBattery.Fallback(device);
+                if (fallback == null) return null;
+                subset = [fallback];
+            }
         }
         else if (subset.Length != 1 || subset[0].Vid != first.Vid || subset[0].Pid != first.Pid)
         {
@@ -332,9 +371,17 @@ public static partial class HidCatalog
         Layout? target = null;
         foreach (var profile in subset)
         {
-            if (profile.Revision is ushort revision && revision != first.Revision || !profile.HasName(device.Name))
+            if (profile.FamilyMatch && device is { FamilyMatch: true, UsbMatch: UsbMatch.LayoutMismatch }) continue;
+            if (profile.Revision is ushort revision && revision != first.Revision) continue;
+            if (RadioHeadsets.Supports(profile.Protocol))
+            {
+                if (!SharedBattery.AllowsSource(profile, device)) continue;
+            }
+            else if (!profile.HasName(device.Name) && (!profile.FamilyMatch || !SharedBattery.AcceptName(profile, device)))
                 continue;
             var channel = profile.Channel.Select(all, out bool ambiguous);
+            if (channel == null && !ambiguous && profile.Protocol == HidProtocol.RapooVt)
+                channel = Rapoo.ShortChannel(profile, all);
             if (ambiguous && profile.Protocol == HidProtocol.RazerFeature &&
                 profile.Channel.Select(all, out _, descriptorOnly: true) is { } primary &&
                 (primary.Page == 1 ? RazerStatus.HasAuxiliaryPointer(primary, all) :
@@ -345,6 +392,8 @@ public static partial class HidCatalog
             }
             if (ambiguous) { result = UsbMatch.Ambiguous; return null; }
             if (channel == null) continue;
+            if (profile.FamilyMatch && (channel.Interface is < 0 or > 255 ||
+                !profile.HasName(device.Name) && !SharedBattery.AllowsSource(profile, device))) continue;
             HidInterface? companion = null;
             if (profile.Companion is { } shape)
             {

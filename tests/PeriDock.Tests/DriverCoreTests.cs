@@ -15,6 +15,8 @@ public sealed class DriverCoreTests
 
     [Theory]
     [InlineData(0x0084, "TYPE33ES", LinkKind.Receiver, "00000002020083")]
+    [InlineData(0x0084, "LunaFury TYPE 33-ES 8K Receiver", LinkKind.Receiver, "00000002020083")]
+    [InlineData(0x0054, "LunaFury TYPE 33 ES", LinkKind.Cable, "00000000020083")]
     [InlineData(0x0054, "TYPE33ES", LinkKind.Cable, "00000000020083")]
     [InlineData(0x0084, "type33ep", LinkKind.Receiver, "00000002020083")]
     [InlineData(0x0054, "TYPE33EL", LinkKind.Cable, "00000000020083")]
@@ -29,11 +31,12 @@ public sealed class DriverCoreTests
     [InlineData(0x006b, "CRDRAKO KO-ONE 8K RECEIVER", LinkKind.Receiver, "00000002020083")]
     public async Task AddressComesFromTheProductAndMode(ushort pid, string name, LinkKind link, string hex)
     {
-        var profile = DriverCore.Profiles.Single(p => p.Pid == pid);
+        var profile = DriverCore.Profiles.Single(p => p.Vid == 0x373e && p.Pid == pid);
         var raw = CatalogTests.ApprovedFixture(profile) with { Name = name };
         var device = HidCatalog.Classify(raw) with { AutomaticRead = true };
         Assert.True(device.AutoReadCandidate);
         Assert.Equal(link, device.Link);
+        if (name.StartsWith("LunaFury ", StringComparison.Ordinal)) Assert.Equal("LunaFury TYPE33ES", device.Label);
         if (link == LinkKind.Receiver)
         {
             var denied = new HidReplay();
@@ -91,7 +94,7 @@ public sealed class DriverCoreTests
     [Fact]
     public void ASharedVendorNameOrMailboxDoesNotGrantAccess()
     {
-        var raw = CatalogTests.ApprovedFixture(DriverCore.Profiles.Single(p => p.Pid == 0x0084));
+        var raw = CatalogTests.ApprovedFixture(DriverCore.Profiles.Single(p => p.Vid == 0x373e && p.Pid == 0x0084));
         var port = raw.Interfaces![0];
         var pointer = raw.Interfaces[1];
         foreach (ushort pid in new ushort[] { 0xb054, 0xb084, 0xb032, 0xb033, 0x0099, 0x001e })

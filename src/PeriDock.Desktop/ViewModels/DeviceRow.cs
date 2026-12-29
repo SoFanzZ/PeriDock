@@ -617,7 +617,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
 
     internal static string SharedMouseHint(Endpoint device) =>
         "请退出 BatteryHub Taskbar 并关闭厂商驱动和网页。" +
-        (device.Link == LinkKind.Receiver ? "稍后移动鼠标再试。" : "稍后重试。");
+        (device.Link is LinkKind.Receiver or LinkKind.NearLink ? "稍后移动鼠标再试。" : "稍后重试。");
 
     public bool NotificationsBlocked => Block != NotificationBlock.None;
     public bool CanOpenNotificationSettings => Block == NotificationBlock.User;
@@ -686,7 +686,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
                 "请检查设备访问权限或关闭占用接口的工具。其他设备仍会更新。",
             Failure.Busy when card.Device.BatteryProtocol == "DriverCore" => SharedMouseHint(card.Device),
             Failure.Busy when card.Device.AutomaticRead && card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity =>
-                "已让出接口。退出厂商工具后，稍等片刻再移动鼠标即可。",
+                card.Device.Kind == DeviceKind.Keyboard ? "已让出接口。退出厂商工具后，稍等片刻再轻按 Shift 键。"
+                    : "已让出接口。退出厂商工具后，稍等片刻再移动鼠标即可。",
             Failure.Busy when card.Device.AutomaticRead => "已让出接口。退出厂商工具后会自动重试。",
             Failure.Busy => "请关闭占用接口的厂商工具，然后点重试。",
             Failure.Unsupported when card.Active.ReadStage == ReadStage.InterfacePath =>
@@ -707,7 +708,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             Failure.Pending when card.Device.ListenOnly => "正在等待外设上报电量。可唤醒或使用设备，无需反复刷新。",
             Failure.Pending when card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity &&
                 card.Active.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered =>
-                "请移动这只鼠标。若仍在等待，可停用后选择“仅本次试读”。",
+                card.Device.Kind == DeviceKind.Keyboard ? "请在这把键盘上轻按 Shift 键。若仍在等待，可停用后选择“仅本次试读”。"
+                    : "请移动这只鼠标。若仍在等待，可停用后选择“仅本次试读”。",
             Failure.Pending when CanInspectEarbuds => "正在等待耳机更新电量，无需反复刷新。",
             Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
             Failure.Timeout when card.Device.ListenOnly => "暂时没有新的电量上报。监听仍在进行，唤醒外设后会自动更新。",

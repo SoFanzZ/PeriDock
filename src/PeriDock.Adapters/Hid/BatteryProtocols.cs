@@ -75,7 +75,13 @@ internal static partial class BatteryProtocols
 
         // Opt into offline evidence review explicitly. The byte count describes a
         // single incoming status frame, never a transport or an outbound command.
-        Frames([HidProtocol.RapooVt], _ => Rapoo.Listen(),
+        foreach (var protocol in SharedBattery.Protocols)
+            Frames([protocol], SharedBattery.Request, (t, r, now) => SharedBattery.Decode(t, r.Span, now));
+        Frames([HidProtocol.HecateRadio, HidProtocol.BlkRadio, HidProtocol.XiberiaRadio],
+            RadioHeadsets.Request, RadioHeadsets.Decode);
+
+        // The offline reviewer accepts only drivers with explicit payload lengths.
+        Frames([HidProtocol.RapooVt], Rapoo.Listen,
             (t, r, now) => Rapoo.Decode(t, r.Span, now), BatteryMethod.PassiveReport, replayBytes: 19);
         void Listen(HidProtocol id, int replayBytes = 0) => Frames([id],
             t => PassiveStatus.Listen(t.Protocol), (t, r, now) => PassiveStatus.DecodeFrame(t, r.Span, now),
@@ -119,7 +125,7 @@ internal static partial class BatteryProtocols
             reviewedCable: Retro87.ReviewedCable);
         Frames([HidProtocol.Aurora], Aurora.Request, (t, r, now) => Aurora.Decode(t, r.Span, now),
             reviewedCable: Aurora.ReviewedCable);
-        Frames([HidProtocol.DriverCore], DriverCore.Request, (_, r, now) => DriverCore.Decode(r.Span, now));
+        Frames([HidProtocol.DriverCore], DriverCore.Request, (t, r, now) => DriverCore.Decode(t, r.Span, now));
         Frames([HidProtocol.NuPhy], _ => NuPhyWh80.Request(), (_, r, now) => NuPhyWh80.Decode(r.Span, now));
         Frames([HidProtocol.Evision], t => Evision.Request(t.Link), (t, r, now) => Evision.Decode(r.Span, t.Link, now),
             reviewedCable: Evision.ReviewedCable);

@@ -50,12 +50,16 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,162,173,151,18]);
-assert.match(element('about').textContent,/B 级自动尝试 335 条/);
-assert.match(element('about').textContent,/2\.4G 查询 72 条/);
-assert.match(element('about').textContent,/有线 查询 101 条/);
-assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,60);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,174,794,193,18]);
+assert.match(element('about').textContent,/B 级自动尝试 968 条/);
+assert.match(element('about').textContent,/2\.4G 查询 420 条/);
+assert.match(element('about').textContent,/有线 查询 344 条/);
+assert.match(element('about').textContent,/星闪 查询 30 条/);
+assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,438);
 element('scope').value='B';
+search('320F:5048');
+assert.match(results(),/IQUNIX.*Shift/);
+assert.doesNotMatch(results(),/移动这只鼠标/);
 search('TYPE33ES');
 assert.match(results(),/373E:0084/);
 assert.match(results(),/373E:0054/);

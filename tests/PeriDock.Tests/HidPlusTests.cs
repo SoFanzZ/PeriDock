@@ -97,8 +97,8 @@ public sealed class HidPlusTests
     public async Task AutomaticReadsAreRestrictedToReviewedLinksAndBothReportIds()
     {
         var approved = HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.HidPlus && p.AutoReadCandidate).ToArray();
-        Assert.Equal(6, approved.Count(p => p.Link == LinkKind.Cable));
-        Assert.Equal(9, approved.Count(p => p.Link == LinkKind.Receiver));
+        Assert.Equal(13, approved.Count(p => p.Link == LinkKind.Cable));
+        Assert.Equal(10, approved.Count(p => p.Link == LinkKind.Receiver));
         foreach (var p in approved)
         {
             var device = Automatic(p.Pid);
