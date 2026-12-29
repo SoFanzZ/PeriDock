@@ -1,6 +1,6 @@
 # PeriDock 2.0 设备测试
 
-**本地 Beta 11 的测试顺序**　若拿到 2.0.0-beta.11 的测试包，请保留旧程序和数据备份，使用新包。下方公共下载地址仍为 Beta 1。两版的自动读取范围不同。
+**2.0.0 正式版**　请从[发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0)下载，并保留旧程序和数据备份。文末 Beta 1 的历史说明仅用于对照旧版。
 
 本次优先对照 Sora V2、TYPE33ES、AirPods Pro、Telink 接收器、G-Wolves 和 JBL Quantum。记录连接方式、固件、首次读数用时、休眠后的状态和唤醒读数。与厂商软件错时核对，遇到断连或异常发热就停用对应连接。测试清单见 [Beta 11 对照与验证](coverage-beta11.md)。
 

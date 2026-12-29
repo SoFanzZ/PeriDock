@@ -7,14 +7,14 @@
 <p align="center"><strong>在 Windows 任务栏查看鼠标、键盘、耳机和手柄的电量</strong></p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><strong>下载软件</strong></a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0"><strong>下载软件</strong></a> ·
   <a href="docs/portable.md">使用手册</a> ·
   <a href="docs/devices.md">查询型号</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">反馈问题</a> ·
@@ -28,21 +28,21 @@
 
 把常用外设放在任务栏，用**圆环或横条**查看剩余电量，悬停即可查看详情。蓝牙、2.4G 和有线连接可以共用一张卡片。设备离线后自动收起电量，历史记录保存在本机。
 
-**[试用 PeriDock 2.0 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1)** · [试用与反馈](docs/beta-testing.md) · [重构记录](docs/refactor-2.0-round2.md) · [扩展开发](docs/extensions-v1.md)
+**2.0 新版**支持按需读取。对于兼容的接收器，PeriDock 会在你移动鼠标或使用键盘后查询电量，减少空闲查询。同一台设备的多种连接可以共用设置和历史曲线。
 
-推荐使用自包含便携包。试用前请退出旧版并备份整个 `%LOCALAPPDATA%\PeriDock`。下方仍提供正式版下载。
+[2.0 版本说明](docs/release.md) · [更新日志](CHANGELOG.md) · [上一正式版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)
 
 ## 下载与安装
 
-[PeriDock 1.2.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) 面向 Windows 10 / 11 x64。三种包功能相同，**只需选一个**。不确定是否装了 .NET 时，选自包含便携版。
+[PeriDock 2.0.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0) 面向 Windows 10 / 11 x64。三种包功能相同，**只需选一个**。不确定是否装了 .NET 时，选自包含便携版。
 
-- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-self-contained.zip)**　自带运行时，解压即可使用。
-- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-desktop-runtime.zip)**　适合已安装 .NET 10 桌面运行时 x64 的电脑。
-- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-setup.exe)**　自带运行时，在原生 x64 系统上为当前用户安装，创建开始菜单快捷方式。
+- **[自包含便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-self-contained.zip)**　自带运行时，解压即可使用。
+- **[轻量便携版](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-desktop-runtime.zip)**　适合已安装 .NET 10 桌面运行时 x64 的电脑。
+- **[中文安装版](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-setup.exe)**　自带运行时，在原生 x64 系统上为当前用户安装，创建开始菜单快捷方式。
 
-**本版未做代码签名。** 请从本仓库下载，并在运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
+**本版未做代码签名。** 请从本仓库下载，运行前核对 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-SHA256SUMS.txt)。便携版请完整解压到新目录，再运行 <code>PeriDock.exe</code>。
 
-**从旧版升级**时，如果便携版启用了登录启动，请先在旧版关闭。再从托盘退出旧版，备份 <code>%LOCALAPPDATA%\PeriDock</code>。三种包共用此目录。安装版直接运行新版安装包。便携版换目录后按需重新开启登录启动。详见[版本说明](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/release.md)。
+**从旧版升级**　三种发行包共用数据目录。先从托盘退出旧程序，备份整个 <code>%LOCALAPPDATA%\PeriDock</code>。安装版可运行新版安装包。便携版如需更换目录，请在退出前关闭旧版的开机自启，启动新版后按需重新开启。回退前请退出新版并还原备份。
 
 ## 设备兼容性
 
@@ -50,7 +50,7 @@
 
 **蓝牙设备**只要通过 Windows 或标准蓝牙电池服务提供电量，就有机会直接显示。**有线和 2.4G 设备**还可通过标准 HID 字段、手柄接口或厂商协议读取。使用标准接口的设备无需出现在型号索引里。
 
-本地 Beta 11 的专用协议目录按 **88 个品牌**和其他设备分组，共收录 **587 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
+2.0 的专用协议目录按 **88 个品牌**和其他设备分组，共收录 **587 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
 
 | 设备类型 | 目录条目 | 部分收录型号或系列 |
 | --- | ---: | --- |
@@ -75,11 +75,11 @@
 <details>
 <summary>自动读取范围、实机示例与测试平台</summary>
 
-- 本地 Beta 11 共收录 1375 条匹配规则。2 条默认读取，174 条自动监听，1018 条满足条件时自动查询，181 条需确认。本轮改进了设备名称识别、休眠恢复和蓝牙电量过期处理。新增路径已通过软件回放，实物待验证。详见[各连接方式与限制](docs/compatibility.md)和 [三款软件的适配对照](docs/coverage-beta11.md)。
-- 1.2.0 正式版的 456 条匹配规则中，2 条默认读取，144 条可自动监听，9 条可在核对有线接口后自动查询，301 条需要确认。可在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读。读取权限按连接保存。
-- 符合条件的 Sora V2 1K、8K（AE8A、AE8C）和部分华硕独立接收器可在移动鼠标后自动试读。部分 AirPods、Beats 和 Fast Pair 耳机可在首页看到“附近估读（未核实）”，这类读数不写入历史，不用于提醒。以上改动待实机核对。
+- 2.0 共收录 1375 条匹配规则。2 条默认读取，174 条自动监听，1018 条满足条件时自动查询，181 条需确认。规则数量反映软件的识别范围，许多型号仍待实机验证。详见[各连接方式与限制](docs/compatibility.md)和[协议对照与测试](docs/coverage-beta11.md)。
+- 在 **设置 → 设备与历史 → 自动试读外设电量** 可关闭自动试读。每条连接的读取权限独立保存。部分 JBL 和 HyperX 无线耳机需在设备详情中先确认试读，旧款 Cloud Flight 仅显示电压。
+- 符合条件的 TYPE33ES、Sora V2 1K、8K（AE8A、AE8C）及部分华硕接收器可在移动鼠标后自动试读。部分 AirPods、Beats 和 Fast Pair 耳机可在首页显示“附近估读（未核实）”。来源未确认的读数不会进入任务栏、历史或提醒。以上路径仍待实机核对。
 - Windows 10 实机曾读到 ATK ARC 01 ULTIMATE+ 的有线和 2.4G 电量、NuPhy Node 75 LP 的蓝牙电量及 HUAWEI FreeClip 2 的整体电量。Node 75 LP 的有线与 2.4G 仍无法确认电量。切换连接后不会沿用蓝牙旧读数。
-- 已有 Windows 10 实机、Windows 11 ARM64 下的 x64 仿真和 Windows Server 安装测试记录。原生 Windows 11 x64、双系统多设备长时间运行及实物重连见[验收清单](docs/acceptance.md)。
+- 历次测试包括 Windows 10 实机、Windows 11 ARM64 上的 x64 仿真和 Windows Server 安装测试。原生 Windows 11 x64、长时间多设备运行与实物重连仍需核验。详见[验证记录](docs/validation.md)和[验收清单](docs/acceptance.md)。
 
 </details>
 
@@ -139,7 +139,7 @@
 4. 单击设备卡片，进入 **提醒** 设置低电、紧急阈值或充电目标。按 `Ctrl+S` 保存。回到首页后，点铅笔或聚焦卡片按 `F2` 改名。
 5. 想看趋势时，在 **设置 → 设备与历史** 打开记录。回到设备详情查看曲线。关闭面板后程序继续监控，右键托盘可暂停或退出。
 
-**同一台外设有多种连接？** 在设备详情的 **显示 → 绑定连接** 中选择另一条连接。以前接过的离线设备也能选。先核对型号，再选保留哪套设置。绑定后改一次名称、配色或提醒，其他模式一起生效。误绑后 30 秒内可以撤销，之后也可以单独解绑。
+**同一台外设有多种连接？** 在设备详情的 **显示 → 绑定连接** 中选择另一条连接。以前接过的离线设备也能选。先核对型号，再选保留哪套设置。绑定后改一次名称、配色或提醒，其他模式一起生效。历史曲线合并展示，解绑后各连接保留自己的记录。误绑后 30 秒内可以撤销，之后也可以单独解绑。
 
 ## 日常能做什么
 
@@ -163,11 +163,11 @@
 
 **设备连着，为什么没有数字？**
 
-刚重连时 Windows 可能还保留旧电量。先唤醒设备，在“管理设备”按 `F5`，然后看设备详情中的“诊断”。暂未适配的设备可从“隐藏”分组找到。离线时收起电量，已有历史会保留到期。
+先移动对应鼠标或轻按键盘上的 Shift，再到设备详情查看“诊断”。如果提示软件冲突，退出其他电量工具或网页驱动后再试。按 `F5` 可刷新列表，活动后读取的设备仍需实际操作。过期和离线读数会自动隐藏，仍可查看保留期内的历史。
 
 **已选中设备，任务栏怎么没有显示？**
 
-需要在线有效读数和可确认的横向任务栏空位。全屏、自动隐藏、布局受限或空间不足时挂件可能收起。展开任务栏设置查看原因，或从托盘查看设备。
+任务栏需要有效读数和横向空位。全屏、自动隐藏或空间不足时，挂件可能收起。开启保位后，接收器仍在但读数过期的设备可保留灰色图标最多两分钟，期间不显示旧电量。
 
 **为什么 100% 没有绿勾，低电时也可能没通知？**
 
@@ -185,7 +185,7 @@
 
 ## 开发与贡献
 
-[1.2.0 迭代与测试](docs/iteration-1.2.0.md) · [厂商规则目录](docs/hid-catalog.md) · [实机检查清单](docs/field-check.md)
+[设备验证与协议对照](docs/coverage-beta11.md) · [厂商规则目录](docs/hid-catalog.md) · [扩展开发示例](docs/extensions-v1.md)
 
 提交适配反馈时，请附上设备完整型号、连接方式、固件版本和读数来源。请先检查诊断报告中的个人信息。
 

@@ -2,6 +2,12 @@
 
 目标为 Windows 10 22H2 与 Windows 11 25H2 的原生 x64 系统。发布时单独核对[同包验收表](acceptance.md)、[兼容清单](compatibility.md)、[第三方声明](references.md)与[已知问题](known-issues.md)。
 
+## v2.0.0 正式版
+
+[GitHub Release](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0) 提供安装版、自包含便携版、依赖 .NET 10 桌面运行时的轻量便携版、各包校验值、[统一清单](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-SHA256SUMS.txt)、离线手册和发行说明。发布时核实同一源提交与归档，安装包嵌入自包含 ZIP 的 SHA-256。此版本未签名。
+
+从 1.x 升级前请退出旧程序并备份整个 `%LOCALAPPDATA%\PeriDock`。安装版运行新版安装程序，便携版解压到新文件夹。退回旧版前请恢复升级前的数据备份。
+
 ## v1.2.0 自动读取与多模式连接
 
 [发布页](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)包含 Windows x64 安装版、自包含便携版和依赖桌面运行时的轻量包。另有逐包校验文件、统一 SHA-256 清单、离线手册和发行说明。三种程序包采用同一份源代码。使用 [SHA-256 清单](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt)核对公开文件。本版未签名，校验文件用于检查完整性，不能验证发布者身份。

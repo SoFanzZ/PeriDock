@@ -1,5 +1,9 @@
 # 验证台账
 
+## 2.0.0 · 2026-12-29
+
+正式版沿用 Beta 11 的运行代码，重新生成版本、安装包和两种便携包。按正式版提交重新运行软件回归和发布校验。GitHub 上的[构建记录](https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml)及[发行文件](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0)按提交和版本核对。此前硬件记录保留原版本归属，本次不新增实机通过结论。
+
 ## 2.0.0-beta.11 · 2026-12-29
 
 Windows 10 x64，Release 构建 0 警告、0 错误。托管线程池与 Windows 线程池各运行一轮。每轮核心 1835 项、Windows 和界面 1080 项，合计 2915 项，0 失败、0 跳过。两轮为同一套用例。

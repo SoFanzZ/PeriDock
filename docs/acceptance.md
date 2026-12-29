@@ -2,7 +2,7 @@
 
 每个候选版本单独留档。两台机器使用同一份 self-contained ZIP，核对 SHA-256，记录完整构建号、处理器逻辑数量、适配器与驱动、供电方式、应用版本和固件。表中的“待测”包括只有非同包、合成测试或部分前置证据的情况。当前进展见[验证台账](validation.md)。
 
-当前验收目标为 [1.2.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)的自包含 ZIP。请核对[分发记录](distribution.md)。本机离线测试、Windows Server 安装与 Windows 11 ARM64 上的 x64 仿真分别记录，不计作原生双系统硬件验收。历史版本的散列与结论不能用于本版。软件回归见[本次记录](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/iteration-1.2.0.md)。
+2.0.0 的原生双系统、真实设备续航和同包验收仍待完成。请按[2.0 验收计划](coverage-beta11.md)记录新样本。下文的历史验收目标为 [1.2.0 正式版](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)的自包含 ZIP。请核对[分发记录](distribution.md)。本机离线测试、Windows Server 安装与 Windows 11 ARM64 上的 x64 仿真分别记录，不计作原生双系统硬件验收。历史版本的散列与结论不能用于本版。软件回归见[本次记录](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/iteration-1.2.0.md)。
 
 ## 早期候选包与实机记录
 

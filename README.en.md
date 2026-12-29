@@ -7,14 +7,14 @@
 <p align="center"><strong>Mouse, keyboard, headset and gamepad batteries on your Windows taskbar</strong></p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0"><img alt="GitHub release" src="https://img.shields.io/github/v/release/SoFanzZ/PeriDock?label=release&amp;color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/SoFanzZ/PeriDock/total?color=007768"></a>
   <a href="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml"><img alt="Windows CI" src="https://github.com/SoFanzZ/PeriDock/actions/workflows/windows.yml/badge.svg?branch=main"></a>
   <img alt="Windows 10 and 11 x64" src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-2563a8">
 </p>
 
 <p align="center">
-  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0"><strong>Download</strong></a> ·
+  <a href="https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0"><strong>Download</strong></a> ·
   <a href="docs/portable.md">User guide (中文)</a> ·
   <a href="docs/devices.md">Device index</a> ·
   <a href="https://github.com/SoFanzZ/PeriDock/issues/new/choose">Feedback</a> ·
@@ -28,21 +28,21 @@
 
 Pin your peripherals to the taskbar, choose **bars or rings** and hover for details. Group Bluetooth, 2.4 GHz and wired connections on one card. Offline devices hide their readings. Optional battery history stays on your PC.
 
-**[Try PeriDock 2.0 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1)** · [Testing instructions](docs/beta-testing.md) · [Migration log](docs/refactor-2.0-round2.md) · [Offline rule examples](docs/extensions-v1.md)
+**New in 2.0** · Eligible receivers check the battery after you move the mouse or use the keyboard, reducing idle queries. Linked connections now share settings and battery history.
 
-Use the self-contained ZIP to try the beta. Exit PeriDock and back up the entire `%LOCALAPPDATA%\PeriDock` folder first. The downloads below are for the stable release.
+[Release notes](docs/release.md) · [Changelog](CHANGELOG.md) · [Previous release 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0)
 
 ## Downloads
 
-[PeriDock 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) for Windows 10 and 11 x64. Choose **one** package. All three have the same features. The UI and bundled guide are in Simplified Chinese.
+[PeriDock 2.0.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0) runs on Windows 10 and 11 x64. Choose **one** package. All three have the same features. The interface and bundled guide are in Simplified Chinese.
 
-- **[Self-contained ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-self-contained.zip)** includes the runtime. Choose this if you're unsure whether .NET is installed.
-- **[Lite ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-desktop-runtime.zip)** requires the .NET 10 Desktop Runtime x64.
-- **[Installer](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-setup.exe)** includes the runtime and adds a Start menu shortcut for the current user on native x64.
+- **[Self-contained ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-self-contained.zip)** includes the runtime. Choose this if you're unsure whether .NET is installed.
+- **[Lite ZIP](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-desktop-runtime.zip)** requires the .NET 10 Desktop Runtime x64.
+- **[Installer](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-setup.exe)** includes the runtime and adds a Start menu shortcut for the current user on native x64.
 
-**This release is unsigned.** Download it from this repository and check the [SHA-256 list](https://github.com/SoFanzZ/PeriDock/releases/download/v1.2.0/PeriDock-1.2.0-win-x64-SHA256SUMS.txt) before starting. For either ZIP, extract all files to a new folder, then launch <code>PeriDock.exe</code>.
+**This release is unsigned.** Download from this repository and check the [SHA-256 list](https://github.com/SoFanzZ/PeriDock/releases/download/v2.0.0/PeriDock-2.0.0-win-x64-SHA256SUMS.txt) before starting. For either ZIP, extract all files to a new folder, then launch <code>PeriDock.exe</code>.
 
-**Upgrading?** If your portable copy starts at sign-in, disable that option first. Exit the old copy from the tray and back up <code>%LOCALAPPDATA%\PeriDock</code>. All editions share this folder. Run the new installer for an installed copy. For a portable copy, re-enable launch at sign-in from the new folder as needed. See the [release notes](https://github.com/SoFanzZ/PeriDock/blob/v1.2.0/docs/release.md).
+**Upgrading?** All three packages share the same data folder. Exit the old copy from the tray and back up the entire <code>%LOCALAPPDATA%\PeriDock</code> folder. For an installed copy, run the new installer. If moving a portable copy, turn off launch at sign-in before exiting the old copy and re-enable it in the new one. To roll back, exit the new version and restore your backup.
 
 ## Device compatibility
 
@@ -50,7 +50,7 @@ Use the self-contained ZIP to try the beta. Exit PeriDock and back up the entire
 
 **Bluetooth** devices can report levels through Windows or the standard Bluetooth Battery Service. For **USB and 2.4 GHz**, PeriDock can also read standard HID battery fields, gamepad APIs and vendor reports. Devices that use a standard interface can work even if they are absent from the index.
 
-The local Beta 11 catalog lists **587 models, series and receiver entries** across **88 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
+The 2.0 catalog lists **587 models, series and receiver entries** across **88 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
 
 | Type | Entries | Selected models and series |
 | --- | ---: | --- |
@@ -75,11 +75,11 @@ The local Beta 11 catalog lists **587 models, series and receiver entries** acro
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
-- The local 2.0 Beta 11 build lists 1375 matching rules. Two read by default, 174 listen automatically, 1018 can query after checks and 181 require approval. New wireless mouse and keyboard queries wait for input from the matching device. These additions passed software replay and await hardware checks. See [eligibility](docs/compatibility.md) and the [three-project comparison](docs/coverage-beta11.md).
-- In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
-- Eligible Sora V2 1K, 8K (AE8A and AE8C) and selected ASUS receivers can now check the battery when the mouse moves. The home panel can show a temporary, unverified estimate for selected AirPods, Beats and Fast Pair earbuds. These estimates never enter history or trigger alerts. Hardware validation is pending.
+- PeriDock 2.0 includes 1375 matching rules. Two read by default, 174 listen automatically, 1018 can query after checks and 181 require approval. Many catalog entries still need hardware verification. See [eligibility](docs/compatibility.md) and [protocol comparisons and tests](docs/coverage-beta11.md).
+- To turn off automatic trials, open **设置 → 设备与历史 → 自动试读外设电量**. PeriDock saves permissions separately for each connection. Some JBL and HyperX headsets require confirmation in device details. Original Cloud Flight receivers report voltage only.
+- Eligible TYPE33ES, Sora V2 1K and 8K (AE8A and AE8C) and selected ASUS receivers can check the battery when the mouse moves. For some AirPods, Beats and Fast Pair earbuds, the home panel can show a temporary estimate from nearby broadcasts. Unverified estimates stay out of the taskbar, history and alerts. Hardware validation is pending.
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
-- Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnect tests are on the [acceptance checklist](docs/acceptance.md).
+- Previous tests include a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnects still need verification. See the [test records](docs/validation.md) and [acceptance checklist](docs/acceptance.md).
 
 </details>
 
@@ -139,7 +139,7 @@ The tray icon follows the app's theme. Hover over it to see the battery level an
 4. Open a device card and select **提醒** (Alerts). Set low and critical thresholds or a charging target, then press `Ctrl+S`. On the home screen, use the pencil or focus the card and press `F2` to rename it.
 5. For a graph, enable local history in **设置 → 设备与历史**. Closing the panel keeps monitoring active. Right-click the tray icon to pause or exit.
 
-**Using one device in several modes?** Open **显示 → 绑定连接** in the device details. Select a connection, including one seen earlier that is now offline. Check the model and choose which settings to keep. Name, color and alerts are shared across the group. Undo within 30 seconds or unlink an individual connection later.
+**Using one device in several modes?** Open **显示 → 绑定连接** in the device details. Select a connection, including one seen earlier that is now offline. Check the model and choose which settings to keep. Name, color and alerts are shared across the group. A combined graph shows the history of all linked connections. Each connection keeps its own records when unlinked. Undo within 30 seconds or unlink an individual connection later.
 
 ## Everyday use
 
@@ -162,11 +162,11 @@ Run `dotnet --list-runtimes` in a 64-bit terminal. Look for `Microsoft.WindowsDe
 
 **Why is a connected device missing its level?**
 
-Windows may still have an old value after reconnection. Wake the device, press `F5` in **管理设备** and open **诊断** in device details. Unsupported devices are grouped under **隐藏**. Going offline hides levels and retains history until it expires.
+Move the mouse or tap Shift on the keyboard, then open **诊断** in device details. If PeriDock reports a conflict, close other battery monitors or the vendor's web driver. `F5` refreshes the list. Activity-based checks still require input from the device. Stale and offline readings disappear. Saved history remains available until it expires.
 
 **Why is the taskbar empty?**
 
-PeriDock needs a fresh level and a safe gap on a horizontal taskbar. Full-screen windows, auto-hide, limited space or an unfamiliar layout can hide the strip. Expand the taskbar section for its status, or use the tray icon.
+PeriDock needs a fresh reading and room on a horizontal taskbar. Full-screen windows, auto-hide or limited space can hide the strip. If you keep device positions, a connected receiver can retain a gray icon for up to two minutes after its reading expires. The old percentage stays hidden.
 
 **Does 100% mean fully charged?**
 
@@ -184,7 +184,7 @@ Choose **暂停记录** to pause. Retention still applies. Turning history off a
 
 ## Build and contribute
 
-[1.2.0 development and tests](docs/iteration-1.2.0.md) · [HID catalog](docs/hid-catalog.md) · [Hardware checklist](docs/field-check.md)
+[Device tests and protocol comparisons](docs/coverage-beta11.md) · [HID catalog](docs/hid-catalog.md) · [Extension examples](docs/extensions-v1.md)
 
 Include the model, connection, firmware version and reading source in compatibility reports. Check diagnostic exports for personal information before sharing.
 
@@ -197,7 +197,7 @@ dotnet test PeriDock.slnx -c Release --no-build
 dotnet run --project src/PeriDock.Desktop -c Release --no-build
 ```
 
-[Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Adapters](docs/adapters.md) · [Test results](docs/v1-progress.md) · [Distribution](docs/distribution.md) · [Changelog](CHANGELOG.md) · [Known issues](docs/known-issues.md)
+[Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Adapters](docs/adapters.md) · [Test results](docs/validation.md) · [Distribution](docs/distribution.md) · [Changelog](CHANGELOG.md) · [Known issues](docs/known-issues.md)
 
 ## Acknowledgments and licensing
 
