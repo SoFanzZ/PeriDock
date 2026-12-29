@@ -14,6 +14,7 @@ public sealed class ReceiverWakeWindowTests
         public bool Disposed, FailMouse, FailKeyboard;
         public int MouseAttempts, KeyboardAttempts, Reviews;
         public void Send(ReceiverWakeTarget target) => post(target, 42);
+        public IReadOnlyCollection<ReceiverWakeTarget> QuietPointers(long now) => [];
         public (bool Mouse, bool Keyboard) Update(IReadOnlyList<ReceiverWakeTarget> next, bool needMouse, bool needKeyboard, bool verify)
         {
             Assert.False(Disposed);
@@ -23,6 +24,29 @@ public sealed class ReceiverWakeWindowTests
             return (needMouse && !FailMouse, needKeyboard && !FailKeyboard);
         }
         public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public void AQuietPointerNeedsAContinuousObservationWithNoActivityOrAmbiguity()
+    {
+        var observed = new ReceiverWakeWindow.PointerObservation();
+        var a = Mouse with { ObserveOnly = true };
+        var b = a with { Session = 8, InterfaceKey = "second" };
+        Assert.True(observed.Update([a, b, Keyboard], 1000));
+        Assert.Empty(observed.QuietPointers(3499));
+        observed.Veto(a);
+        Assert.False(observed.Update([b, a], 3700));
+        Assert.Equal(b, Assert.Single(observed.QuietPointers(4000)));
+        observed.Veto();
+        Assert.Empty(observed.QuietPointers(4100));
+        Assert.False(observed.Update([Mouse, Keyboard], 4200));
+        Assert.False(observed.Active);
+        Assert.True(observed.Update([b], 5000));
+        Assert.Empty(observed.QuietPointers(5100));
+        Assert.Equal(b, Assert.Single(observed.QuietPointers(8000)));
+        Assert.Empty(observed.QuietPointers(10001));
+        Assert.False(observed.Update([], 11000));
+        Assert.False(observed.Active);
     }
 
     [Fact]

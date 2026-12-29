@@ -63,7 +63,11 @@ public static partial class ReceiverActivity
 
     public static void Unregister(nint window, DeviceKind kind) => ChangeRegistration(window, kind, remove: true);
 
-    private static unsafe bool ChangeRegistration(nint window, DeviceKind kind, bool remove)
+    // Inspect ownership at the end of an observation. Re-registering here
+    // would incorrectly treat a gap in delivery as a quiet pointer.
+    public static bool OwnsMouse(nint window) => ChangeRegistration(window, DeviceKind.Mouse, remove: false, inspect: true);
+
+    private static unsafe bool ChangeRegistration(nint window, DeviceKind kind, bool remove, bool inspect = false)
     {
         ushort usage = kind switch { DeviceKind.Mouse => 2, DeviceKind.Keyboard => 6, _ => 0 };
         if (window is 0 or -1 || usage == 0) return false;
@@ -77,7 +81,7 @@ public static partial class ReceiverActivity
             uint found = GetRegisteredRawInputDevices(current, ref count, size);
             if (found > limit) return false;
             var action = PlanRegistration(new(current, (int)found), usage, window, remove);
-            if (action != RegistrationAction.Change) return action == RegistrationAction.AlreadyOwned;
+            if (inspect || action != RegistrationAction.Change) return action == RegistrationAction.AlreadyOwned;
             var registration = new Registration
             {
                 Page = DesktopPage, Usage = usage, Flags = remove ? Remove : InputSink, Target = remove ? 0 : window

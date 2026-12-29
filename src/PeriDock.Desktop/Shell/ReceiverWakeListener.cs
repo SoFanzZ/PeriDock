@@ -7,6 +7,7 @@ internal interface IReceiverWakeWindow : IDisposable
 {
     (bool Mouse, bool Keyboard) Update(IReadOnlyList<ReceiverWakeTarget> next,
         bool needMouse, bool needKeyboard, bool verify);
+    IReadOnlyCollection<ReceiverWakeTarget> QuietPointers(long now);
 }
 
 // Dispatcher-owned. Retry only the failed Windows registration, never a device
@@ -64,7 +65,10 @@ internal sealed class ReceiverWakeListener(Func<Action<ReceiverWakeTarget, uint>
         window != null && For(target).Ticket == ticket && targets.Contains(target);
 
     internal bool IsArmed(long session) => window != null &&
-        targets.Any(t => t.Session == session && For(t).Ticket.HasValue);
+        targets.Any(t => !t.ObserveOnly && t.Session == session && For(t).Ticket.HasValue);
+
+    internal IReadOnlyCollection<ReceiverWakeTarget> QuietPointers(long now) =>
+        mouse.Ticket.HasValue && window != null ? window.QuietPointers(now) : [];
 
     private Registration For(ReceiverWakeTarget target) => target.Kind == DeviceKind.Mouse ? mouse : keyboard;
 

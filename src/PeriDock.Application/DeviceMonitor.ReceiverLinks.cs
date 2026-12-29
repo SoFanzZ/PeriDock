@@ -11,6 +11,7 @@ public sealed partial class DeviceMonitor
         public ReceiverLink Link { get; } = link;
         public PollDelay Next;
         public bool RetryBattery;
+        public ReceiverWakeTarget? Observation;
     }
 
     private void UpdateLinkWatch(Route route, Observation report)
@@ -49,13 +50,17 @@ public sealed partial class DeviceMonitor
 
     private bool OtherModeActive(Route route)
     {
-        // Keep the cable guard. A prior wireless reading cannot silence the
-        // newly active pointer: either receiver can remain plugged in forever.
+        // The cable wins even without a battery field. Input-only wakeups
+        // can identify the new pointer directly. For other wakeups a wireless
+        // peer protects the group only while its evidence is still current.
         var group = Group(route);
         foreach (var other in routes.Values)
-            if (other != route && other.Present &&
-                (other.Device.IsWired || !route.ActivityOnly && other.Samples.HasLiveEvidence) &&
-                Group(other) == group) return true;
+        {
+            if (other == route || !other.Present ||
+                !other.Device.IsWired && (route.ActivityOnly || !other.Samples.HasLiveEvidence)) continue;
+            if (Group(other) == group &&
+                (other.Device.IsWired || other.Samples.HasFreshEvidence(other.Device, time.GetUtcNow()))) return true;
+        }
         return false;
     }
 
@@ -101,7 +106,11 @@ public sealed partial class DeviceMonitor
         }
     }
 
-    public Task CheckReceiverLinksAsync(bool sessionIdle)
+    public Task CheckReceiverLinksAsync(bool sessionIdle) => CheckReceiverLinksAsync(sessionIdle, null);
+
+    // Null means the caller cannot establish per-pointer inactivity. An
+    // empty collection opts into a bounded observation, never into a read.
+    public Task CheckReceiverLinksAsync(bool sessionIdle, IReadOnlyCollection<ReceiverWakeTarget>? quietPointers)
     {
         lock (sync)
         {
@@ -140,7 +149,19 @@ public sealed partial class DeviceMonitor
                     !route.ReadCooldown.Due || active.Adapter is not IReceiverLinkReader reader || !Watchable(route)) continue;
                 // Only the verified ATK receiver has an independent idle-link
                 // check. Ordinary activity never causes cross-device reads.
-                if (!watch.RetryBattery && (!sessionIdle || route.Poll.Due))
+                if (!watch.RetryBattery && !route.Poll.Due && !sessionIdle && !mouseUnavailable &&
+                    quietPointers != null && watch.Observation == null && ObservationTarget(route) is { } pointer)
+                {
+                    // A busy keyboard must not mask a sleeping mouse. Spend
+                    // the existing check only after a brief, source-specific
+                    // observation, once per normal interval and never by polling.
+                    watch.Observation = pointer;
+                    watch.Next = new(time, TimeSpan.FromSeconds(3));
+                    continue;
+                }
+                if (!watch.RetryBattery && (route.Poll.Due || !sessionIdle &&
+                    (mouseUnavailable || watch.Observation is not { } observed ||
+                        quietPointers?.Contains(observed) != true || ObservationTarget(route) != observed)))
                 {
                     active.Watch = null;
                     continue;

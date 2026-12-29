@@ -106,6 +106,101 @@ public sealed class ReceiverLinkTests
     }
 
     [Fact]
+    public async Task VirtualHourOfKeyboardInputKeepsTheIdleBudgetAndNormalPollingCadence()
+    {
+        var bus = new Bus();
+        var inventory = new Inventory(Radio);
+        await using var monitor = new DeviceMonitor(inventory, [new HidBatteryAdapter(bus, clock)],
+            new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        int observedSeconds = 0;
+        for (int second = 1; second < 3600; second++)
+        {
+            var targets = monitor.ReceiverActivityTargets();
+            if (targets.Count != 0)
+            {
+                Assert.True(Assert.Single(targets).ObserveOnly);
+                observedSeconds++;
+            }
+            clock.AdvanceSeconds(1);
+            await monitor.CheckReceiverLinksAsync(false, targets);
+            if (second % 30 == 0 && monitor.HasDueReads()) await monitor.RefreshAsync();
+        }
+        Assert.Equal((40, 20, 20), (bus.Links, bus.Batteries, inventory.ScanCount));
+        Assert.Equal(20 * 3, observedSeconds);
+    }
+
+    [Fact]
+    public async Task BusyKeyboardCannotHideAQuietMouseAndInputNeverWakesDuringObservation()
+    {
+        var bus = new Bus();
+        var inventory = new Inventory(Radio);
+        await using var monitor = new DeviceMonitor(inventory, [new HidBatteryAdapter(bus, clock)],
+            new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        bus.Awake = false;
+        clock.AdvanceSeconds(125);
+        await monitor.CheckReceiverLinksAsync(false, []);
+        var observer = Assert.Single(monitor.ReceiverActivityTargets());
+        Assert.True(observer.ObserveOnly);
+        Assert.False(monitor.RequestReceiverWake(observer));
+        Assert.False(monitor.RequestReceiverWake(observer with { ObserveOnly = false }));
+        Assert.Equal(TimeSpan.FromSeconds(3), monitor.NextReceiverCheckDelay());
+        for (int i = 0; i < 8; i++) await monitor.CheckReceiverLinksAsync(false, [observer]);
+        Assert.Equal((1, 1), (bus.Links, bus.Batteries));
+        clock.AdvanceSeconds(3);
+        await monitor.CheckReceiverLinksAsync(false, [observer]);
+        Assert.Equal((2, 1, 1), (bus.Links, bus.Batteries, inventory.ScanCount));
+        Assert.True(Assert.Single(monitor.Snapshot()).Active.ReceiverReportsOffline);
+        var wake = Assert.Single(monitor.ReceiverActivityTargets());
+        Assert.False(wake.ObserveOnly);
+        Assert.False(monitor.RequestReceiverWake(observer));
+        bus.Awake = true;
+        Assert.True(monitor.RequestReceiverWake(wake));
+        clock.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false, []);
+        Assert.Equal((3, 2), (bus.Links, bus.Batteries));
+        Assert.Equal(63, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Theory]
+    [InlineData("motion")]
+    [InlineData("unavailable")]
+    [InlineData("wrong-pointer")]
+    [InlineData("stale-session")]
+    [InlineData("removed")]
+    [InlineData("watcher-lost")]
+    [InlineData("late")]
+    public async Task BusySessionCannotBypassPointerConfirmation(string scenario)
+    {
+        var bus = new Bus();
+        var discovery = new Inventory(Radio);
+        bool ready = true;
+        await using var monitor = new DeviceMonitor(discovery, [new HidBatteryAdapter(bus, clock)],
+            new(), clock, automaticReadReady: () => ready);
+        await monitor.RefreshAsync();
+        clock.AdvanceSeconds(125);
+        await monitor.CheckReceiverLinksAsync(false, []);
+        var target = Assert.Single(monitor.ReceiverActivityTargets());
+        if (scenario == "unavailable") monitor.SetReceiverListenerFailures(true, false);
+        if (scenario == "removed") discovery.Remove(new(Radio.BusId));
+        if (scenario == "watcher-lost") ready = false;
+        clock.AdvanceSeconds(scenario == "late" ? 60 : 3);
+        ReceiverWakeTarget[] quiet = scenario switch
+        {
+            "motion" => [],
+            "wrong-pointer" => [target with { InterfaceKey = "another" }],
+            "stale-session" => [target with { Session = target.Session + 1 }],
+            _ => [target]
+        };
+        await monitor.CheckReceiverLinksAsync(false, quiet);
+        await monitor.CheckReceiverLinksAsync(false, [target]);
+        Assert.Equal((1, 1), (bus.Links, bus.Batteries));
+        Assert.Empty(monitor.ReceiverActivityTargets());
+        Assert.Null(monitor.NextReceiverCheckDelay());
+    }
+
+    [Fact]
     public async Task MouseSleepsAndReturnsWithTheSameLevelWithoutAnyDiscoveryEvent()
     {
         var bus = new Bus();
@@ -312,6 +407,34 @@ public sealed class ReceiverLinkTests
             Assert.Equal(Failure.Unsupported, DeviceErrors.From(ex));
         }
         Assert.Equal(0, bus.Links + bus.Batteries);
+    }
+
+    [Fact]
+    public async Task BoundBluetoothOnlyBlocksAReceiverWakeWhileItsReadingIsFresh()
+    {
+        var bluetooth = new Endpoint(new("blue", LinkKind.Bluetooth), "other mode", DeviceKind.Mouse,
+            LinkState.Online, SystemPercent: 58);
+        var prefs = new Preferences();
+        prefs.Groups[Radio.Id] = prefs.Groups[bluetooth.Id] = "pair";
+        var bus = new Bus { Awake = false };
+        var discovery = new Inventory(Radio, bluetooth);
+        var fallback = new TestBrand((_, _) => Task.FromResult(Observation.Report(clock.Cell(58, source: Origin.Windows))));
+        await using var monitor = new DeviceMonitor(discovery, [new HidBatteryAdapter(bus, clock), fallback], prefs,
+            clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        Assert.Equal(58, Assert.Single(monitor.Snapshot()).Percent);
+        clock.AdvanceSeconds(599);
+        Assert.Empty(monitor.ReceiverActivityTargets());
+        clock.AdvanceSeconds(2);
+        var hint = Assert.Single(monitor.ReceiverActivityTargets());
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal((1, 0), (bus.Links, bus.Batteries));
+        Assert.True(monitor.RequestReceiverWake(hint));
+        bus.Awake = true;
+        clock.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal((2, 1), (bus.Links, bus.Batteries));
+        Assert.Equal(63, Assert.Single(monitor.Snapshot()).Percent);
     }
 
     [Fact]

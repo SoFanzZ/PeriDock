@@ -101,6 +101,33 @@ public sealed class BluetoothTests
     }
 
     [Fact]
+    public async Task ExpiredBoundRadioDoesNotSuppressTheOneShotPropertyReview()
+    {
+        var radio = new Endpoint(new("receiver", LinkKind.Receiver), "other mode", DeviceKind.Mouse, LinkState.Unknown);
+        var bluetooth = new Endpoint(new("bluetooth", LinkKind.Bluetooth), "returning", DeviceKind.Mouse, LinkState.Offline);
+        var prefs = new Preferences();
+        prefs.Groups[radio.Id] = prefs.Groups[bluetooth.Id] = "pair";
+        var events = new RadioEvents(radio, bluetooth);
+        var old = time.Cell(29);
+        var adapter = new TestBrand((d, _) => Task.FromResult(d.IsBluetooth
+            ? Observation.Fault(Failure.Unsupported) : Observation.Report(old)));
+        await using var monitor = new DeviceMonitor(events, [adapter], prefs, time);
+        await monitor.RefreshAsync();
+        Assert.Equal(29, Assert.Single(monitor.Snapshot()).Percent);
+        time.Advance(11);
+        bluetooth = bluetooth with { Connection = LinkState.Online };
+        events.Items = [radio, bluetooth];
+        await monitor.RefreshAsync();
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Equal(TimeSpan.FromSeconds(3), monitor.NextReceiverCheckDelay());
+        events.Items = [radio, bluetooth with { SystemPercent = 42 }];
+        time.AdvanceSeconds(3);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal((true, false), Assert.Single(events.Snapshots));
+        Assert.Equal(42, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
     public async Task RepeatedBluetoothReconnectsHaveAPerRadioPropertyReviewBudget()
     {
         var radio = new Endpoint(new("mouse", LinkKind.Bluetooth), "fixture", DeviceKind.Mouse, LinkState.Offline);

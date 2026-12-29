@@ -29,10 +29,16 @@ public static partial class WindowsIntegration
 
     // Session-wide idle hint only. No input hooks, raw reports, positions or keys.
     // Both ticks use the same wrapping 32-bit millisecond counter.
-    public static bool SessionIdle()
+    public static bool SessionIdle() => SessionIdle(out _);
+
+    public static bool SessionIdle(out uint? ageMilliseconds)
     {
         var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
-        return GetLastInputInfo(ref info) != 0 && IsIdle(unchecked((uint)Environment.TickCount), info.Tick);
+        bool available = GetLastInputInfo(ref info) != 0;
+        uint now = unchecked((uint)Environment.TickCount);
+        uint age = unchecked(now - info.Tick);
+        ageMilliseconds = available && age <= int.MaxValue ? age : null;
+        return available && IsIdle(now, info.Tick);
     }
 
     internal static bool IsIdle(uint now, uint last) => unchecked(now - last) is >= 60000 and <= int.MaxValue;

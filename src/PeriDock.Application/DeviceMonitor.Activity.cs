@@ -8,6 +8,9 @@ public enum ActivityIssue { None, ListenerUnavailable, SourceUnclear }
 public readonly record struct ReceiverWakeTarget(DeviceKind Kind, string InterfaceKey, long Session,
     string? AlternateInterfaceKey = null)
 {
+    // A short observation can veto an idle check. It never authorizes a wake.
+    public bool ObserveOnly { get; init; }
+
     public bool Matches(DeviceKind kind, string source) => kind == Kind && !string.IsNullOrEmpty(source) &&
         (InterfaceKey == source || AlternateInterfaceKey == source);
 }
@@ -51,8 +54,14 @@ public sealed partial class DeviceMonitor
             if (disposed || suspended || !inventoryReady && removedWhileScanning == null) return [];
             List<ReceiverWakeTarget>? targets = null;
             foreach (var route in routes.Values)
-                if (route.Session.WakeTarget == null && ActivityTarget(route) is { } target)
+            {
+                if (route.Session.WakeTarget != null) continue;
+                if (route.Session.Watch is { Observation: { } observation, Next.Due: false } &&
+                    Watchable(route) && ObservationTarget(route) == observation)
+                    (targets ??= []).Add(observation);
+                else if (ActivityTarget(route) is { } target)
                     (targets ??= []).Add(target);
+            }
             return targets is null ? [] : targets;
         }
     }
@@ -93,7 +102,23 @@ public sealed partial class DeviceMonitor
             route.Samples.View(device, false, time.GetUtcNow()).State != LinkState.NoResponse) return null;
         // At this point the read is due. Only ambiguity or missing source
         // information can still prevent this route being armed.
-        unclear = true;
+        var target = UniqueInput(route, ports);
+        unclear = target == null;
+        return target;
+    }
+
+    private ReceiverWakeTarget? ObservationTarget(Route route)
+    {
+        if (route.Device is not { UsbMatch: UsbMatch.VerifiedPath, Interfaces: { Count: > 0 } ports,
+                ConflictingUsbIdentity: false, DiscoveryError: Failure.None } || !ReadingReady(route))
+            return null;
+        return UniqueInput(route, ports, observing: true) is { } target ? target with { ObserveOnly = true } : null;
+    }
+
+    private ReceiverWakeTarget? UniqueInput(Route route, IReadOnlyList<HidInterface> ports, bool observing = false)
+    {
+        var device = route.Device;
+        var session = route.Session;
         string? key = null, alternate = null;
         var kind = SingleMouseSlot(device) ? DeviceKind.Mouse : device.Kind;
         int usage = kind == DeviceKind.Mouse ? 2 : 6;
@@ -111,7 +136,7 @@ public sealed partial class DeviceMonitor
             // Only explicitly identified single-mouse layouts may share
             // one session and a single wake read across two collections.
             else if (alternate == null && key != source &&
-                (device.UsbMatch == UsbMatch.VerifiedPath && session.Watch is { Link.Online: false } ||
+                (device.UsbMatch == UsbMatch.VerifiedPath && (observing || session.Watch is { Link.Online: false }) ||
                  device is { DualPointer: true, AutoReadCandidate: true, Kind: DeviceKind.Mouse,
                      Link: LinkKind.Receiver, UsbMatch: UsbMatch.Preview })) alternate = source;
             else return null;
@@ -125,7 +150,6 @@ public sealed partial class DeviceMonitor
                 peer.Device.Interfaces?.Any(p => target.Matches(kind, p.InputSourceAlias ?? p.HandleKey)) == true)
                 return null;
         }
-        unclear = false;
         return target;
     }
 
@@ -133,7 +157,7 @@ public sealed partial class DeviceMonitor
     {
         lock (sync)
         {
-            if (disposed || suspended || !inventoryReady && removedWhileScanning == null ||
+            if (target.ObserveOnly || disposed || suspended || !inventoryReady && removedWhileScanning == null ||
                 queuedMilliseconds >= 3000 - 450 || ListenerUnavailable(target.Kind)) return false;
             foreach (var route in routes.Values)
             {

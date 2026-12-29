@@ -368,7 +368,14 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         receiverCheck.Stop();
         if (stopping || gate.Paused || checkingReceivers) return;
         checkingReceivers = true;
-        try { await monitor.CheckReceiverLinksAsync(WindowsIntegration.SessionIdle()); }
+        try
+        {
+            bool idle = WindowsIntegration.SessionIdle(out uint? age);
+            // A busy session is ambiguous. Only corroborate a quiet pointer
+            // if Windows saw other activity inside the observed interval.
+            await monitor.CheckReceiverLinksAsync(idle,
+                age <= 2000 ? wakeListener.QuietPointers(Environment.TickCount64) : null);
+        }
         catch (Exception ex) { log?.Write(LogEvent.Scan, DeviceErrors.From(ex)); }
         finally
         {
