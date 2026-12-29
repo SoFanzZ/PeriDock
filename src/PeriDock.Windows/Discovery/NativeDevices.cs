@@ -106,7 +106,7 @@ internal static partial class NativeDevices
         return new string((char*)(buffer + 4), 0, ((int)needed - 4) / 2).TrimEnd('\0');
     }
 
-    // Only used when the HID product string was absent at enumeration and open.
+    // Recheck a missing or generic HID product against the enumerated bus identity.
     // Query this interface's live devnode without a second global enumeration.
     internal static (string? Name, string? Container) CurrentBusProduct(string path)
     {

@@ -164,15 +164,26 @@ internal static partial class SharedBattery
              name.Contains("鼠标", StringComparison.Ordinal) || name.Contains("键盘", StringComparison.Ordinal));
     }
 
+    private static readonly string[] MaintenanceLabels =
+        ["firmware", "upgrade", "updater", "loader", "recovery", "dfu", "boot", "固件", "升级"];
     private static readonly string[] DeniedNames =
-        ["unknown", "firmware", "upgrade", "updater", "loader", "recovery", "dfu", "boot", "composite device",
-         "keyboard + mouse", "keyboard & mouse", "keyboard/mouse", "multi-device", "other wireless receiver",
-         "固件", "升级", "未知设备"];
+        ["unknown", "composite device", "keyboard + mouse", "keyboard & mouse", "keyboard/mouse",
+         "multi-device", "other wireless receiver", "未知设备"];
+
+    internal static bool IsMaintenanceName(ReadOnlySpan<char> name)
+    {
+        name = name.Trim();
+        if (name.Equals("IAP", StringComparison.OrdinalIgnoreCase) || name.Equals("ISP", StringComparison.OrdinalIgnoreCase))
+            return true;
+        foreach (var label in MaintenanceLabels)
+            if (name.Contains(label, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     internal static bool AcceptName(HidProfile p, Endpoint device)
     {
         var name = device.Name.Trim();
-        if (name.Length is < 2 or > 126 || name.Any(char.IsControl) ||
-            name.Equals("IAP", StringComparison.OrdinalIgnoreCase) || name.Equals("ISP", StringComparison.OrdinalIgnoreCase))
+        if (name.Length is < 2 or > 126 || name.Any(char.IsControl) || IsMaintenanceName(name))
             return false;
         foreach (var part in DeniedNames)
             if (name.Contains(part, StringComparison.OrdinalIgnoreCase)) return false;

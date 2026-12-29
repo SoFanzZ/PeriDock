@@ -6,10 +6,10 @@ using static PeriDock.Windows.Discovery.NativeDevices;
 
 namespace PeriDock.Windows.Discovery;
 
-internal static class HidInventory
+internal static partial class HidInventory
 {
     internal sealed record Collection(string Bus, string Product, string Path, HidInterface Info, string? ContainerHint,
-        int? BatteryPercent, int? Charging, bool UsesBusName = false);
+        int? BatteryPercent, int? Charging, bool UsesBusName = false, string? BusProduct = null);
 
     internal static IReadOnlyList<Endpoint> Enumerate(Dictionary<string, string> paths, CancellationToken token)
     {
@@ -43,12 +43,13 @@ internal static class HidInventory
         // SetupAPI enumerates a moving device tree. Validate the snapshot
         // before picking a model, combining Windows properties or granting a
         // descriptor access to an automatic or previously approved channel.
-        if (!CollectInterfaces(group, interfaces))
+        if (!CollectInterfaces(group, interfaces) || !ResolveRadioNames(ref group, interfaces))
             return new Endpoint(new(first.Bus, LinkKind.Usb), $"USB 设备 {first.Info.ProductId}",
                 DeviceKind.Other, LinkState.Unknown)
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting
             };
+        first = group[0];
         bool unnamedMt760 = Rapoo.Mt760Layout(interfaces) && group.All(c =>
             string.IsNullOrWhiteSpace(c.Product) || c.UsesBusName &&
             !c.Product.Contains("boot", StringComparison.OrdinalIgnoreCase) &&
@@ -241,9 +242,9 @@ internal static class HidInventory
                 continue;
             }
             if (sameName || name.IsEmpty || ClassLabel(node, device)) continue;
-            if (name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) ||
-                name.Contains("firmware", StringComparison.OrdinalIgnoreCase) ||
-                name.Contains("DFU", StringComparison.OrdinalIgnoreCase)) return true;
+            if (SharedBattery.IsMaintenanceName(name)) return true;
+            if (device.AutomaticTrigger == AutomaticReadTrigger.Activity && target.Protocol != HidProtocol.HidPlus &&
+                node.Info.HandleKey != target.Companion?.HandleKey && PlainInput(node, device.Kind)) continue;
             if ((target.FamilyMatch || HidPlus.IsFamilyCable(target)) && (HidCatalog.FunctionOf(node.Info) == device.Kind ||
                 HidCatalog.NamedReceiver(node.Product))) return true;
             if (device.Link == LinkKind.Cable) continue; // already checked by ConflictingIdentity
@@ -440,7 +441,10 @@ internal static class HidInventory
         int? level = ByteProperty(set, device, BatteryLife);
         var product = Product(file);
         bool useBusName = string.IsNullOrWhiteSpace(product);
-        return new(bus, useBusName ? Name(set, device, BusName) ?? "" : product!, path, iface, DeviceNames.ContainerHint(container),
-            level, level is >= 0 and <= 100 ? ByteProperty(set, device, ChargingState) : null, useBusName);
+        var busName = useBusName || container.HasValue && GenericInputName(product!) != DeviceKind.Other &&
+            HidCatalog.RadioOnly(attr.Vid, attr.Pid) ? Name(set, device, BusName) : null;
+        return new(bus, useBusName ? busName ?? "" : product!, path, iface, DeviceNames.ContainerHint(container),
+            level, level is >= 0 and <= 100 ? ByteProperty(set, device, ChargingState) : null, useBusName,
+            useBusName ? null : busName);
     }
 }

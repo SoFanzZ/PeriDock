@@ -469,8 +469,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery, HidTraffic? t
     internal static bool ProductMatches(HidInterface expected, string label, string? observed, bool standardBatteryOnly,
         (string? Name, string? Container) bus = default) =>
         !standardBatteryOnly && expected.StatusBusKey is { } statusKey
-            ? string.IsNullOrWhiteSpace(observed) && HidInventory.FeatureProductKey(null, bus) == statusKey &&
-                string.Equals(bus.Name, label, StringComparison.OrdinalIgnoreCase)
+            ? HidInventory.StatusProductKey(observed, bus) == statusKey &&
+                bus.Name.AsSpan().Trim().Equals(label, StringComparison.OrdinalIgnoreCase)
         : standardBatteryOnly && expected.BatteryFeature != null && expected.BatteryProductKey is { } key
             ? HidInventory.FeatureProductKey(observed, bus) == key
             : string.Equals(observed, label, StringComparison.OrdinalIgnoreCase);
@@ -481,7 +481,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery, HidTraffic? t
         var observed = NativeDevices.Product(handle);
         if (readOnly && !standardBatteryOnly && label == "Rapoo MT760" &&
             Rapoo.Mt760Status(expected) && string.IsNullOrWhiteSpace(observed)) return true;
-        var bus = (standardBatteryOnly ? expected.BatteryProductKey : expected.StatusBusKey) != null && string.IsNullOrWhiteSpace(observed)
+        var bus = (standardBatteryOnly ? expected.BatteryProductKey != null && string.IsNullOrWhiteSpace(observed)
+                                       : expected.StatusBusKey != null)
             ? NativeDevices.CurrentBusProduct(path) : default;
         return ProductMatches(expected, label, observed, standardBatteryOnly, bus);
     }
