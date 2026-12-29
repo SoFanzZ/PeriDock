@@ -1,8 +1,15 @@
-# PeriDock 2.0.0-beta.10
+# PeriDock 2.0.0-beta.11
 
 **Windows 10 / 11 x64 本地测试版** · [稳定版 1.2.0](https://github.com/SoFanzZ/PeriDock/releases/tag/v1.2.0) · [公开测试版 Beta 1](https://github.com/SoFanzZ/PeriDock/releases/tag/v2.0.0-beta.1) · [反馈兼容性](https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml)
 
 ## 本次更新
+
+- 按外设型号判断哪些厂商工具会占用接口，减少无关程序阻止读取的情况。兼容 TYPE33ES、Sora V2 等设备的更多产品名写法。
+- 监听异常时分别恢复鼠标和键盘。旧电量过期后，任务栏按设置短暂保留位置，设备离线仍可查看已有历史。
+- 改进蓝牙电量过期后的处理，筛选与已连接耳机系列和代际相符的广播。来源未核实的估读不参与提醒和历史。
+- 新增独立标准电量上报支持和 11 条 JBL、HyperX 无线耳机试读规则。可查阅[读取范围和实机检查](coverage-beta11.md)。
+
+## 沿用 Beta 10 的设备适配
 
 - 新增 201 条外设规则，另有 34 条原有规则可按活动自动读取。兼容部分只有通用设备名称、报告长度不同或同一接口带多个报告编号的固件。
 - 支持部分 Ninjutso Sora V2 8K 接收器、联想 Legion M6X、HyperX Haste 2 S、酷冷至尊 MM712、机械师 L7 Mix、JBL Quantum 等连接。Delux 类设备充电时隐藏不可信的 100%。
@@ -75,11 +82,11 @@
 
 ## 欢迎重点测试
 
-- **Ninjutso Sora V2**。关闭厂商工具与网页驱动，唤醒鼠标。有线 AE11 和 1K 接收器 AE1C 满足条件后自动试读。AE12 至 AE16 有线和 AE8A、AE8C 接收器仍需在诊断页确认。
+- **Ninjutso Sora V2**。关闭厂商工具与网页驱动，唤醒鼠标。有线 AE11、1K 接收器 AE1C 和 8K 接收器 AE8A、AE8C 满足条件时自动试读。其他接口以诊断页为准。
 - **AirPods Pro**。在 Windows 配对并连接。系统没有电量时，可在“诊断 → 查看附近广播”检查。Apple 广播约 10% 一档。归属未核实的结果仅供临时对照。
 
 可按随包的 [试用与反馈说明](beta-testing.md)提交设备型号、连接方式和结果。请勿公开蓝牙地址、序列号、原始报文或个人配置。
 
 ## 已知限制
 
-目录收录 1,364 条厂商规则。新增路径只通过软件回放，尚待实物对照。Sora V2 和 AirPods Pro 的现场问题仍需复核。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。
+目录收录 1,375 条厂商规则。新增路径只通过软件回放，尚待实物对照。Sora V2 和 AirPods Pro 的现场问题仍需复核。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。

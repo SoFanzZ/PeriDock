@@ -56,6 +56,8 @@ public sealed partial class DeviceRow
         if (channel.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered && channel.PreviewEnabled)
         {
             var suffix = writable ? "" : " 设置只读，停用仅本次有效。";
+            if (channel.Device is { StandardBatteryPreview: true, Method: BatteryMethod.PassiveReport })
+                return "定时短暂监听独立电量报告，不发送指令。设备未主动上报时可能没有读数。" + suffix;
             if (channel.Device.BatteryProtocol == "RazerFeature")
                 return (channel.Device.Link == LinkKind.Receiver ? "移动鼠标后读取电量，静置时不查询。" : "已启用有线电量读取。") +
                     "自动读取不额外查询充电状态。" + suffix;

@@ -29,6 +29,7 @@ public sealed partial class CatalogContractTests
         private readonly TaskCompletionSource<Failure> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<Failure> Completion => done.Task;
         internal List<StatusQuery> Queries { get; } = [];
+        internal List<Endpoint> Requests { get; } = [];
         internal int Listeners { get; private set; }
         internal Action<Observation>? Push { get; private set; }
 
@@ -42,6 +43,7 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
+            Requests.Add(endpoint);
             if (HidCatalog.Match(endpoint) is { } family &&
                 (family.FamilyMatch || family.InputQuery || family.Protocol == HidProtocol.DriverCore))
             {
@@ -288,10 +290,13 @@ public sealed partial class CatalogContractTests
                 ? Node(p, "secondary", InputFunction(DeviceKind.Mouse)) with { Product = "HID Mouse Device" }
                 : Node(p, "keys", InputFunction(DeviceKind.Keyboard)) with { Product = "HID Keyboard Device" };
             Assert.True(HidInventory.Assemble([secondary, primary, status, .. companion]).AutoReadCandidate, p.Model);
+            var bus = HidInventory.Assemble([status with { UsesBusName = true }, primary, .. companion]);
+            bool identified = (p.Vid, p.Pid) is (0x373e, 0x0084) or (0x1915, 0xae1c or 0xae8a or 0xae8c);
+            Assert.Equal(identified && primary.Product == status.Product, bus.AutoReadCandidate);
             foreach (var endpoint in new[]
             {
                 HidInventory.Assemble([primary, status with { Product = "" }, .. companion]),
-                HidInventory.Assemble([status with { UsesBusName = true }, primary, .. companion]),
+                HidInventory.Assemble([status with { UsesBusName = true }, primary with { UsesBusName = true }, .. companion]),
                 HidInventory.Assemble([status, primary with { Product = "Different peripheral" }, .. companion]),
                 HidInventory.Assemble([primary, secondary with { Product = "DFU Bootloader" }, status, .. companion]),
                 HidInventory.Assemble([status, secondary with { Product = "Other wireless receiver" }, primary, .. companion])
@@ -555,6 +560,7 @@ public sealed partial class CatalogContractTests
             else
             {
                 Assert.Equal(0, replay.Listeners);
+                Assert.All(replay.Requests, request => Assert.Equal(profile.AutoReadCandidate, request.AutomaticRead));
                 if (d.Link == LinkKind.Cable || profile.AutoReadCandidate) Assert.Equal([StatusQuery.Battery], replay.Queries);
                 else Assert.Equal([StatusQuery.ReceiverLink, StatusQuery.Battery], replay.Queries);
             }

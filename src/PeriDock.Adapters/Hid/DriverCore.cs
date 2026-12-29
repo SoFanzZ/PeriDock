@@ -236,7 +236,10 @@ internal static class DriverCore
         {
             FeatureLayout = new(0, 65),
             FeatureReadIntervalMs = 200,
-            ProvisionalReply = packet => packet.Span[1] is not (0xa1 or 0xa2) || packet.Span[legacy ? 6 : 8] == 0
+            FinalFeatureDelayMs = target.Link == LinkKind.Cable ? null :
+                port is { Vid: 0x37b0, Pid: 0x0001 } ? 1550 : 550,
+            ProvisionalReply = packet => packet.Span[1] != 0xa3 &&
+                (packet.Span[1] is not (0xa1 or 0xa2) || packet.Span[legacy ? 6 : 8] == 0)
         };
     }
 

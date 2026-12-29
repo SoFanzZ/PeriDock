@@ -17,11 +17,11 @@ public sealed class WindowsPlatform
     public WindowsDiscovery Discovery { get; }
     public EarbudScanner Earbuds { get; }
     public IReadOnlyList<IDeviceAdapter> Adapters { get; }
-    public WindowsPlatform(TimeProvider time)
+    public WindowsPlatform(TimeProvider time, HidTraffic? traffic = null)
     {
         Discovery = new(time);
         Earbuds = new(time);
-        var hid = new WindowsHid(Discovery);
+        var hid = new WindowsHid(Discovery, traffic);
         Adapters =
         [
             new BluetoothAdapter(time, new GattBatteryService(Discovery, time), Earbuds),

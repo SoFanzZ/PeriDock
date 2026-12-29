@@ -18,6 +18,12 @@ internal static class ReportAdmission
 
         if (report.RadioLink is { } link && (!link.Online || link.Binding != report.BindingToken))
             return Observation.Fault(Failure.InvalidReport);
+        // A slot number or a cached child on its own is never proof of
+        // ownership. Require the HID++ reader to confirm it on every update.
+        if (endpoint is { Link: LinkKind.Receiver, BatteryProtocol: "HidPlus", ReceiverSlots: >= 2,
+            FixedReceiverRoles: false } && (report.BindingToken is not { Length: 32 } token ||
+            token.All(c => c == '0') || token.All(c => c is 'f' or 'F')))
+            return Observation.Fault(Failure.InvalidReport);
         if (report.BindingToken is { } child &&
             (endpoint.Link != LinkKind.Receiver || !endpoint.Key.Slot.HasValue || endpoint.FixedReceiverRoles ||
                 child.Length != 32 || !child.All(char.IsAsciiHexDigit) || report.ConfirmAfterWake ||

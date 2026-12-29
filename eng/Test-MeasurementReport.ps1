@@ -31,6 +31,23 @@ try {
     @{ Samples = 11; MeasuredSeconds = 600; IntervalSeconds = 60; LogicalProcessors = 2; CleanExit = $true;
         AverageCpuPercent = 0.25; OperatingSystem = '10.0.19045.0' } | ConvertTo-Json | Set-Content -LiteralPath $summary
     $result = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if ($null -ne $result.HidWrites -or $null -ne $result.NormalMonitoring) { throw 'Missing counters became zero.' }
+    $counterRows = $rows | Select-Object *, @{n='NormalMonitoring';e={'True'}},
+        @{n='HidWrites';e={[int]($_.ElapsedSeconds / 60)}}, @{n='HidFeatureGets';e={3}},
+        @{n='AcceptedWakeHints';e={1}}, @{n='FirstFreshMs';e={135}}, @{n='FirstSampleMs';e={''}}
+    $counterRows | Export-Csv -LiteralPath $csv
+    $measured = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+    if (!$measured.NormalMonitoring -or $measured.HidWrites -ne 10 -or $measured.HidFeatureGets -ne 3 -or
+        $measured.FirstFreshMs -ne 135 -or $null -ne $measured.FirstSampleMs -or $measured.AcceptedWakeHints -ne 1) {
+        throw 'Monitoring counters were dropped or mixed.'
+    }
+    $counterRows[-1].HidWrites = 1
+    $counterRows | Export-Csv -LiteralPath $csv
+    try {
+        $null = & "$PSScriptRoot/Get-MeasurementReport.ps1" -Directory $dir
+        throw 'Counter reset was accepted.'
+    } catch { if ($_.Exception.Message -ne 'Invalid or decreasing hardware traffic counters.') { throw } }
+    $rows | Export-Csv -LiteralPath $csv
     if ($result.RecordingOS -ne '10.0.19045.0' -or $result.LogicalProcessors -ne 2) {
         throw 'Recording environment was lost.'
     }

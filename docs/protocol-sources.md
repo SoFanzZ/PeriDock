@@ -1,5 +1,13 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.11 · 独立电量接口
+
+沿用[上轮记录的版本和许可](coverage-beta10.md)，独立实现状态检查和解码。未移植上游的代码、估算曲线、驱动或脚本。
+
+- JBL 旧款核对 [Taskbar 的两次只读查询](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/jbl_hidv1.rs)和 [BatteryHub 的接收器表](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/jbl.cpp)。360 的 MI05 兼容 0001:0000 与 0001:0001，必须唯一且能在同一句柄核实两个报告。
+- Cloud Flight 核对 [Taskbar 的状态报告](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/hyperx_flight.rs)和[旧款接收器](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/hyperx_legacy.rs)。FF53 与 FF90 均只接受唯一的 0303、20/20/0 接口。
+- Cloud Alpha 核对 [HaloBattery 的定义](https://github.com/HeyOkay/HaloBattery/tree/v2.1.1/src/HaloBattery.Core/Providers/Definitions)和 [BatteryHub 的 HyperX 读取](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/hyperx.cpp)。Kingston 两个编号的通道假设未经实机确认。Alpha 2 只有第 4 字节与第 7 字节最高位的充电含义一致时才显示充电状态。
+
 ## 2.0.0-beta.10 · 跨项目协议对照
 
 核对 BatteryHub v1.1.5、BatteryHub Taskbar v3.1、HaloBattery v2.1.1 的静态设备表、具体驱动和公开样例。使用公开的 USB 标识、状态查询编号、长度与字段定义，在 PeriDock 独立实现，未移植上游程序、脚本、资源或运行库。版本、许可说明、协议差异和对照方法见[三项目对照](coverage-beta10.md)。

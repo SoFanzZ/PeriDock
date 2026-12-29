@@ -178,7 +178,7 @@ public sealed class SharedBatteryTests
     public async Task WirelessAudioRequiresConsentAndNeverSendsWakeOrTrustsPlaceholder()
     {
         var profiles = RadioHeadsets.Profiles().ToArray();
-        Assert.Equal(53, profiles.Length);
+        Assert.Equal(57, profiles.Length);
         foreach (var p in profiles)
         {
             var raw = CatalogTests.Fixture(p);
@@ -193,9 +193,10 @@ public sealed class SharedBatteryTests
             Assert.NotEqual(0xed, q.Payload[0]);
             Assert.Null(q.FollowUp);
             Assert.Throws<DeviceException>(() => RadioHeadsets.Request(t with { AutomaticRead = true }));
-            var frame = new byte[64];
+            var frame = new byte[q.ReplyLength];
             byte[] head = t.Protocol switch
             {
+                HidProtocol.QuantumLegacy => [0x49, 71],
                 HidProtocol.BlkRadio => [0x55, 0x65, 71, 3],
                 HidProtocol.AstroBase => [2, 12, 6, 0, 6, 12, 71, 0, 0],
                 HidProtocol.QuantumRadio => [0x86, 0, 0xdd, 1, 0, 1, 0, 7, 0, 0, 0, 13, 0, 1, 0, 71],
@@ -208,6 +209,7 @@ public sealed class SharedBatteryTests
             Assert.Equal(71, Assert.Single((await replay.ReadAsync(device)).Cells).Percent);
             Assert.Single(replay.Queries);
             if (t.Protocol == HidProtocol.HecateRadio) frame[5] = 0;
+            else if (t.Protocol == HidProtocol.QuantumLegacy) frame[0] = 0x68;
             else if (t.Protocol == HidProtocol.QuantumRadio) frame[10] = 0x80;
             else if (t.Protocol == HidProtocol.BlkRadio) frame[3] = 4;
             else new byte[] { 0x55, 0x65, 0, 100 }.CopyTo(frame, 0);

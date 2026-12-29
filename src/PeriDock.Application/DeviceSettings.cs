@@ -156,7 +156,8 @@ public sealed record DeviceCard(string Id, string Title, DeviceSettings Options,
         (c.Device.ReceiverSlots > 1 || c.Last.Count == 0));
     public bool AllowsBinding => !NeedsReceiverIdentity && !Channels.Any(c => c.Device.FixedReceiverRoles ||
         c.Device is { Link: LinkKind.Receiver, UsbMatch: UsbMatch.LayoutMismatch or UsbMatch.Ambiguous });
-    public bool Online => !Paused && Active.Discovered && Active.State == LinkState.Online && Active.Error != Failure.Disconnected;
+    public bool Online => !Paused && Active.Discovered && Active.State == LinkState.Online &&
+        !Active.ExpiredReceiver && Active.Error != Failure.Disconnected;
     public int? Percent => Online ? Active.Percent : null;
     public bool Paused => Options.Paused || Active.Paused;
     public bool UnnamedUsb => Device.Link == LinkKind.Usb && Device.Kind == DeviceKind.Other && Options.Alias == null &&
@@ -236,7 +237,7 @@ public static class DeviceLayout
 
     private static int CompareConnections(ChannelView a, ChannelView b)
     {
-        static bool Live(ChannelView c) => c.Discovered && !c.Paused && c.State == LinkState.Online;
+        static bool Live(ChannelView c) => c.Discovered && !c.Paused && c.State == LinkState.Online && !c.ExpiredReceiver;
         static bool Measured(ChannelView c)
         {
             for (int i = 0; i < c.Current.Count; i++)

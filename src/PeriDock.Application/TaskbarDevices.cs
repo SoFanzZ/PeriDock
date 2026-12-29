@@ -7,6 +7,7 @@ public sealed record TaskbarDevice(string Id, string Title, DeviceKind Kind, int
 {
     public BatteryTier? Tier { get; init; }
     public bool WaitingForLink { get; init; }
+    public ActivityIssue ActivityProblem { get; init; }
     public BatterySteps? Steps { get; init; }
     public bool ChargeOnly => Percent == null && Tier == null && Volts == null && Charging;
     public decimal? Volts { get; init; }
@@ -74,14 +75,14 @@ public static class TaskbarDevices
             var options = card.Options;
             if ((allVisible ? card.PanelGroup == PanelGroup.Hidden : !options.ShowOnTaskbar) ||
                 options.Hidden || card.Paused) continue;
-            if (!card.Active.CanUseReadings)
+            if (!card.Active.CanUseReadings || card.Active.Stale)
             {
                 if (presence?.Wait(card, now) == true)
                 {
                     selected ??= [];
                     selected.Add((options.TaskbarRank ?? int.MaxValue, options.Order,
                         new(card.Id, card.Title, card.Device.Kind, null, ChargeState.Unknown, false, false,
-                            card.Device.Link) { Icon = options.Icon, WaitingForLink = true }));
+                            card.Device.Link) { Icon = options.Icon, WaitingForLink = true, ActivityProblem = card.Active.ActivityProblem }));
                 }
                 continue;
             }

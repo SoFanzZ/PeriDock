@@ -41,7 +41,7 @@ public sealed class TaskbarPresence
         if (!slots.TryGetValue(card.Id, out var previous) || !link.Discovered || link.BusReleased ||
             link.Device.Key != previous.Key || link.TransportSession != previous.Session ||
             link.Device.PreviewProtocol && !link.PreviewEnabled ||
-            !(link.Error == Failure.Disconnected || link is { State: LinkState.NoResponse, Error: Failure.Timeout or Failure.Pending } ||
+            !(link.Stale || link.Error == Failure.Disconnected || link is { State: LinkState.NoResponse, Error: Failure.Timeout or Failure.Pending } ||
               previous.Until.HasValue && link.Error == Failure.Pending)) return false;
         long end = previous.Until ?? now + Lifetime;
         if (now >= end) return false;

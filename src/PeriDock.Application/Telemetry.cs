@@ -54,6 +54,18 @@ public sealed record ChannelView(Endpoint Device, LinkState State, Failure Error
     // may in turn report an offline child, so this is independent of State.
     public bool Discovered { get; init; } = true;
     public bool ReceiverReportsOffline { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ActivityIssue ActivityProblem { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ActivityCooling { get; init; }
+    // The receiver can remain present long after its wireless child goes
+    // quiet. Expired evidence alone confirms neither activity nor power-off.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ExpiredReceiver => Stale && Discovered && !BusReleased && Device.Link is LinkKind.Receiver or LinkKind.NearLink;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool WaitingForActivity => ExpiredReceiver && PreviewEnabled &&
+        ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered &&
+        Device.AutomaticTrigger == AutomaticReadTrigger.Activity;
     public bool WaitingAfterCharge { get; init; }
     public bool WaitingForWindowsLevel { get; init; }
     // Only the monitor can vouch for first-owner continuity. Never infer it
@@ -322,7 +334,7 @@ public sealed partial class Telemetry
                 sameSession: report.State != LinkState.Offline && report.Error != Failure.Disconnected);
             if (report is { State: LinkState.Online, Error: Failure.Unavailable, Cells.Count: 0,
                     NearbyEarbuds: { Verified: false } preview })
-                RememberNearby(preview, now);
+                RememberNearby(preview, now, systemPercent);
             return false;
         }
         nearby = null;
@@ -382,7 +394,7 @@ public sealed partial class Telemetry
             // A fallback to an unchanged Windows property must not undo a newer direct measurement,
             // even after restart or when a device temporarily stops exposing its GATT service.
             if (cell.Source == Origin.Windows && cell.Percent.HasValue && accepted.Values.Any(x =>
-                    x.Value.Source == Origin.Gatt && x.SupersededWindowsPercent == cell.Percent &&
+                    x.Value.Source is Origin.Gatt or Origin.BluetoothAdvert && x.SupersededWindowsPercent == cell.Percent &&
                     (last?.EvidenceAt == null || x.EvidenceAt >= last.EvidenceAt)))
             {
                 shadowed = true;
@@ -460,8 +472,14 @@ public sealed partial class Telemetry
                 continue;
             }
             // A Windows property has a first observation time but no sensor sampling timestamp.
-            int? shadow = cell.Source != Origin.Gatt ? null : systemPercent ??
-                (aggregate?.Value.Source == Origin.Windows ? aggregate.Value.Percent : last?.SupersededWindowsPercent);
+            int? shadow = cell.Source switch
+            {
+                Origin.Gatt => systemPercent ??
+                    (aggregate?.Value.Source == Origin.Windows ? aggregate.Value.Percent : last?.SupersededWindowsPercent),
+                Origin.BluetoothAdvert => systemPercent ??
+                    (last?.Value.Source == Origin.BluetoothAdvert ? last.SupersededWindowsPercent : null),
+                _ => null
+            };
             if (last?.EvidenceAt != evidence || !ages.ContainsKey(cell.Part))
                 ages[cell.Part] = new(clock.GetTimestamp(), now - evidence);
             if (cell.Source != Origin.Gatt) gattPhases?.Remove(cell.Part);

@@ -10,6 +10,13 @@ public interface IStandardBatteryReader
     BatteryFeatureSample ReadBattery(Endpoint endpoint, CancellationToken token);
 }
 
+// A bounded wait for a single unsolicited battery value. No arbitrary
+// report IDs, raw input stream or feature query crosses this boundary.
+public interface IStandardBatteryInputReader : IStandardBatteryReader
+{
+    Task<BatteryFeatureSample> ReadInputBatteryAsync(Endpoint endpoint, CancellationToken token);
+}
+
 public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimeProvider time) : IDeviceAdapter
 {
     public string Protocol => "hid-battery-strength";
@@ -21,7 +28,7 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         return device with
         {
             StandardBatteryPreview = true, PreviewProtocol = true, BatteryProtocol = BatteryProtocols.Standard.Name,
-            Method = BatteryProtocols.Standard.Method,
+            Method = port.BatteryFeature!.InputOnly ? BatteryMethod.PassiveReport : BatteryProtocols.Standard.Method,
             // A fallback for a known but inconsistent product still needs a manual decision.
             AutoReadCandidate = device is { UsbMatch: UsbMatch.Unknown, Link: LinkKind.Usb,
                 UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing, PollSensitive: false } &&
@@ -37,7 +44,7 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         device is { Link: LinkKind.Usb, Kind: DeviceKind.Other, UsbMatch: UsbMatch.Unknown,
             Key.Slot: null, ReceiverSlots: 0, ListenOnly: false, PollSensitive: false,
             Interfaces: [{ Page: 6 or 0x0c, Usage: 1, OutputLength: 0, Vid: > 0, Pid: > 0,
-                BatteryFeature.Field: BatteryField.RelativeStateOfCharge } port] } &&
+                BatteryFeature: { Field: BatteryField.RelativeStateOfCharge } or { InputOnly: true } } port] } &&
         SupportsFeature(port) && !BatteryProtocols.RestrictedIdentity(port.Vid, port.Pid) &&
         !HidCatalog.RadioOnly(port.Vid, port.Pid) && !HidCatalog.NamedReceiver(device.Name) &&
         !string.IsNullOrWhiteSpace(device.Name) && !device.Name.StartsWith("USB 设备 ", StringComparison.Ordinal) &&
@@ -73,6 +80,12 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
             var function = HidCatalog.FunctionOf(item);
             if (function != DeviceKind.Other && function != device.Kind) return null;
             if (item.BatteryFeature == null) continue;
+            if (item.BatteryFeature.InputOnly && (catalog != null ||
+                device is not { Link: LinkKind.Usb, UsbMatch: UsbMatch.Unknown, ListenOnly: false,
+                    ReceiverSlots: 0, FixedReceiverRoles: false, PollSensitive: false,
+                    UsbProperty: UsbBatteryProperty.Missing or UsbBatteryProperty.NotUsed } ||
+                BatteryProtocols.RestrictedIdentity(item.Vid, item.Pid) || HidCatalog.RadioOnly(item.Vid, item.Pid) ||
+                all.Count(p => HidCatalog.FunctionOf(p) != DeviceKind.Other) > 1)) return null;
             if (catalog != null && (item.BatteryProductKey != null || item.HandleKey == catalog.Collection.HandleKey ||
                 item.HandleKey == catalog.Companion?.HandleKey || function != device.Kind)) return null;
             if (match != null || !SupportsFeature(item)) return null;
@@ -81,21 +94,32 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         return match;
     }
 
-    internal static bool SupportsFeature(HidInterface item) =>
-        item.BatteryFeature is { IsValid: true } feature && item.FeatureLength is >= 2 and <= 65 &&
-        item.FeatureLength >= feature.MinimumBytes && SupportedCollection(item.Page, item.Usage);
+    internal static bool SupportsFeature(HidInterface item)
+    {
+        if (item.BatteryFeature is not { IsValid: true } feature) return false;
+        if (feature.InputOnly)
+            return item is { Vid: > 0, Pid: > 0, FeatureLength: 0, OutputLength: 0, DedicatedReport: null,
+                DirectionalReports: null, SharedReports: null, PointerReport: null, InputSourceAlias: null,
+                UnnumberedFeature: false } && SupportedInputCollection(item.Page, item.Usage) &&
+                item.InputLength == feature.MinimumBytes;
+        return item.FeatureLength is >= 2 and <= 65 && item.FeatureLength >= feature.MinimumBytes &&
+            SupportedCollection(item.Page, item.Usage);
+    }
+
+    public static bool SupportedInputCollection(ushort page, ushort usage) =>
+        (page, usage) is (6, 1) or (0x0c, 1);
 
     public static bool SupportedCollection(ushort page, ushort usage) =>
         HidCatalog.FunctionOf(page, usage) != DeviceKind.Other || (page, usage) is (6, 1) or (0x0c, 1);
 
-    public bool Matches(Endpoint endpoint) =>
-        endpoint.PreviewProtocol && endpoint.StandardBatteryPreview && Select(endpoint) != null;
+    public bool Matches(Endpoint endpoint) => Capabilities(endpoint) != Capability.None;
 
     Capability IDeviceAdapter.Describe(Endpoint endpoint) => Capabilities(endpoint);
     public Capability Capabilities(Endpoint endpoint)
     {
         if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview ||
-            Select(endpoint)?.BatteryFeature is not { } feature) return Capability.None;
+            Select(endpoint)?.BatteryFeature is not { } feature ||
+            feature.InputOnly && reader is not IStandardBatteryInputReader) return Capability.None;
         var level = feature.Field == BatteryField.RelativeStateOfCharge ? Capability.Percent :
             feature.Maximum - feature.Minimum < 100 ? Capability.Tier : Capability.Percent | Capability.Tier;
         return feature.Signals == BatterySignals.None ? level : level | Capability.Charging;
@@ -106,9 +130,20 @@ public sealed class StandardBatteryAdapter(IStandardBatteryReader reader, TimePr
         cancellationToken.ThrowIfCancellationRequested();
         if (!endpoint.PreviewProtocol || !endpoint.StandardBatteryPreview || Select(endpoint)?.BatteryFeature is not { } feature)
             return Task.FromResult(Observation.Fault(Failure.Unsupported));
+        if (feature.InputOnly)
+            return reader is IStandardBatteryInputReader input ? ReadInputAsync(input, endpoint, feature, cancellationToken)
+                : Task.FromResult(Observation.Fault(Failure.Unsupported));
         var sample = reader.ReadBattery(endpoint, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(BatteryProtocols.Standard.Decode(feature, sample, time.GetUtcNow()));
+    }
+
+    private async Task<Observation> ReadInputAsync(IStandardBatteryInputReader input, Endpoint endpoint,
+        BatteryFeature feature, CancellationToken token)
+    {
+        var sample = await input.ReadInputBatteryAsync(endpoint, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return BatteryProtocols.Standard.Decode(feature, sample, time.GetUtcNow());
     }
 
     internal static Observation Decode(BatteryFeature feature, BatteryFeatureSample sample, DateTimeOffset now)

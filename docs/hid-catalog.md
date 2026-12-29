@@ -2,7 +2,7 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 1364 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 1192 条，C 级需确认 170 条。
+共 1375 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 1192 条，C 级需确认 181 条。
 
 - B 级可关闭。174 条可自动监听，其中 15 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
 - 569 条无线规则只在对应鼠标或键盘有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
@@ -28,24 +28,24 @@
 仅在勾选硬件详情时提供 batteryMethod。以下按连接方式分类，同一协议的有线与接收器路径可能不同。字段表示接口能力，实际读取还需要授权和会话检查。
 
 - `StandardFeature`（StandardHid）只读独立电池字段。档位保留原精度。
-- `StatusReport`（Aerox、Aerox2、AjazzNl、AkkoDash、Arctis7Plus、AstroBase、AtkN9、Aurora、BeiYing、BitMouse、BlkRadio、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXPower、CompXSingle、CounterBoard、Crociris、DeluxInfo、DriverCore、Evision、EvisionG3、EvisionHubKeys、EvisionKeys、EvisionMouse、Eweadn09、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateCable、HecateG5M、HecateRadio、HoltekMouse、Icarus、Iqunix、Keychron8K、KoneAir、LauncherMouse、LiftElite、MHub、MasterStatus、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NearMouse、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、PulsarXs、PulseStatus、Pulsefire、QuantumRadio、QuantumUsb、Raigor、Retro87、RkMouse、RogDirect、ScyroxCard、SemicoKeyboard、SemicoKeys、SemicoMouse、SinoMouse、SonixInfo、SonixLevel、SonixPage、SonixWide、Telink、VaxeePower、VgnBoard、VgnKc2、XiberiaRadio、YjxKeyboard、YjxMouse）按已审查的状态报告查询一次。
-- `StatusSequence`（Aula8K、ByShared、Centurion、CenturionF2、CloudAlpha、CloudClassic、CloudFlight2、CloudIII、CompX、CompXControl、Haste2、HidPlus、HidPlusAudio、Keychron8K、NinjaPower、Pulsefire、RazerAudio、RazerFeature、Retro87、RogAudio、RogReceiver、Slipstream）按协议完成必要的身份确认、分步查询或专用会话。
+- `StatusReport`（Aerox、Aerox2、AjazzNl、AkkoDash、Arctis7Plus、AstroBase、AtkN9、Aurora、BeiYing、BitMouse、BlkRadio、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CloudAlpha2、CloudFlight、CompX、CompXPower、CompXSingle、CounterBoard、Crociris、DeluxInfo、DriverCore、Evision、EvisionG3、EvisionHubKeys、EvisionKeys、EvisionMouse、Eweadn09、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateCable、HecateG5M、HecateRadio、HoltekMouse、Icarus、Iqunix、Keychron8K、KoneAir、LauncherMouse、LiftElite、MHub、MasterStatus、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NearMouse、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、PulsarXs、PulseStatus、Pulsefire、QuantumRadio、QuantumUsb、Raigor、Retro87、RkMouse、RogDirect、ScyroxCard、SemicoKeyboard、SemicoKeys、SemicoMouse、SinoMouse、SonixInfo、SonixLevel、SonixPage、SonixWide、Telink、VaxeePower、VgnBoard、VgnKc2、XiberiaRadio、YjxKeyboard、YjxMouse）按已审查的状态报告查询一次。
+- `StatusSequence`（Aula8K、ByShared、Centurion、CenturionF2、CloudAlpha、CloudClassic、CloudFlight2、CloudIII、CompX、CompXControl、Haste2、HidPlus、HidPlusAudio、Keychron8K、NinjaPower、Pulsefire、QuantumLegacy、RazerAudio、RazerFeature、Retro87、RogAudio、RogReceiver、Slipstream）按协议完成必要的身份确认、分步查询或专用会话。
 - `PassiveReport`（AjazzNearLink、AulaG9、Incott、InphicKp、MchoseTurbo、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
 
 若硬件详情显示 adapterConflict，多个同级候选无法区分，程序已停止冲突查询。
 
 **按设备类型统计**
 
-按 USB VID/PID 去重后共有 1324 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
+按 USB VID/PID 去重后共有 1335 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 鼠标 | 471 | 602 | 41 | 2 | 1073 | 39 | 1114 |
 | 键盘 | 28 | 77 | 0 | 0 | 75 | 30 | 105 |
-| 耳机 | 19 | 105 | 0 | 0 | 35 | 89 | 124 |
+| 耳机 | 19 | 116 | 0 | 0 | 35 | 100 | 135 |
 | 通用接收器 | 0 | 15 | 0 | 0 | 9 | 6 | 15 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 518 | 805 | 41 | 2 | 1192 | 170 | 1364 |
+| 全部规则 | 518 | 816 | 41 | 2 | 1192 | 181 | 1375 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -357,11 +357,19 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | CHERRY MX 2.0S WL Pro | 2.4G | 046A:01E0 | MX 2.0S Pro Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | [#4358](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4358) |
 
-## CloudAlpha（1）
+## CloudAlpha（3）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | HyperX Cloud Alpha Wireless | 2.4G | 03F0:098D | HyperX Cloud Alpha Wireless | FF43:0202 31/31/0 MI3 | C 需确认 | [#532](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/532) |
+| HyperX Cloud Alpha Wireless | 2.4G | 0951:1743 | HyperX Cloud Alpha Wireless | FF43:0202 31/31/0 MI＊ | C 需确认 | [HaloBattery](https://github.com/HeyOkay/HaloBattery/tree/v2.1.1/src/HaloBattery.Core/Providers) |
+| HyperX Cloud Alpha Wireless | 2.4G | 0951:1765 | HyperX Cloud Alpha Wireless | FF43:0202 31/31/0 MI＊ | C 需确认 | [HaloBattery](https://github.com/HeyOkay/HaloBattery/tree/v2.1.1/src/HaloBattery.Core/Providers) |
+
+## CloudAlpha2（1）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HyperX Cloud Alpha 2 Wireless | 2.4G | 03F0:08BE | 同协议匹配 | FF13:FF00 64/64/0 MI＊ | C 需确认 | [HaloBattery](https://github.com/HeyOkay/HaloBattery/tree/v2.1.1/src/HaloBattery.Core/Providers) |
 
 ## CloudClassic（2）
 
@@ -369,6 +377,15 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | HyperX Cloud Flight S | 2.4G | 0951:16EA | HyperX Cloud Flight S | FF13:0001 62/62/0 MI5 OUT 06 → IN 0B | C 需确认 | [#796](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/796) |
 | HyperX Cloud II Wireless | 2.4G | 0951:1718 | HyperX Cloud II Wireless | FF13:0001 62/62/0 MI3 OUT 06 → IN 0B | C 需确认 | [#573](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/573) |
+
+## CloudFlight（4）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| HyperX Cloud Flight Wireless | 2.4G | 03F0:0E90 | 同协议匹配 | FF53 或 FF90:0303 · 20/20 · 仅电压 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HyperX Cloud Flight Wireless | 2.4G | 0951:16C4 | 同协议匹配 | FF53 或 FF90:0303 · 20/20 · 仅电压 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HyperX Cloud Flight Wireless | 2.4G | 0951:1723 | 同协议匹配 | FF53 或 FF90:0303 · 20/20 · 仅电压 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| HyperX Cloud Flight Wireless | 2.4G | 0951:1749 | 同协议匹配 | FF53 或 FF90:0303 · 20/20 · 仅电压 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
 
 ## CloudFlight2（1）
 
@@ -1371,29 +1388,38 @@
 | HyperX Pulsefire Haste Wireless | 有线 | 03F0:048E | HyperX Pulsefire Haste Wireless | FF00:0001 65/65/0 MI2 OUT 00 → IN 00 | B 自动查询 | [#1009](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1009) |
 | HyperX Pulsefire Dart | 2.4G | 0951:16E1 | HyperX Pulsefire Dart | FF00:0001 65/65/65 MI2 | C 需确认 | [#514](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/514) |
 
+## QuantumLegacy（4）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| JBL Quantum 610 Wireless | 2.4G | 0ECB:205C | 同协议匹配 | MI05 · GET Feature 68 → 49 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| JBL Quantum 810 Wireless | 2.4G | 0ECB:2069 | 同协议匹配 | MI05 · GET Feature 68 → 49 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| JBL Quantum 350 Wireless | 2.4G | 0ECB:206B | 同协议匹配 | MI03 · GET Feature 68 → 49 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+| JBL Quantum 360 Wireless | 2.4G | 0ECB:2115 | 同协议匹配 | MI05 · GET Feature 68 → 49 | C 需确认 | [Taskbar](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1/src/drivers) |
+
 ## QuantumRadio（7）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| JBL Quantum 650 Wireless | 2.4G | 0ECB:2125 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 950 Wireless | 2.4G | 0ECB:2127 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 650X Wireless | 2.4G | 0ECB:213B | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 950X Wireless | 2.4G | 0ECB:213E | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 520 Wireless | 2.4G | 0ECB:218D | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 850 Wireless | 2.4G | 0ECB:219A | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 520X Wireless | 2.4G | 0ECB:21A7 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 650 Wireless | 2.4G | 0ECB:2125 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 950 Wireless | 2.4G | 0ECB:2127 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 650X Wireless | 2.4G | 0ECB:213B | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 950X Wireless | 2.4G | 0ECB:213E | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 520 Wireless | 2.4G | 0ECB:218D | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 850 Wireless | 2.4G | 0ECB:219A | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 520X Wireless | 2.4G | 0ECB:21A7 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | C 需确认 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
 
 ## QuantumUsb（7）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| JBL Quantum 650 Wireless | 有线 | 0ECB:2126 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 950 Wireless | 有线 | 0ECB:2128 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 650X Wireless | 有线 | 0ECB:213D | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 950X Wireless | 有线 | 0ECB:2140 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 520 Wireless | 有线 | 0ECB:218E | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 850 Wireless | 有线 | 0ECB:219B | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
-| JBL Quantum 520X Wireless | 有线 | 0ECB:21A9 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 650 Wireless | 有线 | 0ECB:2126 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 950 Wireless | 有线 | 0ECB:2128 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 650X Wireless | 有线 | 0ECB:213D | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 950X Wireless | 有线 | 0ECB:2140 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 520 Wireless | 有线 | 0ECB:218E | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 850 Wireless | 有线 | 0ECB:219B | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
+| JBL Quantum 520X Wireless | 有线 | 0ECB:21A9 | 同协议匹配 | FF12:0001 64/64/64 MI＊ Feature 88 → IN 86 OUT 87 → IN 86 | B 自动查询 | [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/tree/v1.1.5/src/drivers) |
 
 ## Raigor（36）
 

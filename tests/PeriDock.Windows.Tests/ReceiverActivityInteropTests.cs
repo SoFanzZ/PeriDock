@@ -89,6 +89,23 @@ public sealed class ReceiverActivityInteropTests
     }
 
     [Theory]
+    [InlineData(2)]
+    [InlineData(6)]
+    public void HealthReviewNeverWritesOverAnOwnerOrRefreshesOurValidRegistration(ushort usage)
+    {
+        var ours = new ReceiverActivity.Registration { Page = 1, Usage = usage, Flags = 0x100, Target = 99 };
+        Assert.Equal(ReceiverActivity.RegistrationAction.AlreadyOwned, ReceiverActivity.PlanRegistration([ours], usage, 99, false));
+        Assert.Equal(ReceiverActivity.RegistrationAction.Change, ReceiverActivity.PlanRegistration([ours], usage, 99, true));
+        Assert.Equal(ReceiverActivity.RegistrationAction.Change, ReceiverActivity.PlanRegistration([], usage, 99, false));
+        foreach (var other in new[] { ours with { Target = 100 }, ours with { Flags = 0 }, ours with { Usage = 0 } })
+        foreach (bool remove in new[] { true, false })
+        {
+            Assert.Equal(ReceiverActivity.RegistrationAction.Unavailable, ReceiverActivity.PlanRegistration([other], usage, 99, remove));
+            Assert.Equal(ReceiverActivity.RegistrationAction.Unavailable, ReceiverActivity.PlanRegistration([ours, other], usage, 99, remove));
+        }
+    }
+
+    [Theory]
     [InlineData(2, 6)]
     [InlineData(6, 2)]
     public void DoesNotReplaceAnotherRegistrationOrRemoveAnotherOwner(ushort usage, ushort other)

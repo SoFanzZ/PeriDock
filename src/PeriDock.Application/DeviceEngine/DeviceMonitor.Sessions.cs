@@ -22,6 +22,7 @@ public sealed partial class DeviceMonitor
         public bool BluetoothWakeRequested;
         public bool BluetoothReturning;
         public PollDelay BluetoothReview;
+        public PollDelay EarbudPanelCooldown;
         public Failure DirectReadError;
         public bool ResolvedPlaceholder;
         public IDeviceAdapter? Adapter;
@@ -48,6 +49,7 @@ public sealed partial class DeviceMonitor
         public bool SlotWakePending;
         public bool SlotOffline;
         public PollDelay SlotWakeCooldown;
+        public PollDelay SlotRetry;
     }
 
     private sealed class Route(Endpoint device, Telemetry telemetry)
@@ -77,11 +79,13 @@ public sealed partial class DeviceMonitor
             PreviewEnabled && Device.AutoReadCandidate;
         public bool ActivityOnly => Managed && Device.AutomaticTrigger == AutomaticReadTrigger.Activity;
         public bool PushOnly => Managed && Device.AutomaticTrigger == AutomaticReadTrigger.Push;
+        // All managed requests need the transport's mailbox check. Only some
+        // protocols change their actual transaction when a trial is remembered.
+        public bool ChangesAutomaticRequest => Managed && (PushOnly || ActivityOnly || Device.FamilyMatch ||
+            Device.Method == BatteryMethod.StatusSequence || ReviewedStatusCable(Device));
         public Endpoint ReadEndpoint => PushOnly
             ? Device with { ListenOnly = true, Method = BatteryMethod.PassiveReport, AutomaticRead = true }
-            : Managed && (Device.FamilyMatch || Device.Method == BatteryMethod.StatusSequence || ReviewedStatusCable(Device) ||
-                ActivityOnly)
-                ? Device with { AutomaticRead = true } : Device;
+            : Managed && !Device.ListenOnly ? Device with { AutomaticRead = true } : Device;
         public int ReadingErrors;
         public PreviewStop InterruptedBy;
         public void StopTrial(PreviewStop reason)

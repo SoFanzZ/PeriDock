@@ -200,7 +200,7 @@ internal static class BoardStatus
         // A sleeping receiver can report FF. On a direct cable it is only
         // a rejected command and must not make a present keyboard go offline.
         if (packet[3] == 0xff) return target.Link == LinkKind.Cable
-            ? Observation.Fault(Failure.Unsupported) with { Stage = ReadStage.Echo }
+            ? Observation.Fault(Failure.Unsupported) with { Stage = ReadStage.DeviceRejected }
             : Observation.Fault(Failure.Disconnected, LinkState.Offline);
         int level = packet[8], state = packet[9];
         if (level > 100 || state > 2 || state == 2 && target is { Protocol: HidProtocol.Aula8K, Collection.Pid: 0x22ba })

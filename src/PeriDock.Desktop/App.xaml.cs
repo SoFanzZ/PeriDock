@@ -21,7 +21,8 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
     private readonly DispatcherTimer confirmation = new(DispatcherPriority.Background);
     private readonly DispatcherTimer receiverCheck = new(DispatcherPriority.Background);
     private bool checkingReceivers;
-    private ReceiverWakeWindow? wakeWindow;
+    private readonly DispatcherTimer wakeRetry = new(DispatcherPriority.Background);
+    private readonly ReceiverWakeListener wakeListener = new(ReceiverWakeWindow.Create);
     private readonly DispatcherTimer bindingExpiry = new() { Interval = DeviceMonitor.UndoInterval };
     private SingleInstance? instance;
     private LocalLog? log;
@@ -59,7 +60,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                 _ = SmokeAsync(uiOnly: true);
                 return;
             }
-            if (e.Args.Contains("--measure")) measurement = new Measurement();
+            if (!smoke) measurement = Measurement.FromArguments(e.Args);
             if (!smoke)
             {
                 instance = new SingleInstance();
@@ -71,15 +72,19 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
                     return;
                 }
                 instance.Listen(exitRequested => Dispatch(exitRequested ? "exit" : "open"));
-                log = new LocalLog(home);
-                log.Write(LogEvent.Startup);
+                if (measurement == null)
+                {
+                    log = new LocalLog(home);
+                    log.Write(LogEvent.Startup);
+                }
             }
             ConfigureRendering();
-            platform = new WindowsPlatform(TimeProvider.System);
+            platform = new WindowsPlatform(TimeProvider.System, measurement?.Traffic);
             var store = new JsonSettings(home);
-            var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) : store.Load();
+            var loaded = smoke ? new LoadedSettings(new(), LoadStatus.New) :
+                measurement == null ? store.Load() : store.LoadSnapshot();
             monitor = new DeviceMonitor(platform.Discovery, platform.Adapters, loaded.Value, TimeProvider.System,
-                automaticReadReady: smoke || measurement != null ? null : () => platform.Discovery.HidWatchReady);
+                automaticReadReady: smoke || measurement is { Normal: false } ? null : () => platform.Discovery.HidWatchReady);
             drivers = new DriverLauncher(monitor.TryHandoffAsync, WindowsIntegration.OpenDriver);
             model.Theme = ThemePalette.For(loaded.Value.Theme);
             model.ApplyContrast(ContrastColors.Current);
@@ -96,7 +101,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             model.Updates.MirrorAvailable = Sources.MirrorAvailable;
             model.Updates.SelectSource(Sources.Select(loaded.Value.PreferGitee));
             model.Updates.Kind = IdentifyPackage(AppContext.BaseDirectory);
-            if (!smoke && loaded.Status != LoadStatus.ReadOnly)
+            if (!smoke && measurement == null && loaded.Status != LoadStatus.ReadOnly)
             {
                 writer = new SettingsWriter(store);
                 writer.Failed += () => PostMessage("设置保存失败，当前修改仅在本次运行有效。");
@@ -163,6 +168,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             };
             confirmation.Tick += OnConfirmation;
             receiverCheck.Tick += OnReceiverCheck;
+            wakeRetry.Tick += OnWakeRetry;
             poll.Start();
             _ = RefreshAsync();
             // Only the owning desktop instance reaches this point, including login-to-tray starts.
@@ -320,24 +326,32 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         }, DispatcherPriority.Background);
     }
 
-    private void UpdateWakeWindow()
+    private void OnWakeRetry(object? sender, EventArgs e) => UpdateWakeWindow();
+
+    private void UpdateWakeWindow(bool retry = false)
     {
-        var targets = !smoke && !stopping && !gate.Paused && measurement == null
+        wakeRetry.Stop();
+        var targets = !smoke && !stopping && !gate.Paused && measurement is not { Normal: false }
             ? monitor.ReceiverActivityTargets() : [];
-        if (targets.Count == 0)
-        {
-            wakeWindow?.Dispose();
-            wakeWindow = null;
-            return;
-        }
-        wakeWindow ??= ReceiverWakeWindow.Create((target, timestamp) => Dispatcher.InvokeAsync(() =>
-        {
-            if (stopping || gate.Paused) return;
-            if (monitor.RequestReceiverWake(target, ReceiverActivity.QueueAge(timestamp))) ScheduleReceiverCheck();
-            UpdateWakeWindow();
-        }));
-        wakeWindow?.Update(targets);
+        long now = Environment.TickCount64;
+        wakeListener.Update(targets, now, QueueWake, retry);
+        monitor.SetReceiverListenerFailures(wakeListener.MouseUnavailable, wakeListener.KeyboardUnavailable);
+        if (wakeListener.RetryAt is not long deadline) return;
+        wakeRetry.Interval = TimeSpan.FromMilliseconds(Math.Max(16, deadline - now));
+        wakeRetry.Start();
     }
+
+    private void QueueWake(int token, ReceiverWakeTarget target, uint timestamp) =>
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (stopping || gate.Paused || !wakeListener.IsCurrent(token, target)) return;
+            if (monitor.RequestReceiverWake(target, ReceiverActivity.QueueAge(timestamp)))
+            {
+                measurement?.AcceptWakeHint();
+                ScheduleReceiverCheck();
+            }
+            UpdateWakeWindow();
+        });
 
     private void ScheduleReceiverCheck() => ScheduleReceiverCheck(monitor.NextReceiverCheckDelay());
 
@@ -361,6 +375,13 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             checkingReceivers = false;
             UpdateWakeWindow();
             ScheduleReceiverCheck();
+            // Re-arming alone does not publish a reading. Refresh a visible
+            // cooldown only when its exact receiver is now listening again.
+            if (panel?.IsVisible == true && model.Rows.Any(row =>
+                row.Card.Active is { ActivityCooling: true, Error: Failure.Pending or Failure.Timeout }
+                    or { ActivityCooling: true, ReadStage: ReadStage.SoftwareConflict } &&
+                wakeListener.IsArmed(row.PreviewChange.Session)))
+                ScheduleSnapshot(SnapshotReason.Presentation);
         }
     }
 
@@ -425,6 +446,7 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             var before = force && success == null && restoredBus == null ? monitor.Snapshot() : null;
             var result = await monitor.RefreshAsync(force, id, channel);
             if (stopping || gate.Paused || !result.Completed) return;
+            if (force && wakeListener.RetryAt.HasValue) UpdateWakeWindow(retry: true);
             bool scanError = monitor.BluetoothError != Failure.None || monitor.UsbError != Failure.None ||
                 monitor.GamepadError != Failure.None;
             bool needsFallback = degradedWatch || scanError;
@@ -527,8 +549,9 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
         confirmation.Tick -= OnConfirmation;
         receiverCheck.Stop();
         receiverCheck.Tick -= OnReceiverCheck;
-        wakeWindow?.Dispose();
-        wakeWindow = null;
+        wakeRetry.Stop();
+        wakeRetry.Tick -= OnWakeRetry;
+        wakeListener.Dispose();
         bindingExpiry.Stop();
         bindingExpiry.Tick -= ExpireBinding;
         if (!smoke)

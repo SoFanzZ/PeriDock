@@ -66,7 +66,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     internal bool ReviewedForAutomatic { get; init; }
     internal bool FamilyMatch { get; init; }
     internal bool InputQuery { get; init; }
-    internal bool PollSensitive => RadioHeadsets.Supports(Protocol) || Protocol == HidProtocol.RazerAudio && Link != LinkKind.Cable ||
+    internal bool PollSensitive => RadioHeadsets.RequiresAudioSource(Protocol, Vid) || Protocol == HidProtocol.RazerAudio && Link != LinkKind.Cable ||
         Protocol is HidProtocol.ByShared or HidProtocol.RogAudio or HidProtocol.RogReceiver or
         HidProtocol.Flydigi or HidProtocol.HecateG5M or HidProtocol.Centurion or HidProtocol.CenturionF2 or
         HidProtocol.GameSirInfo or HidProtocol.GameSirNova ||
@@ -177,30 +177,27 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
     {
         foreach (var product in Products)
             if (string.Equals(product, value, StringComparison.OrdinalIgnoreCase)) return true;
-        return Type33Name(value) != null || InputStatus.Alias(this, value);
+        return IsType33 ? Type33Name(value) != null : InputStatus.Alias(this, value);
     }
+
+    private bool IsType33 => Protocol == HidProtocol.DriverCore && Vendor == Vendor.LunaFury &&
+        Vid == 0x373e && Pid is 0x0054 or 0x0084;
 
     private string? Type33Name(string value)
     {
-        if (Protocol != HidProtocol.DriverCore || Vendor != Vendor.LunaFury || Pid is not (0x0054 or 0x0084) ||
-            value.Length > 96) return null;
+        if (value.Length > 96 || value.Any(char.IsControl)) return null;
         // USB product strings may include a manufacturer, whitespace and a radio suffix.
         // Never use substring/fuzzy matching: an upgrader or another SKU is not an alias.
-        string name = value.Replace(" ", "").Replace("-", "").ToUpperInvariant();
+        string name = InputStatus.Normalize(value, Link);
         if (name.StartsWith("LUNAFURY", StringComparison.Ordinal)) name = name[8..];
-        if (Link == LinkKind.Receiver)
-        {
-            if (name.EndsWith("DONGLE", StringComparison.Ordinal)) name = name[..^6];
-            else if (name.EndsWith("RECEIVER", StringComparison.Ordinal)) name = name[..^8];
-            if (name.EndsWith("8K", StringComparison.Ordinal)) name = name[..^2];
-        }
+        if (Link == LinkKind.Receiver && name.EndsWith("8K", StringComparison.Ordinal)) name = name[..^2];
         return Products.Contains(name) ? name : null;
     }
 
     // A single interface rule covers several retail SKUs. Keep the exact
     // catalogue suffix visible, including in offline binding suggestions.
     internal string DisplayModel(string product) =>
-        Protocol == HidProtocol.DriverCore && Vendor == Vendor.LunaFury && Pid is 0x0054 or 0x0084
+        IsType33
             ? "LunaFury " + Type33Name(product)
             : Model;
 }
@@ -390,7 +387,7 @@ public static partial class HidCatalog
         {
             if (profile.FamilyMatch && device is { FamilyMatch: true, UsbMatch: UsbMatch.LayoutMismatch }) continue;
             if (profile.Revision is ushort revision && revision != first.Revision) continue;
-            if (RadioHeadsets.Supports(profile.Protocol))
+            if (RadioHeadsets.RequiresAudioSource(profile.Protocol, profile.Vid))
             {
                 if (!SharedBattery.AllowsSource(profile, device)) continue;
             }
@@ -400,6 +397,8 @@ public static partial class HidCatalog
             var channel = profile.Protocol switch
             {
                 HidProtocol.QuantumUsb or HidProtocol.QuantumRadio => QuantumStatus.Select(all, out ambiguous),
+                HidProtocol.QuantumLegacy => QuantumLegacy.Select(all, out ambiguous),
+                HidProtocol.CloudFlight => HyperX.FlightChannel(all, out ambiguous),
                 HidProtocol.KoneAir or HidProtocol.MasterStatus => SharedBattery.SingleMouseChannel(profile, all, out ambiguous),
                 _ => profile.Channel.Select(all, out ambiguous)
             };

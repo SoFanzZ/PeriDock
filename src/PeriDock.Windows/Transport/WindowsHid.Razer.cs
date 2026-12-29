@@ -20,7 +20,7 @@ public sealed partial class WindowsHid : IRazerTransport
         // Feature control transfers only. Do not request keyboard/mouse read-write access,
         // and never pass this handle to a FileStream or to the generic output transport.
         var handle = OpenChecked(discovery.ResolveHid(port.HandleKey), port, device.Name, metadataOnly: true);
-        return new RazerMailbox(handle, port.Pid, device.AutomaticRead, () => discovery.HidWatchReady);
+        return new RazerMailbox(handle, port.Pid, device.AutomaticRead, () => discovery.HidWatchReady, traffic);
     }
 
     internal static bool IsRazerMailbox(HidInterface port) =>
@@ -32,7 +32,8 @@ public sealed partial class WindowsHid : IRazerTransport
     internal static bool AdmitRazerRequest(ushort product, bool automatic, RazerStatus.Request request, ref int used) =>
         request.Pid == product && (!automatic || request.IsBattery && Interlocked.Exchange(ref used, 1) == 0);
 
-    private sealed class RazerMailbox(SafeFileHandle handle, ushort product, bool automatic, Func<bool> ready) : IRazerMailbox
+    private sealed class RazerMailbox(SafeFileHandle handle, ushort product, bool automatic, Func<bool> ready,
+        HidTraffic? counters) : IRazerMailbox
     {
         private int used;
 
@@ -47,11 +48,11 @@ public sealed partial class WindowsHid : IRazerTransport
             try
             {
                 deadline.Token.ThrowIfCancellationRequested();
-                TransferFeature(handle, request.Create(), send: true);
+                TransferFeature(handle, request.Create(), send: true, counters);
                 await Task.Delay(request.DelayMs, deadline.Token).ConfigureAwait(false);
                 if (!ready()) throw new DeviceException(Failure.PreviewDisabled);
                 var response = new byte[RazerStatus.Size];
-                TransferFeature(handle, response, send: false);
+                TransferFeature(handle, response, send: false, counters);
                 deadline.Token.ThrowIfCancellationRequested();
                 if (!ready()) throw new DeviceException(Failure.PreviewDisabled);
                 return response;

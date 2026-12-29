@@ -50,13 +50,13 @@ Use the self-contained ZIP to try the beta. Exit PeriDock and back up the entire
 
 **Bluetooth** devices can report levels through Windows or the standard Bluetooth Battery Service. For **USB and 2.4 GHz**, PeriDock can also read standard HID battery fields, gamepad APIs and vendor reports. Devices that use a standard interface can work even if they are absent from the index.
 
-The local Beta 10 catalog lists **581 models, series and receiver entries** across **88 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
+The local Beta 11 catalog lists **587 models, series and receiver entries** across **88 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
 
 | Type | Entries | Selected models and series |
 | --- | ---: | --- |
 | Mice | 419 | HyperX Pulsefire Haste 2 S, Cooler Master MM712, LunaFury TYPE33ES, G-Wolves HTR Pro, LAMZU Inca, Attack Shark R6, ATK ARC 01 ULTIMATE+, Ninjutso Sora V2, Razer Viper V3 Pro, Logitech PRO X SUPERLIGHT 2, Rapoo VT9 PRO V2, AJAZZ AJ159 NearLink |
 | Keyboards | 56 | Firewing K81, AJAZZ AK820 MAX, IQUNIX F97, ROG Azoth, VGN V98 PRO, NuPhy WH80, 8BitDo Retro 87 X |
-| Headsets | 94 | JBL Quantum 650, ASTRO A50 X, HECATE G5 Max, XIBERIA K06S, SteelSeries Arctis Nova 7, HyperX Cloud III Wireless, Logitech G733, ASTRO A20 X, MCHOSE V9 Turbo+ |
+| Headsets | 100 | JBL Quantum 350 / 650, HyperX Cloud Alpha 2, ASTRO A50 X, HECATE G5 Max, XIBERIA K06S, SteelSeries Arctis Nova 7, HyperX Cloud III Wireless, Logitech G733, ASTRO A20 X, MCHOSE V9 Turbo+ |
 | Gamepads | 6 | Flydigi APEX 5, GameSir Tarantula Pro, GameSir Nova series |
 | Receivers | 6 | Logi Bolt, ROG Omni, ROG SpeedNova 8K |
 
@@ -75,9 +75,9 @@ The local Beta 10 catalog lists **581 models, series and receiver entries** acro
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
-- The local 2.0 Beta 10 build lists 1364 matching rules. Two read by default, 174 listen automatically, 1018 can query after checks and 170 require approval. New wireless mouse and keyboard queries wait for input from the matching device. These additions passed software replay and await hardware checks. See [eligibility](docs/compatibility.md) and the [three-project comparison](docs/coverage-beta10.md).
+- The local 2.0 Beta 11 build lists 1375 matching rules. Two read by default, 174 listen automatically, 1018 can query after checks and 181 require approval. New wireless mouse and keyboard queries wait for input from the matching device. These additions passed software replay and await hardware checks. See [eligibility](docs/compatibility.md) and the [three-project comparison](docs/coverage-beta11.md).
 - In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
-- Starting with local Beta 4, PeriDock automatically checks eligible Sora V2 1K and selected ASUS mouse receivers. The 8K receiver still requires confirmation. The home panel can show a temporary, unverified estimate for selected AirPods, Beats and Fast Pair earbuds. These estimates never enter history or trigger alerts. Hardware validation is pending.
+- Eligible Sora V2 1K, 8K (AE8A and AE8C) and selected ASUS receivers can now check the battery when the mouse moves. The home panel can show a temporary, unverified estimate for selected AirPods, Beats and Fast Pair earbuds. These estimates never enter history or trigger alerts. Hardware validation is pending.
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
 - Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnect tests are on the [acceptance checklist](docs/acceptance.md).
 

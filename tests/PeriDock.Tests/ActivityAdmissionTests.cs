@@ -176,9 +176,11 @@ public sealed class ActivityAdmissionTests
         clock.AdvanceSeconds(1);
         await monitor.CheckReceiverLinksAsync(false);
         Assert.Equal(1, reads);
+        Assert.True(Assert.Single(monitor.Snapshot()).Active.ActivityCooling);
         await monitor.RefreshAsync(true);
         clock.Advance(60);
         await monitor.RefreshAsync();
+        Assert.False(Assert.Single(monitor.Snapshot()).Active.ActivityCooling);
         Assert.Empty(monitor.ReceiverActivityTargets());
         await monitor.RefreshAsync(true);
         Assert.Equal(1, reads);
@@ -212,6 +214,26 @@ public sealed class ActivityAdmissionTests
         clock.AdvanceSeconds(1);
         await monitor.CheckReceiverLinksAsync(false);
         Assert.Equal(49, Assert.Single(monitor.Snapshot()).Percent);
+    }
+
+    [Fact]
+    public async Task SharedInputSourceIsExplainedWithoutAuthorizingEitherReceiver()
+    {
+        var first = Device(X2);
+        var next = Device(HidCatalog.Profiles.Single(p => p.Vid == 0x0b05 && p.Pid == 0x19f4));
+        var second = next with { Key = new(new string('C', 32), LinkKind.Receiver, 1),
+            ContainerHint = new string('D', 32) };
+        var clock = new Clock();
+        int reads = 0;
+        var adapter = new TestBrand((_, _) => { reads++; return Task.FromResult(Observation.Report(clock.Cell(67))); });
+        await using var monitor = new DeviceMonitor(new Inventory(first, second), [adapter], new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        await monitor.RefreshAsync(true);
+        var cards = monitor.Snapshot();
+        Assert.Equal(2, cards.Count);
+        Assert.All(cards, c => Assert.Equal(ActivityIssue.SourceUnclear, c.Active.ActivityProblem));
+        Assert.Empty(monitor.ReceiverActivityTargets());
+        Assert.Equal(0, reads);
     }
 
     [Fact]

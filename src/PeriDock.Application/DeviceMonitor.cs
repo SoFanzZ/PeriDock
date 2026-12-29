@@ -102,6 +102,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     Device = DisplayEndpoint(r), EnabledSlots = slots, PreviewSession = session,
                     TransportSession = r.Session.TransportId,
                     Discovered = r.Present,
+                    ActivityProblem = ActivityProblem(r),
+                    ActivityCooling = r.ActivityOnly && r.Present && !view.Paused && view.Current.Count == 0 &&
+                        !r.Session.Running && r.Session.WakeTarget == null &&
+                        (!r.ReadCooldown.Due || !r.Poll.Due && r.Poll.Remaining != TimeSpan.MaxValue),
                     ReceiverReportsOffline = r.Present && (r.Session.Watch?.Link.Online == false || r.Session.SlotOffline) &&
                         view is { State: LinkState.Offline, Error: Failure.Disconnected },
                     DirectReadError = r.Present && view.CanUseReadings && view.Current is [{ Value.Source: Origin.Windows }]
@@ -306,7 +310,11 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
         var target = route.ReadEndpoint;
-        if (target is { AutomaticRead: true, Link: LinkKind.Cable })
+        // Hide a stale property only on the copy for this passive read.
+        // Keep the actual Windows snapshot for cache and evidence checks.
+        if (NeedsPassiveEarbudFallback(route))
+            target = target with { SystemPercent = null, SystemCharging = null };
+        if (target.Link == LinkKind.Cable && route.ChangesAutomaticRequest)
             route.ReadCooldown = new(time, TimeSpan.FromSeconds(15));
         if (route.ActivityOnly && onActivity) target = target with { RespondingToInput = true };
         if (route.Session.CheckedPhysicalIdentity) target = target with { SkipPhysicalIdentityProbe = true };
@@ -345,11 +353,12 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                     lock (sync)
                         if (route.ActivityOnly && (!active.ActivityUsed || active.WakeExpiry.Due ||
                             OtherModeActive(route) || route.UpdateNumber != start)) return null;
-                // A sibling's query may have delayed this wake past another
-                // link-down notification or a change of active bound mode.
-                if (active.ActivityUsed && active.SlotFeed != null)
+                // A sibling's query can delay a scheduled or forced read too.
+                // A newer link-down event cancels the obsolete request before I/O.
+                if (active.SlotFeed != null)
                     lock (sync)
-                        if (route.UpdateNumber != start || !SlotReady(route, active) || OtherModeActive(route))
+                        if (route.UpdateNumber != start || !SlotReady(route, active) ||
+                            active.ActivityUsed && OtherModeActive(route))
                             return null;
                 return await (fresh ? adapter.ReadFreshAsync(endpoint, ct) : adapter.ReadAsync(endpoint, ct))
                     .ConfigureAwait(false);
@@ -450,7 +459,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         // quiet interval. Keep the original age and reminder state. Neither
         // a failed scan nor a previous connection may be reused here.
         if (report is { Error: Failure.Pending, State: LinkState.Online, Cells.Count: 0 } &&
-            IEarbudBatterySource.CanRead(route.Device) && (route.Samples.HasLiveBroadcast || route.Samples.UnverifiedPreview != null))
+            IEarbudBatterySource.CanReceive(route.Device) && (route.Samples.HasLiveBroadcast || route.Samples.UnverifiedPreview != null))
         {
             if (route.Poll.Due) SetDue(route, Failure.Pending);
             return;
@@ -594,6 +603,18 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         if (error != Failure.None || state != LinkState.Online)
             chargeReminders.EndChannel(route.Device.Id);
         route.Failures = error is Failure.None or Failure.Cached ? 0 : Math.Min(route.Failures + 1, 10);
+        if (IsSlotted(route.Device) && !route.Device.FixedReceiverRoles)
+        {
+            // A manual refresh may retry silence once. Further retries only
+            // cool this child, never a sibling or a verified online event.
+            route.Session.SlotRetry = error switch
+            {
+                Failure.Busy or Failure.AccessDenied => new(time, TimeSpan.FromSeconds(30)),
+                Failure.Timeout or Failure.Unavailable or Failure.Disconnected or Failure.Pending
+                    when route.Failures >= 2 => new(time, TimeSpan.FromSeconds(route.Failures == 2 ? 10 : 30)),
+                _ => default
+            };
+        }
         SetDue(route, error);
         CheckReadingFailure(route, error);
     }
@@ -606,9 +627,14 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             return;
         }
         if (error == Failure.None && route.Samples.HasPendingZero) error = Failure.Pending;
+        // Discovery describes a receiver. Its individually identified children
+        // can have different polling intervals, even on the same USB bus.
+        var source = IsSlotted(route.Device) && route.Device.Key.Child != null &&
+            route.Session.ReportedKind == DeviceKind.Keyboard
+            ? route.Device with { Kind = DeviceKind.Keyboard } : route.Device;
         var span = route.Samples.NeedsWakeConfirmation
             ? TimeSpan.FromSeconds(7)
-            : PollPolicy.Next(route.Device, error, route.Failures,
+            : PollPolicy.Next(source, error, route.Failures,
                 route.Session.Subscription is not null and not IBatteryLevelSubscription { CoversAllLevels: false } &&
                 !route.Samples.HasLiveBroadcast);
         // A verified HID++ read takes several exchanges. Limit the whole

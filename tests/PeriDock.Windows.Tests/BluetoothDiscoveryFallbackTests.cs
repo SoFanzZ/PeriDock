@@ -144,6 +144,7 @@ public sealed class BluetoothDiscoveryFallbackTests
         Assert.True(row.HasNearbyEstimate);
         Assert.Contains("附近估读", row.NearbyEstimate);
         Assert.Contains("未核实", row.NearbyEstimate);
+        Assert.Contains("AirPods Pro 2", row.NearbyEstimate);
         Assert.Contains("左约80%", row.NearbyEstimate);
         Assert.Contains("右约60%", row.NearbyEstimate);
         Assert.Contains("归属未核实", row.NearbyDisclaimer);

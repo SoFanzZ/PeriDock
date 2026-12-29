@@ -185,6 +185,22 @@ public static class BatteryServiceCodec
         return new BatteryLevelStatus(present, hasLevel ? status[offset] : null, charging, source);
     }
 
+    // A broken optional percentage or additional-status field need not hide
+    // an independent 2A19 on this same BAS instance. Validate the complete
+    // fixed header, battery presence and optional identifier first. Never
+    // use any charging bits or percentage from the rejected message.
+    public static bool AllowsIndependentLevel(ReadOnlySpan<byte> status, BatteryPosition position, ushort? description)
+    {
+        if (status.Length < 3 || (status[0] & 0xf8) != 0 || (status[0] & 6) == 0) return false;
+        int prefix = (status[0] & 1) == 0 ? 3 : 5;
+        int expected = prefix + ((status[0] >> 1) & 1) + ((status[0] >> 2) & 1);
+        if (status.Length < prefix || status.Length > expected) return false;
+        Span<byte> header = stackalloc byte[prefix];
+        status[..prefix].CopyTo(header);
+        header[0] &= 1;
+        return ReadStatus(header, position, description) is { Present: true };
+    }
+
     public static Cell? WithStatus(Cell cell, ReadOnlySpan<byte> status, ushort? description = null) =>
         ReadStatus(status, cell.Position, description)?.Apply(cell);
 

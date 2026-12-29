@@ -244,8 +244,7 @@ public sealed partial class DeviceMonitor
         else if (route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic)) route.Mode = ReadingMode.Manual;
         route.InterruptedBy = PreviewStop.None;
         route.ReadingErrors = 0;
-        if (route.PreviewEnabled == enabled && !route.PushOnly && !route.ActivityOnly &&
-            !route.ReadEndpoint.AutomaticRead)
+        if (route.PreviewEnabled == enabled && !route.ChangesAutomaticRequest)
             route.Session.ExpirePreview(); // upgrading an open trial needs no second query
         else
         {

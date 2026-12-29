@@ -124,7 +124,10 @@ public sealed class NinjaFeatureTests
         bool Allowed(Endpoint e) => WindowsHid.MatchesSoraMinimumFingerprint(e, port, path, request);
         Assert.True(Allowed(endpoint));
         Assert.True(Allowed(endpoint with { Interfaces = [media, keys, auxiliary, pointer, port] }));
-        Assert.False(Allowed(endpoint with { Name = "Ninjutso Sora V2 Receiver" }));
+        Assert.Equal(link == LinkKind.Receiver, Allowed(endpoint with { Name = "Ninjutso Sora V2 Receiver" }));
+        Assert.Equal(link == LinkKind.Cable, Allowed(endpoint with { Name = "Sora V2 Wired" }));
+        Assert.False(Allowed(endpoint with { Name = "Sora V2 8K Receiver" }));
+        Assert.False(Allowed(endpoint with { Name = "Sora V2 DFU" }));
         Assert.False(Allowed(endpoint with { ContainerHint = null }));
         Assert.False(Allowed(endpoint with { Key = endpoint.Key with { Slot = 2 } }));
         Assert.False(Allowed(endpoint with { UsbMatch = UsbMatch.Ambiguous }));

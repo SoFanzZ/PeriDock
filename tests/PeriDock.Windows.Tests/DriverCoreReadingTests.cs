@@ -65,6 +65,26 @@ public sealed partial class CatalogContractTests
     }
 
     [Fact]
+    public async Task SlowReceiversExtendOnlyTheLastWaitAndStopOnBusy()
+    {
+        var target = HidCatalog.Match(HidInventory.Assemble(Type33(0x0084)))!;
+        var request = HidCatalog.Request(target, StatusQuery.Battery);
+        Assert.Equal(550, request.FinalFeatureDelayMs);
+        var aurora = HidCatalog.Profiles.Single(p => p.Vid == 0x37b0 && p.Pid == 1);
+        var slow = HidCatalog.Request(HidCatalog.Match(Discovered(aurora))!, StatusQuery.Battery);
+        Assert.Equal(1550, slow.FinalFeatureDelayMs);
+        int writes = 0, reads = 0;
+        var packet = await WindowsHid.TransferFeatureAsync(target.Collection, request, (bytes, send) =>
+        {
+            if (send) { writes++; return; }
+            reads++;
+            Convert.FromHexString("00A30002020083004D").CopyTo(bytes, 0);
+        }, () => { }, default);
+        Assert.Equal((1, 1), (writes, reads));
+        Assert.Equal(Failure.Busy, DriverCore.Decode(packet.Span, DateTimeOffset.UnixEpoch).Error);
+    }
+
+    [Fact]
     public async Task PendingReplyAndEchoOnlyRereadTheSameFeature()
     {
         var device = HidInventory.Assemble(Type33(0x0084));

@@ -216,7 +216,28 @@ if ($rows[0].PSObject.Properties['PoolThreads']) {
 }
 $handles = $steady | Measure-Object -Property Handles -Minimum -Maximum
 $private = $steady | Measure-Object -Property PrivateMiB -Minimum -Maximum
+$activity = $null
+if ($rows[0].PSObject.Properties['NormalMonitoring']) {
+    foreach ($row in $rows) {
+        if ($row.NormalMonitoring -notin 'True','False') { continue }
+        if ($activity -and $row.NormalMonitoring -ne $activity.NormalMonitoring) {
+            throw 'Monitoring modes cannot be combined.'
+        }
+        foreach ($field in 'HidWrites','HidFeatureGets','AcceptedWakeHints') {
+            if ($row.$field -notmatch '^\d{1,18}$' -or ($activity -and [long]$row.$field -lt [long]$activity.$field)) {
+                throw 'Invalid or decreasing hardware traffic counters.'
+            }
+        }
+        $activity = $row
+    }
+}
 [pscustomobject]@{
+    NormalMonitoring = if ($activity) { $activity.NormalMonitoring -eq 'True' } else { $null }
+    FirstFreshMs = if ($activity -and $activity.FirstFreshMs -match '^\d{1,18}$') { [long]$activity.FirstFreshMs } else { $null }
+    FirstSampleMs = if ($activity -and $activity.FirstSampleMs -match '^\d{1,18}$') { [long]$activity.FirstSampleMs } else { $null }
+    AcceptedWakeHints = if ($activity) { [long]$activity.AcceptedWakeHints } else { $null }
+    HidWrites = if ($activity) { [long]$activity.HidWrites } else { $null }
+    HidFeatureGets = if ($activity) { [long]$activity.HidFeatureGets } else { $null }
     Partial = [bool]$Partial
     RecordingOS = if ($summary.PSObject.Properties['OperatingSystem'] -and $summary.OperatingSystem -is [string] -and
         $summary.OperatingSystem -match '^\d+\.\d+\.\d+(\.\d+)?$') { $summary.OperatingSystem } else { $null }

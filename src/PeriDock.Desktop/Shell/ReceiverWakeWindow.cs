@@ -8,12 +8,12 @@ namespace PeriDock.Desktop.Shell;
 
 // One message-only window, alive only while an eligible receiver is waiting.
 // Always preserve the normal window procedure. No keyboard or pointer hook.
-internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IDisposable
+internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IReceiverWakeWindow
 {
     private readonly Action<ReceiverWakeTarget, uint> post;
     private readonly SourceGate sources = new();
     private IReadOnlyList<ReceiverWakeTarget> targets = [];
-    private bool mouse, keyboard;
+    private bool mouse, keyboard, releaseMouse, releaseKeyboard;
 
     private ReceiverWakeWindow(Action<ReceiverWakeTarget, uint> post) => this.post = post;
 
@@ -32,18 +32,29 @@ internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IDisposable
         }
     }
 
-    internal void Update(IReadOnlyList<ReceiverWakeTarget> next)
+    public (bool Mouse, bool Keyboard) Update(IReadOnlyList<ReceiverWakeTarget> next,
+        bool needMouse, bool needKeyboard, bool verify)
     {
         targets = next;
-        Set(DeviceKind.Mouse, next.Any(t => t.Kind == DeviceKind.Mouse), ref mouse);
-        Set(DeviceKind.Keyboard, next.Any(t => t.Kind == DeviceKind.Keyboard), ref keyboard);
+        if (Handle == 0) return (false, false);
+        Set(DeviceKind.Mouse, needMouse, verify, ref mouse, ref releaseMouse);
+        Set(DeviceKind.Keyboard, needKeyboard, verify, ref keyboard, ref releaseKeyboard);
+        return (mouse, keyboard);
     }
 
-    private void Set(DeviceKind kind, bool needed, ref bool active)
+    private void Set(DeviceKind kind, bool needed, bool verify, ref bool active, ref bool release)
     {
-        if (active == needed) return;
-        if (!needed) ReceiverActivity.Unregister(Handle, kind);
-        active = needed && ReceiverActivity.TryRegister(Handle, kind);
+        if (!needed)
+        {
+            // A failed owner check can be transient. On teardown recheck
+            // previously acquired classes and remove only our exact entry.
+            if (release) ReceiverActivity.Unregister(Handle, kind);
+            release = active = false;
+            return;
+        }
+        if (active && !verify) return;
+        active = ReceiverActivity.TryRegister(Handle, kind);
+        release |= active;
     }
 
     protected override void WndProc(ref Forms.Message message)
@@ -52,6 +63,7 @@ internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IDisposable
         {
             if (message.Msg == ReceiverActivity.Message && targets.Count != 0 &&
                 ReceiverActivity.TrySource(message.LParam, out var kind, out var source) &&
+                (kind == DeviceKind.Mouse ? mouse : keyboard) &&
                 sources.ShouldResolve(source, Environment.TickCount64) &&
                 ReceiverActivity.TryInterfaceKey(source, kind, out var key))
             {
@@ -68,7 +80,7 @@ internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IDisposable
 
     public void Dispose()
     {
-        Update([]);
+        Update([], false, false, false);
         if (Handle != 0) DestroyHandle();
         GC.SuppressFinalize(this);
     }

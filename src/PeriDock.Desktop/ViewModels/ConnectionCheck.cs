@@ -36,8 +36,12 @@ public sealed record ConnectionCheck(string Link, string Model, string State, st
             { BusReleased: true } => "已让出接口",
             { Paused: true } => "已暂停",
             _ when offline => "未连接",
-            { Error: Failure.Busy } => "接口被占用",
             { Discovered: false } => "未发现",
+            { ActivityProblem: not ActivityIssue.None, Current.Count: 0 } => DeviceRow.ChannelStatus(channel) ?? "待确认",
+            { WaitingForActivity: true } => "等待活动",
+            { ExpiredReceiver: true } => "状态待确认",
+            { Error: Failure.Busy, ReadStage: ReadStage.SoftwareConflict } => "软件冲突",
+            { Error: Failure.Busy } => "接口被占用",
             { State: LinkState.Online } => "已连接",
             { Device.Link: LinkKind.Receiver, Error: Failure.Unsupported } => "仅识别接收器",
             _ => "待确认"

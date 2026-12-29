@@ -16,9 +16,9 @@ Use **Ctrl+F** to find a model or choose a brand. Check the column for the conne
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |
 
-**88 个品牌分组**及其他设备，共 581 个型号、系列和接收器条目，对应 1364 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
+**88 个品牌分组**及其他设备，共 587 个型号、系列和接收器条目，对应 1375 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
 
-**88 brand groups** plus other devices. The 581 model, series and receiver entries combine 1364 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
+**88 brand groups** plus other devices. The 587 model, series and receiver entries combine 1375 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
 
 [接口、硬件编号与来源 / USB IDs and sources](hid-catalog.md) · [实机记录 / Hardware checks](compatibility.md) · [反馈设备 / Report a device](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
 
@@ -434,9 +434,11 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
+| HyperX Cloud Alpha 2 Wireless | 耳机 / Audio | C | — |
 | HyperX Cloud Alpha Wireless | 耳机 / Audio | C | — |
 | HyperX Cloud Flight 2 Wireless | 耳机 / Audio | B | — |
 | HyperX Cloud Flight S | 耳机 / Audio | C | — |
+| HyperX Cloud Flight Wireless | 耳机 / Audio | C | — |
 | HyperX Cloud II Wireless | 耳机 / Audio | C | — |
 | HyperX Cloud III Wireless | 耳机 / Audio | C | — |
 | HyperX Pulsefire Dart | 鼠标 / Mouse | C | — |
@@ -483,10 +485,14 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
+| JBL Quantum 350 Wireless | 耳机 / Audio | C | — |
+| JBL Quantum 360 Wireless | 耳机 / Audio | C | — |
 | JBL Quantum 520 Wireless | 耳机 / Audio | C | B · 查询 / Query |
 | JBL Quantum 520X Wireless | 耳机 / Audio | C | B · 查询 / Query |
+| JBL Quantum 610 Wireless | 耳机 / Audio | C | — |
 | JBL Quantum 650 Wireless | 耳机 / Audio | C | B · 查询 / Query |
 | JBL Quantum 650X Wireless | 耳机 / Audio | C | B · 查询 / Query |
+| JBL Quantum 810 Wireless | 耳机 / Audio | C | — |
 | JBL Quantum 850 Wireless | 耳机 / Audio | C | B · 查询 / Query |
 | JBL Quantum 950 Wireless | 耳机 / Audio | C | B · 查询 / Query |
 | JBL Quantum 950X Wireless | 耳机 / Audio | C | B · 查询 / Query |

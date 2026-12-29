@@ -9,6 +9,22 @@ internal static partial class NativeDevices
     [LibraryImport("hid.dll")]
     private static unsafe partial int HidP_InitializeReportForID(int type, byte id, nint data, byte* report, uint length);
 
+    // The parser initialises local memory only. Both IDs must exist on the
+    // same freshly opened receiver, even if other reports are much longer.
+    internal static unsafe bool HasQuantumReports(SafeFileHandle handle, int length)
+    {
+        if (length is < 2 or > 256 || HidD_GetPreparsedData(handle, out var data) == 0) return false;
+        try
+        {
+            byte* report = stackalloc byte[length];
+            return HidP_InitializeReportForID(FeatureReport, QuantumLegacy.Link, data, report, (uint)length) == HidSuccess &&
+                report[0] == QuantumLegacy.Link &&
+                HidP_InitializeReportForID(FeatureReport, QuantumLegacy.Level, data, report, (uint)length) == HidSuccess &&
+                report[0] == QuantumLegacy.Level;
+        }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
     // Read only the Feature descriptor. The mouse input collection is owned
     // by Windows. No input data, GET or SET is needed to validate this layout.
     internal static bool HasRazerFeature(SafeFileHandle handle, HidCaps caps, ushort pid, int mi, byte? pointer)

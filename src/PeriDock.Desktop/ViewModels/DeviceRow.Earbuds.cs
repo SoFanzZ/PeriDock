@@ -30,7 +30,8 @@ public sealed partial class DeviceRow
                 };
                 return $"{part}约{cell.Percent}%";
             }
-            label = string.Join("  ", candidate.Cells.Select(Format));
+            var model = EarbudModels.Name(candidate.AppleProduct) ?? "Fast Pair";
+            label = $"{model} · " + string.Join("  ", candidate.Cells.Select(Format));
         }
         // A later refresh or another open card must not bring back a dismissed
         // packet. Only a fresh scan may replace it.

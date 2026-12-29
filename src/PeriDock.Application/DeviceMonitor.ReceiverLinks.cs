@@ -89,7 +89,10 @@ public sealed partial class DeviceMonitor
                 }
                 if (!waking && !Watchable(route)) continue;
                 var delay = waking ? active.WakeDelay.Remaining : active.Watch!.Next.Remaining;
-                if (route.ReadCooldown.Remaining > delay) delay = route.ReadCooldown.Remaining;
+                // A verified input may bypass timeout backoff once. Keep the
+                // original deadline intact until the hint has been rechecked.
+                bool timeoutHint = active.WakeTarget != null && route.SessionDelay && route.Samples.Error == Failure.Timeout;
+                if (!timeoutHint && route.ReadCooldown.Remaining > delay) delay = route.ReadCooldown.Remaining;
                 if ((route.Session.Running || removedWhileScanning != null) && delay < TimeSpan.FromMilliseconds(250))
                     delay = TimeSpan.FromMilliseconds(250);
                 if (next == null || delay < next) next = delay;
@@ -125,9 +128,12 @@ public sealed partial class DeviceMonitor
                 {
                     if (!active.WakeDelay.Due || active.Running) continue;
                     active.WakeTarget = null;
-                    if ((!route.ActivityOnly || !active.WakeExpiry.Due) &&
+                    if (!active.WakeExpiry.Due &&
                         ActivityTarget(route) == target && active.Adapter is { } adapter)
+                    {
+                        if (route.SessionDelay && route.Samples.Error == Failure.Timeout) route.ReadCooldown = default;
                         (checks ??= []).Add(StartRead(route, adapter, fresh: true, prior: null, onActivity: true));
+                    }
                     continue;
                 }
                 if (active.Watch is not { } watch || !watch.Next.Due || active.Running ||

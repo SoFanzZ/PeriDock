@@ -12,7 +12,8 @@ internal static class TrayTooltip
         var card = DeviceLayout.TrayCard(cards) ??
             cards.FirstOrDefault(c => c.PanelGroup == PanelGroup.Connected) ??
             cards.FirstOrDefault(c => c.PanelGroup != PanelGroup.Hidden &&
-                (c.Paused || c.Active is { Discovered: true, State: not LinkState.Offline,
+                (c.Paused || c.Active.ExpiredReceiver || c.Active.ActivityProblem != ActivityIssue.None ||
+                c.Active is { Discovered: true, State: not LinkState.Offline,
                     Error: Failure.Busy or Failure.PreviewDisabled or Failure.Pending or Failure.Timeout or Failure.AccessDenied }));
         if (card == null) return "PeriDock · 等待设备连接";
         if (card.Options.Paused) return Tip(card.Title, "已暂停");

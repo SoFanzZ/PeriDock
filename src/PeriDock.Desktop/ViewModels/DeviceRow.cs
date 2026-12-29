@@ -300,7 +300,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public bool CanStartOrStopPreview => Preview && (CanStopReading || !Paused && !card.Active.BusReleased);
     public bool CanRetry => !Paused && card.Active.Discovered && !card.Active.BusReleased && card.Active.Error != Failure.PreviewDisabled &&
         !(card.Active.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered &&
-            card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity && card.Active.Error != Failure.AccessDenied) &&
+            card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity && card.Active.Error != Failure.AccessDenied &&
+            card.Active.ActivityProblem == ActivityIssue.None) &&
         !card.Device.ConflictingUsbIdentity &&
         (!card.Device.PreviewProtocol || card.Active.PreviewEnabled) &&
         !(card.Device.ListenOnly && card.Active.PreviewEnabled && card.Active.Error is Failure.None or Failure.Pending or Failure.Timeout) &&
@@ -381,7 +382,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         _ => "未采用"
     };
     public string UsbStandardCheck => card.Device.StandardBatteryPreview
-        ? card.Active.PreviewEnabled || card.Active.ReadingMode != ReadingMode.Manual ? ReadingLabel(card.Active) :
+        ? card.Device.Method == BatteryMethod.PassiveReport ? "独立电量上报" :
+            card.Active.PreviewEnabled || card.Active.ReadingMode != ReadingMode.Manual ? ReadingLabel(card.Active) :
             card.Device.Interfaces?.Any(i => i.BatteryFeature is { IsValid: true, Signals: not BatterySignals.None }) == true
                 ? "可试读电量和状态" : "可手动试读"
         : card.Device.Interfaces?.Any(i => i.BatteryFeature is { IsValid: true }) == true
@@ -466,6 +468,13 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         { BusReleased: true } => "已让出接口",
         { Paused: true } => "已暂停",
         { Discovered: false, State: LinkState.Online } => "未连接",
+        { ActivityProblem: ActivityIssue.ListenerUnavailable, Current.Count: 0 } => "监听不可用",
+        { ActivityProblem: ActivityIssue.SourceUnclear, Current.Count: 0 } => "来源待确认",
+        { Error: Failure.Busy, ReadStage: ReadStage.SoftwareConflict } => "软件冲突",
+        { Error: Failure.Unsupported, ReadStage: ReadStage.DeviceRejected } => "设备拒绝",
+        { Error: Failure.Timeout, ReadStage: ReadStage.Receive } => "回复超时",
+        { Error: Failure.Timeout, ReadStage: ReadStage.Echo } => "仅收到回显",
+        { Error: Failure.Pending, ActivityCooling: true } => "查询冷却中",
         { Error: Failure.Unsupported } when !inModeList => UnsupportedStatus(channel),
         { State: LinkState.Offline } or { Error: Failure.Disconnected } => "未连接",
         { ReadingMode: ReadingMode.Protected, PreviewEnabled: false } => "异常停用",
@@ -481,6 +490,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         { Error: Failure.None, State: LinkState.Unknown, Device.Link: LinkKind.Receiver } => "状态待确认",
         { Error: not Failure.None } => FailureText(channel.Error),
         { WaitingAfterCharge: true } => "等待新电量",
+        { WaitingForActivity: true } => "等待活动",
         { Stale: true } => "读数已过期",
         { State: not LinkState.Online } => "等待更新",
         _ => null
@@ -551,6 +561,11 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             var c = card.Active;
             if (HasReading || Paused || !c.Discovered) return null;
             if (c.BusReleased) return "关闭驱动后恢复";
+            if (c.ActivityProblem == ActivityIssue.ListenerUnavailable) return "点重试恢复监听";
+            if (c.ActivityProblem == ActivityIssue.SourceUnclear) return "请核对接收器";
+            if (c is { Error: Failure.Busy, ReadStage: ReadStage.SoftwareConflict }) return "请退出其他工具";
+            if (c.ActivityCooling && c.Error is Failure.Timeout or Failure.AccessDenied) return "查询冷却中";
+            if (c.WaitingForActivity) return c.Device.Kind == DeviceKind.Keyboard ? "轻按 Shift 更新" : "移动鼠标更新";
             if (c.ReceiverReportsOffline) return "接收器仍在";
             if (c.State == LinkState.Offline || c.Error == Failure.Disconnected) return null;
             if (CanInspectEarbuds && c.Error is Failure.Unsupported or Failure.Unavailable or Failure.Pending) return "可查看耳机广播";
@@ -590,6 +605,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public string ReadingSummary => !SingleReading ? "" :
         Current?.Power is PowerSource.External or PowerSource.Battery ? $"{Charge} · {Power}" : Charge;
     public bool ShowExplanation => !HasReading || card.Active.Error != Failure.None || card.Active.Stale ||
+        card.Active.ActivityProblem != ActivityIssue.None ||
         Current?.Percent == null || Current.Source is Origin.Windows or Origin.BluetoothAdvert || Paused || card.Active.BusReleased;
     public string Power => !HasReading ? "" : Current?.Power switch
     {
@@ -655,20 +671,35 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     internal const string ReceiverOfflineHint = "接收器仍在，外设可能已休眠、关机或超出范围。唤醒或开启外设后会自动检查。";
     public string Explanation => TrialStopped + ExplainStatus();
 
+    internal string? ActivityHint => card.Active.ActivityProblem switch
+    {
+        ActivityIssue.ListenerUnavailable => "Windows 活动监听暂不可用。稍后会自动重试，也可点“重试”或按 F5。恢复后请使用这台外设。",
+        ActivityIssue.SourceUnclear => "无法确认活动来自哪台外设。请核对接收器，重新连接后点“重试”。",
+        _ when card.Active.WaitingForActivity => card.Device.Kind == DeviceKind.Keyboard
+            ? "上次电量已过期。请在这把键盘上轻按 Shift 键，等待新读数。"
+            : "上次电量已过期。请移动这只鼠标，等待新读数。",
+        _ => null
+    };
+
     private string ExplainStatus() => !card.Options.Paused && card.Active.BusReleased ?
         "这个接口已交给官方工具，监控暂时停止。" :
         Paused ? "已停止主动读取和低电提醒。恢复后会重新检查连接。" :
+        ActivityHint is { } hint ? hint :
         card.Active.ReceiverReportsOffline ? ReceiverOfflineHint :
         card.Active is { Discovered: false, Device.Link: LinkKind.Receiver, State: LinkState.Offline } ?
             "未检测到接收器。请检查 USB 连接。" :
         card.Active.State == LinkState.Offline || card.Active.Error == Failure.Disconnected ?
             "设备未连接。唤醒或重新连接后会自动检查。" :
+        ReadAdvice is { } issue ? issue.Next :
         card.Active.WaitingAfterCharge ? "充电已结束，正在等待新的电量读数。旧值不会触发提醒。" :
         card.Active.Stale ? "现有读数已超时，暂不参与最低电量和提醒。" : card.Active.Error switch
         {
             Failure.Cached => "设备已连接，Windows 返回的数值仍与离线缓存相同。等待系统更新，暂不参与最低电量和提醒。",
             Failure.PreviewDisabled when card.Active.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered =>
                 "正在等待 USB 监听就绪，暂不读取电量。",
+            Failure.PreviewDisabled or Failure.Unavailable when card.Device is
+                { StandardBatteryPreview: true, Method: BatteryMethod.PassiveReport } =>
+                "只在短时间内接收独立电量报告，不发送指令。设备未主动上报时，可稍后重试。",
             Failure.PreviewDisabled when card.Device.StandardBatteryPreview && card.Active.CanRememberReading =>
                 "只读取独立的标准电池字段，不读取按键或移动数据。",
             Failure.PreviewDisabled when card.Device.StandardBatteryPreview =>
@@ -694,8 +725,6 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
                 "已识别型号，但状态接口与已知版本不同，未发送查询。可预览适配报告。",
             Failure.Unsupported when card.Active.ReadStage == ReadStage.ReportLayout =>
                 "已找到状态接口，电量报告格式未通过核对，未发送查询。可预览适配报告。",
-            Failure.Timeout when card.Active.ReadStage == ReadStage.Echo =>
-                "只收到了查询回显，尚无电量回复。请唤醒设备后重试。",
             Failure.Unsupported when card.Device.ConflictingUsbIdentity =>
                 "USB 接口的设备信息不一致，已暂停读取。请在“管理设备”中用“查找 USB”核对连接。",
             Failure.Unsupported when card.Device.UsbMatch == UsbMatch.Ambiguous =>
@@ -706,10 +735,6 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
                 "当前槽位或设备没有返回可用的电量功能。请确认设备已唤醒，并核对所选槽位。",
             Failure.Unsupported => UnsupportedExplanation(),
             Failure.Pending when card.Device.ListenOnly => "正在等待外设上报电量。可唤醒或使用设备，无需反复刷新。",
-            Failure.Pending when card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity &&
-                card.Active.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered =>
-                card.Device.Kind == DeviceKind.Keyboard ? "请在这把键盘上轻按 Shift 键。若仍在等待，可停用后选择“仅本次试读”。"
-                    : "请移动这只鼠标。若仍在等待，可停用后选择“仅本次试读”。",
             Failure.Pending when CanInspectEarbuds => "正在等待耳机更新电量，无需反复刷新。",
             Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
             Failure.Timeout when card.Device.ListenOnly => "暂时没有新的电量上报。监听仍在进行，唤醒外设后会自动更新。",

@@ -308,6 +308,161 @@ public sealed class EarbudBroadcastTests
         Assert.Equal(2, source.Reads);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExpiredClassicWindowsLevelCanYieldToPassiveListeningWithoutRenewingItsAge(bool verified)
+    {
+        var device = Headset with { SystemPercent = 87 };
+        var inventory = new Inventory(device);
+        var first = time.GetUtcNow();
+        var source = new Source();
+        await using var monitor = new DeviceMonitor(inventory, [new BluetoothAdapter(time, null, source)], new(), time);
+        for (int i = 0; i < 4; i++)
+        {
+            await monitor.RefreshAsync();
+            var card = Assert.Single(monitor.Snapshot());
+            Assert.Equal(87, card.Percent);
+            Assert.Equal(first, card.Active.LastSuccess);
+            Assert.Equal(0, source.Reads);
+            Assert.False(monitor.RequestVisibleLinkChecks());
+            time.Advance(3);
+        }
+        var sampleTime = time.GetUtcNow();
+        source.Value = EarbudBroadcast.FastPair(Fast(), sampleTime)!.Signal(verified);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, source.Reads);
+        void CheckReading()
+        {
+            var channel = Assert.Single(monitor.Snapshot()).Active;
+            Assert.Equal(verified, channel.NearbyEarbuds == null);
+            Assert.Equal(verified ? 39 : null, channel.Percent);
+            Assert.Equal(verified ? sampleTime : first, channel.LastSuccess);
+            Assert.Equal(first, Assert.Single(channel.Last, s => s.Value.Source == Origin.Windows).EvidenceAt);
+            Assert.All(channel.Current, s => Assert.Equal(Origin.BluetoothAdvert, s.Value.Source));
+        }
+        CheckReading();
+        time.AdvanceSeconds(5);
+        source.Error = Failure.Pending;
+        await monitor.RefreshAsync(true);
+        CheckReading();
+        Assert.Equal(2, source.Reads);
+        inventory.Items = [device with { SystemPercent = 86 }];
+        await monitor.RefreshAsync();
+        var updated = Assert.Single(monitor.Snapshot());
+        Assert.Equal(86, updated.Percent);
+        Assert.Null(updated.Active.NearbyEarbuds);
+        Assert.Equal(2, source.Reads);
+    }
+
+    [Fact]
+    public async Task StaleWindowsPreviewIsDiscardedAsSoonAsThePropertyChanges()
+    {
+        var device = Headset with { SystemPercent = 76 };
+        var source = new Source { Value = EarbudBroadcast.FastPair(Fast(), time.GetUtcNow())!.Signal(false) };
+        await using var adapter = new BluetoothAdapter(time, null, source);
+        var telemetry = new Telemetry(time: time);
+        var estimate = await adapter.ReadAsync(Headset, default);
+        telemetry.Apply(estimate, time.GetUtcNow(), device.SystemPercent);
+        Assert.NotNull(telemetry.View(device, false, time.GetUtcNow()).NearbyEarbuds);
+        Assert.Null(telemetry.View(device with { SystemPercent = 75 }, false, time.GetUtcNow()).NearbyEarbuds);
+        Assert.Null(telemetry.View(device, false, time.GetUtcNow()).NearbyEarbuds);
+    }
+
+    [Fact]
+    public async Task RestoredStaleWindowsEvidenceCannotBeRenewedByClockRollbackOrAnUnverifiedPacket()
+    {
+        var device = Headset with { SystemPercent = 76 };
+        var original = time.GetUtcNow();
+        var prefs = new Preferences { Last = { [device.Id] = [new(time.Cell(76, source: Origin.Windows), original)] } };
+        time.Advance(12);
+        var source = new Source();
+        await using var monitor = new DeviceMonitor(new Inventory(device), [new BluetoothAdapter(time, null, source)], prefs, time);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, source.Reads);
+        time.AdjustClock(-10);
+        source.Value = EarbudBroadcast.FastPair(Fast(), time.GetUtcNow())!.Signal(false);
+        await monitor.RefreshAsync(true);
+        var card = Assert.Single(monitor.Snapshot());
+        Assert.Equal(2, source.Reads);
+        Assert.NotNull(card.Active.NearbyEarbuds);
+        Assert.Null(card.Percent);
+        Assert.Equal(original, card.Active.LastSuccess);
+    }
+
+    [Fact]
+    public async Task AnOfflineCacheCanBeReplacedByAnAddressedBroadcastWithoutResurrectingAfterRestart()
+    {
+        var device = Headset with { AppleModel = 0x200a, SystemPercent = 90 };
+        var source = new Source { Value = EarbudBroadcast.Apple(Apple(0x200a, 0, 4, 16), time.GetUtcNow())!.Signal(true) };
+        var settings = new Preferences { OfflineLevels = { [device.Id] = 90 } };
+        await using (var first = new DeviceMonitor(new Inventory(device), [new BluetoothAdapter(time, null, source)], settings, time))
+        {
+            await first.RefreshAsync();
+            Assert.Equal(40, Assert.Single(first.Snapshot()).Percent);
+            settings = first.Settings;
+            Assert.Equal(90, Assert.Single(settings.Last[device.Id]).SupersededWindowsPercent);
+            Assert.Empty(settings.OfflineLevels);
+        }
+        source.Value = null;
+        time.Advance();
+        await using var monitor = new DeviceMonitor(new Inventory(device), [new BluetoothAdapter(time, null, source)], settings, time);
+        await monitor.RefreshAsync();
+        var restored = Assert.Single(monitor.Snapshot());
+        Assert.Equal(2, source.Reads);
+        Assert.Null(restored.Percent);
+        Assert.Equal(40, Assert.Single(restored.Active.Last).Value.Percent);
+    }
+
+    [Fact]
+    public async Task PanelCanExpediteOnlyAnEligiblePassiveMissAndRespectsItsOwnCooldown()
+    {
+        var source = new Source();
+        await using var monitor = new DeviceMonitor(new Inventory(Headset),
+            [new BluetoothAdapter(time, null, source)], new(), time);
+        await monitor.RefreshAsync();
+        time.AdvanceSeconds(59);
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        time.AdvanceSeconds(1);
+        monitor.Configure(Headset.Id, new(Hidden: true));
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        monitor.Configure(Headset.Id, new());
+        Assert.True(monitor.RequestVisibleLinkChecks());
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        await monitor.RefreshAsync();
+        Assert.Equal(2, source.Reads);
+        time.Advance(4);
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        time.Advance();
+        Assert.True(monitor.RequestVisibleLinkChecks());
+        source.Value = EarbudBroadcast.FastPair(Fast(), time.GetUtcNow())!.Signal(false);
+        await monitor.RefreshAsync();
+        Assert.NotNull(Assert.Single(monitor.Snapshot()).Active.NearbyEarbuds);
+        Assert.Equal(3, source.Reads);
+    }
+
+    [Theory]
+    [InlineData("denied")]
+    [InlineData("preview")]
+    [InlineData("service")]
+    [InlineData("paused")]
+    [InlineData("current")]
+    public async Task OpeningThePanelCannotInterruptAServiceOrOverrideAReadingOrPermission(string reason)
+    {
+        var device = reason == "service" ? Headset with { Key = new("fake", LinkKind.BluetoothLE) } : Headset;
+        var source = new Source();
+        if (reason == "denied") source.Error = Failure.AccessDenied;
+        if (reason is "preview" or "current")
+            source.Value = EarbudBroadcast.FastPair(Fast(), time.GetUtcNow())!.Signal(reason == "current");
+        await using var monitor = new DeviceMonitor(new Inventory(device),
+            [new BluetoothAdapter(time, null, source)], new(), time);
+        await monitor.RefreshAsync();
+        if (reason == "paused") monitor.Configure(device.Id, new(Paused: true));
+        time.Advance();
+        Assert.False(monitor.RequestVisibleLinkChecks());
+        Assert.Equal(1, source.Reads);
+    }
+
     [Fact]
     public async Task FallbackNeverOverridesSystemBatteryDirectServiceOrPermissions()
     {

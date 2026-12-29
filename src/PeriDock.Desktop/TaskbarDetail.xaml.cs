@@ -40,7 +40,12 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
 
     internal static string Status(TaskbarDevice item)
     {
-        if (item.WaitingForLink) return "接收器仍在，等待设备回应";
+        if (item.WaitingForLink) return item.ActivityProblem switch
+        {
+            ActivityIssue.ListenerUnavailable => "活动监听暂不可用",
+            ActivityIssue.SourceUnclear => "活动来源待确认",
+            _ => "接收器仍在，等待设备回应"
+        };
         var charge = item.Charging ? "充电中" : item.Full ? "已充满" : "";
         string part = DeviceRow.HeadsetName(item.Position);
         if (item.ChargeOnly) return "暂未上报电量";
@@ -90,7 +95,12 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         Percentage.Text = DeviceRow.FormatValue(item);
         Percentage.Width = item.Volts.HasValue || item.ChargeOnly ? 94 : 60;
         RawLabel.Visibility = item.Percent == null ? Visibility.Visible : Visibility.Collapsed;
-        RawLabel.Text = item.WaitingForLink ? "唤醒后自动更新" :
+        RawLabel.Text = item.WaitingForLink ? item.ActivityProblem switch
+        {
+            ActivityIssue.ListenerUnavailable => "稍后自动重试",
+            ActivityIssue.SourceUnclear => "请核对接收器",
+            _ => "唤醒后自动更新"
+        } :
             item.ChargeOnly ? "电源状态" : item.Tier.HasValue ? "电量档位" : "电池电压";
         PercentGauge.Visibility = item.Percent.HasValue ? Visibility.Visible : Visibility.Collapsed;
         var accent = (SolidColorBrush)Resources["Accent"];

@@ -196,7 +196,10 @@ public sealed class JsonSettings(string directory) : ISettingsStore
             writer.WriteBooleanValue(value);
     }
 
-    public LoadedSettings Load()
+    public LoadedSettings Load() => Read(preserveFiles: false);
+    public LoadedSettings LoadSnapshot() => Read(preserveFiles: true);
+
+    private LoadedSettings Read(bool preserveFiles)
     {
         bool damaged = false;
         foreach (string path in new[] { FilePath, BackupPath })
@@ -270,6 +273,7 @@ public sealed class JsonSettings(string directory) : ISettingsStore
             catch (JsonException)
             {
                 damaged = true;
+                if (preserveFiles) return ReadOnly();
                 try { File.Move(path, path + ".broken-" + Guid.NewGuid().ToString("N")); }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return ReadOnly(); }
             }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using PeriDock.Application;
+using PeriDock.Application.Storage;
 using PeriDock.Core;
 using PeriDock.Desktop.Shell;
 
@@ -20,6 +21,33 @@ public sealed class MeasurementTests : IDisposable
     public void Dispose() => Directory.Delete(folder, recursive: true);
 
     [Fact]
+    public void OnlyExplicitNormalMeasurementEnablesListenersAndNeverRepairsUserFiles()
+    {
+        Assert.Null(Measurement.FromArguments(["--measure-normal"]));
+        Assert.False(Measurement.FromArguments(["--measure"])!.Normal);
+        Assert.True(Measurement.FromArguments(["--measure-normal", "--measure"])!.Normal);
+        var store = new JsonSettings(folder);
+        File.WriteAllText(store.FilePath, "{bad");
+        var settings = store.LoadSnapshot();
+        Assert.False(settings.Value.AutomaticReading);
+        Assert.Equal("{bad", File.ReadAllText(store.FilePath));
+        Assert.Single(Directory.GetFiles(folder));
+        var measurement = new Measurement(folder, new Clock(), normal: true);
+        measurement.Traffic.Get();
+        measurement.Traffic.Output();
+        measurement.AcceptWakeHint();
+        measurement.Sample([], false);
+        using var doc = JsonDocument.Parse(File.ReadAllText(MonitorPath));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("normalMonitoring").GetBoolean());
+        Assert.Equal(1, root.GetProperty("hidWrites").GetInt64());
+        Assert.Equal(1, root.GetProperty("hidFeatureGets").GetInt64());
+        Assert.Equal(1, root.GetProperty("acceptedWakeHints").GetInt64());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("firstFreshMs").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("firstSampleMs").ValueKind);
+    }
+
+    [Fact]
     public void OutputContainsAggregateEvidenceAndRuntimeCountersOnly()
     {
         var clock = new Clock();
@@ -34,6 +62,8 @@ public sealed class MeasurementTests : IDisposable
         using var doc = JsonDocument.Parse(File.ReadAllText(MonitorPath));
         var root = doc.RootElement;
         Assert.Equal(1, root.GetProperty("fresh").GetInt32());
+        Assert.True(root.GetProperty("firstFreshMs").GetInt64() >= 0);
+        Assert.True(root.GetProperty("firstSampleMs").GetInt64() >= 0);
         Assert.Equal(1, root.GetProperty("receiver").GetInt32());
         Assert.Equal(expected.ToUnixTimeSeconds(), root.GetProperty("receiverEvidence").GetInt64());
         Assert.True(root.GetProperty("elevated").ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null);

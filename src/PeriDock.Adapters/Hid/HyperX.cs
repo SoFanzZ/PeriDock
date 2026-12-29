@@ -23,6 +23,7 @@ internal static partial class HyperX
             "wdm-592", new(0xff13, 1, 62, 62, 0, 3), Capabilities: Capability.Percent) { ReviewedForAutomatic = true },
         ClassicHeadset(0x16ea, 5, "HyperX Cloud Flight S", 796),
         ClassicHeadset(0x1718, 3, "HyperX Cloud II Wireless", 573),
+        .. LegacyAudio(),
         new(0x03f0, 0x098d, null, ["HyperX Cloud Alpha Wireless"], "HyperX Cloud Alpha Wireless",
             DeviceKind.Headset, LinkKind.Receiver, HidProtocol.CloudAlpha, new(0xff43, 0x0202, 31, 31, 0, 3),
             "wdm-532", Capabilities: Capability.Percent)
@@ -103,6 +104,10 @@ internal static partial class HyperX
                 };
                 byte link = frame.Span[index];
                 if (link > 1) throw new DeviceException(Failure.InvalidReport);
+                // Cloud Alpha's online reply 21 BB 03 00 can be identical to
+                // its padded probe. It is only a gate to a different opcode.
+                // A link frame alone never supplies an observation. An echoed
+                // level request is also rejected below.
                 if (link == (protocol == HidProtocol.CloudAlpha ? 1 : 0))
                     throw new DeviceException(Failure.Disconnected);
                 return Battery(protocol);
@@ -117,7 +122,7 @@ internal static partial class HyperX
         // The dongle can send an empty sleep frame immediately before the actual reply.
         HidProtocol.CloudIII => new(HidExchange.Output, CloudLevel(), 62, frame => frame.Length == 62 &&
             frame.Span[0] == 0x66 && frame.Span[1] == 0x89 && (frame.Span[2] | frame.Span[3]) != 0),
-        HidProtocol.CloudAlpha => Query(31, [0x21, 0xbb, 0x0b], [0x21, 0xbb, 0x0b]),
+        HidProtocol.CloudAlpha => AlphaLevel(),
         _ => throw new DeviceException(Failure.Unsupported)
     };
 
@@ -130,6 +135,13 @@ internal static partial class HyperX
         return new(HidExchange.Output, command, command.Length,
             frame => frame.Length == 65 && frame.Span is [0, 0x51, 0, 0, ..] &&
                 frame.Span[4..].ContainsAnyExcept((byte)0));
+    }
+
+    private static StatusRequest AlphaLevel()
+    {
+        var request = Query(31, [0x21, 0xbb, 0x0b], [0x21, 0xbb, 0x0b]);
+        // Skip a padded echo so a real answer can arrive in the same read window.
+        return request with { IsReply = frame => request.IsReply(frame) && frame.Span[3..].ContainsAnyExcept((byte)0) };
     }
 
     private static byte[] CloudLevel()

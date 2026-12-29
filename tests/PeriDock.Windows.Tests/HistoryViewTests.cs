@@ -652,7 +652,7 @@ public sealed partial class HistoryViewTests
     }
 
     [Fact]
-    public void OpeningDetailsDoesNotStartRecordingAndSingleOfflineDevicesKeepTheirExistingLayout()
+    public void SingleOfflineDevicesOnlyShowRecordedHistoryAndNeverTheOldLiveValue()
     {
         var vm = new PanelViewModel();
         var card = Card(Now, 38);
@@ -676,6 +676,20 @@ public sealed partial class HistoryViewTests
         vm.SetPaused(false);
         var offline = card.Active with { State = LinkState.Offline, Current = [] };
         vm.Display([card with { Active = offline, Channels = [offline] }], Now, false);
+        Assert.True(vm.ShowHistory);
+        Assert.True(vm.Chart!.Archived);
+        Assert.Equal(38, Assert.Single(vm.Chart.Points).Percent);
+        Assert.Null(vm.Chart.CurrentPercent);
+        Assert.Null(vm.Chart.Analysis.Remaining);
+        Assert.Empty(vm.Selected!.Value);
+        Assert.Empty(vm.LiveCaption);
+        Assert.False(vm.CanChooseHistoryConnection);
+        vm.Display([card], Now, false);
+        Assert.False(vm.Chart!.Archived);
+        Assert.Equal("38%", vm.Chart.CurrentLabel);
+        vm.Display([card with { Active = offline, Channels = [offline] }], Now, false);
+        vm.SetHistory(new BatteryHistory(null, Now), true, 7);
+        Assert.False(vm.ShowOverview);
         Assert.Null(vm.Chart);
         vm.SetHistory(null, false, 7);
         Assert.False(vm.ShowHistoryOffer);

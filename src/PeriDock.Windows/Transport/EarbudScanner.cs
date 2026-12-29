@@ -162,7 +162,7 @@ public sealed class EarbudScanner : IEarbudBatterySource
         private void ConsiderNearby(EarbudPacket packet, DateTimeOffset at)
         {
             var model = packet.Report.AppleModel;
-            if (ambiguous || (model.HasValue ? !EarbudModels.IsApple(target) : EarbudModels.IsApple(target))) return;
+            if (ambiguous || !EarbudModels.MatchesPreview(target, model)) return;
             if (packet.Public || packet.Strength > 0)
             {
                 // A different public address or an unusable signal is not a

@@ -101,6 +101,11 @@ public sealed partial class DesktopTests
             Assert.Equal("等待", detail.Percentage.Text);
             Assert.Contains("等待设备回应", detail.Connection.Text);
             Assert.Equal(Visibility.Collapsed, detail.PercentGauge.Visibility);
+            detail.Display(idle with { ActivityProblem = ActivityIssue.ListenerUnavailable }, palette, false);
+            Assert.Contains("监听暂不可用", detail.Connection.Text);
+            Assert.Equal("稍后自动重试", detail.RawLabel.Text);
+            detail.Display(idle with { ActivityProblem = ActivityIssue.SourceUnclear }, palette, false);
+            Assert.Equal("请核对接收器", detail.RawLabel.Text);
             var text = Descendants<TextBlock>(strip).Where(t => t.ActualWidth > 0).Select(t => t.Text).ToList();
             Assert.Contains("–", text);
             Assert.DoesNotContain(text, t => t.Contains('%') || t == "V");

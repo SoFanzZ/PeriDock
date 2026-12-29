@@ -91,6 +91,12 @@ public sealed class ReceiverActivityTests
         for (int i = 0; i < 4; i++) await monitor.RefreshAsync(true);
         Assert.Equal(3, reads);
         var target = Assert.Single(monitor.ReceiverActivityTargets());
+        Assert.True(monitor.RequestReceiverWake(target, 2000));
+        Assert.Equal(TimeSpan.FromMilliseconds(450), monitor.NextReceiverCheckDelay());
+        clock.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false);
+        await monitor.RefreshAsync(true);
+        Assert.Equal(3, reads);
         Assert.True(monitor.RequestReceiverWake(target));
         Assert.False(monitor.RequestReceiverWake(target));
         clock.AdvanceSeconds(1);

@@ -3,11 +3,12 @@ using System.Text.Json;
 using PeriDock.Application;
 using PeriDock.Core;
 using PeriDock.Windows.Shell;
+using PeriDock.Windows.Transport;
 
 namespace PeriDock.Desktop.Shell;
 
 // Explicit local test mode. No device IDs, names, levels, credentials or paths in sample data.
-internal sealed class Measurement(string directory, TimeProvider clock, Func<long>? readHeap = null)
+internal sealed class Measurement(string directory, TimeProvider clock, Func<long>? readHeap = null, bool normal = false)
 {
     private readonly string path = Path.Combine(directory, "monitor.json");
     private readonly string temporary = Path.Combine(directory, $"monitor.json.tmp-{Guid.NewGuid():N}");
@@ -16,7 +17,15 @@ internal sealed class Measurement(string directory, TimeProvider clock, Func<lon
     private bool panelVisible;
     private int panelTransitions;
     private (int Count, int Bluetooth, int Receiver, int Measured, bool Paused, long? Bt, long? Radio, int Panel)? previous;
-    public Measurement() : this(Environment.CurrentDirectory, TimeProvider.System) { }
+    private readonly long started = clock.GetTimestamp();
+    private long? firstFreshMs;
+    private long? firstSampleMs;
+    private long acceptedWakeHints;
+    internal HidTraffic Traffic { get; } = new();
+    internal bool Normal { get; } = normal;
+    internal void AcceptWakeHint() => acceptedWakeHints++;
+    internal static Measurement? FromArguments(string[] args) => args.Contains("--measure")
+        ? new(Environment.CurrentDirectory, TimeProvider.System, normal: args.Contains("--measure-normal")) : null;
 
     // Two hidden samples can bracket an open/close cycle. Count changes without recording UI activity.
     public void SetPanelVisible(bool visible)
@@ -36,6 +45,8 @@ internal sealed class Measurement(string directory, TimeProvider clock, Func<lon
         var bluetooth = fresh.Count(c => c.Device.IsBluetooth);
         var receiver = fresh.Count(c => c.Device.Link == LinkKind.Receiver);
         var measured = fresh.Count(c => c.Active.Current.Any(x => x.Value.SampledAt.HasValue));
+        if (fresh.Count > 0) firstFreshMs ??= (long)clock.GetElapsedTime(started).TotalMilliseconds;
+        if (measured > 0) firstSampleMs ??= (long)clock.GetElapsedTime(started).TotalMilliseconds;
         var bluetoothEvidence = Latest(fresh.Where(c => c.Device.IsBluetooth));
         var receiverEvidence = Latest(fresh.Where(c => c.Device.Link == LinkKind.Receiver));
         var status = (fresh.Count, bluetooth, receiver, measured, paused, bluetoothEvidence, receiverEvidence, panelTransitions);
@@ -45,6 +56,12 @@ internal sealed class Measurement(string directory, TimeProvider clock, Func<lon
         var metrics = new
         {
             utc = now,
+            normalMonitoring = Normal,
+            firstFreshMs,
+            firstSampleMs,
+            acceptedWakeHints,
+            hidWrites = Traffic.Writes,
+            hidFeatureGets = Traffic.FeatureGets,
             paused,
             elevated,
             panelVisible,

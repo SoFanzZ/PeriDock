@@ -44,11 +44,16 @@ internal readonly record struct GattBatteryComponent(string Part, BatteryPositio
             if (result.Error == Failure.None)
             {
                 status = BatteryServiceCodec.ReadStatus(result.Value, Position, Description);
-                if (status == null) return new(Error: Failure.InvalidReport);
-                var now = time.GetUtcNow();
-                if (!status.Value.Present) return new(Absent: new(Part, started <= now ? started : now));
-                if (status.Value.Measurement(Part, now, Position) is { } cell)
-                    return new(cell with { SampledAt = started <= now ? started : now });
+                if (status is { } valid)
+                {
+                    var now = time.GetUtcNow();
+                    if (!valid.Present) return new(Absent: new(Part, started <= now ? started : now));
+                    if (valid.Measurement(Part, now, Position) is { } cell)
+                        return new(cell with { SampledAt = started <= now ? started : now });
+                }
+                else if (!levelReadable ||
+                    !BatteryServiceCodec.AllowsIndependentLevel(result.Value, Position, Description))
+                    return new(Error: Failure.InvalidReport);
             }
             else if (!levelReadable || result.Error is not (Failure.AccessDenied or Failure.Unsupported))
                 return new(Error: result.Error);

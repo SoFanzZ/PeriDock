@@ -4,7 +4,7 @@ namespace PeriDock.Adapters.Hid;
 
 // The platform accepts only named, catalogued status queries; there is no "send arbitrary bytes" API.
 public enum StatusQuery { ReceiverLink, Battery, Charging }
-public enum HidExchange { Output, Feature, SetOutput, Listen, FeatureInput }
+public enum HidExchange { Output, Feature, SetOutput, Listen, FeatureInput, ReadFeatures }
 public enum HidProtocol
 {
     CompX, Aurora, NuPhy, Evision, CompXControl, SonixLevel, SonixInfo, SonixPage,
@@ -20,7 +20,8 @@ public enum HidProtocol
     EvisionHubKeys, ScyroxCard, YjxMouse, Crociris, LauncherMouse, NearMouse, SemicoKeys, SemicoMouse,
     Icarus, HecateCable, Iqunix, HecateRadio, BlkRadio, XiberiaRadio,
     HoltekMouse, AjazzNl, RkMouse, LiftElite, AkkoDash, YjxKeyboard, BeiYing, Eweadn09,
-    PulsarXs, VaxeePower, QuantumUsb, QuantumRadio, Telink, MasterStatus, KoneAir, PulseStatus, AstroBase, DeluxInfo
+    PulsarXs, VaxeePower, QuantumUsb, QuantumRadio, Telink, MasterStatus, KoneAir, PulseStatus, AstroBase, DeluxInfo,
+    QuantumLegacy, CloudFlight, CloudAlpha2
 }
 internal readonly record struct StatusReportPair(byte Output, byte Input);
 
@@ -63,6 +64,8 @@ public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int Rep
     internal FeatureReportLayout? FeatureLayout { get; init; }
     // Fixed only by compiled drivers. Wait before each GET on a slow mailbox.
     internal int? FeatureReadIntervalMs { get; init; }
+    // Extend only the final wait when a receiver is still settling.
+    internal int? FinalFeatureDelayMs { get; init; }
     // Allow a receiver's initial offline response to settle within the
     // existing GET budget. Never resend a status command to wake a device.
     internal Func<ReadOnlyMemory<byte>, bool>? ProvisionalReply { get; init; }
@@ -174,8 +177,9 @@ public static partial class HidCatalog
             FamilyMatch = target.FamilyMatch,
             PreviewProtocol = target.Preview, UsbMatch = result,
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
-            DualPointer = target is { Protocol: HidProtocol.NinjaStatus, Link: LinkKind.Receiver } &&
-                device.Name == "Ninjutso Sora V2" && NinjaForce.HasDualPointerLayout(match.Channel, device.Interfaces!),
+            DualPointer = target is { Protocol: HidProtocol.NinjaStatus, Vid: 0x1915, Pid: 0xae1c,
+                Link: LinkKind.Receiver, Model: "Ninjutso Sora V2" } &&
+                NinjaForce.HasDualPointerLayout(match.Channel, device.Interfaces!),
             // A partial descriptor still exposes the original manual trial.
             // Keep that trial at the slower keyboard cadence.
             PollSensitive = target.PollSensitive || !eligible && target.InputQuery && target.Kind == DeviceKind.Keyboard,

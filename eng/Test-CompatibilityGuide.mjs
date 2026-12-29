@@ -50,12 +50,25 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,174,1018,170,18]);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,174,1018,181,18]);
 assert.match(element('about').textContent,/B 级自动尝试 1192 条/);
 assert.match(element('about').textContent,/2\.4G 查询 542 条/);
 assert.match(element('about').textContent,/有线 查询 437 条/);
 assert.match(element('about').textContent,/星闪 查询 39 条/);
 assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,569);
+element('scope').value='C 需确认';
+for(const id of ['0ECB:206B','0ECB:2115','0ECB:205C','0ECB:2069']) {
+  search(id);
+  assert.match(results(),/JBL Quantum.*GET Feature 68/);
+}
+for(const id of ['0951:16C4','0951:1723','0951:1749','03F0:0E90']) {
+  search(id);
+  assert.match(results(),/Cloud Flight Wireless.*仅电压/);
+}
+for(const id of ['0951:1743','0951:1765','03F0:08BE']) {
+  search(id);
+  assert.match(results(),/Cloud Alpha/);
+}
 element('scope').value='B';
 search('320F:5048');
 assert.match(results(),/IQUNIX.*Shift/);

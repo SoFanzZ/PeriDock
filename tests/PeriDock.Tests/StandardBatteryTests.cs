@@ -283,6 +283,56 @@ public sealed class StandardBatteryTests
             { BatteryFeature = power.BatteryFeature! with { Field = (BatteryField)99 } }] }));
     }
 
+    private sealed class PassiveReader : IStandardBatteryInputReader
+    {
+        public int Inputs;
+        public BatteryFeatureSample ReadBattery(Endpoint endpoint, CancellationToken token) =>
+            throw new InvalidOperationException("No feature queries");
+        public Task<BatteryFeatureSample> ReadInputBatteryAsync(Endpoint endpoint, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Inputs++;
+            return Task.FromResult(new BatteryFeatureSample(64));
+        }
+    }
+
+    [Fact]
+    public async Task IndependentBatteryInputUsesOnlyTheBoundedReaderAndNormalSchedule()
+    {
+        var gauge = Power with { Page = 6, Usage = 1, InputLength = 2, OutputLength = 0, FeatureLength = 0,
+            BatteryFeature = Power.BatteryFeature! with { InputOnly = true } };
+        var device = StandardBatteryAdapter.Identify(Usb with
+        {
+            Key = new(new string('A', 32), LinkKind.Usb), ContainerHint = new string('B', 32), Interfaces = [gauge]
+        });
+        Assert.True(device.AutoReadCandidate);
+        var clock = new Clock();
+        var feature = new Reader(30);
+        await using var oldAdapter = new StandardBatteryAdapter(feature, clock);
+        Assert.False(oldAdapter.Matches(device));
+        Assert.Equal(Failure.Unsupported, (await oldAdapter.ReadAsync(device, default)).Error);
+        Assert.Equal(0, feature.Calls);
+        var reader = new PassiveReader();
+        var inventory = new Inventory(device);
+        await using var monitor = new DeviceMonitor(inventory, [new StandardBatteryAdapter(reader, clock)],
+            new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        var card = Assert.Single(monitor.Snapshot());
+        Assert.Equal(64, card.Percent);
+        Assert.Equal(ChargeState.Unknown, card.ConfirmedBattery?.Charge);
+        Assert.Equal(Origin.StandardHid, card.ConfirmedBattery?.Source);
+        clock.Advance(14);
+        await monitor.RefreshAsync();
+        Assert.Equal(1, reader.Inputs);
+        clock.Advance();
+        await monitor.RefreshAsync();
+        Assert.Equal(2, reader.Inputs);
+        inventory.Items = [device with { Interfaces = [gauge with { InputLength = 3 }] }];
+        await monitor.RefreshAsync(true);
+        Assert.Equal(ReadingMode.Protected, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
+        Assert.Equal(2, reader.Inputs);
+    }
+
     [Fact]
     public async Task ReplacementBatteryCollectionCannotBorrowAnAutomaticReadingOrItsCachedLevel()
     {

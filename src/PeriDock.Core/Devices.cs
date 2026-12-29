@@ -21,7 +21,7 @@ public enum Capability
 {
     None = 0, Percent = 1, Tier = 2, Charging = 4, Power = 8, Notifications = 16,
     MultipleCells = 32, Firmware = 64, Dpi = 128, ReportRate = 256, KeyboardMode = 512, NoiseControl = 1024,
-    Voltage = 2048
+    Voltage = 2048, PassiveEarbudScan = 4096
 }
 
 // An opaque identity, distinct from display names and from the shared transport lock.
@@ -87,6 +87,10 @@ public readonly record struct BatterySignalWidths(byte Charging = 0, byte Discha
 public sealed record BatteryFeature(byte ReportId, ushort Collection, ushort Bits, int Minimum, int Maximum, bool HasNull)
 {
     public BatteryField Field { get; init; }
+    // Omit the default to preserve the saved descriptor fingerprint of
+    // existing Feature reports. Input-only gauges never use GetFeature.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InputOnly { get; init; }
     // Only same-report status fields whose logical range is exactly 0..1.
     // Button fields and scalar values use different Windows parser calls.
     public BatterySignals ValueSignals { get; init; }
@@ -99,6 +103,7 @@ public sealed record BatteryFeature(byte ReportId, ushort Collection, ushort Bit
     public int MinimumBytes => 1 + (Bits + SignalWidths.BitCount(ValueSignals) +
         System.Numerics.BitOperations.PopCount((uint)ButtonSignals) + 7) / 8;
     public bool IsValid =>
+        (!InputOnly || Bits is 8 or 16 or 32 && Signals == BatterySignals.None) &&
         (Signals & ~(BatterySignals.Charging | BatterySignals.Discharging | BatterySignals.Full)) == 0 &&
         (ValueSignals & ButtonSignals) == 0 && SignalWidths.Fits(ValueSignals) && Minimum >= 0 && Maximum > Minimum &&
         (Bits is >= 2 and <= 16 && Maximum < (1 << Bits) || Bits == 32 && Minimum == 0 && Maximum == 100) &&

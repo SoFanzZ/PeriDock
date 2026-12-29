@@ -1,18 +1,19 @@
 # 接入和验证一个新设备
 
-## Beta 4 的首次读取验收
+## 首次读取与唤醒验收
 
 使用独立测试配置、默认设置、已唤醒的真实电池外设。从程序启动且设备已连接时计时，或在运行中从外设连接时计时。保持同一种起点，在来源记录中注明。60 秒内不手动刷新、开启试读、更改绑定或打开厂商工具。随后用相同连接的独立来源核对。误认设备或电量错误优先记录为失败。另记唤醒到新值的时间、额外读写次数及连接异常。没有独立对照的续航数据不推断耗电量。
 
 用 UTF-8 CSV 单独保存这轮观察，按以下顺序命名列。没有实物记录时不生成成功率，禁止把模拟报告写入实机表。
 
 ```csv
-version,os,model,link,revision,defaultAwake,independentRead,result,firstMs,source
+version,os,model,link,revision,defaultAwake,independentRead,result,firstMs,source,phase
 ```
 
-- `version` 为程序版本号，`os` 取 Win10 或 Win11，`link` 使用 hardware-samples.csv 的连接名，`revision` 填具体硬件版本或 Unknown，`source` 填脱敏的对照记录编号。按版本、系统、型号、连接、修订去重，重复记录先复核。
-- `defaultAwake` 必须为 Yes。`independentRead` 取 Yes、No 或 Unknown，表示能否独立确认此连接可提供电量。程序自动计算全部样本和独立确认子集两个分母。
-- `result` 为 Percent、Approximate、Tier、ChargeOnly、Nearby、None、WrongDevice 或 WrongLevel。前三种代表身份可信的百分比、约值或档位。充电标记、附近估读、无读数、认错设备和错误读数均不计入成功。选择 None 时 `firstMs` 留空，其他情况填第一次出现该结果的毫秒数。只观察了部分时间的记录不参与。
+- `version` 为程序版本号，`os` 取 Win10 或 Win11，`link` 使用 hardware-samples.csv 的连接名，`revision` 填具体硬件版本或 Unknown，`source` 填脱敏的对照记录编号。按版本、系统、型号、连接、修订和计时起点去重，重复记录先复核。
+- `phase` 可填 Startup、Connect、Activity 或 Wake，分别以软件启动、接入、首次有效活动或唤醒为起点。旧表缺该列时按 Startup 处理，请先核对旧记录的真实起点。各阶段单独统计。
+- 参与统计的 `defaultAwake` 必须为 Yes。`independentRead` 取 Yes、No 或 Unknown，表示能否独立确认此连接可提供电量。程序自动计算全部样本和独立确认子集两个分母。
+- `result` 为 Percent、Approximate、Tier、ChargeOnly、Nearby、None、WrongDevice 或 WrongLevel。前三种代表身份可信的百分比、约值或档位。充电标记、附近估读、无读数、认错设备和错误读数均不计入成功。仅电压填 Voltage，计时但不计成功。未显示填 None，执行失败填 Failed，均计入分母。用户停用填 Disabled，未产生活动填 NoActivity，缺硬件填 NoHardware，三者单列并排除在分母外，允许 `defaultAwake` 填 No 或 Unknown。后五类 `firstMs` 留空，其余填第一次出现该结果的毫秒数。只观察了部分时间的记录不参与。
 - 运行 `./eng/Get-FirstReadReport.ps1 -Samples <CSV路径>`，按系统和版本查看 10 秒、60 秒成功数。使用 `-SelfTest` 只运行合成反例。已有的硬件对照台账继续单独维护。
 
 对于未收录的 USB 编号，在用户同意的脱敏规格上运行 `PeriDock.Probe --explain`。只检查本地报告。相似布局仅供调查，缺少报告编号时不得补猜。新增规则须保留同布局不同协议、同协议不同修订、升级接口和多设备冲突等反例。

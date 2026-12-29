@@ -75,13 +75,28 @@ public static partial class ReceiverActivity
             uint size = (uint)sizeof(Registration);
             Registration* current = stackalloc Registration[limit];
             uint found = GetRegisteredRawInputDevices(current, ref count, size);
-            if (found > limit || !CanChange(new(current, (int)found), usage, window, remove)) return false;
+            if (found > limit) return false;
+            var action = PlanRegistration(new(current, (int)found), usage, window, remove);
+            if (action != RegistrationAction.Change) return action == RegistrationAction.AlreadyOwned;
             var registration = new Registration
             {
                 Page = DesktopPage, Usage = usage, Flags = remove ? Remove : InputSink, Target = remove ? 0 : window
             };
             return RegisterRawInputDevices(&registration, 1, size) != 0;
         }
+    }
+
+    internal enum RegistrationAction { Unavailable, AlreadyOwned, Change }
+
+    internal static RegistrationAction PlanRegistration(ReadOnlySpan<Registration> current, ushort usage,
+        nint window, bool remove)
+    {
+        // An exact match on a periodic check needs no API write. A changed
+        // target or flags means the class now belongs to another component.
+        if (CanChange(current, usage, window, remove: true))
+            return remove ? RegistrationAction.Change : RegistrationAction.AlreadyOwned;
+        return !remove && CanChange(current, usage, window, remove: false)
+            ? RegistrationAction.Change : RegistrationAction.Unavailable;
     }
 
     internal static bool CanChange(ReadOnlySpan<Registration> current, ushort usage, nint window, bool remove)

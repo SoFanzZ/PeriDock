@@ -48,7 +48,22 @@ public sealed class BoardAndHeadsetTests
             Assert.Empty((await new HidReplay(response).ReadAsync(device)).Cells);
         }
         response[3] = 0xff;
-        Assert.Equal(LinkState.Offline, (await new HidReplay(response).ReadAsync(device)).State);
+        var sleeping = await new HidReplay(response).ReadAsync(device);
+        Assert.Equal(LinkState.Offline, sleeping.State);
+        Assert.NotEqual(ReadStage.DeviceRejected, sleeping.Stage);
+    }
+
+    [Fact]
+    public async Task AnExplicitCableRejectionIsNeitherAnEchoNorASleepingKeyboard()
+    {
+        var device = HidReplay.At(0x320f, 0x5055, "ATK V75X");
+        var response = HidCatalog.Request(HidCatalog.Match(device)!, StatusQuery.Battery).Payload;
+        response[3] = 0xff;
+        var rejected = await new HidReplay(response).ReadAsync(device);
+        Assert.Equal(Failure.Unsupported, rejected.Error);
+        Assert.Equal(ReadStage.DeviceRejected, rejected.Stage);
+        Assert.NotEqual(LinkState.Offline, rejected.State);
+        Assert.Empty(rejected.Cells);
     }
 
     [Fact]

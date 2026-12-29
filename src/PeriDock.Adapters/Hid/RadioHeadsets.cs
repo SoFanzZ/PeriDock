@@ -6,8 +6,12 @@ namespace PeriDock.Adapters.Hid;
 // until standby behaviour is known. Never send ED wake/setup or try another opcode.
 internal static class RadioHeadsets
 {
+    internal static bool RequiresAudioSource(HidProtocol protocol, ushort vid) =>
+        Supports(protocol) || protocol == HidProtocol.CloudAlpha && vid == 0x0951;
+
     internal static bool Supports(HidProtocol id) =>
-        id is HidProtocol.HecateRadio or HidProtocol.BlkRadio or HidProtocol.XiberiaRadio or HidProtocol.QuantumRadio or HidProtocol.AstroBase;
+        id is HidProtocol.HecateRadio or HidProtocol.BlkRadio or HidProtocol.XiberiaRadio or HidProtocol.QuantumRadio or
+            HidProtocol.AstroBase or HidProtocol.QuantumLegacy or HidProtocol.CloudFlight or HidProtocol.CloudAlpha2;
 
     internal static IEnumerable<HidProfile> Profiles()
     {
@@ -21,6 +25,7 @@ internal static class RadioHeadsets
         foreach (var (pid, model) in new (ushort, string)[] { (0x0b1c, "ASTRO A50 Gen 5"), (0x0b0b, "ASTRO A50 X") })
             yield return new(0x046d, pid, null, [model], model, DeviceKind.Headset, LinkKind.Receiver,
                 HidProtocol.AstroBase, new(0xff32, 0x74, 64, 64, null, DedicatedReport: 2), "batteryhub-115");
+        foreach (var legacy in QuantumLegacy.Profiles()) yield return legacy;
         foreach (var pair in QuantumStatus.Models)
             yield return new(0x0ecb, pair.Radio, null, [pair.Model], pair.Model, DeviceKind.Headset,
                 LinkKind.Receiver, HidProtocol.QuantumRadio, QuantumStatus.Channel, "batteryhub-115",
@@ -65,6 +70,8 @@ internal static class RadioHeadsets
         if (t.AutomaticRead || t.Link != LinkKind.Receiver || t.Kind != DeviceKind.Headset)
             throw new DeviceException(Failure.PreviewDisabled);
         if (t.Protocol == HidProtocol.QuantumRadio) return QuantumStatus.Request();
+        if (t.Protocol == HidProtocol.QuantumLegacy) return QuantumLegacy.Request(t);
+        if (t.Protocol is HidProtocol.CloudFlight or HidProtocol.CloudAlpha2) return HyperX.RadioRequest(t);
         byte[] head = t.Protocol switch
         {
             HidProtocol.HecateRadio => [0xd0, 0x35, 0xbb, 1],
@@ -93,6 +100,8 @@ internal static class RadioHeadsets
     internal static Observation Decode(HidTarget t, ReadOnlyMemory<byte> frame, DateTimeOffset now)
     {
         var f = frame.Span;
+        if (t.Protocol == HidProtocol.QuantumLegacy) return QuantumLegacy.Decode(f, now);
+        if (t.Protocol is HidProtocol.CloudFlight or HidProtocol.CloudAlpha2) return HyperX.RadioDecode(t, frame, now);
         if (!Recognize(t.Protocol, f)) return Observation.Fault(Failure.InvalidReport);
         var (level, charge) = t.Protocol switch
         {

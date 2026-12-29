@@ -2,6 +2,8 @@ using PeriDock.Core;
 
 namespace PeriDock.Application;
 
+public enum ActivityIssue { None, ListenerUnavailable, SourceUnclear }
+
 // Valid only for this live session. No native path, input content or durable identity.
 public readonly record struct ReceiverWakeTarget(DeviceKind Kind, string InterfaceKey, long Session,
     string? AlternateInterfaceKey = null)
@@ -12,6 +14,34 @@ public readonly record struct ReceiverWakeTarget(DeviceKind Kind, string Interfa
 
 public sealed partial class DeviceMonitor
 {
+    private bool mouseUnavailable, keyboardUnavailable;
+
+    // The desktop reports registration failures by input class. No native
+    // handle or user input is retained. Keep returning targets for recovery.
+    public void SetReceiverListenerFailures(bool mouse, bool keyboard)
+    {
+        lock (sync)
+        {
+            if (disposed || mouse == mouseUnavailable && keyboard == keyboardUnavailable) return;
+            mouseUnavailable = mouse;
+            keyboardUnavailable = keyboard;
+        }
+        PublishChange(SnapshotReason.Presentation);
+    }
+
+    private bool ListenerUnavailable(DeviceKind kind) =>
+        kind == DeviceKind.Mouse ? mouseUnavailable : keyboardUnavailable;
+
+    private ActivityIssue ActivityProblem(Route route)
+    {
+        if (route.Session.WakeTarget != null || suspended || !inventoryReady ||
+            !route.ActivityOnly && !mouseUnavailable && !keyboardUnavailable)
+            return ActivityIssue.None;
+        var target = ActivityTarget(route, out bool unclear);
+        if (unclear && route.ActivityOnly) return ActivityIssue.SourceUnclear;
+        return target is { } t && ListenerUnavailable(t.Kind) ? ActivityIssue.ListenerUnavailable : ActivityIssue.None;
+    }
+
     public IReadOnlyList<ReceiverWakeTarget> ReceiverActivityTargets()
     {
         lock (sync)
@@ -29,8 +59,11 @@ public sealed partial class DeviceMonitor
 
     // Wake hints can only advance an already-authorized read. Neither a VID/PID
     // nor an alias, binding, or general desktop activity identifies the source.
-    private ReceiverWakeTarget? ActivityTarget(Route route)
+    private ReceiverWakeTarget? ActivityTarget(Route route) => ActivityTarget(route, out _);
+
+    private ReceiverWakeTarget? ActivityTarget(Route route, out bool unclear)
     {
+        unclear = false;
         var session = route.Session;
         var device = route.Device;
         if (route.ActivityOnly)
@@ -58,6 +91,9 @@ public sealed partial class DeviceMonitor
             !ReadingReady(route) || Paused(route) || OtherModeActive(route)) return null;
         if (!route.ActivityOnly && route.Samples.Error == Failure.Pending &&
             route.Samples.View(device, false, time.GetUtcNow()).State != LinkState.NoResponse) return null;
+        // At this point the read is due. Only ambiguity or missing source
+        // information can still prevent this route being armed.
+        unclear = true;
         string? key = null, alternate = null;
         var kind = SingleMouseSlot(device) ? DeviceKind.Mouse : device.Kind;
         int usage = kind == DeviceKind.Mouse ? 2 : 6;
@@ -89,6 +125,7 @@ public sealed partial class DeviceMonitor
                 peer.Device.Interfaces?.Any(p => target.Matches(kind, p.InputSourceAlias ?? p.HandleKey)) == true)
                 return null;
         }
+        unclear = false;
         return target;
     }
 
@@ -97,16 +134,13 @@ public sealed partial class DeviceMonitor
         lock (sync)
         {
             if (disposed || suspended || !inventoryReady && removedWhileScanning == null ||
-                queuedMilliseconds >= 3000 - 450) return false;
+                queuedMilliseconds >= 3000 - 450 || ListenerUnavailable(target.Kind)) return false;
             foreach (var route in routes.Values)
             {
                 var active = route.Session;
                 if (active.PreviewId != target.Session || active.WakeTarget != null || active.Running ||
                     ActivityTarget(route) != target) continue;
                 // Let the radio settle. A burst of input cannot postpone this deadline.
-                // An exact input source can end a timeout backoff once, never
-                // the busy, permission, or poll-sensitive protections.
-                if (route.SessionDelay && route.Samples.Error == Failure.Timeout) route.ReadCooldown = default;
                 active.WakeTarget = target;
                 active.WakeDelay = new(time, TimeSpan.FromMilliseconds(450));
                 active.WakeExpiry = new(time, TimeSpan.FromMilliseconds(3000 - queuedMilliseconds));

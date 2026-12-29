@@ -833,7 +833,7 @@
               </TextBlock.Style>
             </TextBlock>
             <CheckBox IsChecked="{Binding Muted}" Content="静音此设备" HorizontalAlignment="Left" Margin="0,9,0,6"/>
-            <TextBlock Style="{StaticResource Body}" Text="电量回升到低电阈值以上 5 个百分点后，低电提醒重新计数。"/>
+            <TextBlock Style="{StaticResource Body}" Text="充电状态未知时仅标记低电量。电量高于低电阈值 5 个百分点后，提醒重新计数。"/>
             <Border Height="1" Background="{DynamicResource Rule}" Margin="0,11,0,7"/>
             <TextBlock Style="{StaticResource Body}" Text="临时操作 · 立即生效" Margin="0,0,0,6"/>
             <WrapPanel>

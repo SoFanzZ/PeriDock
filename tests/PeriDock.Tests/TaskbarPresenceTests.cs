@@ -50,6 +50,44 @@ public sealed class TaskbarPresenceTests
     }
 
     [Fact]
+    public void ExpiredActivityReadingKeepsOnlyTheSelectedSlotForTwoMinutes()
+    {
+        var mouse = Mouse("rx");
+        var current = mouse.Active with
+        {
+            Device = mouse.Device with { AutomaticTrigger = AutomaticReadTrigger.Activity, PreviewProtocol = true },
+            ReadingMode = ReadingMode.Automatic, PreviewEnabled = true
+        };
+        var stale = current with { Current = [] };
+        var online = mouse with { Active = current, Channels = [current] };
+        var waiting = mouse with { Active = stale, Channels = [stale] };
+        Assert.True(stale.WaitingForActivity);
+        Assert.False(waiting.Online);
+        Assert.Equal(PanelGroup.Disconnected, waiting.PanelGroup);
+        Assert.Empty(TaskbarDevices.Select([waiting], false));
+        Assert.Empty(TaskbarDevices.ForGlance([waiting], false));
+        var p = new TaskbarPresence();
+        Assert.Empty(p.Select([waiting], false, true, 0));
+        Assert.Equal(5, Assert.Single(p.Select([online], false, true, 1)).Percent);
+        var idle = Assert.Single(p.Select([waiting], false, true, 2));
+        Assert.True(idle.WaitingForLink);
+        Assert.Null(idle.Percent);
+        Assert.Null(idle.HistoryPart);
+        Assert.Null(idle.HistoryChannel);
+        Assert.False(idle.Warning || idle.Charging || idle.Full);
+        var unavailable = waiting with { Active = stale with { ActivityProblem = ActivityIssue.ListenerUnavailable } };
+        Assert.Equal(ActivityIssue.ListenerUnavailable, Assert.Single(p.Select([unavailable], false, true, 120001)).ActivityProblem);
+        Assert.Equal(120002, p.NextExpiry);
+        Assert.Empty(p.Select([waiting], false, true, 120002));
+        Assert.Empty(p.Select([waiting], false, true, 120003));
+        Assert.Equal(5, Assert.Single(p.Select([online], false, true, 120004)).Percent);
+        Assert.Empty(p.Select([waiting], false, false, 120005));
+        Assert.Empty(p.Select([waiting], false, true, 120006));
+        p.Select([online], false, true, 120007);
+        Assert.Empty(p.Select([waiting with { Active = stale with { PreviewEnabled = false } }], false, true, 120008));
+    }
+
+    [Fact]
     public void NoResponseWhileConfirmingZeroNeverShowsTheOldLevelOrZero()
     {
         var mouse = Mouse("rx");

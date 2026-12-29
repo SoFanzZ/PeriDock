@@ -11,7 +11,8 @@ public sealed class BluetoothAdapter(TimeProvider time, IBatteryService? service
     public Capability Capabilities(Endpoint endpoint) => endpoint.Link == LinkKind.BluetoothLE
         ? Capability.Percent | Capability.Notifications | Capability.MultipleCells | Capability.Power |
           Capability.Charging | (service is IFirmwareReader ? Capability.Firmware : Capability.None) :
-        CanListen(endpoint) ? Capability.Percent | Capability.MultipleCells | Capability.Charging :
+        earbuds != null && IEarbudBatterySource.CanReceive(endpoint)
+            ? Capability.Percent | Capability.MultipleCells | Capability.Charging | Capability.PassiveEarbudScan :
         endpoint.SystemCharging.HasValue && endpoint.SystemPercent is >= 0 and <= 100
             ? Capability.Percent | Capability.Charging : Capability.Percent;
 

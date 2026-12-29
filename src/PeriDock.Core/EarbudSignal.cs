@@ -9,11 +9,8 @@ public sealed record EarbudSignal(string Model, IReadOnlyList<Cell> Cells, bool 
     // battery notification doesn't contain a model. Do not guess a product ID.
     public ushort? AppleProduct { get; init; }
 
-    public bool MayPreview(Endpoint target) => !Verified && IEarbudBatterySource.CanRead(target) &&
-        (AppleProduct.HasValue
-            ? EarbudModels.IsKnown(AppleProduct) && (target.AppleModel.HasValue
-                ? target.AppleModel == AppleProduct : EarbudModels.IsApple(target))
-            : !target.AppleModel.HasValue && !EarbudModels.IsApple(target));
+    public bool MayPreview(Endpoint target) => !Verified && IEarbudBatterySource.CanReceive(target) &&
+        EarbudModels.MatchesPreview(target, AppleProduct);
 
     // An unknown model cannot rule out a competing endpoint, even when Windows
     // supplies a battery for that endpoint or it is hidden from the panel.
@@ -29,9 +26,14 @@ public interface IEarbudBatterySource
     // exact match may enter the measurement path.
     Task<EarbudSignal?> ReadAsync(Endpoint endpoint, CancellationToken token);
 
-    static bool CanRead(Endpoint endpoint) => endpoint is
-        { IsBluetooth: true, Kind: DeviceKind.Headset, Connection: LinkState.Online, SystemPercent: null,
-            RadioHint.Length: 32, DiscoveryError: Failure.None, PollSensitive: false };
+    static bool CanRead(Endpoint endpoint) => endpoint.SystemPercent == null && CanReceive(endpoint);
+
+    // Classic Bluetooth may retain a stale Windows aggregate. Only the monitor
+    // knows its evidence age. Normal reads still require a missing percentage.
+    static bool CanReceive(Endpoint endpoint) => endpoint is
+        { IsBluetooth: true, Kind: DeviceKind.Headset, Connection: LinkState.Online,
+            RadioHint.Length: 32, DiscoveryError: Failure.None, PollSensitive: false } &&
+        (endpoint.SystemPercent == null || endpoint is { Link: LinkKind.Bluetooth, SystemPercent: >= 0 and <= 100 });
 }
 
 public static class EarbudModels
@@ -75,6 +77,42 @@ public static class EarbudModels
     public static bool IsApple(Endpoint endpoint) => IsKnown(endpoint.AppleModel) ||
         endpoint.Name.Contains("AirPods", StringComparison.OrdinalIgnoreCase) ||
         endpoint.Name.Contains("Beats", StringComparison.OrdinalIgnoreCase);
+
+    // Filtering is shared by the first packet, repeated packets and the UI.
+    // An exact product ID wins over a nickname. With no ID a specific series
+    // can exclude other products, but can never confirm ownership.
+    public static bool MatchesPreview(Endpoint target, ushort? product)
+    {
+        if (target.AppleModel.HasValue) return IsKnown(product) && product == target.AppleModel;
+        if (!product.HasValue) return !IsApple(target);
+        if (Name(product) is not { } source) return false;
+        const StringComparison ignoreCase = StringComparison.OrdinalIgnoreCase;
+        int index = target.Name.IndexOf("AirPods", ignoreCase);
+        if (index < 0) return target.Name.Contains("Beats", ignoreCase) && source.Contains("Beats", ignoreCase);
+        if (!source.StartsWith("AirPods", StringComparison.Ordinal)) return false;
+        var family = target.Name.AsSpan(index + "AirPods".Length).TrimStart(" -_");
+        bool pro = family.StartsWith("Pro", ignoreCase);
+        bool max = family.StartsWith("Max", ignoreCase);
+        if (pro || max)
+        {
+            if (!source.StartsWith(pro ? "AirPods Pro" : "AirPods Max", StringComparison.Ordinal)) return false;
+            family = family[3..].TrimStart(" -_");
+        }
+        if (family.IsEmpty || !char.IsAsciiDigit(family[0])) return true;
+        return (pro, max, family[0]) switch
+        {
+            (true, _, '1') => product == 0x200e,
+            (true, _, '2') => product is 0x2014 or 0x2024,
+            (true, _, '3') => product == 0x2027,
+            (_, true, '1') => product is 0x200a or 0x201f,
+            (_, true, '2') => product == 0x202d,
+            (false, false, '1') => product == 0x2002,
+            (false, false, '2') => product == 0x200f,
+            (false, false, '3') => product == 0x2013,
+            (false, false, '4') => product is 0x2019 or 0x201b,
+            _ => false
+        };
+    }
 
     public static bool IsSingle(ushort model) =>
         model is 0x200a or 0x201f or 0x202d or 0x2003 or 0x2005 or 0x2006 or 0x2009 or 0x200c or

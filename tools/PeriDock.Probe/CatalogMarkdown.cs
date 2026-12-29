@@ -112,6 +112,8 @@ internal static class CatalogMarkdown
                 if (p.Revision.HasValue) id += FormattableString.Invariant($" · {p.Revision:X4}");
                 var layout = Shape(p.Channel);
                 if (p.Protocol is HidProtocol.QuantumUsb or HidProtocol.QuantumRadio) layout += " Feature 88 → IN 86";
+                if (p.Protocol == HidProtocol.QuantumLegacy) layout = $"MI{p.Channel.Interface:D2} · GET Feature 68 → 49";
+                if (p.Protocol == HidProtocol.CloudFlight) layout = "FF53 或 FF90:0303 · 20/20 · 仅电压";
                 else if (p.Protocol == HidProtocol.HoltekMouse) layout += " Feature 00 → IN 00";
                 else if (p.Protocol == HidProtocol.Telink) layout += " Feature 51 · 21 字节";
                 else if (p.Reports is { } pair) layout += $" OUT {pair.Output:X2} → IN {pair.Input:X2}";

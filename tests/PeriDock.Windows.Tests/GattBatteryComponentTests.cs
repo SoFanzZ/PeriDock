@@ -88,7 +88,11 @@ public sealed class GattBatteryComponentTests
     [InlineData("0100000E01", false)]
     [InlineData("000080", false)]
     [InlineData("00000000", false)]
-    [InlineData("0301000D01FF", false)]
+    [InlineData("0301000E01FF", false)]
+    [InlineData("0301000D", false)]
+    [InlineData("0301000D01FF00", false)]
+    [InlineData("0300000D01FF", false)]
+    [InlineData("0307800D01FF", false)]
     public async Task OnlyExplicitWellFormedAbsenceCanRetireTheCorrectPart(string status, bool absent)
     {
         var packet = Convert.FromHexString(status);
@@ -113,6 +117,31 @@ public sealed class GattBatteryComponentTests
         else Assert.Null(push);
         Assert.Null(Left.Notification(packet, true, arrival, now, TimeSpan.FromSeconds(1)));
         Assert.Null(Left.Notification(packet, true, now.AddSeconds(1), now, TimeSpan.FromMinutes(1)));
+    }
+
+    [Theory]
+    [InlineData("0301000D01FF")]
+    [InlineData("0329000D01")]
+    [InlineData("0729000D013A80")]
+    [InlineData("04290003")]
+    public async Task MalformedOptionalTailUsesOnlyTheIndependentLevelOfTheSameBattery(string status)
+    {
+        var payload = Convert.FromHexString(status);
+        int reads = 0;
+        var result = await Left.ReadAsync(true, true, TimeProvider.System, details =>
+        {
+            Assert.Equal(reads++ == 0, details);
+            return Task.FromResult((Failure.None, details ? payload : new byte[] { 41 }));
+        });
+        Assert.Equal(2, reads);
+        Assert.Equal(Failure.None, result.Error);
+        Assert.Null(result.Absent);
+        Assert.True(result.Cell is { Part: "left", Percent: 41, Charge: ChargeState.Unknown, Power: PowerSource.Unknown });
+        var standalone = await Left.ReadAsync(false, true, TimeProvider.System,
+            _ => Task.FromResult((Failure.None, payload)));
+        Assert.Equal(Failure.InvalidReport, standalone.Error);
+        var now = DateTimeOffset.UtcNow;
+        Assert.Null(Left.Notification(payload, true, now, now, TimeSpan.FromMinutes(1)));
     }
 
     [Fact]

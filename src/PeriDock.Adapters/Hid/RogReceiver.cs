@@ -65,7 +65,7 @@ internal static class RogReceiver
 
     private static ushort Select(ReadOnlySpan<byte> table, byte selected)
     {
-        if (Rejected(table)) throw new DeviceException(Failure.Unsupported);
+        if (Rejected(table)) throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.DeviceRejected };
         if (table[3] > 2 || table[4] != 0) throw new DeviceException(Failure.InvalidReport);
         int seen = 0;
         ushort match = 0;

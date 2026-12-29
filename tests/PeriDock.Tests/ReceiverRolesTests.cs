@@ -74,7 +74,9 @@ public sealed class ReceiverRolesTests
         })
         {
             var io = new HidReplay(pairs);
-            Assert.Empty((await io.ReadAsync(device)).Cells);
+            var response = await io.ReadAsync(device);
+            Assert.Empty(response.Cells);
+            Assert.Equal(pairs[1] == 0xff, response.Stage == ReadStage.DeviceRejected);
             Assert.Equal(StatusQuery.ReceiverLink, Assert.Single(io.Queries));
             Assert.False(io.Claimed);
         }
@@ -88,7 +90,11 @@ public sealed class ReceiverRolesTests
         var good = new HidReplay(pairs, Pad(2, 0x12, 1, 0, 0, 0, 42, 0, 0, 1, 0, 68));
         Assert.Equal(68, Assert.Single((await good.ReadAsync(device)).Cells).Percent);
         foreach (var invalid in new[] { Pad(2, 0xff, 0xaa), Pad(2, 0x12, 1), Pad(3, 0x12, 7, 0, 0, 32) })
-            Assert.Empty((await new HidReplay(pairs, invalid).ReadAsync(device)).Cells);
+        {
+            var response = await new HidReplay(pairs, invalid).ReadAsync(device);
+            Assert.Empty(response.Cells);
+            Assert.NotEqual(ReadStage.DeviceRejected, response.Stage);
+        }
         using var cts = new CancellationTokenSource();
         var cancelled = new HidReplay(pairs) { AfterResponse = cts.Cancel };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.ReadAsync(device, cts.Token));

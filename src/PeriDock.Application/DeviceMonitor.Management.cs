@@ -56,8 +56,8 @@ public readonly record struct PreviewIntent(string Group, string Channel, long S
 
 public sealed partial class DeviceMonitor
 {
-    // A user opening the panel may have just woken a sleeping mouse. Keep normal idle backoff,
-    // and only expedite a visible, still-present receiver whose child actually reported offline.
+    // A user opening the panel may have just woken a sleeping mouse or opened
+    // a headset case. Keep ordinary polling and explicit radio requests separate.
     public bool RequestVisibleLinkChecks()
     {
         lock (sync)
@@ -67,6 +67,11 @@ public sealed partial class DeviceMonitor
             bool requested = false;
             foreach (var card in snapshot.Cards)
             {
+                if (card.Device.Link == LinkKind.Bluetooth)
+                {
+                    requested |= RequestVisibleEarbudCheck(card);
+                    continue;
+                }
                 if (card.Paused || card.Options.Hidden || card.Device.PreviewProtocol ||
                     card.Device.Link != LinkKind.Receiver || card.Active.State != LinkState.Offline ||
                     card.Active.Error != Failure.Disconnected) continue;

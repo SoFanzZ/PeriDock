@@ -77,8 +77,10 @@ internal static partial class BatteryProtocols
         // single incoming status frame, never a transport or an outbound command.
         foreach (var protocol in SharedBattery.Protocols)
             Frames([protocol], SharedBattery.Request, (t, r, now) => SharedBattery.Decode(t, r.Span, now));
-        Frames([HidProtocol.HecateRadio, HidProtocol.BlkRadio, HidProtocol.XiberiaRadio, HidProtocol.QuantumRadio, HidProtocol.AstroBase],
+        Frames([HidProtocol.HecateRadio, HidProtocol.BlkRadio, HidProtocol.XiberiaRadio, HidProtocol.QuantumRadio,
+            HidProtocol.AstroBase, HidProtocol.CloudFlight, HidProtocol.CloudAlpha2],
             RadioHeadsets.Request, RadioHeadsets.Decode);
+        Frames([HidProtocol.QuantumLegacy], RadioHeadsets.Request, RadioHeadsets.Decode, BatteryMethod.StatusSequence);
 
         // The offline reviewer accepts only drivers with explicit payload lengths.
         Frames([HidProtocol.RapooVt], Rapoo.Listen,

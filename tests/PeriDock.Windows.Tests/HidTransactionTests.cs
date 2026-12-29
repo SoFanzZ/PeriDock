@@ -62,6 +62,52 @@ public sealed class HidTransactionTests
     }
 
     [Fact]
+    public async Task AlphaBatteryEchoCannotHideALaterAnswerOrTriggerARetry()
+    {
+        var port = new HidInterface("alpha", 0x0951, 0x1743, 1, 3, 0xff43, 0x0202, 31, 31, 0);
+        var target = new HidTarget(HidProtocol.CloudAlpha, port, "Cloud Alpha", Vendor.Other,
+            DeviceKind.Headset, LinkKind.Receiver);
+        var request = HyperX.Request(target);
+        var probe = request.Payload;
+        var query = request.FollowUp!(probe).Payload;
+        var response = query.ToArray();
+        response[3] = 53;
+        using var bus = new Transcript(probe, query, response);
+        var level = await WindowsHid.TransferAsync(bus, port, request, () => { }, default);
+        Assert.Equal(response, level.ToArray());
+        Assert.Collection(bus.Writes, first => Assert.Equal(probe, first), second => Assert.Equal(query, second));
+        var offline = probe.ToArray();
+        offline[3] = 1;
+        using var disconnected = new Transcript(offline);
+        Assert.Equal(Failure.Disconnected, (await Assert.ThrowsAsync<DeviceException>(() =>
+            WindowsHid.TransferAsync(disconnected, port, request, () => { }, default))).Reason);
+        Assert.Single(disconnected.Writes);
+    }
+
+    [Fact]
+    public async Task OneShortFrameIsDiscardedWithoutResendingOrStitchingFrames()
+    {
+        var port = new HidInterface("sim", 0x373b, 0x108b, 1, 2, 0xffb2, 1, 64, 64, 0);
+        var request = Evision.Request(LinkKind.Cable);
+        var current = request.Payload.ToArray();
+        current[8] = 64;
+        var partial = current[..10];
+        partial[8] = 82;
+        using var bus = new Transcript(partial, current);
+        var counters = new HidTraffic();
+        var reply = await WindowsHid.TransferAsync(bus, port, request, () => { }, default, traffic: counters);
+        Assert.Equal(1, counters.Writes);
+        Assert.Equal(0, counters.FeatureGets);
+        Assert.Equal(current, reply.ToArray());
+        Assert.Single(bus.Writes);
+        using var bad = new Transcript(partial, partial, current);
+        var error = await Assert.ThrowsAsync<DeviceException>(() =>
+            WindowsHid.TransferAsync(bad, port, request, () => { }, default));
+        Assert.Equal((Failure.InvalidReport, ReadStage.Receive), (error.Reason, error.Stage));
+        Assert.Single(bad.Writes);
+    }
+
+    [Fact]
     public async Task FailedStreamOperationsKeepTheirReasonAndIndicateWhichDirectionFailed()
     {
         var port = new HidInterface("sim", 0x373b, 0x108b, 1, 2, 0xffb2, 1, 64, 64, 0);

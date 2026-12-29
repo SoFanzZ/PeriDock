@@ -4,7 +4,8 @@ param(
     # Leave up to one 10-minute sampling interval before the first steady observation.
     [ValidateRange(5, 172800)][int]$DurationSeconds = 29400,
     [ValidateRange(5, 600)][int]$IntervalSeconds = 60,
-    [string]$Exe = (Join-Path $PSScriptRoot '..\PeriDock.exe')
+    [string]$Exe = (Join-Path $PSScriptRoot '..\PeriDock.exe'),
+    [switch]$NormalMonitoring
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -22,7 +23,9 @@ $null = New-Item -ItemType Directory -Path $folder
 $csv = Join-Path $folder 'samples.csv'
 $state = Join-Path $folder 'monitor.json'
 $started = [DateTimeOffset]::UtcNow
-$app = Start-Process -FilePath $exePath -WorkingDirectory $folder -ArgumentList '--background','--measure' -WindowStyle Hidden -PassThru
+$launch = @('--background','--measure')
+if ($NormalMonitoring) { $launch += '--measure-normal' }
+$app = Start-Process -FilePath $exePath -WorkingDirectory $folder -ArgumentList $launch -WindowStyle Hidden -PassThru
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $csvArgs = @{ LiteralPath = $csv; Append = $true; Encoding = 'UTF8' }
 if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs.NoTypeInformation = $true }
@@ -57,7 +60,17 @@ try {
             $health.PSObject.Properties['poolThreads']
         $panelCounters = $health -and $health.PSObject.Properties['panelVisible'] -and
             $health.PSObject.Properties['panelTransitions']
+        $traffic = $health -and $health.PSObject.Properties['normalMonitoring']
+        if ($health -and $NormalMonitoring -and (!$traffic -or $health.normalMonitoring -ne $true)) {
+            throw 'Normal monitoring is not supported by this build.'
+        }
         $row = [pscustomobject]@{
+            NormalMonitoring = if ($traffic) { $health.normalMonitoring } else { $null }
+            FirstFreshMs = if ($traffic) { $health.firstFreshMs } else { $null }
+            FirstSampleMs = if ($traffic) { $health.firstSampleMs } else { $null }
+            AcceptedWakeHints = if ($traffic) { $health.acceptedWakeHints } else { $null }
+            HidWrites = if ($traffic) { $health.hidWrites } else { $null }
+            HidFeatureGets = if ($traffic) { $health.hidFeatureGets } else { $null }
             Utc = [DateTimeOffset]::UtcNow.ToString('O')
             ElapsedSeconds = [math]::Round($seconds, 3)
             ProcessorSeconds = [math]::Round($lastCpu, 4)
@@ -111,6 +124,7 @@ try {
         } catch { Write-Warning 'Application files could not be rechecked.' }
         $summary = [pscustomobject]@{
             StartedUtc = $started.ToString('O')
+            NormalMonitoring = [bool]$NormalMonitoring
             TargetSeconds = $DurationSeconds
             IntervalSeconds = $IntervalSeconds
             AppVersion = $appVersion

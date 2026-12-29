@@ -310,7 +310,7 @@ public sealed class CatalogTests
         Assert.Equal(803, families);
         Assert.Equal(159, listeners);
         Assert.Equal(34, HidCatalog.Profiles.Count(p => p.InputQuery));
-        Assert.Equal((58, 23, 170), (razer, logitech, manual));
+        Assert.Equal((58, 23, 181), (razer, logitech, manual));
         Assert.Equal((5, 15, 18, 2), (ninja, pushes, activity, special));
         Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
             "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],
@@ -353,6 +353,9 @@ public sealed class CatalogTests
             Assert.NotEmpty(profile.Products);
             Assert.True(profile.Channel.Page >= 0xff00 || profile.Protocol == HidProtocol.NuPhy &&
                 profile.Channel is { Page: 1, Usage: 0, Interface: 1 } && profile.Pid == 0xa011 ||
+                profile is { Protocol: HidProtocol.QuantumLegacy, Vid: 0x0ecb, Pid: 0x206b or 0x2115 or 0x205c or 0x2069,
+                    Preview: true, AutoReadCandidate: false, Channel: { Page: 1, Usage: 0 or 1,
+                        Interface: 3 or 5, Input: 0, Output: 0, Feature: 2 } } ||
                 profile.Protocol == HidProtocol.Telink && profile.Vid == 0x248a &&
                 profile.Channel is { Page: 0x008c, Usage: 1, Input: 33, Output: 33, Feature: 1001 } &&
                 profile.Pid is 0xff41 or 0xff43 or 0xff4b or 0xff4c or 0xff4e ||

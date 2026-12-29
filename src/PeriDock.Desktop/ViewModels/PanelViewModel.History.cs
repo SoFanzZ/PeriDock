@@ -61,7 +61,7 @@ public sealed partial class PanelViewModel
     }
     public bool CanToggleHistory => HistoryIdle && !HistoryFilePending;
     public string HistoryStorageHint => HistoryFilePending ? "如果文件被占用，请先关闭相关程序。" :
-        "历史仅保存在本机，关闭后会全部清空。";
+        $"历史保存在本机，关闭后会清空。最多保留 {BatteryHistory.MaxSeries} 条曲线，连接和分耳分别计数。";
     public bool HistoryPaused => history?.Paused == true;
     public string HistoryPauseAction => HistoryPaused ? "恢复记录" : "暂停记录";
     public string HistoryStatus => HistoryPaused ? "记录已暂停，仍按保留时间清理。" : "暂停后会保留已有记录。";
@@ -80,8 +80,9 @@ public sealed partial class PanelViewModel
     // An unplugged group can still have useful records. Keep the live header
     // empty and do not offer to collect data from an offline device.
     public bool ShowOverview => !MonitoringPaused && Selected is { Paused: false } row &&
-        (row.ShowValue || HistoryEnabled && history is { } book && row.Card.CanSplit &&
-            row.Card.BoundConnections.Any(mode => book.HasRecordedParts(mode.Id)));
+        (row.ShowValue || HistoryEnabled && history is { } book &&
+            (book.HasRecordedParts(row.Card.Device.Id) || row.Card.CanSplit &&
+                row.Card.BoundConnections.Any(mode => book.HasRecordedParts(mode.Id))));
     public bool ShowHistoryOffer => !HistoryEnabled && ShowOverview;
     public bool HistoryUnavailable => HistoryEnabled && history == null && ShowOverview;
     public string HistoryRangeHint => AllowMonth ? "" : "查看更长历史，请在“设置 → 设备与历史”延长保留时间。";
@@ -207,8 +208,9 @@ public sealed partial class PanelViewModel
             }
             if (choice?.Key == Trend.CombinedKey)
                 next = Trend.ForDevice(history, card, renderedAt, rangeDays, preferredPart);
-            else if (choice != null && (choice.Key != card.Device.Id || !row.ShowValue))
-                next = HistoryLane.Archive(history, choice, card, renderedAt, rangeDays, preferredPart);
+            else if (!row.ShowValue || choice != null && choice.Key != card.Device.Id)
+                next = HistoryLane.Archive(history, choice ?? new(card.Device.Id, card.Device.Link, row.Title),
+                    card, renderedAt, rangeDays, preferredPart);
             else
                 next = Trend.Create(history, row, renderedAt, rangeDays, preferredPart);
         }

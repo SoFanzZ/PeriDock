@@ -129,6 +129,36 @@ public sealed class EarbudScannerTests
         Assert.Equal(clock.GetUtcNow(), Assert.Single(estimate.Cells).SampledAt);
     }
 
+    [Theory]
+    [InlineData("AirPods Pro", 0x2013, false)]
+    [InlineData("AirPods Pro", 0x2002, false)]
+    [InlineData("AirPods Pro", 0x200a, false)]
+    [InlineData("AirPods Pro", 0x2012, false)]
+    [InlineData("小李的 AirPods Pro", 0x2014, true)]
+    [InlineData("小李的 AirPods Pro 2", 0x2024, true)]
+    [InlineData("AirPods-Pro2", 0x200e, false)]
+    [InlineData("AirPods Max", 0x2014, false)]
+    [InlineData("AirPods Max", 0x201f, true)]
+    [InlineData("AirPods 4", 0x2014, false)]
+    [InlineData("AirPods 4", 0x201b, true)]
+    [InlineData("AirPods", 0x200b, false)]
+    [InlineData("Powerbeats Pro", 0x2014, false)]
+    public async Task RepeatedNearbyPacketsCannotOverrideConflictingProductFamilies(string name, int product, bool show)
+    {
+        var target = Headset with { AppleModel = null, Name = name };
+        EarbudPacket Packet() => Signal(false, 'B', (ushort)product, strength: -65);
+        var scanner = new EarbudScanner(clock, (publish, _) =>
+        {
+            publish(Packet());
+            clock.Advance(1);
+            publish(Packet());
+            return Task.CompletedTask;
+        });
+        var estimate = await scanner.ReadAsync(target, default);
+        Assert.Equal(show, estimate is { Verified: false });
+        Assert.Equal(show, Packet().Report.Signal(false).MayPreview(target));
+    }
+
     [Fact]
     public async Task AnUnrelatedLatestCellCannotBorrowConfirmationFromTwoEarlierFrames()
     {

@@ -12,7 +12,7 @@ function Get-DeviceCategory([string]$Family, [string]$Model) {
     switch -Regex ($Family) {
         '^(Icarus|HoltekMouse|AjazzNl|RkMouse|LiftElite|AkkoDash|BeiYing|Eweadn09|PulsarXs|VaxeePower|Telink)$' { return '鼠标' }
         '^(Iqunix|YjxKeyboard)$' { return '键盘' }
-        '^(HecateCable|HecateRadio|BlkRadio|XiberiaRadio|QuantumUsb|QuantumRadio|AstroBase)$' { return '耳机' }
+        '^(HecateCable|HecateRadio|BlkRadio|XiberiaRadio|QuantumUsb|QuantumRadio|QuantumLegacy|AstroBase|CloudFlight|CloudAlpha2)$' { return '耳机' }
         '^(KoneAir|MasterStatus|PulseStatus|DeluxInfo)$' { return '鼠标' }
         '^(CompXPower|BitMouse|LauncherMouse|EvisionMouse|EvisionG3|SinoMouse|Raigor|ScyroxCard|YjxMouse|Crociris|NearMouse|SemicoMouse)$' { return '鼠标' }
         '^(EvisionKeys|EvisionHubKeys|SemicoKeys)$' { return '键盘' }

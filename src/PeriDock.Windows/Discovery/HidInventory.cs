@@ -84,7 +84,7 @@ internal static class HidInventory
         // a generic Feature or allowing even a previously verified cable query.
         if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device) ||
             (device.AutoReadCandidate || device.PreviewProtocol && device.Kind == DeviceKind.Headset &&
-                HidCatalog.Match(device) is { } status && RadioHeadsets.Supports(status.Protocol)) &&
+                HidCatalog.Match(device) is { } status && RadioHeadsets.RequiresAudioSource(status.Protocol, status.Collection.Vid)) &&
                 !unnamedMt760 && ConflictingStatusIdentity(group, device, interfaces))
             return device with
             {
@@ -134,6 +134,12 @@ internal static class HidInventory
             var node = group[i];
             if (node.Info.BatteryFeature == null || !node.UsesBusName &&
                 string.Equals(node.Product, name, StringComparison.OrdinalIgnoreCase)) continue;
+            // A generic control collection can carry a different string.
+            // A separately named mouse or keyboard cannot lend its input
+            // gauge to the primary device, even inside one Windows container.
+            if (node.Info.BatteryFeature.InputOnly && DeviceNames.Kind(node.Product) != DeviceKind.Other &&
+                !string.Equals(node.Product, name, StringComparison.OrdinalIgnoreCase))
+                return device with { UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting };
             // A fallback label alone cannot establish a collection identity.
             if (first.ContainerHint == null || string.IsNullOrWhiteSpace(node.Product) ||
                 first.ContainerHint != node.ContainerHint) return device;
@@ -219,8 +225,13 @@ internal static class HidInventory
                 if (!node.UsesBusName) continue;
                 // The HID string is absent. Only a known product with an independently
                 // named input on the same bus may use the live Windows bus description.
-                if (!target.FamilyMatch || !SharedBattery.IsFamily(target.Protocol) || !device.AutoReadCandidate || device.Kind is not
-                    (DeviceKind.Mouse or DeviceKind.Keyboard) || !SharedBattery.KnownProduct(node.Info.Vid, node.Info.Pid) ||
+                bool knownFamily = target.FamilyMatch && SharedBattery.IsFamily(target.Protocol) &&
+                    SharedBattery.KnownProduct(node.Info.Vid, node.Info.Pid);
+                bool namedMouse = !target.FamilyMatch && (target.Protocol, node.Info.Vid, node.Info.Pid) is
+                    (HidProtocol.DriverCore, 0x373e, 0x0054 or 0x0084) or
+                    (HidProtocol.NinjaStatus, 0x1915, 0xae11 or 0xae1c or 0xae8a or 0xae8c);
+                if (!(knownFamily || namedMouse) || !device.AutoReadCandidate ||
+                    device.Kind is not (DeviceKind.Mouse or DeviceKind.Keyboard) ||
                     node.ContainerHint is not { Length: 32 } || !device.Name.Any(char.IsAsciiDigit) ||
                     !group.Any(n => !n.UsesBusName && n.Info.InputLength > 0 && !ClassLabel(n, device) &&
                         HidCatalog.FunctionOf(n.Info) == device.Kind &&

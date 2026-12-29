@@ -18,6 +18,14 @@ public sealed partial class DeviceMonitor
     private readonly record struct ReadPlan(List<MatchWork>? Candidates, HashSet<string>? Cooling,
         HashSet<string>? Running, Dictionary<string, PollDelay>? Protection);
 
+    private static PollDelay ManualReadDelay(Route route)
+    {
+        var delay = route.ReadCooldown;
+        if (route.Session.SlotRetry.Remaining > delay.Remaining) delay = route.Session.SlotRetry;
+        if (route.Samples.NeedsWakeConfirmation && route.Poll.Remaining > delay.Remaining) delay = route.Poll;
+        return delay;
+    }
+
     // Called under sync. Keep route references only for validation when committing.
     private ReadPlan PlanReads(bool force, string? only, string? channel)
     {
@@ -47,11 +55,10 @@ public sealed partial class DeviceMonitor
             }
             // An early manual retry cannot confirm this level. Counting it as
             // another unstable sample would postpone the scheduled follow-up.
-            if (requested && (!route.ReadCooldown.Due || route.Samples.NeedsWakeConfirmation && !route.Poll.Due))
+            if (requested && ManualReadDelay(route) is { Due: false } delay)
             {
                 (cooling ??= []).Add(route.Device.Id);
-                (protection ??= [])[route.Device.Id] = route.Samples.NeedsWakeConfirmation &&
-                    route.Poll.Remaining > route.ReadCooldown.Remaining ? route.Poll : route.ReadCooldown;
+                (protection ??= [])[route.Device.Id] = delay;
                 continue;
             }
             // A bound cable can arrive in the same scan as the hint.
@@ -101,8 +108,7 @@ public sealed partial class DeviceMonitor
             !routes.TryGetValue(route.DiscoveryId, out var current) || !ReferenceEquals(current, route))
             return false;
         requested = work.Requested && (only == null || Group(route) == only);
-        if (!route.ReadCooldown.Due) return false;
-        return requested ? !route.Samples.NeedsWakeConfirmation || route.Poll.Due : NeedsRead(route);
+        return requested ? ManualReadDelay(route).Due : NeedsRead(route);
     }
 
     // Called under sync. Schedule I/O on the existing serialized bus lanes.

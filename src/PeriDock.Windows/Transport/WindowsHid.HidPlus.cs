@@ -33,11 +33,11 @@ public sealed partial class WindowsHid : IHidPlusTransport
             // an HID++ short channel and must never be opened for read or write.
             if (target.Protocol == HidProtocol.HidPlusAudio)
                 return new HidPlusStreams(primary, target.Collection.InputLength, null, 0,
-                    () => discovery.HidWatchReady, address, target.Collection.Pid);
+                    () => discovery.HidWatchReady, address, target.Collection.Pid, traffic: traffic);
             bool localChecks = endpoint.AutomaticRead && address == 1 && HidPlus.RequiresReceiverCheck(target.Collection.Pid);
             var companion = OpenStream(second, localChecks);
             return new HidPlusStreams(primary, target.Collection.InputLength, companion, second.InputLength,
-                () => discovery.HidWatchReady, address, target.Collection.Pid, endpoint.AutomaticRead);
+                () => discovery.HidWatchReady, address, target.Collection.Pid, endpoint.AutomaticRead, traffic);
         }
         catch { primary.Dispose(); throw; }
     }
@@ -46,7 +46,7 @@ public sealed partial class WindowsHid : IHidPlusTransport
 // The reply can land on either of the two vendor collections. Keep both handles open
 // through a single exchange sequence. Cancel and drain the other read before reusing it.
 internal sealed class HidPlusStreams(Stream primary, int primarySize, Stream? companion, int companionSize,
-    Func<bool> watchReady, byte address, ushort product, bool automatic = false) : IHidPlusSession
+    Func<bool> watchReady, byte address, ushort product, bool automatic = false, HidTraffic? traffic = null) : IHidPlusSession
 {
     private int stopped;
     private int localChecks = automatic && address == 1 && HidPlus.RequiresReceiverCheck(product) ? 2 : 0;
@@ -75,6 +75,7 @@ internal sealed class HidPlusStreams(Stream primary, int primarySize, Stream? co
         try
         {
             var output = request.IsReceiverCheck ? companion! : primary;
+            traffic?.Output();
             await output.WriteAsync(request.Data, wait.Token).ConfigureAwait(false);
             var a = ReceiveAsync(primary, primarySize, request, wait.Token);
             if (companion == null)

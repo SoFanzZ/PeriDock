@@ -55,23 +55,47 @@ internal static class InputStatus
     internal static bool Reviewed(HidProfile profile) => profile.InputQuery && Eligible(profile) &&
         HidCatalog.IsPublished(profile);
 
-    // Ignore differences in whitespace and the common receiver suffixes,
-    // only for pre-approved hardware with the complete, known layout.
+    // Only exact product lists may supply aliases. Family templates contain
+    // generic labels such as "Gaming Mouse" and are checked separately.
     internal static bool Alias(HidProfile p, string name)
     {
-        if (!p.InputQuery || name.Length is < 2 or > 126 || name.Any(char.IsControl)) return false;
-        string key = Normalize(name);
+        if (p.FamilyMatch || !p.InputQuery && p.Protocol is not
+            (HidProtocol.DriverCore or HidProtocol.NinjaStatus or HidProtocol.NinjaPower or
+                HidProtocol.RazerFeature or HidProtocol.RogDirect) ||
+            name.Length is < 2 or > 126 || name.Any(char.IsControl)) return false;
+        string key = Normalize(name, p.Link);
         if (key.Length < 4) return false;
+        if (p is { Protocol: HidProtocol.NinjaStatus, Vid: 0x1915, Pid: 0xae11 } && key == "SORAV2")
+            return p.Products.Contains("Ninjutso Sora V2");
         foreach (var original in p.Products)
-            if (Normalize(original) == key) return true;
+        {
+            string model = Normalize(original, p.Link);
+            if (model == key) return true;
+            if (p is { Vid: 0x0b05, Protocol: HidProtocol.RogDirect } &&
+                model.StartsWith("ROG", StringComparison.Ordinal) && key == "ASUS" + model) return true;
+        }
         return false;
     }
 
-    private static string Normalize(string value)
+    // Strip only a terminal transport marker compatible with this USB ID.
+    // Keep model, generation and link speed intact, including 1K versus 8K.
+    internal static string Normalize(string value, LinkKind link)
     {
-        string compact = value.Replace(" ", "").ToUpperInvariant();
-        if (compact.EndsWith("DONGLE", StringComparison.Ordinal)) compact = compact[..^6];
-        else if (compact.EndsWith("RECEIVER", StringComparison.Ordinal)) compact = compact[..^8];
-        return compact.EndsWith("2.4G", StringComparison.Ordinal) ? compact[..^4] : compact;
+        string compact = value.Replace(" ", "").Replace("-", "").ToUpperInvariant();
+        if (link == LinkKind.Receiver)
+        {
+            if (compact.EndsWith("DONGLE", StringComparison.Ordinal)) compact = compact[..^6];
+            else if (compact.EndsWith("RECEIVER", StringComparison.Ordinal)) compact = compact[..^8];
+            if (compact.EndsWith("2.4GHZ", StringComparison.Ordinal)) return compact[..^6];
+            if (compact.EndsWith("2.4G", StringComparison.Ordinal)) return compact[..^4];
+        }
+        if (link == LinkKind.Cable)
+        {
+            if (compact.EndsWith("USBCABLE", StringComparison.Ordinal) ||
+                compact.EndsWith("USBWIRED", StringComparison.Ordinal)) return compact[..^8];
+            if (compact.EndsWith("CABLE", StringComparison.Ordinal) ||
+                compact.EndsWith("WIRED", StringComparison.Ordinal)) return compact[..^5];
+        }
+        return compact;
     }
 }

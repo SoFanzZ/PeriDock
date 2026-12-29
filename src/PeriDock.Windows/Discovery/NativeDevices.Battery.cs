@@ -234,7 +234,7 @@ internal static partial class NativeDevices
 
     private static unsafe BatteryFeature? DescribeFeature(nint data, HidCaps caps)
     {
-        if (!Eligible(caps)) return null;
+        if (!Eligible(caps)) return DescribeBatteryInput(data, caps);
         ushort count = caps.FeatureValues;
         ValueCaps* entries = stackalloc ValueCaps[count];
         if (HidP_GetValueCaps(FeatureReport, entries, ref count, data) != HidSuccess || count != caps.FeatureValues)
@@ -345,10 +345,10 @@ internal static partial class NativeDevices
         {
             fixed (byte* bytes = report)
             {
-                if (HidP_GetUsageValue(FeatureReport, page, feature.Collection, usage,
+                if (HidP_GetUsageValue(feature.InputOnly ? InputReport : FeatureReport, page, feature.Collection, usage,
                     out uint value, data, bytes, (uint)report.Length) != HidSuccess)
                     throw new DeviceException(Failure.InvalidReport);
-                return new(value, PowerSignals(feature, data, bytes, (uint)report.Length));
+                return new(value, feature.InputOnly ? BatterySignals.None : PowerSignals(feature, data, bytes, (uint)report.Length));
             }
         }
         finally { HidD_FreePreparsedData(data); }

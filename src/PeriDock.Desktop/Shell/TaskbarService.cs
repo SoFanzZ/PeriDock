@@ -271,7 +271,7 @@ internal sealed class TaskbarService : IDisposable
         status(layout.InlineOverflow ? $"仅够显示一台。悬停可查看另 {selected.Count - 1} 台中的优先读数。" :
             layout.VisibleCount < selected.Count ? $"正在显示 {layout.VisibleCount} 台，另有 {selected.Count - layout.VisibleCount} 台折叠。" :
             !layout.ShowPercentage && placement.ShowPercentage ? $"空间有限，已显示 {selected.Count} 台图标。悬停查看数字。" :
-            selected.Count > live.Count ? $"正在显示 {live.Count} 台电量，另有 {selected.Count - live.Count} 台等待连接。" :
+            selected.Count > live.Count ? $"正在显示 {live.Count} 台电量，另有 {selected.Count - live.Count} 台等待更新。" :
             $"正在任务栏显示 {selected.Count} 台，仅显示有效电量。");
     }
 

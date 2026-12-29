@@ -53,6 +53,8 @@ internal static class RefreshFeedback
             return summary + (limited > 0 ? ProtectionHint(waiting!, limited, result) : listening ? "部分设备仍在等待上报。" : "");
         }
         if (released) return "接口已让出，请关闭网页驱动后恢复监控。";
+        if (cards is [{ Active.ActivityProblem: ActivityIssue.ListenerUnavailable }]) return "活动监听暂不可用，将自动重试。";
+        if (cards is [{ Active.ActivityProblem: ActivityIssue.SourceUnclear }]) return "活动来源待确认，请核对接收器。";
         if (waiting != null) return ProtectionHint(waiting, limited, result);
         if (running) return "正在读取电量，请稍候。";
         if (listening) return "正在等待设备上报，唤醒或使用设备即可。";

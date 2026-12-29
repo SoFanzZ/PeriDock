@@ -14,17 +14,26 @@ public sealed record DeviceCheck(string Link, string Access, string Result, stri
         bool receiver = device.Link == LinkKind.Receiver;
         bool offline = c.State == LinkState.Offline || c.Error == Failure.Disconnected;
         string connection = !c.Discovered ? "未发现" : offline ? "未连接" :
+            c.WaitingForActivity ? "等待活动" : c.ExpiredReceiver ? "状态待确认" :
             c.State == LinkState.Online ? "已连接" : receiver ? "仅发现接收器" : "待确认";
         string link = $"{row.Link} · {connection}";
         DeviceCheck Check(string via, string result, string next) => new(link, via, result, next);
         if (row.Paused) return Check("暂停监控", "未检查", "恢复监控后再核对电量。");
         if (c.BusReleased) return Check("已让出接口", "未检查", "关闭厂商工具和网页，再点上方的“恢复”。");
+        if (row.ActivityHint is { } hint)
+            return Check("活动监听", c.ActivityProblem switch
+            {
+                ActivityIssue.ListenerUnavailable => "监听不可用",
+                ActivityIssue.SourceUnclear => "来源待确认",
+                _ => "读数已过期"
+            }, hint);
         if (c.ReceiverReportsOffline)
             return Check("接收器已连接", "无线连接已断开", DeviceRow.ReceiverOfflineHint);
         if (receiver && !c.Discovered && c.State == LinkState.Offline)
             return Check("未检测到接收器", "没有当前读数", "请检查 USB 连接。重新插入后会自动检查。");
         if (offline || !c.Discovered)
             return Check("等待连接", "没有当前读数", receiver ? "确认接收器仍在，再唤醒外设。" : "唤醒设备并检查系统连接，之后再刷新。");
+        if (row.ReadAdvice is { } issue) return Check(issue.Access, issue.Result, issue.Next);
         if (c.Error == Failure.Busy && device.BatteryProtocol == "DriverCore")
             return Check("接口被占用", "未读取", DeviceRow.SharedMouseHint(device));
         if (c.Error == Failure.Busy)

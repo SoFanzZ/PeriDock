@@ -126,7 +126,11 @@ public interface IBatteryService
 }
 
 // Stages describe only the operation that failed, never a path, handle or report payload.
-public enum ReadStage { Unknown, Selection, InterfacePath, Open, ReportLayout, Send, Receive, Echo, Decode, Subscription, Complete }
+public enum ReadStage
+{
+    Unknown, Selection, InterfacePath, Open, ReportLayout, Send, Receive, Echo, Decode, Subscription, Complete,
+    SoftwareConflict, DeviceRejected
+}
 
 public sealed class DeviceException(Failure reason) : Exception(reason.ToString())
 {

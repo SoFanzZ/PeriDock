@@ -38,6 +38,21 @@ public sealed partial class DesktopTests
     }
 
     [Fact]
+    public void DedicatedInputIsDescribedAsAPassiveWindow()
+    {
+        var card = UsbFixture(UsbBatteryProperty.Missing);
+        var channel = card.Active with
+        {
+            Device = card.Device with { StandardBatteryPreview = true, PreviewProtocol = true,
+                Method = BatteryMethod.PassiveReport },
+            PreviewEnabled = true, ReadingMode = ReadingMode.Automatic
+        };
+        var row = new DeviceRow(card with { Active = channel, Channels = [channel] }, Now);
+        Assert.Contains("独立电量上报", row.UsbStandardCheck);
+        Assert.Contains("不发送指令", row.ReadingHint(true));
+    }
+
+    [Fact]
     public void CompatibilityShortcutDoesNotAuthorizeOtherReportsOrRetainChangedInterfaces()
     {
         var vm = new PanelViewModel();

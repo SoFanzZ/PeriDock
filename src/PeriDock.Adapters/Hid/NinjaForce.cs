@@ -132,6 +132,7 @@ internal static class NinjaForce
         return new(HidExchange.Feature, packet, length, r => IsReply(r.Span, report, command, length))
         {
             FeatureLayout = legacy ? new(report, length, 4, target.Collection.FeatureLength) : new(report, length),
+            FinalFeatureDelayMs = legacy && target.Link == LinkKind.Receiver ? 150 : null,
             ProvisionalReply = legacy && target.Link == LinkKind.Receiver
                 ? static reply => reply.Span[12] == 0 : null
         };

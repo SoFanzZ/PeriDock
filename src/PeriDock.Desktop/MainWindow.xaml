@@ -331,7 +331,7 @@
                                Visibility="{Binding HasNearbyEstimate,Converter={StaticResource Show}}"
                                ToolTip="{Binding NearbyDisclaimer}" AutomationProperties.HelpText="{Binding NearbyDisclaimer}">
                       <TextBlock Text="附近估读（未核实）" Foreground="{DynamicResource Secondary}" Margin="0,1,4,0"/>
-                      <TextBlock Text="{Binding NearbyValues}" FontWeight="SemiBold" Margin="0,1,0,0"/>
+                      <TextBlock Text="{Binding NearbyValues}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,1,0,0"/>
                     </WrapPanel>
                     <StackPanel x:Name="ReadingColumn" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
                       <TextBlock Text="{Binding Value}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"

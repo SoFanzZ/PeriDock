@@ -156,6 +156,32 @@ public sealed class ReceiverSlotEventTests
     }
 
     [Fact]
+    public async Task LinkDownWhileAnotherChildIsReadingCancelsTheQueuedSlotBeforeIo()
+    {
+        var source = new Receiver(clock);
+        await using var monitor = new DeviceMonitor(new Inventory(Bolt), [source], new(), clock, automaticReadReady: () => true);
+        await Select(monitor, 1);
+        await Select(monitor, 2);
+        var emit = Assert.Single(source.Observers);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.BeforeReply = () => { started.TrySetResult(); return finish.Task; };
+        var batch = monitor.RefreshAsync(true);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        emit(new(2, false));
+        finish.SetResult();
+        await batch;
+        Assert.Equal([1, 2, 1], source.Reads);
+        Assert.Equal(20, monitor.Snapshot().Single(c => c.Device.Key.Slot == 1).Percent);
+        Assert.Null(monitor.Snapshot().Single(c => c.Device.Key.Slot == 2).Percent);
+        emit(new(2, true));
+        clock.AdvanceSeconds(1);
+        await monitor.CheckReceiverLinksAsync(false);
+        Assert.Equal([1, 2, 1, 2], source.Reads);
+        Assert.Equal(40, monitor.Snapshot().Single(c => c.Device.Key.Slot == 2).Percent);
+    }
+
+    [Fact]
     public async Task LosingLinkDuringPollDiscardsLateReportAndFailedWakeCannotLoop()
     {
         var source = new Receiver(clock);

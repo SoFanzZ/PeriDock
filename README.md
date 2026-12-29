@@ -50,13 +50,13 @@
 
 **蓝牙设备**只要通过 Windows 或标准蓝牙电池服务提供电量，就有机会直接显示。**有线和 2.4G 设备**还可通过标准 HID 字段、手柄接口或厂商协议读取。使用标准接口的设备无需出现在型号索引里。
 
-本地 Beta 10 的专用协议目录按 **88 个品牌**和其他设备分组，共收录 **581 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
+本地 Beta 11 的专用协议目录按 **88 个品牌**和其他设备分组，共收录 **587 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
 
 | 设备类型 | 目录条目 | 部分收录型号或系列 |
 | --- | ---: | --- |
 | 鼠标 | 419 | HyperX Pulsefire Haste 2 S、Cooler Master MM712、LunaFury TYPE33ES、G-Wolves HTR Pro、LAMZU Inca、Attack Shark R6、ATK ARC 01 ULTIMATE+、Ninjutso Sora V2、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2、黑爵 AJ159 星闪 |
 | 键盘 | 56 | Firewing K81、AJAZZ AK820 MAX、IQUNIX F97、ROG Azoth、VGN V98 PRO、NuPhy WH80、8BitDo Retro 87 X |
-| 耳机 | 94 | JBL Quantum 650、ASTRO A50 X、HECATE G5 Max、XIBERIA K06S、SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X、迈从 V9 Turbo+ |
+| 耳机 | 100 | JBL Quantum 350 / 650、HyperX Cloud Alpha 2、ASTRO A50 X、HECATE G5 Max、XIBERIA K06S、SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X、迈从 V9 Turbo+ |
 | 手柄 | 6 | 飞智 APEX 5、GameSir Tarantula Pro、GameSir Nova 系列 |
 | 通用接收器 | 6 | Logi Bolt、ROG Omni、ROG SpeedNova 8K |
 
@@ -75,9 +75,9 @@
 <details>
 <summary>自动读取范围、实机示例与测试平台</summary>
 
-- 本地 Beta 10 共收录 1364 条匹配规则。2 条默认读取，174 条自动监听，1018 条满足条件时自动查询，170 条需确认。新增无线键鼠在对应设备活动后查询。新增路径已通过软件回放，实物待验证。详见[各连接方式与限制](docs/compatibility.md)和 [三款软件的适配对照](docs/coverage-beta10.md)。
+- 本地 Beta 11 共收录 1375 条匹配规则。2 条默认读取，174 条自动监听，1018 条满足条件时自动查询，181 条需确认。本轮改进了设备名称识别、休眠恢复和蓝牙电量过期处理。新增路径已通过软件回放，实物待验证。详见[各连接方式与限制](docs/compatibility.md)和 [三款软件的适配对照](docs/coverage-beta11.md)。
 - 1.2.0 正式版的 456 条匹配规则中，2 条默认读取，144 条可自动监听，9 条可在核对有线接口后自动查询，301 条需要确认。可在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读。读取权限按连接保存。
-- 从本地 Beta 4 起，符合条件的 Sora V2 1K 和部分华硕独立鼠标接收器可自动试读。Sora V2 8K 仍需手动确认。部分 AirPods、Beats 和 Fast Pair 耳机可在首页看到“附近估读（未核实）”，这类读数不写入历史，不用于提醒。以上改动待实机核对。
+- 符合条件的 Sora V2 1K、8K（AE8A、AE8C）和部分华硕独立接收器可在移动鼠标后自动试读。部分 AirPods、Beats 和 Fast Pair 耳机可在首页看到“附近估读（未核实）”，这类读数不写入历史，不用于提醒。以上改动待实机核对。
 - Windows 10 实机曾读到 ATK ARC 01 ULTIMATE+ 的有线和 2.4G 电量、NuPhy Node 75 LP 的蓝牙电量及 HUAWEI FreeClip 2 的整体电量。Node 75 LP 的有线与 2.4G 仍无法确认电量。切换连接后不会沿用蓝牙旧读数。
 - 已有 Windows 10 实机、Windows 11 ARM64 下的 x64 仿真和 Windows Server 安装测试记录。原生 Windows 11 x64、双系统多设备长时间运行及实物重连见[验收清单](docs/acceptance.md)。
 

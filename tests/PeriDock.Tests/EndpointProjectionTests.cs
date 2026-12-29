@@ -28,6 +28,31 @@ public sealed class EndpointProjectionTests
         }
     }
 
+    [Theory]
+    [InlineData(LinkKind.Receiver, LinkKind.Bluetooth)]
+    [InlineData(LinkKind.NearLink, LinkKind.BluetoothLE)]
+    [InlineData(LinkKind.Receiver, LinkKind.Cable)]
+    public void ExpiredRadioDoesNotMaskAnotherModeWithIndependentConnectionEvidence(LinkKind radio, LinkKind direct)
+    {
+        var time = DateTimeOffset.UnixEpoch.AddDays(1);
+        var endpoint = new Endpoint(new("a", radio), "Mouse", DeviceKind.Mouse, LinkState.Online,
+            ConfirmedIdentity: "same-group");
+        var old = new RecordedCell(new(Cell.Main, 10, null, Origin.VendorHid, time, time), time);
+        var expired = new ChannelView(endpoint, LinkState.Online, Failure.None, [old], [], false);
+        var online = new ChannelView(endpoint with { Key = new("z", direct) },
+            LinkState.Online, Failure.Unsupported, [], [], false);
+        foreach (var channels in new[] { new[] { expired, online }, new[] { online, expired } })
+        {
+            var card = Assert.Single(DeviceLayout.Cards(channels, new()));
+            Assert.Same(online, card.Active);
+            Assert.True(card.Online);
+            Assert.Null(card.Percent);
+        }
+        var single = Assert.Single(DeviceLayout.Cards([expired], new()));
+        Assert.False(single.Online);
+        Assert.Null(single.Percent);
+    }
+
     [Fact]
     public void EveryModeKeepsTheOriginalTieBreaksAcrossMixedBatteryAndConnectionStates()
     {
@@ -56,9 +81,13 @@ public sealed class EndpointProjectionTests
                 };
             }
             random.Shuffle(routes);
-            // Frozen precedence from the pre-optimization implementation.
+            // Preserve the original tie-breakers. An expired receiver alone
+            // cannot confirm the child is online, even when USB is present.
             var expected = routes.OrderByDescending(x => x.DisplayReading != null)
-                .ThenByDescending(x => x.Discovered && !x.Paused && x.State == LinkState.Online)
+                .ThenByDescending(x => x.Discovered && !x.Paused && x.State == LinkState.Online &&
+                    !(x.Device.Link is LinkKind.Receiver or LinkKind.NearLink &&
+                        x.Last.Count > 0 && x.Current.Count == 0 && x.Error == Failure.None &&
+                        !x.BusReleased && !x.WaitingAfterCharge))
                 .ThenByDescending(x => x.State != LinkState.Offline)
                 // A remembered unplugged cable must not mask a present receiver's offline state.
                 .ThenByDescending(x => x.Discovered && !x.Paused)
