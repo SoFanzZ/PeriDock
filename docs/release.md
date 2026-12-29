@@ -23,7 +23,7 @@
 
 ## 如何试用
 
-本次本地包 **PeriDock-2.0.0-beta.4-win-x64-desktop-runtime.zip** 需要 .NET 10 桌面运行时 x64。完整解压到新目录后运行 `PeriDock.exe`。该包未签名。
+本地提供两个未签名的便携包。已安装 .NET 10 桌面运行时 x64 的电脑选 **desktop-runtime.zip**，其他电脑可选 **self-contained.zip**，其中包含运行时。功能相同。完整解压到新目录后运行 `PeriDock.exe`。
 
 **先退出旧版，完整备份 `%LOCALAPPDATA%\PeriDock`。** 安装版与便携版共用设置和历史。保存新的耳机广播读数后，1.2.0 可能以只读方式打开。回退时先退出 Beta，再还原备份和原程序。1.2.0 的常规更新检查会跳过此测试版。
 
@@ -39,8 +39,8 @@
 - **Ninjutso Sora V2**。关闭厂商工具与网页驱动，唤醒鼠标。有线 AE11 和 1K 接收器 AE1C 满足条件后自动试读。AE12 至 AE16 有线和 AE8A、AE8C 接收器仍需在诊断页确认。
 - **AirPods Pro**。在 Windows 配对并连接。系统没有电量时，可在“诊断 → 查看附近广播”检查。Apple 广播约 10% 一档。归属未核实的结果仅供临时对照。
 
-欢迎按[试用与反馈说明](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/beta-testing.md)提交设备型号、连接方式和结果。请勿公开蓝牙地址、序列号、原始报文或个人配置。
+可按随包的 [试用与反馈说明](beta-testing.md)提交设备型号、连接方式和结果。请勿公开蓝牙地址、序列号、原始报文或个人配置。
 
 ## 已知限制
 
-目录收录 475 条厂商规则。Sora V2 和 AirPods Pro 仍需实机对照。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](https://github.com/SoFanzZ/PeriDock/blob/v2.0.0-beta.1/docs/compatibility.md)。
+目录收录 475 条厂商规则。Sora V2 和 AirPods Pro 仍需实机对照。NuPhy Node 75 LP 已知有线 0028 和接收器 0043 只识别连接，不能读取电量。FreeClip 2 目前仅有系统总电量记录。Windows 11 原生 x64、多屏、实际耗电及整机休眠恢复仍待复核。详见[兼容性说明](compatibility.md)。
