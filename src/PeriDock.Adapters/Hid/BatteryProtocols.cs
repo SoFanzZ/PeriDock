@@ -119,6 +119,7 @@ internal static partial class BatteryProtocols
             reviewedCable: Retro87.ReviewedCable);
         Frames([HidProtocol.Aurora], Aurora.Request, (t, r, now) => Aurora.Decode(t, r.Span, now),
             reviewedCable: Aurora.ReviewedCable);
+        Frames([HidProtocol.DriverCore], DriverCore.Request, (_, r, now) => DriverCore.Decode(r.Span, now));
         Frames([HidProtocol.NuPhy], _ => NuPhyWh80.Request(), (_, r, now) => NuPhyWh80.Decode(r.Span, now));
         Frames([HidProtocol.Evision], t => Evision.Request(t.Link), (t, r, now) => Evision.Decode(r.Span, t.Link, now),
             reviewedCable: Evision.ReviewedCable);

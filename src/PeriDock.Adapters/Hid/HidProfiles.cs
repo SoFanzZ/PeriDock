@@ -81,6 +81,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             HidProtocol.HidPlus => !PollSensitive && (HidPlus.ReviewedCable(this) || HidPlus.ReviewedReceiver(this)),
             HidProtocol.NinjaPower => !PollSensitive && Slots == 0 && NinjaForce.ReviewedPower(this),
             HidProtocol.NuPhy => !PollSensitive && Slots == 0 && NuPhyWh80.ReviewedCable(this),
+            HidProtocol.DriverCore => DriverCore.Reviewed(this),
             _ => Slots == 0 && Channel.Page >= 0xff00 && ReviewedStandardPath
         };
 
@@ -105,7 +106,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             return AutoReadCandidate && NinjaForce.AutomaticPowerChannel(channel, all);
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
             AutomaticHidPolicy.Trigger(this) != AutomaticReadTrigger.Push &&
-            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora) && !HasDedicatedChannel(channel) ||
+            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora or HidProtocol.DriverCore) && !HasDedicatedChannel(channel) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
         if (Protocol == HidProtocol.MchoseInfo) return MchoseInfo.IsolatedCable(channel, all);
@@ -166,6 +167,13 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             if (string.Equals(product, value, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
+
+    // A single interface rule covers several retail SKUs. Keep the exact
+    // catalogue suffix visible, including in offline binding suggestions.
+    internal string DisplayModel(string product) =>
+        Protocol == HidProtocol.DriverCore && Vendor == Vendor.LunaFury && Pid is 0x0054 or 0x0084
+            ? "LunaFury " + Products.First(p => p.Equals(product, StringComparison.OrdinalIgnoreCase))
+            : Model;
 }
 
 public static partial class HidCatalog
@@ -179,6 +187,7 @@ public static partial class HidCatalog
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.CompX, new(0xff02, 2, 17, 17, 0, 1),
             "atk-arc", new(0xff04, 2, 0, 0, 8, 1), Vendor.Atk, Preview: false),
         Maya(0x001e, LinkKind.Receiver), Maya(0x001c, LinkKind.Cable),
+        .. DriverCore.Profiles,
         new(0x19f5, 0xa011, 0x0116, ["NUPHY WH80", "WH80"], "NuPhy WH80", DeviceKind.Keyboard,
             LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy,
             Reports: new(0, 0)) { ReviewedForAutomatic = true },
@@ -255,7 +264,7 @@ public static partial class HidCatalog
         if (MatchCore(device, null, out result) is not { } match) return null;
         var profile = match.Profile;
         bool eligible = EligibleLayout(match, device);
-        return new(profile.Protocol, match.Channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
+        return new(profile.Protocol, match.Channel, profile.DisplayModel(device.Name), profile.Vendor, profile.Kind, profile.Link)
         {
             RequiresPreview = profile.Preview,
             AutomaticRead = device.AutomaticRead,

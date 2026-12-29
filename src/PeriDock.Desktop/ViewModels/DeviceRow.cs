@@ -615,6 +615,10 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         }
     }
 
+    internal static string SharedMouseHint(Endpoint device) =>
+        "请退出 BatteryHub Taskbar 并关闭厂商驱动和网页。" +
+        (device.Link == LinkKind.Receiver ? "稍后移动鼠标再试。" : "稍后重试。");
+
     public bool NotificationsBlocked => Block != NotificationBlock.None;
     public bool CanOpenNotificationSettings => Block == NotificationBlock.User;
     public string NotificationWarning => Block switch
@@ -680,6 +684,7 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
             Failure.PreviewDisabled => "这条连接仍待实机验证。请先核对型号与连接方式，启用后只查询状态。拔出、锁屏或暂停全部监控后需重新启用。",
             Failure.AccessDenied => card.Device.IsBluetooth ? "请检查蓝牙授权和设备访问权限。其他设备仍会更新。" :
                 "请检查设备访问权限或关闭占用接口的工具。其他设备仍会更新。",
+            Failure.Busy when card.Device.BatteryProtocol == "DriverCore" => SharedMouseHint(card.Device),
             Failure.Busy when card.Device.AutomaticRead && card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity =>
                 "已让出接口。退出厂商工具后，稍等片刻再移动鼠标即可。",
             Failure.Busy when card.Device.AutomaticRead => "已让出接口。退出厂商工具后会自动重试。",

@@ -39,6 +39,8 @@ public sealed partial class CatalogContractTests
     internal static IEnumerable<HidInterface> CableEvidence(HidProfile p)
     {
         if (p.Link != LinkKind.Cable) yield break;
+        if (p.Protocol == HidProtocol.DriverCore)
+            yield return Port(p, "pointer", new(1, 2, 8, 0, 0, 0));
         if (p.Protocol is HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.NuPhy)
             yield return Port(p, "keyboard", new(1, 6, 9, 2, 0, 0));
         if (p.Protocol == HidProtocol.NuPhy)

@@ -66,7 +66,7 @@ public sealed partial class DeviceMonitor
     // cooldown. Older cable protocols retain their existing recovery policy.
     private static bool ReviewedStatusCable(Endpoint device) =>
         device is { Link: LinkKind.Cable, AutoReadCandidate: true, ListenOnly: false, BatteryProtocol:
-            "Aerox" or "RazerAudio" or "NinjaPower" or "Aurora" or "Evision" or "VgnKc2" or
+            "Aerox" or "RazerAudio" or "NinjaPower" or "Aurora" or "DriverCore" or "Evision" or "VgnKc2" or
             "VgnBoard" or "CounterBoard" or "ByV4" or "NuPhy" or "Keychron8K" or "Pulsefire" or "Haste2" };
 
     // Only reuse a choice when the entire previously visible connection matches.

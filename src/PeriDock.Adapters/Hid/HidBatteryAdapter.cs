@@ -84,7 +84,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         cancellationToken.ThrowIfCancellationRequested();
         if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { PushOnly: false } target ||
             endpoint.AutomaticRead && (!endpoint.AutoReadCandidate || !target.AutoReadCandidate || PushBattery.Supports(target) ||
-                target.Link == LinkKind.Receiver && target.Protocol is HidProtocol.HidPlus or HidProtocol.RazerFeature &&
+                target.Link == LinkKind.Receiver && target.Protocol is HidProtocol.HidPlus or HidProtocol.RazerFeature or HidProtocol.DriverCore &&
                 !target.RespondingToInput) ||
             endpoint.ListenOnly && !HidCatalog.IsListenOnly(target.Protocol) ||
             BatteryProtocols.Find(target.Protocol) is not { } plan)

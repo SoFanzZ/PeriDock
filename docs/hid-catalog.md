@@ -2,10 +2,10 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 477 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 324 条，C 级需确认 151 条。
+共 488 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 335 条，C 级需确认 151 条。
 
 - B 级可关闭。162 条可自动监听，其中 15 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
-- 53 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
+- 60 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
 - 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。
 - 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。
 - 赛睿 Nova 系列仅在独立的 FF00 事件口监听。VGN V98Pro V4 接收器只收电量推送，静默、断开或重连时不补发电量命令。
@@ -25,7 +25,7 @@
 仅在勾选硬件详情时提供 batteryMethod。以下按连接方式分类，同一协议的有线与接收器路径可能不同。字段表示接口能力，实际读取还需要授权和会话检查。
 
 - `StandardFeature`（StandardHid）只读独立电池字段。档位保留原精度。
-- `StatusReport`（Aerox、Aerox2、Arctis7Plus、AtkN9、Aurora、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXSingle、CounterBoard、Evision、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateG5M、Keychron8K、MHub、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、Pulsefire、Retro87、RogDirect、SemicoKeyboard、SonixInfo、SonixLevel、SonixPage、SonixWide、VgnBoard、VgnKc2）按已审查的状态报告查询一次。
+- `StatusReport`（Aerox、Aerox2、Arctis7Plus、AtkN9、Aurora、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXSingle、CounterBoard、DriverCore、Evision、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateG5M、Keychron8K、MHub、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、Pulsefire、Retro87、RogDirect、SemicoKeyboard、SonixInfo、SonixLevel、SonixPage、SonixWide、VgnBoard、VgnKc2）按已审查的状态报告查询一次。
 - `StatusSequence`（Aula8K、ByShared、Centurion、CenturionF2、CloudAlpha、CloudClassic、CloudFlight2、CloudIII、CompX、CompXControl、Haste2、HidPlus、HidPlusAudio、Keychron8K、NinjaPower、Pulsefire、RazerAudio、RazerFeature、Retro87、RogAudio、RogReceiver、Slipstream）按协议完成必要的身份确认、分步查询或专用会话。
 - `PassiveReport`（AjazzNearLink、AulaG9、Incott、InphicKp、MchoseTurbo、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
 
@@ -33,16 +33,16 @@
 
 **按设备类型统计**
 
-按 USB VID/PID 去重后共有 452 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
+按 USB VID/PID 去重后共有 463 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 149 | 187 | 2 | 2 | 275 | 61 | 338 |
+| 鼠标 | 153 | 194 | 2 | 2 | 286 | 61 | 349 |
 | 键盘 | 24 | 42 | 0 | 0 | 24 | 42 | 66 |
 | 耳机 | 1 | 52 | 0 | 0 | 17 | 36 | 53 |
 | 通用接收器 | 0 | 14 | 0 | 0 | 8 | 6 | 14 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 174 | 301 | 2 | 2 | 324 | 151 | 477 |
+| 全部规则 | 178 | 308 | 2 | 2 | 335 | 151 | 488 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -255,6 +255,22 @@
 | ATK V75X | 2.4G | 320F:5088 | ATK V75X 2.4G Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | atk-1a |
 | AJAZZ AK992 | 2.4G | 320F:50C3 | AJAZZ AK992 / AJAZZ AK992 Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | ak992 |
 | ATK Z87 | 2.4G | 373B:1012 | ATK Z87 Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | [#1194](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1194) |
+
+## DriverCore（11）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vancer Akitsu 3395 | 2.4G | 373E:000A | Vancer Akitsu Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md) |
+| Attack Shark R6 | 2.4G | 373E:0022 | R6 Mouse 2.4G | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [#887](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/887) |
+| LunaFury LUNA33 | 有线 | 373E:0032 | Luna33-W / Luna33-B / LUNA33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
+| LunaFury LUNA33 | 2.4G | 373E:0033 | Luna33-W / Luna33-B / LUNA33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
+| Attack Shark R5 Ultra | 有线 | 373E:0046 | R5 Ultra Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [BatteryHub #14](https://github.com/champion3k/batteryhub-rust/issues/14) |
+| Attack Shark R5 Ultra | 2.4G | 373E:0047 | R5 Ultra Mouse 2.4G | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [#4028](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4028) |
+| LunaFury TYPE33 | 有线 | 373E:0054 | TYPE33ES / TYPE33EL / TYPE33EP / TYPE33EVO / TYPE33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
+| Vancer Akitsu Medium 3950 | 有线 | 373E:0066 | Vancer Akitsu Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 | B 自动查询 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md) |
+| Vancer Akitsu Medium 3950 | 2.4G | 373E:0067 | Vancer Akitsu Mouse | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md) |
+| CRDRAKO KO-ONE 8K | 2.4G | 373E:006B | CRDRAKO KO-ONE 8K RECEIVER | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [#1268](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1268) |
+| LunaFury TYPE33 | 2.4G | 373E:0084 | TYPE33ES / TYPE33EL / TYPE33EP / TYPE33EVO / TYPE33 | FFFF:0000 0/0/65 MI2 · 单鼠标，Feature 00 独占 65 字节 · 仅活动后查询 | B 自动查询 | [LunaFury](https://mouse.lunafury.games/) |
 
 ## Evision（2）
 

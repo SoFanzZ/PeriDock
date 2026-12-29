@@ -96,6 +96,7 @@ public static partial class WindowsIntegration
     public static string OfficialLabel(Vendor vendor) => vendor switch
     {
         Vendor.Atk => "打开 ATK HUB", Vendor.Lamzu => "打开 LAMZU 驱动",
+        Vendor.LunaFury => "打开 LunaFury 驱动",
         Vendor.NuPhy => "打开 NuPhyIO", Vendor.Huawei => "华为官方说明", _ => "蓝牙设置"
     };
 
@@ -103,6 +104,7 @@ public static partial class WindowsIntegration
     {
         Vendor.Atk => "https://hub.atk.pro/",
         Vendor.Lamzu => "https://www.lamzu.net/",
+        Vendor.LunaFury => "https://mouse.lunafury.games/",
         Vendor.NuPhy => "https://drive.nuphy.io/",
         Vendor.Huawei => "https://consumer.huawei.com/cn/support/content/zh-cn00759662/",
         _ => "ms-settings:bluetooth"
@@ -115,7 +117,7 @@ public static partial class WindowsIntegration
 
     // A support article and the Windows Bluetooth page are not driver websites.
     public static string? DefaultDriverUrl(Vendor vendor) =>
-        vendor is Vendor.Atk or Vendor.Lamzu or Vendor.NuPhy ? OfficialUrl(vendor) : null;
+        vendor is Vendor.Atk or Vendor.Lamzu or Vendor.NuPhy or Vendor.LunaFury ? OfficialUrl(vendor) : null;
 
     internal static ProcessStartInfo DriverStartInfo(string address)
     {

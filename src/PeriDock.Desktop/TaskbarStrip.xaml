@@ -1,7 +1,7 @@
 <UserControl x:Class="PeriDock.Desktop.TaskbarStrip"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Focusable="False" IsHitTestVisible="False" FontFamily="Segoe UI, Microsoft YaHei UI"
+    Focusable="False" IsHitTestVisible="False" FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"
     Foreground="{DynamicResource Ink}" TextOptions.TextFormattingMode="Ideal"
     TextOptions.TextRenderingMode="Grayscale" SnapsToDevicePixels="True">
   <Border CornerRadius="7" Background="{DynamicResource CanvasBrush}">
@@ -13,7 +13,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Grid Width="{Binding Width}" Height="{Binding Height}" Opacity="{Binding TileOpacity}" AutomationProperties.Name="{Binding AccessibleName}">
-              <Border HorizontalAlignment="Left" Width="1" Height="15" Background="{DynamicResource Rule}"
+              <Border HorizontalAlignment="Left" Width="1" Height="12" Opacity="0.55" Background="{DynamicResource Rule}"
                   Visibility="{Binding Divider,Converter={StaticResource Show}}"/>
               <StackPanel x:Name="TileContent" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
                   Margin="{Binding StatusBalance}">
@@ -27,7 +27,8 @@
                               StrokeStartLineCap="{Binding ArcCap}" StrokeEndLineCap="{Binding ArcCap}"/>
                         </Grid>
                       </Viewbox>
-                      <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <Viewbox Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          SnapsToDevicePixels="False">
                         <Canvas Width="24" Height="24">
                           <Path Data="{Binding Glyph}" Width="24" Height="24" StrokeThickness="{Binding GlyphStroke}" StrokeLineJoin="Round"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{Binding Accent}"/>
@@ -53,7 +54,7 @@
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center"
                         Visibility="{Binding ShowValue,Converter={StaticResource Show}}">
-                      <TextBlock Text="{Binding Value}" TextAlignment="Center" FontWeight="SemiBold"
+                      <TextBlock Text="{Binding Value}" TextAlignment="Center" FontWeight="Normal"
                           FontSize="{Binding FontSize}" Typography.NumeralAlignment="Tabular">
                         <TextBlock.Style>
                           <Style TargetType="TextBlock">
@@ -70,8 +71,8 @@
                         </TextBlock.Style>
                       </TextBlock>
                     </Viewbox>
-                    <Grid Grid.Row="1" Height="2" Margin="0,2,0,0" Visibility="{Binding Bar,Converter={StaticResource Show}}">
-                      <Border CornerRadius="1" Background="{DynamicResource Ink}" Opacity="0.22"/>
+                    <Grid Grid.Row="1" Height="2" Margin="0,1.5,0,0" Visibility="{Binding Bar,Converter={StaticResource Show}}">
+                      <Border CornerRadius="1" Background="{DynamicResource Ink}" Opacity="0.18"/>
                       <Border x:Name="MeterFill" Background="{Binding Accent}" CornerRadius="1" RenderTransformOrigin="0,0.5">
                         <Border.RenderTransform><ScaleTransform ScaleX="{Binding Fraction}"/></Border.RenderTransform>
                       </Border>

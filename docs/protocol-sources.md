@@ -1,5 +1,17 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.8 · DriverCore 鼠标
+
+### 识别与传输
+
+对照 BatteryHub Taskbar v3.1 的[主驱动](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/drivercore.rs#L40-L145)、[共享映射表说明](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/known_receivers.rs#L1-L12)和[未知设备探测](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/autodetect.rs#L1-L71)。前者在未被认领的 373E 设备上寻找 FFFF 页、65 字节 Feature。共享表汇集其他项目和用户的接口资料。未知设备试探是另一条可选路径。参考项目采用 [GPL-3.0-or-later](https://github.com/ferloom/Wireless-Device-Battery-Monitor/tree/v3.1#license)。本次按协议事实独立编写 C#，未引入外部源码、图形或驱动。
+
+PeriDock 复用同一条状态读取流程。先核对正常工作模式的产品编号、名称和独立 MI02 FFFF:0000 接口，再于实际句柄复核无编号的 Feature 和 64 字节数据区。自动读取要求唯一鼠标来源。接收器绑定输入活动，已停用、其他绑定模式正在使用或无法确定来源时不自动查询。不能仅按 373E 匹配，升级设备也可能出现 FFFF:0000。
+
+- [LunaFury 官方型号配置](https://mouse.lunafury.games/js/app.77dc68ab.js)和[状态通信](https://mouse.lunafury.games/js/output.xvi3.min.js)区分正常与引导 PID。getBatPer 构造目标 02，setReport 在有线模式改为 00。首次读回前等 200 ms。对照 [OpenMouse 型号表](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/src/lamzu/index.ts#L85-L140)、[TYPE33 两种连接的 Windows 诊断](https://github.com/wushuai0802/myfinder-device-battery/issues/3154)和[其他实现对空值的处理](https://github.com/wushuai0802/myfinder-device-battery/blob/2dbcfbce829f0602b11ee3f59a6c47e4bf95c6a4/engine/providers/lunafury.py#L60-L76)。保留零值为空，只有 A1 及合法充电位和百分比才进入界面和历史。
+- [Vancer Akitsu 记录](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md)和[有线报文](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/captures/vancer-akitsu-medium/wired.json)可核对 02 目标。另对照 [BatteryTray 型号映射](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/compx_page.rs#L135-L145)。Attack Shark 与 CRDRAKO 的接口资料见[逐条来源](hid-catalog.md)。其中 R5 Ultra 有线仍需确认目标字段，现按主电量驱动发送 02，不顺序试探其他地址。
+- 一轮只发送一次 83 查询。回显、暂忙或无有效结果时，最多从原接口取三次回复。不会发送配对、设置、灯光或固件命令。任务栏比例和字重参考[原项目的界面代码](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/bin/taskbar.rs#L2809-L2825)，图形独立绘制，使用 Windows 中已有的字体。
+
 ## 2.0.0-beta.7 · 有线状态查询与无线事件
 
 本次仅用公开的接口描述、型号映射、状态字段和异常记录复核既有协议、独立编写监听与校验逻辑。未复制外部源文件、固件、驱动或二进制。下列来源和[接口反馈](hid-catalog.md)支持设计与回放，不能证明特定电脑上能取到读数或外设耗电没有变化。

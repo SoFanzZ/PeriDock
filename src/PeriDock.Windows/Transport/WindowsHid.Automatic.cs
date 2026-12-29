@@ -47,6 +47,7 @@ public sealed partial class WindowsHid
                 HidProtocol.Evision => !running("ATK HUB") && !running("ATKHUB"),
                 HidProtocol.Haste2 or HidProtocol.Pulsefire => !running("NGenuity") && !running("HyperX NGENUITY"),
                 HidProtocol.Aurora => !running("LAMZU") && !running("WLmouse"),
+                HidProtocol.DriverCore => !running("DriverCore") && !running("LunaFury") && !running("batteryhub-taskbar"),
                 HidProtocol.NinjaPower => !running("Ninjutso") && !running("Ninjaforce"),
                 HidProtocol.Keychron8K => !running("Keychron Launcher"),
                 HidProtocol.HidPlus => !running("lghub_agent") && !running("lghub") &&

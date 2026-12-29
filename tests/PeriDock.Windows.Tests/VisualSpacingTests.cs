@@ -77,6 +77,7 @@ public sealed partial class DesktopTests
             {
                 var tile = Assert.IsType<Grid>(group.Parent);
                 var icon = Assert.Single(Descendants<StackPanel>(group), p => p.Name == "TileIcon");
+                var glyph = Assert.Single(Descendants<System.Windows.Shapes.Path>(icon), p => p.Parent is Canvas);
                 var reading = Assert.Single(Descendants<Grid>(group), p => p.Name == "TileReading");
                 var label = Assert.Single(Descendants<TextBlock>(reading));
                 var bar = Assert.Single(Descendants<Border>(reading), b => b.Name == "MeterFill");
@@ -84,7 +85,15 @@ public sealed partial class DesktopTests
                     icon.TranslatePoint(new Point(icon.ActualWidth, 0), group).X;
                 double gap = bar.TranslatePoint(new Point(), reading).Y -
                     label.TranslatePoint(new Point(0, label.ActualHeight), reading).Y;
-                Assert.InRange(clearance, 3, 7);
+                // Check the stroke after Viewbox scaling, not just the 24-unit source drawing.
+                var drawing = glyph.TransformToAncestor(group).TransformBounds(new Rect(0, 0, 24, 24));
+                Assert.InRange(drawing.Width, 16, 18);
+                Assert.InRange(glyph.StrokeThickness * drawing.Width / 24, 1.2, 1.4);
+                Assert.True(new Rect(0, 0, 24, 24).Contains(glyph.Data.GetRenderBounds(new Pen(glyph.Stroke, glyph.StrokeThickness))));
+                Assert.Equal(FontWeights.Normal, label.FontWeight);
+                Assert.Equal(TextFormattingMode.Ideal, TextOptions.GetTextFormattingMode(label));
+                Assert.Equal(FontNumeralAlignment.Tabular, label.Typography.NumeralAlignment);
+                Assert.InRange(clearance, 3, 4);
                 Assert.InRange(gap, 1.5, 3);
                 Assert.True(group.ActualWidth <= tile.ActualWidth - 2);
                 Assert.True(group.ActualHeight <= tile.ActualHeight);
@@ -92,7 +101,7 @@ public sealed partial class DesktopTests
                 double labelCenter = label.TranslatePoint(new Point(label.ActualWidth / 2, 0), reading).X;
                 Assert.InRange(Math.Abs(0.5 * reading.ActualWidth - labelCenter), 0, 0.6);
             }
-            foreach (double scale in new[] { 1, 1.5, 2 })
+            foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2 })
                 Render(sheet, $"shell-{(compact ? "compact" : "standard")}-{(int)(scale * 100)}",
                     (int)size.Width, (int)size.Height, scale);
         }

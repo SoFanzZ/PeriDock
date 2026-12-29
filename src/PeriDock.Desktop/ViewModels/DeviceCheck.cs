@@ -25,6 +25,8 @@ public sealed record DeviceCheck(string Link, string Access, string Result, stri
             return Check("未检测到接收器", "没有当前读数", "请检查 USB 连接。重新插入后会自动检查。");
         if (offline || !c.Discovered)
             return Check("等待连接", "没有当前读数", receiver ? "确认接收器仍在，再唤醒外设。" : "唤醒设备并检查系统连接，之后再刷新。");
+        if (c.Error == Failure.Busy && device.BatteryProtocol == "DriverCore")
+            return Check("接口被占用", "未读取", DeviceRow.SharedMouseHint(device));
         if (c.Error == Failure.Busy)
             return Check("接口被占用", "未读取", "关闭厂商工具和网页，保留当前连接，稍后重试。");
         if (c.Error == Failure.AccessDenied)

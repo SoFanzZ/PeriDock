@@ -152,7 +152,7 @@ public sealed class ReceiverActivityTests
             else if (profile.Kind == DeviceKind.Keyboard) keyboards++;
             else mice++;
         }
-        Assert.Equal((111, 14, 77, 27, 1, 1), (mice, keyboards, passive, sensitive, shared, nearLink));
+        Assert.Equal((118, 14, 77, 27, 1, 1), (mice, keyboards, passive, sensitive, shared, nearLink));
     }
 
     [Theory]

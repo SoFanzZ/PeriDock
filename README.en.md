@@ -50,11 +50,11 @@ Use the self-contained ZIP to try the beta. Exit PeriDock and back up the entire
 
 **Bluetooth** devices can report levels through Windows or the standard Bluetooth Battery Service. For **USB and 2.4 GHz**, PeriDock can also read standard HID battery fields, gamepad APIs and vendor reports. Devices that use a standard interface can work even if they are absent from the index.
 
-The local Beta 7 catalog lists **316 models, series and receiver entries** across **37 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
+The local Beta 8 catalog lists **323 models, series and receiver entries** across **40 brand groups** and other devices. Check the column for your connection, since different modes of the same device can use different protocols.
 
 | Type | Entries | Selected models and series |
 | --- | ---: | --- |
-| Mice | 207 | ATK ARC 01 ULTIMATE+, Ninjutso Sora V2, Razer Viper V3 Pro, Logitech PRO X SUPERLIGHT 2, Rapoo VT9 PRO V2, AJAZZ AJ159 NearLink |
+| Mice | 214 | LunaFury TYPE33ES, Attack Shark R6, ATK ARC 01 ULTIMATE+, Ninjutso Sora V2, Razer Viper V3 Pro, Logitech PRO X SUPERLIGHT 2, Rapoo VT9 PRO V2, AJAZZ AJ159 NearLink |
 | Keyboards | 50 | ROG Azoth, VGN V98 PRO, NuPhy WH80, 8BitDo Retro 87 X |
 | Headsets | 47 | SteelSeries Arctis Nova 7, HyperX Cloud III Wireless, Logitech G733, ASTRO A20 X, MCHOSE V9 Turbo+ |
 | Gamepads | 6 | Flydigi APEX 5, GameSir Tarantula Pro, GameSir Nova series |
@@ -62,11 +62,11 @@ The local Beta 7 catalog lists **316 models, series and receiver entries** acros
 
 | Index | Brand and model lists |
 | --- | --- |
-| 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ASTRO](docs/devices.md#astro) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) |
+| 0–C | [8BitDo](docs/devices.md#8bitdo) · [AJAZZ](docs/devices.md#ajazz) · [ASUS / ROG / TUF](docs/devices.md#asus) · [ASTRO](docs/devices.md#astro) · [ATK](docs/devices.md#atk) · [Attack Shark](docs/devices.md#attack-shark) · [AULA](docs/devices.md#aula) · [CHERRY](docs/devices.md#cherry) · [CORSAIR](docs/devices.md#corsair) · [CRDRAKO](docs/devices.md#crdrako) |
 | E–I | [EWEADN](docs/devices.md#eweadn) · [Flydigi](docs/devices.md#flydigi) · [GameSir](docs/devices.md#gamesir) · [GANSS](docs/devices.md#ganss) · [HECATE](docs/devices.md#hecate) · [Hitscan](docs/devices.md#hitscan) · [HyperX](docs/devices.md#hyperx) · [Incott](docs/devices.md#incott) · [Inphic](docs/devices.md#inphic) |
-| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech](docs/devices.md#logitech) · [MCHOSE](docs/devices.md#mchose) · [Ninjutso](docs/devices.md#ninjutso) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
+| K–P | [Keychron](docs/devices.md#keychron) · [LAMZU](docs/devices.md#lamzu) · [Logitech](docs/devices.md#logitech) · [LunaFury](docs/devices.md#lunafury) · [MCHOSE](docs/devices.md#mchose) · [Ninjutso](docs/devices.md#ninjutso) · [NuPhy](docs/devices.md#nuphy) · [Pulsar](docs/devices.md#pulsar) |
 | R–S | [Rapoo](docs/devices.md#rapoo) · [Razer](docs/devices.md#razer) · [Redragon](docs/devices.md#redragon) · [SCYROX](docs/devices.md#scyrox) · [SKN](docs/devices.md#skn) · [Sprime](docs/devices.md#sprime) · [SteelSeries](docs/devices.md#steelseries) |
-| V–Z | [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [Zaopin](docs/devices.md#zaopin) |
+| V–Z | [Vancer](docs/devices.md#vancer) · [VGN](docs/devices.md#vgn) · [VXE](docs/devices.md#vxe) · [Weikav](docs/devices.md#weikav) · [WLmouse](docs/devices.md#wlmouse) · [Zaopin](docs/devices.md#zaopin) |
 
 [Other models](docs/devices.md#other) · [Look up a USB ID](docs/hid-catalog.md)
 
@@ -75,7 +75,7 @@ The local Beta 7 catalog lists **316 models, series and receiver entries** acros
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
-- The local 2.0 Beta 7 build contains 477 matching rules. Two read by default, 162 listen automatically, 162 can query after eligibility checks and 151 require approval. All newly automated wireless paths wait for unsolicited reports. Public Beta 1 has 38 automatic query rules. See [eligibility and limitations](docs/compatibility.md).
+- The local 2.0 Beta 8 build has 488 matching rules. Two read by default, 162 listen automatically, 173 can query after eligibility checks and 151 require approval. Seven new DriverCore receiver rules wait for activity from the corresponding mouse. Four wired rules prefer a valid Windows reading. These additions have passed software replay and await hardware checks. Public Beta 1 has 38 automatic query rules. See [eligibility and limitations](docs/compatibility.md).
 - In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
 - Starting with local Beta 4, PeriDock automatically checks eligible Sora V2 1K and selected ASUS mouse receivers. The 8K receiver still requires confirmation. The home panel can show a temporary, unverified estimate for selected AirPods, Beats and Fast Pair earbuds. These estimates never enter history or trigger alerts. Hardware validation is pending.
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.

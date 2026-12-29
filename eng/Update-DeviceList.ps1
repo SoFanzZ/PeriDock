@@ -10,7 +10,7 @@ $docs = (Resolve-Path -LiteralPath "$PSScriptRoot/../docs").Path
 # and verify every kind/link/grade subtotal before writing the reader's index.
 function Get-DeviceCategory([string]$Family, [string]$Model) {
     switch -Regex ($Family) {
-        '^(Aerox2|AjazzNearLink|Aula8K|Aurora|CompX(Control|Single)?|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
+        '^(Aerox2|AjazzNearLink|Aula8K|Aurora|CompX(Control|Single)?|DriverCore|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
         '^(ByControl|ByKeyboard|ByShared|ByV4|CherryBoard2?|CounterBoard|MchoseGlw|NuPhy|Retro87|SemicoKeyboard|SonixInfo|SonixLevel|SonixPage|SonixWide|VgnBoard)$' { return '键盘' }
         '^(Arctis7Plus|AtkN9|AulaG9|BragiAudio|Centurion(F2)?|CloudAlpha|CloudClassic|CloudFlight2|CloudIII|GameBuds|Hecate|HidPlusAudio|MHub|MchoseMc|MchoseTurbo|MchoseV9|Nova5|Nova7|NovaHub|NovaStation|RazerAudio|RogAudio)$' { return '耳机' }
         '^(Flydigi|GameSirInfo|GameSirNova)$' { return '手柄' }
@@ -24,10 +24,10 @@ function Get-DeviceCategory([string]$Family, [string]$Model) {
     }
 }
 
-$brands = '8BitDo','AJAZZ','ASUS','ASTRO','ATK','Attack Shark','AULA','CHERRY','CORSAIR','EWEADN',
+$brands = '8BitDo','AJAZZ','ASUS','ASTRO','ATK','Attack Shark','AULA','CHERRY','CORSAIR','CRDRAKO','EWEADN',
     'Flydigi','GameSir','GANSS','HECATE','Hitscan','HyperX','Incott','Inphic','Keychron','LAMZU',
-    'Logitech','MCHOSE','Ninjutso','NuPhy','Pulsar','Rapoo','Razer','Redragon','SCYROX','SKN','Sprime','SteelSeries',
-    'VGN','VXE','Weikav','WLmouse','Zaopin'
+    'Logitech','LunaFury','MCHOSE','Ninjutso','NuPhy','Pulsar','Rapoo','Razer','Redragon','SCYROX','SKN','Sprime','SteelSeries',
+    'Vancer','VGN','VXE','Weikav','WLmouse','Zaopin'
 function Get-Brand([string]$Family, [string]$Model) {
     if ($Family -eq 'VgnKc2') { return 'VGN' }
     $name = $Model -replace '^无线(键盘|鼠标) · ', ''
@@ -86,6 +86,8 @@ foreach ($kind in @($kinds.Keys) + '全部规则') {
 # Each row represents a catalog display name. Keep model-bearing USB aliases
 # searchable when a generic receiver or series name hides the actual model.
 $aliases = @{
+    'LunaFury TYPE33'='TYPE33ES / TYPE33EL / TYPE33EP / TYPE33EVO'
+    'LunaFury LUNA33'='Luna33-W / Luna33-B'
     '无线键盘 · MCHOSE'='MCHOSE G98 V2'
     'MCHOSE 无线鼠标'='MCHOSE A7 V3 Ultra+ / MCHOSE K5 Ultra'
     'GameSir Nova 系列'='GameSir Nova 2 / GameSir Nova 2 Lite'

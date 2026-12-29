@@ -31,7 +31,7 @@ public sealed class ActivityAdmissionTests
         // AutomaticSessionTests and never construct generic requests.
         var profiles = HidCatalog.Profiles.Where(p => AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity &&
             p.Protocol is not (HidProtocol.RazerFeature or HidProtocol.HidPlus)).ToArray();
-        Assert.Equal(11, profiles.Length);
+        Assert.Equal(18, profiles.Length);
         foreach (var profile in profiles)
         {
             var endpoint = Device(profile);
@@ -41,6 +41,12 @@ public sealed class ActivityAdmissionTests
             bool tier = target.Capabilities.HasFlag(Capability.Tier);
             HidReplay replay;
             if (profile.Protocol == HidProtocol.CompX) replay = new(Comp(3, 1), Comp(4, 67));
+            else if (profile.Protocol == HidProtocol.DriverCore)
+            {
+                var frame = new byte[65];
+                new byte[] { 0, 0xa1, 0, 0, 2, 0, 0x83, 0, 67 }.CopyTo(frame, 0);
+                replay = new(frame);
+            }
             else if (profile.Protocol == HidProtocol.Aula8K)
             {
                 Assert.Equal(HidExchange.Listen, request.Exchange);

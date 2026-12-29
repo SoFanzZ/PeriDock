@@ -70,7 +70,7 @@ public sealed class CatalogTests
             }
             if (p.Pid == 0xd048) ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
         }
-        if (keychron || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
+        if (keychron || p.Protocol == HidProtocol.DriverCore || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
             ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
         return raw with { Interfaces = ports };
     }
@@ -157,6 +157,18 @@ public sealed class CatalogTests
                 else listeners++;
                 Assert.Equal(HidExchange.Listen, request.Exchange);
                 Assert.Empty(request.Payload);
+                continue;
+            }
+            if (target.Protocol == HidProtocol.DriverCore)
+            {
+                if (target.Link == LinkKind.Receiver) activity++;
+                Assert.Equal(target.Link == LinkKind.Receiver ? AutomaticReadTrigger.Activity : AutomaticReadTrigger.Poll,
+                    endpoint.AutomaticTrigger);
+                Assert.False(HidCatalog.Classify(raw with { Interfaces = [first] }).AutoReadCandidate);
+                Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
+                Assert.False((profile with { Slots = 1 }).AutoReadCandidate);
+                Assert.Equal(HidExchange.Feature, request.Exchange);
+                Assert.Equal(new FeatureReportLayout(0, 65), request.FeatureLayout);
                 continue;
             }
             if (endpoint.AutomaticTrigger == AutomaticReadTrigger.Activity)
@@ -263,7 +275,7 @@ public sealed class CatalogTests
         }
         Assert.Equal(147, listeners);
         Assert.Equal((58, 15, 151), (razer, logitech, manual));
-        Assert.Equal((5, 15, 11, 2), (ninja, pushes, activity, special));
+        Assert.Equal((5, 15, 18, 2), (ninja, pushes, activity, special));
         Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
             "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],
             receivers.Order(StringComparer.Ordinal));
@@ -318,7 +330,7 @@ public sealed class CatalogTests
                 var raw = Fixture(profile, product.ToLowerInvariant());
                 var target = Assert.IsType<HidTarget>(HidCatalog.Match(raw));
                 Assert.Equal(profile.Protocol, target.Protocol);
-                Assert.Equal(profile.Model, target.Model);
+                Assert.Equal(profile.Model == "LunaFury TYPE33" ? "LunaFury " + product : profile.Model, target.Model);
                 Assert.Equal(profile.Preview, target.RequiresPreview);
                 Assert.Equal(profile.Capabilities, target.Capabilities);
                 Assert.Equal("channel", target.Collection.HandleKey);

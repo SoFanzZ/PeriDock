@@ -15,7 +15,7 @@ public enum HidProtocol
     HidPlusAudio, Centurion, Keychron8K, SonixWide, MchoseGlw, MchoseInfo, SemicoKeyboard, Hecate, RazerAudio,
     RogAudio, VgnKc2, RogReceiver, RogDirect, CompXSingle, CloudFlight2, CloudClassic, InphicKp, HecateG5M, Flydigi,
     Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream, NinjaStatus, NinjaPower,
-    MchoseTurbo, AjazzNearLink
+    MchoseTurbo, AjazzNearLink, DriverCore
 }
 internal readonly record struct StatusReportPair(byte Output, byte Input);
 
@@ -54,6 +54,8 @@ public sealed record StatusRequest(HidExchange Exchange, byte[] Payload, int Rep
     internal Func<ReadOnlyMemory<byte>, StatusRequest>? FollowUp { get; init; }
     internal byte? ExpectedReport { get; init; }
     internal FeatureReportLayout? FeatureLayout { get; init; }
+    // Fixed only by compiled drivers. Wait before each GET on a slow mailbox.
+    internal int? FeatureReadIntervalMs { get; init; }
     // Allow a receiver's initial offline response to settle within the
     // existing GET budget. Never resend a status command to wake a device.
     internal Func<ReadOnlyMemory<byte>, bool>? ProvisionalReply { get; init; }
@@ -161,7 +163,7 @@ public static partial class HidCatalog
         return device with
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
-            Vendor = target.Vendor, Kind = target.Kind, Label = target.Model,
+            Vendor = target.Vendor, Kind = target.Kind, Label = target.DisplayModel(device.Name),
             PreviewProtocol = target.Preview, UsbMatch = result,
             FixedReceiverRoles = target.Protocol == HidProtocol.RogReceiver,
             DualPointer = target is { Protocol: HidProtocol.NinjaStatus, Link: LinkKind.Receiver } &&

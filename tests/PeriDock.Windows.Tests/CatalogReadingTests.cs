@@ -42,6 +42,17 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
+            if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.DriverCore } mouse)
+            {
+                Assert.True(endpoint.AutomaticRead && mouse.AutoReadCandidate);
+                Assert.Equal(mouse.Link == LinkKind.Receiver, mouse.RespondingToInput);
+                var status = HidCatalog.Request(mouse, query);
+                Assert.True(WindowsHid.Fits(mouse.Collection, status));
+                byte[] packet = new byte[65];
+                new byte[] { 0, 0xa1, 0, 2, 2, 0, 0x83, 0, 73 }.CopyTo(packet, 0);
+                Assert.True(status.IsReply(packet));
+                return Task.FromResult<ReadOnlyMemory<byte>>(packet);
+            }
             if (HidCatalog.Match(endpoint) is { Link: LinkKind.Cable, Protocol: HidProtocol.NinjaPower or
                 HidProtocol.Aurora or HidProtocol.Haste2 or HidProtocol.Pulsefire or HidProtocol.VgnKc2 or
                 HidProtocol.Evision or HidProtocol.ByV4 or HidProtocol.CounterBoard or HidProtocol.VgnBoard or
@@ -249,7 +260,7 @@ public sealed partial class CatalogContractTests
         var radios = HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver &&
             p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
             AutomaticHidPolicy.Trigger(p) != AutomaticReadTrigger.Push).ToArray();
-        Assert.Equal(65, radios.Length);
+        Assert.Equal(72, radios.Length);
         foreach (var p in radios)
         {
             if (p.Protocol is HidProtocol.RazerFeature or HidProtocol.HidPlus)
@@ -268,7 +279,9 @@ public sealed partial class CatalogContractTests
             var status = Node(p, "status", p.Channel);
             status = status with { Info = StatusMetadata(p, status.Info) };
             HidInventory.Collection[] companion = p.Companion is { } sibling ? [Node(p, "companion", sibling)] : [];
-            var mouse = Node(p, "mouse", InputFunction(p.Kind)) with { Product = p.Products[^1] };
+            // TYPE33 suffixes are separate SKUs. They share a transport, not an identity.
+            var mouse = Node(p, "mouse", InputFunction(p.Kind)) with
+                { Product = p.Model == "LunaFury TYPE33" ? status.Product : p.Products[^1] };
             var keyboard = Node(p, "keys", InputFunction(DeviceKind.Keyboard)) with { Product = "HID Keyboard Device" };
             Assert.True(HidInventory.Assemble([keyboard, mouse, status, .. companion]).AutoReadCandidate, p.Model);
             foreach (var endpoint in new[]
@@ -335,7 +348,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Opened);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(324, count);
+        Assert.Equal(335, count);
     }
 
     [Theory]

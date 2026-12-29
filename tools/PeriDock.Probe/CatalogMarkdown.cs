@@ -129,6 +129,7 @@ internal static class CatalogMarkdown
                         HidProtocol.Haste2 or HidProtocol.Keychron8K or HidProtocol.VgnKc2 => " · 两个方向均须独占报告号",
                         _ => ""
                     };
+                if (p.Protocol == HidProtocol.DriverCore) layout += " · 单鼠标，Feature 00 独占 65 字节";
                 if (p.AutoReadCandidate && NovaPush.UsesSyncPort(p.Protocol)) layout += " · 仅监听独立 FF00 事件接口";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Activity) layout += " · 仅活动后查询";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Push)
@@ -137,6 +138,9 @@ internal static class CatalogMarkdown
                     HidCatalog.IsListenOnly(p.Protocol) || trigger == AutomaticReadTrigger.Push ? "B 自动监听" : "B 自动查询";
                 var source = p.Source switch
                 {
+                    "lunafury" => "[LunaFury](https://mouse.lunafury.games/)",
+                    "r5-cable" => "[BatteryHub #14](https://github.com/champion3k/batteryhub-rust/issues/14)",
+                    "akitsu" => "[OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/vancer-akitsu.md)",
                     "halo-618" => "[HaloBattery #618](https://github.com/HeyOkay/HaloBattery/issues/618)",
                     "ninja-status" when p.Model == "Sprime PM1" => "[Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp)",
                     "ninja-status" => "[Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251)",

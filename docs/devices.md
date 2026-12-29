@@ -4,7 +4,7 @@
 
 Use **Ctrl+F** to find a model or choose a brand. Check the column for the connection you use. A device can have different rules for USB and wireless.
 
-[8BitDo](#8bitdo) · [AJAZZ](#ajazz) · [ASUS / ROG / TUF](#asus) · [ASTRO](#astro) · [ATK](#atk) · [Attack Shark](#attack-shark) · [AULA 狼蛛](#aula) · [CHERRY](#cherry) · [CORSAIR](#corsair) · [EWEADN](#eweadn) · [Flydigi 飞智](#flydigi) · [GameSir](#gamesir) · [GANSS](#ganss) · [HECATE](#hecate) · [Hitscan](#hitscan) · [HyperX](#hyperx) · [Incott](#incott) · [Inphic 英菲克](#inphic) · [Keychron](#keychron) · [LAMZU](#lamzu) · [Logitech 罗技](#logitech) · [MCHOSE 迈从](#mchose) · [Ninjutso](#ninjutso) · [NuPhy](#nuphy) · [Pulsar](#pulsar) · [Rapoo 雷柏](#rapoo) · [Razer 雷蛇](#razer) · [Redragon](#redragon) · [SCYROX](#scyrox) · [SKN](#skn) · [Sprime](#sprime) · [SteelSeries 赛睿](#steelseries) · [VGN](#vgn) · [VXE](#vxe) · [Weikav](#weikav) · [WLmouse](#wlmouse) · [Zaopin](#zaopin) · [其他 / Other](#other) · [NuPhy 仅识别 / Identification only](#nuphy-receivers)
+[8BitDo](#8bitdo) · [AJAZZ](#ajazz) · [ASUS / ROG / TUF](#asus) · [ASTRO](#astro) · [ATK](#atk) · [Attack Shark](#attack-shark) · [AULA 狼蛛](#aula) · [CHERRY](#cherry) · [CORSAIR](#corsair) · [CRDRAKO](#crdrako) · [EWEADN](#eweadn) · [Flydigi 飞智](#flydigi) · [GameSir](#gamesir) · [GANSS](#ganss) · [HECATE](#hecate) · [Hitscan](#hitscan) · [HyperX](#hyperx) · [Incott](#incott) · [Inphic 英菲克](#inphic) · [Keychron](#keychron) · [LAMZU](#lamzu) · [Logitech 罗技](#logitech) · [LunaFury](#lunafury) · [MCHOSE 迈从](#mchose) · [Ninjutso](#ninjutso) · [NuPhy](#nuphy) · [Pulsar](#pulsar) · [Rapoo 雷柏](#rapoo) · [Razer 雷蛇](#razer) · [Redragon](#redragon) · [SCYROX](#scyrox) · [SKN](#skn) · [Sprime](#sprime) · [SteelSeries 赛睿](#steelseries) · [Vancer](#vancer) · [VGN](#vgn) · [VXE](#vxe) · [Weikav](#weikav) · [WLmouse](#wlmouse) · [Zaopin](#zaopin) · [其他 / Other](#other) · [NuPhy 仅识别 / Identification only](#nuphy-receivers)
 
 ## 如何查看 · Reading the list
 
@@ -16,9 +16,9 @@ Use **Ctrl+F** to find a model or choose a brand. Check the column for the conne
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |
 
-**37 个品牌分组**及其他设备，共 316 个型号、系列和接收器条目，对应 477 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
+**40 个品牌分组**及其他设备，共 323 个型号、系列和接收器条目，对应 488 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
 
-**37 brand groups** plus other devices. The 316 model, series and receiver entries combine 477 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
+**40 brand groups** plus other devices. The 323 model, series and receiver entries combine 488 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
 
 [接口、硬件编号与来源 / USB IDs and sources](hid-catalog.md) · [实机记录 / Hardware checks](compatibility.md) · [反馈设备 / Report a device](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
 
@@ -130,6 +130,8 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
+| Attack Shark R5 Ultra | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| Attack Shark R6 | 鼠标 / Mouse | B · 查询 / Query | — |
 | Attack Shark X98 | 键盘 / Keyboard | C | — |
 
 ### AULA
@@ -158,6 +160,12 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | CORSAIR HS80 RGB | 耳机 / Audio | C | — |
 | CORSAIR K65 PLUS Wireless | 键盘 / Keyboard | C | C |
 | CORSAIR VIRTUOSO XT | 耳机 / Audio | C | — |
+
+### CRDRAKO
+
+| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
+| --- | --- | :---: | :---: |
+| CRDRAKO KO-ONE 8K | 鼠标 / Mouse | B · 查询 / Query | — |
 
 ### EWEADN
 
@@ -272,6 +280,13 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | 罗技 LIGHTSPEED | 通用接收器 / Receiver | B · 查询 / Query | — |
 | 罗技 Nano | 通用接收器 / Receiver | C | — |
 | 罗技 Unifying | 通用接收器 / Receiver | C | — |
+
+### LunaFury
+
+| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
+| --- | --- | :---: | :---: |
+| LunaFury LUNA33 (Luna33-W / Luna33-B) | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
+| LunaFury TYPE33 (TYPE33ES / TYPE33EL / TYPE33EP / TYPE33EVO) | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 
 ### MCHOSE
 
@@ -486,6 +501,13 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | SteelSeries Arctis Nova Pro Wireless | 耳机 / Audio | C | — |
 | SteelSeries Prime Mini Wireless | 鼠标 / Mouse | C | — |
 | SteelSeries Prime Wireless | 鼠标 / Mouse | C | — |
+
+### Vancer
+
+| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
+| --- | --- | :---: | :---: |
+| Vancer Akitsu 3395 | 鼠标 / Mouse | B · 查询 / Query | — |
+| Vancer Akitsu Medium 3950 | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 
 ### VGN
 

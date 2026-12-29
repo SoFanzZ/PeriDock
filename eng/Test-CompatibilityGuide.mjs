@@ -50,12 +50,17 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,162,162,151,18]);
-assert.match(element('about').textContent,/B 级自动尝试 324 条/);
-assert.match(element('about').textContent,/2\.4G 查询 65 条/);
-assert.match(element('about').textContent,/有线 查询 97 条/);
-assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,53);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,162,173,151,18]);
+assert.match(element('about').textContent,/B 级自动尝试 335 条/);
+assert.match(element('about').textContent,/2\.4G 查询 72 条/);
+assert.match(element('about').textContent,/有线 查询 101 条/);
+assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,60);
 element('scope').value='B';
+search('TYPE33ES');
+assert.match(results(),/373E:0084/);
+assert.match(results(),/373E:0054/);
+assert.match(results(),/仅活动后查询/);
+assert.doesNotMatch(results(),/373E:B0(54|84)/);
 for(const id of ['1038:2270','1038:2290','1038:226D','1038:22A7']) {
   search(id);
   assert.match(results(),/B 自动监听.*仅监听独立 FF00 事件接口/);

@@ -58,7 +58,8 @@ internal static class DeviceNames
         var n = name.ToUpperInvariant();
         if (n.Contains("HUAWEI") || n.Contains("FREEBUDS") || n.Contains("FREECLIP")) return Vendor.Huawei;
         if (n.Contains("NUPHY") || n.StartsWith("NODE 75 ", StringComparison.Ordinal) || n.StartsWith("NODE 100 ", StringComparison.Ordinal) || vid == 0x19f5) return Vendor.NuPhy;
-        if (n.Contains("LAMZU") || vid == 0x373e) return Vendor.Lamzu;
+        // 373E is shared by several brands and by their firmware loaders.
+        if (n.Contains("LAMZU")) return Vendor.Lamzu;
         if (n.Contains("ATK")) return Vendor.Atk;
         return Vendor.Other;
     }

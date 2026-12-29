@@ -28,7 +28,7 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         if (target.RequiresPreview && (!endpoint.PreviewProtocol || !discovery.HidWatchReady))
             throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         var request = HidCatalog.Request(target, query);
-        if (endpoint.AutomaticRead && target.Link == LinkKind.Cable)
+        if (endpoint.AutomaticRead && (target.Link == LinkKind.Cable || target.Protocol == HidProtocol.DriverCore))
         {
             if (!target.AutoReadCandidate || query != StatusQuery.Battery || request.FollowUp != null)
                 throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
@@ -110,6 +110,11 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
 
     internal static bool MatchesFeaturePath(string path, HidInterface port)
     {
+        if (port is { Vid: 0x373e, Page: 0xffff, Usage: 0 } && DriverCore.Profiles.Any(p => p.Pid == port.Pid))
+        {
+            string expected = $@"\\?\hid#vid_373e&pid_{port.Pid:x4}&mi_02#";
+            return port.Interface == 2 && path.Length > expected.Length && path.StartsWith(expected, StringComparison.OrdinalIgnoreCase);
+        }
         if (port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c or 0xac11 or 0xac12 or 0xac13,
             Page: 0xffa0, Usage: 1 }) return true;
         // ColXX is an ordinal, not the function of the collection. The unique
@@ -299,9 +304,9 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         // after it has settled (AE1C, Wireless Battery #252). A delayed
         // reply still has two GET attempts without another SET or wake-up.
         int reads = request.FeatureLayout.HasValue ? 3 : 6;
-        int delay = request.FeatureLayout?.Id == 6 ? 30 : 20;
+        int delay = request.FeatureReadIntervalMs ?? (request.FeatureLayout?.Id == 6 ? 30 : 20);
         bool status = request.FeatureLayout is { Id: 5, Length: 32, OtherId: 4 } && request.Payload[1] == 0x15;
-        int firstDelay = status ? 90 : request.FeatureLayout?.Id == 0 ? 60 : delay;
+        int firstDelay = request.FeatureReadIntervalMs ?? (status ? 90 : request.FeatureLayout?.Id == 0 ? 60 : delay);
         bool echoOnly = true;
         ReadOnlyMemory<byte> provisional = default;
         for (var i = 0; i < reads; i++)

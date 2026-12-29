@@ -14,7 +14,7 @@ public enum UsbBatteryProperty { NotUsed, Missing, Conflicting, Invalid, Availab
 // Diagnostic classification from public descriptors only. Never used to authorize transport access.
 public enum UsbMatch { Unknown, IdentificationOnly, LayoutMismatch, Ambiguous, Preview, VerifiedPath }
 public enum Failure { None, Unsupported, AccessDenied, Busy, Timeout, Disconnected, InvalidReport, Unavailable, Pending, SystemError, PreviewDisabled, Cached }
-public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei }
+public enum Vendor { Other, Atk, Lamzu, NuPhy, Huawei, LunaFury }
 
 [Flags]
 public enum Capability

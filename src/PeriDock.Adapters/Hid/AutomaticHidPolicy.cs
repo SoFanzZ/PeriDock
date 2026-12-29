@@ -9,7 +9,8 @@ internal static class AutomaticHidPolicy
     internal static AutomaticReadTrigger Trigger(HidProfile p)
     {
         if (p is { Link: LinkKind.Receiver, Preview: true, ReviewedForAutomatic: true } &&
-            (p.Protocol == HidProtocol.HidPlus && HidPlus.ReviewedReceiver(p) ||
+            (p.Protocol == HidProtocol.DriverCore && DriverCore.Reviewed(p) ||
+             p.Protocol == HidProtocol.HidPlus && HidPlus.ReviewedReceiver(p) ||
              p.Protocol == HidProtocol.RazerFeature && RazerStatus.ReviewedLayout(p)))
             return AutomaticReadTrigger.Activity;
         if (p is not { Link: LinkKind.Receiver, Preview: true, Revision: null, Slots: 0, SecondRole: null })
@@ -45,7 +46,12 @@ internal static class AutomaticHidPolicy
                 (device.Key.Slot == null || device.Key.Slot == 1 && p.Link == LinkKind.Receiver);
         if (p.Protocol == HidProtocol.HidPlus && !HidPlus.AllowsAutomaticSource(p, device)) return false;
         var trigger = Trigger(p);
-        if (trigger == AutomaticReadTrigger.Poll) return true;
+        if (p.Protocol == HidProtocol.DriverCore)
+        {
+            if (device.Key.Child != null || device.ReceiverSlots != 0 || device.Key.Slot is not (null or 1) ||
+                p.Link == LinkKind.Receiver && device.Link is not (LinkKind.Usb or LinkKind.Receiver)) return false;
+        }
+        else if (trigger == AutomaticReadTrigger.Poll) return true;
         if (trigger == AutomaticReadTrigger.Push)
         {
             if (p.Protocol != HidProtocol.Keychron8K) return true;

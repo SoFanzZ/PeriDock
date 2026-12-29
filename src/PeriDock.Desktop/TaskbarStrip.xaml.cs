@@ -108,11 +108,25 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         public int BoltWidth => ShowPercentage && !Compact ? 8 : 7;
         public int TickWidth => ShowPercentage ? Compact ? 8 : 9 : 7;
         public int MeterWidth => !Measured && !ShowPercentage ? (Compact ? 12 : 14) : !ShowPercentage ? (Compact ? 20 : 24)
-            : Compact ? (Marked ? 26 : 29) : (Marked ? 29 : 32);
+            : Compact ? (Marked ? 27 : 29) : (Marked ? 30 : 32);
         public Thickness ReadingGap => !ShowPercentage ? (Measured ? default : new(2, 0, 0, 0)) :
-            new(Compact ? (Marked ? 3 : 5) : (Marked ? 4 : 6), 0, 0, 0);
-        public string Glyph => DeviceRow.GlyphFor(Device.DisplayIcon);
-        public double GlyphStroke => Ring ? Device.DisplayIcon == DeviceIcon.Keyboard ? 2 : 2.15 : 1.9;
+            new(Compact || Marked ? 3 : 4, 0, 0, 0);
+
+        // At taskbar sizes, fine detail such as the button seams and individual
+        // keycaps can merge. Keep the small silhouettes open around the wheel,
+        // space bar and earcups. The larger hover card uses the full device glyph.
+        public string Glyph => Device.DisplayIcon switch
+        {
+            DeviceIcon.Mouse => "M12 2 Q19 2 19 9 V15 A7 7 0 0 1 5 15 V9 Q5 2 12 2 Z M12 6 V10",
+            DeviceIcon.Keyboard => "M4 5 H20 Q22.5 5 22.5 7.5 V16.5 Q22.5 19 20 19 H4 Q1.5 19 1.5 16.5 V7.5 Q1.5 5 4 5 Z " +
+                "M5.5 9 H6 M9.5 9 H10 M14 9 H14.5 M18 9 H18.5 M6 12 H7 M11.5 12 H12.5 M17 12 H18 M8 15.3 H16",
+            DeviceIcon.Headset => "M2.5 14 V12 A9.5 9.5 0 0 1 21.5 12 V14 " +
+                "M2.5 13 H8.5 V21 H6 Q2.5 21 2.5 17.5 Z M21.5 13 H15.5 V21 H18 Q21.5 21 21.5 17.5 Z",
+            _ => DeviceRow.GlyphFor(Device.DisplayIcon)
+        };
+        // The viewbox scales the 24-unit drawing, including its stroke. Aim for
+        // 1.3 DIPs and cap the weight on very small icons inside labelled rings.
+        public double GlyphStroke => Math.Clamp(1.3 * 24 / IconSize, 1.65, 2.2);
         public string Value => Device.WaitingForLink ? "–" :
             ShowPercentage ? DeviceRow.FormatValue(Device).Replace(" V", "V", StringComparison.Ordinal) :
         Measured || Device.ChargeOnly ? "" : Device.Tier is { } tier ? DeviceRow.CompactTier(tier) : "V";
@@ -127,7 +141,7 @@ public partial class TaskbarStrip : System.Windows.Controls.UserControl
         public int Height => Compact ? 24 : 32;
         public int LabelHeight => Compact && (Ring || !ShowPercentage) ? 8 : 11;
         public int IconWidth => !Measured && !ShowPercentage ? (Compact ? 15 : 18) : Ring ? (Compact ? 22 : 28) : !ShowPercentage ? (Compact ? 18 : 20)
-            : Compact ? (Marked ? 16 : 18) : (Marked ? 18 : 21);
+            : Compact ? 16 : 18;
         public int FrameSize => !Labelled ? IconWidth : Ring ? Height - LabelHeight
             : Compact ? (ShowPercentage ? 13 : 12) : 16;
         public double IconSize => Ring ? FrameSize * (Device.DisplayIcon == DeviceIcon.Mouse ? 0.60 : 0.58) : FrameSize;

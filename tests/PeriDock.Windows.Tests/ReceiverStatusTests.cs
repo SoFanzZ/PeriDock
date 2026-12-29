@@ -8,6 +8,20 @@ namespace PeriDock.Windows.Tests;
 public sealed class ReceiverStatusTests
 {
     [Theory]
+    [InlineData(LinkKind.Cable, false)]
+    [InlineData(LinkKind.Receiver, true)]
+    public void DriverCoreBusyHintNamesCompetingSoftware(LinkKind link, bool shouldMove)
+    {
+        var device = new Endpoint(new("usb", link), "TYPE33ES", DeviceKind.Mouse, LinkState.Unknown)
+            { BatteryProtocol = "DriverCore" };
+        var view = new ChannelView(device, LinkState.Unknown, Failure.Busy, [], [], false) { Discovered = true };
+        var row = new DeviceRow(Assert.Single(DeviceLayout.Cards([view], new())), DateTimeOffset.UtcNow);
+        Assert.Contains("BatteryHub Taskbar", row.Explanation);
+        Assert.Equal(shouldMove, row.Explanation.Contains("移动鼠标"));
+        Assert.Equal(row.Explanation, DeviceCheck.For(row).Next);
+    }
+
+    [Theory]
     [InlineData(true, true, "接收器已连接", "可能已休眠")]
     [InlineData(false, false, "未检测到接收器", "检查 USB")]
     [InlineData(true, false, "等待连接", "唤醒")]

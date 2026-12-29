@@ -46,7 +46,7 @@ public sealed class AutomaticGuardTests
     [Fact]
     public void CableStatusYieldsBeforeUsingTheMailbox()
     {
-        foreach (var protocol in new[] { HidProtocol.Aurora, HidProtocol.Aerox, HidProtocol.RazerAudio,
+        foreach (var protocol in new[] { HidProtocol.Aurora, HidProtocol.DriverCore, HidProtocol.Aerox, HidProtocol.RazerAudio,
             HidProtocol.VgnBoard, HidProtocol.CounterBoard, HidProtocol.ByV4, HidProtocol.NuPhy,
             HidProtocol.VgnKc2, HidProtocol.Keychron8K, HidProtocol.NinjaPower, HidProtocol.Evision,
             HidProtocol.Haste2, HidProtocol.Pulsefire })

@@ -52,6 +52,9 @@ public static partial class DeviceAssociations
             (LinkKind.Receiver, "无线鼠标 · ATK 接收器 M") or (LinkKind.Cable, "ATK ARC 01 ULTIMATE+") => "ARC01ULTIMATE+",
             (LinkKind.NearLink or LinkKind.Cable, "ATK X1 Ultimate") => "X1ULTIMATE",
             (LinkKind.Receiver or LinkKind.Cable, "LAMZU Maya X") => "MAYAX",
+            (LinkKind.Receiver or LinkKind.Cable, "LunaFury TYPE33ES" or "LunaFury TYPE33EL" or
+                "LunaFury TYPE33EP" or "LunaFury TYPE33EVO" or "LunaFury TYPE33" or "LunaFury LUNA33" or
+                "Vancer Akitsu Medium 3950" or "Attack Shark R5 Ultra") => ModelKey(label, false),
             (LinkKind.Receiver, "Ninjutso Sora V2 8K") or
                 (LinkKind.Receiver or LinkKind.Cable, "Ninjutso Sora V2") => "NINJUTSOSORAV2",
             (LinkKind.Receiver or LinkKind.Cable, "Ninjutso Sora V3") => "NINJUTSOSORAV3",

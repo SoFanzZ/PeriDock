@@ -20,7 +20,7 @@ namespace PeriDock.Windows.Tests;
 public sealed partial class DesktopTests
 {
     private static readonly string[] Hosts =
-        ["hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com"];
+        ["hub.atk.pro", "www.lamzu.net", "drive.nuphy.io", "consumer.huawei.com", "mouse.lunafury.games"];
     private static readonly string[] ModeLabels = ["蓝牙", "有线", "2.4G", "当前使用", "未连接", "电量暂未适配"];
 
     [Theory]
