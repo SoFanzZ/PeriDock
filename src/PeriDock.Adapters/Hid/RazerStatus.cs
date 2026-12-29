@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
@@ -22,6 +23,8 @@ internal static class RazerStatus
     internal const int Size = 91;
 
     private static readonly FrozenDictionary<ushort, Model> Rules = Models().ToFrozenDictionary(x => x.Pid);
+    private sealed record UnsupportedCharge(HidInterface Port, long Since);
+    private static readonly ConditionalWeakTable<BatterySessionHint, UnsupportedCharge> Unsupported = new();
 
     private static IEnumerable<Model> Models()
     {
@@ -133,42 +136,56 @@ internal static class RazerStatus
 
         internal byte Extract(ReadOnlySpan<byte> data)
         {
-            if (data.Length != Size || data[0] != 0) throw new DeviceException(Failure.InvalidReport);
+            // A foreign or stale failure must not disable a getter on this session.
+            if (data.Length != Size || data[0] != 0 || data[2] != transaction ||
+                data[3..6].ContainsAnyExcept((byte)0) || data[6] != 2 || data[7] != 7 ||
+                data[8] != command || data[89] != Checksum(data) || data[90] != 0)
+                throw new DeviceException(Failure.InvalidReport);
             if (data[1] != 2)
                 throw new DeviceException(data[1] switch
                 {
                     1 => Failure.Busy, 4 => Failure.Disconnected, 5 => Failure.Unsupported,
                     _ => Failure.InvalidReport
                 });
-            if (data[2] != transaction || data[3..6].ContainsAnyExcept((byte)0) ||
-                data[6] != 2 || data[7] != 7 || data[8] != command ||
-                data[89] != Checksum(data) || data[90] != 0)
-                throw new DeviceException(Failure.InvalidReport);
             return data[10];
         }
     }
 
-    internal static async Task<Observation> ReadAsync(IRazerMailbox box, HidTarget target, TimeProvider time,
-        CancellationToken token)
+    internal static async Task<Observation> ReadAsync(IRazerMailbox box, HidTarget target,
+        BatterySessionHint? hint, TimeProvider time, CancellationToken token)
     {
         var port = target.Collection;
         if (target.Protocol != HidProtocol.RazerFeature || port.Vid != 0x1532 ||
             !Rules.TryGetValue(port.Pid, out var spec) || target.Link != spec.Link)
             throw new DeviceException(Failure.Unsupported);
+        UnsupportedCharge? prior = null;
+        if (hint != null) Unsupported.Remove(hint, out prior);
         async Task<byte> Read(bool charging)
         {
             token.ThrowIfCancellationRequested();
             var request = new Request(port.Pid, charging);
             var result = await box.ReadAsync(request, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return request.Extract(result.Span);
+            try { return request.Extract(result.Span); }
+            catch (DeviceException ex) when (charging && hint != null && ex.Reason == Failure.Unsupported)
+            {
+                // Only the device's checked 0x84 reply is evidence. A refusal from
+                // the transport or another request cannot suppress a future read.
+                Unsupported.AddOrUpdate(hint, new(port, time.GetTimestamp()));
+                throw;
+            }
         }
         int raw = await Read(false).ConfigureAwait(false);
         if (raw == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
         int percent = Math.Clamp((raw * 100 + 127) / 255, 1, raw == 255 ? 100 : 99);
         var now = time.GetUtcNow();
         var state = ChargeState.Unknown;
-        if (spec.Charging)
+        // Always read a fresh level. Forget the hint on a failed level read,
+        // a changed port, a new session, or after a bounded quiet period.
+        if (hint != null && prior != null && prior.Port == port &&
+            time.GetElapsedTime(prior.Since) < TimeSpan.FromMinutes(15))
+            Unsupported.AddOrUpdate(hint, prior);
+        else if (spec.Charging)
         {
             try
             {

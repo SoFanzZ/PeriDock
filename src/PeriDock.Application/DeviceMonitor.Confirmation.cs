@@ -4,7 +4,8 @@ namespace PeriDock.Application;
 
 public sealed partial class DeviceMonitor
 {
-    private bool CanConfirm(Route route) => route.Samples.NeedsWakeConfirmation && route.Present && route.Poll.Scheduled &&
+    private bool CanConfirm(Route route) => !route.ActivityOnly && !route.PushOnly &&
+        route.Samples.NeedsWakeConfirmation && route.Present && route.Poll.Scheduled &&
         route.Device is { ListenOnly: false, Link: LinkKind.Cable or LinkKind.Receiver } &&
         (!route.Device.PreviewProtocol || route.PreviewEnabled) &&
         route.Session.Adapter != null && route.Session.Subscription == null && !Paused(route);

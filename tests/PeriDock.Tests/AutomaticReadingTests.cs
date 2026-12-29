@@ -46,7 +46,7 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
     {
         foreach (var profile in HidCatalog.Profiles.Where(p => p.Protocol == HidProtocol.RogDirect))
         {
-            var raw = CatalogTests.Fixture(profile);
+            var raw = CatalogTests.ApprovedFixture(profile);
             var device = HidCatalog.Classify(raw with
             {
                 Key = new(new string('A', 32), LinkKind.Usb), ContainerHint = new string('B', 32)
@@ -56,6 +56,7 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
             var frame = HidCatalog.Request(HidCatalog.Match(device)!, StatusQuery.Battery).Payload;
             frame[5] = tier ? (byte)3 : (byte)57;
             frame[6] = 63;
+            if (profile.Pid == 0x18b4) frame[7] = 3;
             frame[11] = 77;
             var replay = new HidReplay(frame);
             ready = false;
@@ -72,6 +73,13 @@ public sealed class AutomaticReadingTests : IAsyncDisposable
                 Assert.Empty(replay.Queries);
                 Assert.False(device.AutoReadCandidate);
                 continue;
+            }
+            if (device.AutomaticTrigger == AutomaticReadTrigger.Activity)
+            {
+                Assert.Empty(replay.Queries);
+                Assert.True(monitor.RequestReceiverWake(Assert.Single(monitor.ReceiverActivityTargets())));
+                clock.AdvanceSeconds(1);
+                await monitor.CheckReceiverLinksAsync(false);
             }
             Assert.Equal([StatusQuery.Battery], replay.Queries);
             Assert.Equal(ReadingMode.Automatic, Card(monitor).Active.ReadingMode);

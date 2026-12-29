@@ -305,8 +305,9 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.Session.Running = true;
         route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
-        var target = route.Session.CheckedPhysicalIdentity
-            ? route.Device with { SkipPhysicalIdentityProbe = true } : route.Device;
+        var target = route.ReadEndpoint;
+        if (route.ActivityOnly && onActivity) target = target with { RespondingToInput = true };
+        if (route.Session.CheckedPhysicalIdentity) target = target with { SkipPhysicalIdentityProbe = true };
         if (target is { Link: LinkKind.Cable, AutoReadCandidate: true, StandardBatteryPreview: false } &&
             route.Mode is ReadingMode.Automatic or ReadingMode.Remembered && preferences.AutomaticReading &&
             route.ReadingFingerprint is { } stamp && target.Interfaces?.Any(p => p.BatteryFeature != null) == true)
@@ -315,6 +316,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
                 [{ Value.Source: Origin.StandardHid, StandardCableFingerprint: { } saved }] && saved == stamp;
             target = target with { CablePlan = standard ? CableReadPlan.StandardFirst : CableReadPlan.CatalogFirst };
         }
+        if (target is { PreviewProtocol: true, Method: BatteryMethod.StatusSequence, ReceiverSlots: <= 1 })
+            target = target with { ReadSessionHint = route.Session.ReadHint ??= new() };
         var job = ReadAsync(route, route.Session, target, adapter, route.UpdateNumber, fresh, prior, returning);
         Track(job);
         return job;
@@ -327,7 +330,8 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         try
         {
             if (prior != null) await prior.WaitAsync(token).ConfigureAwait(false);
-            if (endpoint.ListenOnly && active.Capabilities.HasFlag(Capability.Notifications))
+            if (endpoint.ListenOnly && (active.Capabilities.HasFlag(Capability.Notifications) ||
+                endpoint.AutomaticTrigger == AutomaticReadTrigger.Push))
             {
                 await SubscribeAsync(route, active, endpoint, adapter, token).ConfigureAwait(false);
                 return;
@@ -335,6 +339,10 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
             var report = await runner.RunAsync(endpoint.BusId, async ct =>
             {
                 CheckAdmission(route, active, token);
+                if (endpoint.AutomaticTrigger == AutomaticReadTrigger.Activity)
+                    lock (sync)
+                        if (route.ActivityOnly && (!active.ActivityUsed || active.WakeExpiry.Due ||
+                            OtherModeActive(route) || route.UpdateNumber != start)) return null;
                 // A sibling's query may have delayed this wake past another
                 // link-down notification or a change of active bound mode.
                 if (active.ActivityUsed && active.SlotFeed != null)
@@ -540,7 +548,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.Session.ReadStage = stored ? ReadStage.Complete :
             report.Stage != ReadStage.Unknown ? report.Stage :
             route.Samples.Error == Failure.InvalidReport ? ReadStage.Decode :
-            route.Device.ListenOnly ? ReadStage.Subscription : ReadStage.Unknown;
+            route.Device.ListenOnly || route.PushOnly ? ReadStage.Subscription : ReadStage.Unknown;
         // This describes only the latest read, never a persisted device failure.
         route.Session.DirectReadError = report.DirectReadError;
         chargeReminders.EndInterruptedParts(route.Device.Id, route.Samples);

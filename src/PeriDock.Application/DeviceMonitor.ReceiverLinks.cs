@@ -49,11 +49,12 @@ public sealed partial class DeviceMonitor
 
     private bool OtherModeActive(Route route)
     {
-        // A cable or another active bound mode already supplies this device.
-        // Its removal triggers the normal immediate recheck of wireless peers.
+        // Keep the cable guard. A prior wireless reading cannot silence the
+        // newly active pointer: either receiver can remain plugged in forever.
         var group = Group(route);
         foreach (var other in routes.Values)
-            if (other != route && other.Present && (other.Device.IsWired || other.Samples.HasLiveEvidence) &&
+            if (other != route && other.Present &&
+                (other.Device.IsWired || !route.ActivityOnly && other.Samples.HasLiveEvidence) &&
                 Group(other) == group) return true;
         return false;
     }
@@ -76,6 +77,16 @@ public sealed partial class DeviceMonitor
                     continue;
                 }
                 bool waking = active.WakeTarget != null || active.SlotWakePending;
+                // Re-arm raw input once at the end of the quiet period. No USB
+                // scan, request, or recurring timer is needed while idle.
+                if (!waking && route.ActivityOnly && route.Present && active.Adapter != null && !Paused(route))
+                {
+                    var rearm = route.Poll.Remaining;
+                    if (route.ReadCooldown.Remaining > rearm) rearm = route.ReadCooldown.Remaining;
+                    if (rearm > TimeSpan.Zero && rearm < TimeSpan.MaxValue && (next == null || rearm < next))
+                        next = rearm;
+                    continue;
+                }
                 if (!waking && !Watchable(route)) continue;
                 var delay = waking ? active.WakeDelay.Remaining : active.Watch!.Next.Remaining;
                 if (route.ReadCooldown.Remaining > delay) delay = route.ReadCooldown.Remaining;
@@ -114,7 +125,8 @@ public sealed partial class DeviceMonitor
                 {
                     if (!active.WakeDelay.Due || active.Running) continue;
                     active.WakeTarget = null;
-                    if (ActivityTarget(route) == target && active.Adapter is { } adapter)
+                    if ((!route.ActivityOnly || !active.WakeExpiry.Due) &&
+                        ActivityTarget(route) == target && active.Adapter is { } adapter)
                         (checks ??= []).Add(StartRead(route, adapter, fresh: true, prior: null, onActivity: true));
                     continue;
                 }

@@ -49,7 +49,7 @@ public sealed class HidPlusStreamTests
         notification[3] = 0x10;
         using var primary = new Port();
         using var companion = new Port(other, notification, frame);
-        await using var io = new HidPlusStreams(primary, send, companion, receive, () => true);
+        await using var io = new HidPlusStreams(primary, send, companion, receive, () => true, 3, 0xc548);
         Assert.Equal(frame, (await io.ExchangeAsync(request, default)).ToArray());
         Assert.Equal(1, primary.Writes);
         Assert.Equal(0, companion.Writes);
@@ -57,6 +57,53 @@ public sealed class HidPlusStreamTests
         await io.DisposeAsync();
         Assert.False(primary.CanRead || companion.CanRead);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => io.ExchangeAsync(request, default));
+    }
+
+    [Fact]
+    public async Task TransportRejectsRequestsForOtherAddressesBeforeAnyWrite()
+    {
+        using var primary = new Port();
+        using var companion = new Port();
+        await using var io = new HidPlusStreams(primary, 20, companion, 7, () => true, 3, 0xc548);
+        foreach (byte address in new byte[] { 1, 2, 4, 5, 6, 0xff })
+        {
+            var error = await Assert.ThrowsAsync<DeviceException>(
+                () => io.ExchangeAsync(HidPlus.Request.Ping(20, address), default));
+            Assert.Equal(Failure.Unsupported, error.Reason);
+        }
+        Assert.Equal(0, primary.Writes + companion.Writes);
+    }
+
+    [Theory]
+    [InlineData(7, 20, 0xc52b, 0x04)]
+    [InlineData(20, 7, 0xc548, 0x10)]
+    public async Task DisconnectOnSelectedSlotBeatsAnAlreadyQueuedBatteryReply(int send, int receive,
+        int product, int linkProtocol)
+    {
+        var request = HidPlus.Request.Get(send, 3, 5, HidPlus.Unified);
+        var reply = request.Data.ToArray();
+        reply[4] = 74;
+        byte[] loss = [0x10, 3, 0x41, (byte)linkProtocol, 0x42, 2, 3];
+        using var primary = send == 7 ? new Port(loss, reply) : new Port(reply);
+        using var companion = receive == 7 ? new Port(loss) : new Port();
+        await using var io = new HidPlusStreams(primary, send, companion, receive, () => true, 3, (ushort)product);
+        var error = await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(request, default));
+        Assert.Equal(Failure.Disconnected, error.Reason);
+        Assert.Equal(1, primary.Writes);
+        Assert.Equal(0, primary.Outstanding + companion.Outstanding);
+    }
+
+    [Fact]
+    public async Task AnotherSlotDisconnectDoesNotInterruptTheSelectedSlot()
+    {
+        var request = HidPlus.Request.Get(7, 3, 5, HidPlus.Unified);
+        var reply = request.Data.ToArray();
+        reply[4] = 74;
+        using var primary = new Port([0x10, 2, 0x41, 0x04, 0x42, 2, 3], reply);
+        using var companion = new Port();
+        await using var io = new HidPlusStreams(primary, 7, companion, 20, () => true, 3, 0xc52b);
+        Assert.Equal(reply, (await io.ExchangeAsync(request, default)).ToArray());
+        Assert.Equal(0, primary.Outstanding + companion.Outstanding);
     }
 
     [Fact]
@@ -95,7 +142,7 @@ public sealed class HidPlusStreamTests
         var frame = request.Data.ToArray();
         frame[4] = 4;
         using var primary = new Port(frame);
-        await using var io = new HidPlusStreams(primary, 20, null, 0, () => true);
+        await using var io = new HidPlusStreams(primary, 20, null, 0, () => true, 0xff, 0x0aaa);
         await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(HidPlus.Request.Ping(20, 1), default));
         Assert.Equal(0, primary.Writes);
         Assert.Equal(frame, (await io.ExchangeAsync(request, default)).ToArray());
@@ -116,7 +163,7 @@ public sealed class HidPlusStreamTests
         using var first = new Port();
         using var second = new Port();
         bool enabled = false;
-        await using var io = new HidPlusStreams(first, 7, second, 20, () => enabled);
+        await using var io = new HidPlusStreams(first, 7, second, 20, () => enabled, 2, 0xc52b);
         var denied = await Assert.ThrowsAsync<DeviceException>(() => io.ExchangeAsync(request, default));
         Assert.Equal(Failure.PreviewDisabled, denied.Reason);
         Assert.Equal(0, first.Writes);

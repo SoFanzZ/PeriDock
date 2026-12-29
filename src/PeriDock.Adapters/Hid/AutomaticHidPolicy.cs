@@ -1,0 +1,51 @@
+using PeriDock.Core;
+
+namespace PeriDock.Adapters.Hid;
+
+// These approvals are narrower than permission to poll. Never infer permission
+// from a protocol name, a shared receiver ID, or the user's display alias.
+internal static class AutomaticHidPolicy
+{
+    internal static AutomaticReadTrigger Trigger(HidProfile p)
+    {
+        if (p is not { Link: LinkKind.Receiver, Preview: true, Revision: null, Slots: 0, SecondRole: null })
+            return AutomaticReadTrigger.Poll;
+        if (PushBattery.Supports(p)) return AutomaticReadTrigger.Push;
+        if (p.Kind == DeviceKind.Mouse && p switch
+        {
+            { Protocol: HidProtocol.Aula8K, Vid: 0x320f, Pid: 0x22ba, Products: ["AULA-V9Pro+"],
+                Reports: { Output: 4, Input: 4 } } =>
+                p.Channel == new HidShape(0xff1c, 0x92, 64, 64, 0, 1) &&
+                p.Companion == new HidShape(0xff02, 1, 0, 0, 21, 2),
+            { Protocol: HidProtocol.CompX, Vid: 0x3554, Pid: 0xf508, Products: ["X2 V2"],
+                Model: "Pulsar X2 V2", Source: "vigil-pulsar" } => CompX.DedicatedStatusLayout(p),
+            { Protocol: HidProtocol.RogDirect, Vid: 0x0b05, Reports: null, Companion: null } =>
+                RogDirect.ActivityLayout(p),
+            _ => false
+        }) return AutomaticReadTrigger.Activity;
+        return AutomaticReadTrigger.Poll;
+    }
+
+    internal static bool AllowsSource(HidProfile p, Endpoint device)
+    {
+        var trigger = Trigger(p);
+        if (trigger == AutomaticReadTrigger.Poll) return true;
+        if (trigger == AutomaticReadTrigger.Push)
+        {
+            if (p.Protocol != HidProtocol.Keychron8K) return true;
+            // Generic Link-KM names cannot attribute an unsolicited frame to a child.
+            if (!device.Name.Equals("Keychron M6 8K", StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        int pointers = 0;
+        foreach (var port in device.Interfaces!)
+        {
+            if (port is { Page: 1, Usage: 2, InputLength: > 0 })
+            {
+                if (++pointers > 1 || string.IsNullOrEmpty(port.HandleKey)) return false;
+            }
+            if (port is { Page: 1, Usage: 4 or 5 } ||
+                trigger == AutomaticReadTrigger.Push && port is { Page: 1, Usage: 6 }) return false;
+        }
+        return pointers == 1;
+    }
+}

@@ -330,10 +330,10 @@ public sealed partial class App : System.Windows.Application, IAsyncDisposable
             wakeWindow = null;
             return;
         }
-        wakeWindow ??= ReceiverWakeWindow.Create(target => Dispatcher.InvokeAsync(() =>
+        wakeWindow ??= ReceiverWakeWindow.Create((target, timestamp) => Dispatcher.InvokeAsync(() =>
         {
             if (stopping || gate.Paused) return;
-            if (monitor.RequestReceiverWake(target)) ScheduleReceiverCheck();
+            if (monitor.RequestReceiverWake(target, ReceiverActivity.QueueAge(timestamp))) ScheduleReceiverCheck();
             UpdateWakeWindow();
         }));
         wakeWindow?.Update(targets);

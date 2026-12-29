@@ -19,7 +19,7 @@ internal static partial class HyperX
         Cloud(0x05b7, 4714), Cloud(0x0fcc, 692),
         new(0x03f0, 0x0ac1, null, ["HyperX Cloud Flight 2 Wireless"], "HyperX Cloud Flight 2 Wireless",
             DeviceKind.Headset, LinkKind.Receiver, HidProtocol.CloudFlight2, new(0xff90, 0xff00, 64, 64, 0, 3),
-            "wdm-592", new(0xff13, 1, 62, 62, 0, 3), Capabilities: Capability.Percent),
+            "wdm-592", new(0xff13, 1, 62, 62, 0, 3), Capabilities: Capability.Percent) { ReviewedForAutomatic = true },
         ClassicHeadset(0x16ea, 5, "HyperX Cloud Flight S", 796),
         ClassicHeadset(0x1718, 3, "HyperX Cloud II Wireless", 573),
         new(0x03f0, 0x098d, null, ["HyperX Cloud Alpha Wireless"], "HyperX Cloud Alpha Wireless",

@@ -26,7 +26,7 @@ internal static class NinjaForce
         foreach (ushort pid in new ushort[] { 0xae12, 0xae13, 0xae14, 0xae15, 0xae16 })
             yield return Status(pid, Sora, LinkKind.Cable, [Sora, Sora + " Wired"]);
         foreach (ushort pid in new ushort[] { 0xac11, 0xac12, 0xac13 })
-            yield return Status(pid, Prime, LinkKind.Cable, [Prime, Prime + " Wired"]);
+            yield return Status(pid, Prime, LinkKind.Cable, [Prime, Prime + " Wired"]) with { ReviewedForAutomatic = true };
         foreach (ushort pid in new ushort[] { 0xac1c, 0xad8c })
             yield return Status(pid, Prime, LinkKind.Receiver,
                 [Prime, Prime + " Receiver", Prime + " Dongle", Prime + " 8K", Prime + " 8K Receiver"]);
@@ -49,8 +49,10 @@ internal static class NinjaForce
             pid is 0xae8a or 0xae8c ? Legacy with { Feature = 74 } : Legacy, "ninja-status");
 
     internal static bool ReviewedCable(HidProfile profile) =>
-        profile is { Vid: 0x1915, Pid: 0xae11, Kind: DeviceKind.Mouse, Link: LinkKind.Cable, Products: [Sora] } &&
-        profile.Channel == Legacy;
+        profile is { Vid: 0x1915, Kind: DeviceKind.Mouse, Link: LinkKind.Cable, Protocol: HidProtocol.NinjaStatus,
+            Companion: null, Reports: null, Source: "ninja-status" } && profile.Channel == Legacy &&
+        (profile is { Pid: 0xae11, Model: Sora, Products: [Sora] } ||
+         profile is { Pid: 0xac11 or 0xac12 or 0xac13, Model: Prime, Products: [Prime, "Sprime PM1 Wired"] });
 
     // Only the single-mouse 1K receiver has corroborated status-only reads.
     // Neither the 8K profile command nor the configuration report is needed.

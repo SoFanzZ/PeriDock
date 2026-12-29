@@ -20,12 +20,12 @@ public sealed class DirectPowerTests
             Assert.False((p with { Channel = p.Channel with { AlternateInterface = 5 } }).AutoReadCandidate);
             Assert.False((p with { Companion = p.Channel }).AutoReadCandidate);
             Assert.False((p with { Source = "different-rule" }).AutoReadCandidate);
-            var raw = CatalogTests.Fixture(p);
-            var port = Assert.Single(raw.Interfaces!);
-            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { Interface = 2 }] }).AutoReadCandidate);
-            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { FeatureLength = 64 }] }).AutoReadCandidate);
-            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { OutputLength = 64 }] }).AutoReadCandidate);
-            Assert.False(HidCatalog.Classify(raw with { Interfaces = [port with { Usage = 2 }] }).AutoReadCandidate);
+            var raw = CatalogTests.ApprovedFixture(p);
+            Assert.True(HidCatalog.Classify(raw).AutoReadCandidate);
+            var port = raw.Interfaces![0];
+            foreach (var changed in new[] { port with { Interface = 5 }, port with { FeatureLength = 64 },
+                port with { OutputLength = 64 }, port with { Usage = 2 } })
+                Assert.False(HidCatalog.Classify(raw with { Interfaces = [changed, .. raw.Interfaces.Skip(1)] }).AutoReadCandidate);
         }
     }
 

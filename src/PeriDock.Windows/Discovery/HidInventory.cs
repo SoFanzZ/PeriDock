@@ -82,7 +82,8 @@ internal static class HidInventory
             return device with
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
-                AutoReadCandidate = false, PreviewProtocol = false, BatteryProtocol = null, ListenOnly = false,
+                AutoReadCandidate = false, AutomaticTrigger = AutomaticReadTrigger.Poll,
+                PreviewProtocol = false, BatteryProtocol = null, ListenOnly = false,
                 Method = BatteryMethod.Unspecified
             };
         if (device.Link is LinkKind.Usb or LinkKind.Cable &&
@@ -325,6 +326,18 @@ internal static class HidInventory
         };
     }
 
+    // Keep only the ordinal for the one vendor interface where it is essential.
+    // Never infer a collection from the serial number or the instance suffix.
+    internal static byte? MchoseCollection(string path)
+    {
+        const string prefix = @"\\?\hid#vid_3837&pid_4031&mi_02&col";
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var tail = path.AsSpan(prefix.Length);
+        return tail.Length > 3 && tail[2] == '#' && char.IsAsciiHexDigit(tail[0]) && char.IsAsciiHexDigit(tail[1]) &&
+            byte.TryParse(tail[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value) && value != 0
+            ? value : null;
+    }
+
     // Access mask 0 is deliberate. Enumeration never opens an input stream.
     private static Collection? Describe(DeviceSet set, DeviceData data)
     {
@@ -334,8 +347,8 @@ internal static class HidInventory
         if (file.IsInvalid) return null;
         Attributes attr = new() { Size = Marshal.SizeOf<Attributes>() };
         if (HidD_GetAttributes(file, ref attr) == 0 ||
-            !TryCaps(file, out var caps, out var feature, out byte? report,
-                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid))) return null;
+            !TryCaps(file, out var caps, out var feature, out byte? report, out var directional,
+                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid), attr is { Vid: 0x2dc8, Pid: 0x2028 })) return null;
         int index = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
         int mi = index >= 0 && path.Length >= index + 6 && int.TryParse(path.AsSpan(index + 4, 2),
             NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
@@ -344,7 +357,8 @@ internal static class HidInventory
         var iface = new HidInterface(DeviceNames.Key(path), attr.Vid, attr.Pid, attr.Revision,
             mi, caps.Page, caps.Usage, caps.Input, caps.Output, caps.Feature)
             {
-                BatteryFeature = feature, DedicatedReport = report,
+                BatteryFeature = feature, DedicatedReport = report, DirectionalReports = directional,
+                CollectionNumber = attr is { Vid: 0x3837, Pid: 0x4031 } && mi == 2 ? MchoseCollection(path) : null,
                 InputSourceAlias = DeviceNames.InputSourceAlias(path, caps.Page, caps.Usage)
             };
         int? level = ByteProperty(set, device, BatteryLife);

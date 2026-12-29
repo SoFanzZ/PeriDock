@@ -75,7 +75,8 @@ internal static class RogDirect
             Capabilities: (tier ? Capability.Tier : Capability.Percent) |
                 (charge ? Capability.Charging : Capability.None))
         {
-            ReviewedForAutomatic = ReviewedMouse(pid, cable)
+            ReviewedForAutomatic = ReviewedMouse(pid, cable) || !cable &&
+                pid is 0x19f4 or 0x1a24 or 0x1c57 or 0x1949 or 0x1960 or 0x1a59 or 0x1908 or 0x18a0 or 0x18b4
         };
 
     // Only dedicated 12 07 receivers with a corroborated port, scale and
@@ -115,6 +116,37 @@ internal static class RogDirect
         int size = profile.Pid is 0x1b63 or 0x1c69 or 0x1c0c or 0x1d4c ? 64 : 65;
         int port = profile.Pid is 0x1cd3 or 0x1cd5 ? 3 : 0;
         return profile.Channel == new HidShape(0xff01, 1, size, size, 0, port, DedicatedReport: 0);
+    }
+
+    // Dedicated receivers that must wait for their own mouse input. The six
+    // legacy gauges expose steps only. Strix Carry has a separate cell layout.
+    internal static bool ActivityLayout(HidProfile profile)
+    {
+        var source = profile.Pid switch
+        {
+            0x19f4 => "wdm-2151", 0x1a24 => "wdm-1223", 0x1c57 => "wdm-594", 0x1949 => "wdm-1563",
+            _ => "rog-direct"
+        };
+        if (profile.Source != source) return false;
+        int port = profile.Pid switch
+        {
+            0x1a24 or 0x18a0 => 2,
+            0x18b4 => 1,
+            _ => 0
+        };
+        if (profile.Channel != new HidShape(0xff01, 1, 65, 65, 0, port, DedicatedReport: 0)) return false;
+        return profile.Pid switch
+        {
+            0x19f4 => profile.Products is ["TUF Gaming M4 Wireless"] && profile.Capabilities == Capability.Percent,
+            0x1a24 => profile.Products is ["ASUS MOUSE MD200"] && profile.Capabilities == Capability.Percent,
+            0x1c57 => profile.Products is ["TUF GAMING MINI WL MOUSE MIKU",
+                "ASUS TUF GAMING Mini Wireless Mouse Hatsune Miku Edition"] &&
+                profile.Capabilities == (Capability.Percent | Capability.Charging),
+            0x1949 or 0x1960 or 0x1a59 or 0x1908 or 0x18a0 or 0x18b4 =>
+                profile.Products.Length == 1 && profile.Products[0] == profile.Model &&
+                profile.Capabilities == (profile.Pid == 0x18b4 ? Capability.Tier : Capability.Tier | Capability.Charging),
+            _ => false
+        };
     }
 
     internal static StatusRequest Request(HidTarget target)

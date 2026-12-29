@@ -5,6 +5,10 @@ namespace PeriDock.Adapters.Hid;
 public static partial class CompX
 {
     internal static bool ReviewedCable(HidProfile profile) =>
+        (profile.Vid, profile.Pid) is (0x373b, 0x1015 or 0x10c7 or 0x11e4 or 0x1293 or 0x12a9) or
+            (0x3554, 0xf50f or 0xf511 or 0xf5f6) or (0x3770, 0x0100) && DedicatedStatusLayout(profile);
+
+    internal static bool DedicatedStatusLayout(HidProfile profile) =>
         profile.Kind == DeviceKind.Mouse && (profile.Channel == new HidShape(0xff02, 2, 17, 17, 0, 1) ||
             profile.Vid == 0x373b && profile.Pid == 0x10c7 && profile.Channel == new HidShape(0xff02, 2, 17, 17, 0, 1, 20)) &&
         profile.Companion == new HidShape(0xff04, 2, 0, 0, 8, 1) && profile.Reports is { Output: 8, Input: 8 };
@@ -12,8 +16,9 @@ public static partial class CompX
     internal static StatusRequest BuildRequest(HidTarget target, StatusQuery query) => target.Protocol switch
     {
         // Recheck the single report on the actual handle, even after a hot swap.
-        HidProtocol.CompX when target.AutoReadCandidate && target.Link == LinkKind.Cable &&
-            query == StatusQuery.Battery => Request(query) with { ExpectedReport = 8 },
+        HidProtocol.CompX when target.AutoReadCandidate &&
+            (query == StatusQuery.Battery || target.Link == LinkKind.Receiver && query == StatusQuery.ReceiverLink)
+            => Request(query) with { ExpectedReport = 8 },
         HidProtocol.CompX when target.Link == LinkKind.Receiver || query == StatusQuery.Battery => Request(query),
         HidProtocol.CompXControl when target.Link == LinkKind.Receiver =>
             Request(query) with { Exchange = HidExchange.SetOutput },

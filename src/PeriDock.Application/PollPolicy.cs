@@ -27,10 +27,17 @@ public static class PollPolicy
     {
         if (device.IsBluetooth && device.Connection != LinkState.Online) return TimeSpan.MaxValue;
         if (error == Failure.Unsupported) return TimeSpan.MaxValue;
-        if (error == Failure.Pending) return TimeSpan.FromSeconds(30);
         // Leave a quiet window beyond the 30-minute idle timer of certain keyboards.
         // Stay inside the 35-minute expiry of a successfully measured keyboard level.
         var normal = TimeSpan.FromMinutes(device.Kind != DeviceKind.Keyboard ? 3 : device.PollSensitive ? 32 : 15);
+        // A receiver with an empty battery field may be reporting an idle child.
+        // Do not turn missing data into a faster poll than a valid reading.
+        if (device.Link == LinkKind.Receiver && device.PollSensitive && device.Kind == DeviceKind.Keyboard &&
+            error is Failure.Pending or Failure.Disconnected) return normal;
+        if (error == Failure.Pending)
+            return device.Link == LinkKind.Receiver && (device.PollSensitive ||
+                device.AutomaticTrigger == AutomaticReadTrigger.Activity || device.BatteryProtocol == "RazerFeature")
+                ? normal : TimeSpan.FromSeconds(30);
         if (error is Failure.None or Failure.Cached) return subscribed && normal.TotalMinutes < 8 ? TimeSpan.FromMinutes(8) : normal;
         // A receiver can stay plugged in as its mouse sleeps. Recheck the link but never force a BLE connection.
         if (device.Link == LinkKind.Receiver && error == Failure.Disconnected)

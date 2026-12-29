@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using PeriDock.Core;
@@ -29,6 +30,10 @@ internal static class HidPlus
     private const ushort Info = 0x0003;
     private const ushort Type = 0x0005;
     private static int sequence;
+    // Remember a feature name, never its dynamic index, capabilities, or last
+    // value. A new session has a new weak key, including after a USB replug.
+    private sealed record FeatureHint(HidInterface Port, HidInterface? Companion, string? Child, ushort Feature);
+    private static readonly ConditionalWeakTable<BatterySessionHint, FeatureHint> Preferred = new();
 
     internal static HidInterface? NotificationPort(Endpoint receiver)
     {
@@ -138,19 +143,30 @@ internal static class HidPlus
         }
     }
 
-    internal static async Task<Observation> ReadAsync(IHidPlusSession session, Endpoint endpoint, HidTarget target,
-        TimeProvider time, CancellationToken token)
+    internal static byte Address(Endpoint endpoint, HidTarget target)
     {
         bool audio = target.Protocol == HidProtocol.HidPlusAudio;
         if (target.Protocol != HidProtocol.HidPlus && !audio || target.Collection.Vid != 0x046d ||
-            target.Link != endpoint.Link ||
+            target.Link != endpoint.Link || target.Slots != endpoint.ReceiverSlots ||
             audio && (target.Kind != DeviceKind.Headset || endpoint.Link != LinkKind.Receiver ||
                 endpoint.Key.Slot != 1 || endpoint.Key.Child != null) ||
             !audio && endpoint.Link == LinkKind.Receiver && (endpoint.Key.Slot is not (>= 1 and <= 6) ||
                 endpoint.Key.Slot > target.Slots) ||
             endpoint.Link == LinkKind.Cable && (endpoint.Key.Slot != null || endpoint.Key.Child != null))
             throw new DeviceException(Failure.Unsupported);
-        byte address = audio ? (byte)0xff : (byte)(endpoint.Key.Slot ?? 0xff);
+        return audio ? (byte)0xff : (byte)(endpoint.Key.Slot ?? 0xff);
+    }
+
+    internal static async Task<Observation> ReadAsync(IHidPlusSession session, Endpoint endpoint, HidTarget target,
+        TimeProvider time, CancellationToken token)
+    {
+        bool audio = target.Protocol == HidProtocol.HidPlusAudio;
+        byte address = Address(endpoint, target);
+        var hint = !audio && target.Slots <= 1 ? endpoint.ReadSessionHint : null;
+        FeatureHint? prior = null;
+        // Consume before the first transfer so any cancellation, protocol
+        // error or identity failure returns the next read to full discovery.
+        if (hint != null) Preferred.Remove(hint, out prior);
         int size = target.Collection.OutputLength;
         async Task<ReadOnlyMemory<byte>> Send(Request request, CancellationToken? limit = null)
         {
@@ -200,8 +216,13 @@ internal static class HidPlus
 
         // A missing feature (index zero) is the only reason to try the next one.
         // A busy or sleeping device never triggers a sweep across other commands.
-        ushort selected = Unified;
+        bool remembered = prior != null && prior.Port == target.Collection && prior.Companion == target.Companion &&
+            prior.Child == child && endpoint.Key.Child == child;
+        ushort selected = remembered ? prior!.Feature : Unified;
         byte index = await Find(selected).ConfigureAwait(false);
+        // A vanished feature can mean a firmware or device change. Do not
+        // attempt a second search on this poll or use an old index.
+        if (remembered && index == 0) return Observation.Fault(Failure.Unavailable);
         if (index == 0) { selected = Standard; index = await Find(selected).ConfigureAwait(false); }
         if (index == 0) { selected = Voltage; index = await Find(selected).ConfigureAwait(false); }
         if (index == 0 && audio) { selected = Adc; index = await Find(selected).ConfigureAwait(false); }
@@ -251,6 +272,8 @@ internal static class HidPlus
             }
             token.ThrowIfCancellationRequested();
         }
+        if (hint != null && selected is Standard or Voltage && (endpoint.Link == LinkKind.Cable || child != null))
+            Preferred.AddOrUpdate(hint, new(target.Collection, target.Companion, child, selected));
         return reading with { BindingToken = child, ReportedKind = kind, PhysicalIdentity = physical };
     }
 

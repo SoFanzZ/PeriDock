@@ -13,7 +13,7 @@ internal static class HeadsetStatus
         new(0x291d, 0x385d, null, ["MCHOSE V9 PRO"], "MCHOSE V9 Pro", DeviceKind.Headset, LinkKind.Receiver,
             HidProtocol.MchoseV9, new(0xff90, 1, 64, 64, 0, 0), "wdm-407", new(0xff21, 1, 2, 2, 16, 0)),
         new(0x3837, 0x6011, null, ["MCHOSE V9 Pro 2"], "MCHOSE V9 Pro 2", DeviceKind.Headset, LinkKind.Receiver,
-            HidProtocol.MchoseMc, new(0xff07, 0x0222, 64, 64, 0, 3), "wdm-485"),
+            HidProtocol.MchoseMc, new(0xff07, 0x0222, 64, 64, 0, 3), "wdm-485") { ReviewedForAutomatic = true },
         Corsair(0x0a64, "VIRTUOSO XT", 2491), Corsair(0x0a73, "HS80 RGB", 904),
         Hecate(0xa00b, "HECATE G5 Max", 498),
         Hecate(0xa226, "HECATE G3 Max", 3423),
@@ -120,7 +120,7 @@ internal static class HeadsetStatus
         data[3] <= 1 && data[4] == 3 && data[5] == 0 &&
         (data[6], data[7]) is (1, 0x0b) or (4, 0x22);
 
-    private static Observation McStatus(ReadOnlySpan<byte> data, DateTimeOffset now)
+    internal static Observation McStatus(ReadOnlySpan<byte> data, DateTimeOffset now, Origin origin = Origin.VendorHid)
     {
         if (!McHeader(data)) return Observation.Fault(Failure.InvalidReport);
         byte check = 0;
@@ -130,7 +130,8 @@ internal static class HeadsetStatus
         if (data[8] == 0) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
         int level = data[9] & 0x7f;
         if (level > 100) return Observation.Fault(Failure.InvalidReport);
-        return Observation.Report(new Cell(Cell.Main, level, null, Origin.VendorHid, now, now,
+        if (level == 0 && origin == Origin.PassiveHid) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        return Observation.Report(new Cell(Cell.Main, level, null, origin, now, now,
             (data[9] & 0x80) == 0 ? ChargeState.NotCharging : ChargeState.Charging));
     }
 

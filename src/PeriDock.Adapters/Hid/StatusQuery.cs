@@ -31,6 +31,8 @@ public sealed record HidTarget(HidProtocol Protocol, HidInterface Collection, st
     Vendor Vendor, DeviceKind Kind, LinkKind Link)
 {
     public bool RequiresPreview { get; init; } = true;
+    public bool PushOnly { get; init; }
+    internal bool RespondingToInput { get; init; }
     internal bool AutoReadCandidate { get; init; }
     internal bool PollSensitive { get; init; }
     public Capability Capabilities { get; init; }
@@ -67,6 +69,9 @@ public static partial class HidCatalog
 {
     internal static bool IsListenOnly(HidProtocol protocol) =>
         BatteryProtocols.Find(protocol)?.Method == BatteryMethod.PassiveReport;
+
+    internal static bool IsListenOnly(HidTarget target) =>
+        target.PushOnly ? PushBattery.Supports(target) : IsListenOnly(target.Protocol);
 
     public static bool NamedReceiver(string name) =>
         name.Contains("dongle", StringComparison.OrdinalIgnoreCase) ||
@@ -118,8 +123,10 @@ public static partial class HidCatalog
 
     public static Endpoint Classify(Endpoint device)
     {
-        if (device.BatteryProtocol != null || device.AutoReadCandidate || device.Method != BatteryMethod.Unspecified)
-            device = device with { BatteryProtocol = null, AutoReadCandidate = false, Method = BatteryMethod.Unspecified };
+        if (device.BatteryProtocol != null || device.AutoReadCandidate || device.Method != BatteryMethod.Unspecified ||
+            device.AutomaticTrigger != AutomaticReadTrigger.Poll)
+            device = device with { BatteryProtocol = null, AutoReadCandidate = false, Method = BatteryMethod.Unspecified,
+                AutomaticTrigger = AutomaticReadTrigger.Poll, ListenOnly = false };
         // This revision acknowledges the WH80 battery query with FF and no value.
         // A present direct keyboard proves the wired connection only. Keep it out of Match.
         if (device.Link == LinkKind.Usb && Node75Cable(device))
@@ -144,6 +151,9 @@ public static partial class HidCatalog
         if (MatchCore(device, null, out var result) is not { } match)
             return ClassifyUsage(result == UsbMatch.Unknown ? device : device with { UsbMatch = result });
         var target = match.Profile;
+        bool eligible = EligibleLayout(match, device) && device is
+            { SystemPercent: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing,
+                Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None };
         return device with
         {
             Key = device.Key with { Link = target.Link, Slot = target.Link == LinkKind.Receiver ? 1 : null },
@@ -155,9 +165,8 @@ public static partial class HidCatalog
             PollSensitive = target.PollSensitive,
             BatteryProtocol = target.Protocol.ToString(),
             Method = BatteryProtocols.MethodOf(target.Protocol, target.Link),
-            AutoReadCandidate = target.IsAutomaticMatch(match.Channel, device.Interfaces!) && device is
-                { SystemPercent: null, UsbProperty: UsbBatteryProperty.NotUsed or UsbBatteryProperty.Missing,
-                    Connection: LinkState.Unknown or LinkState.Online, DiscoveryError: Failure.None },
+            AutoReadCandidate = eligible,
+            AutomaticTrigger = eligible ? AutomaticHidPolicy.Trigger(target) : AutomaticReadTrigger.Poll,
             ReceiverSlots = target.Slots, ListenOnly = IsListenOnly(target.Protocol)
         };
     }
@@ -195,6 +204,7 @@ public static partial class HidCatalog
     {
         _ when BatteryProtocols.RefusedRevision(target.Collection.Vid, target.Collection.Pid,
             target.Collection.Revision) => throw new DeviceException(Failure.Unsupported),
+        _ when target.PushOnly => PushBattery.Listen(target, query),
         _ when BatteryProtocols.Find(target.Protocol) is { } plan => plan.Build(target, query),
         _ => throw new DeviceException(Failure.Unsupported)
     };

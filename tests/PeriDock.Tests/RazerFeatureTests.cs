@@ -14,6 +14,7 @@ public sealed class RazerFeatureTests
         public byte Charge = 1;
         public byte PrimaryStatus = 2;
         public byte OptionalStatus = 2;
+        public bool ForeignCharge;
         public Action? AfterLevel;
         public IDisposable Claim(Endpoint endpoint) => Lease.Claim(endpoint);
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token) =>
@@ -30,15 +31,72 @@ public sealed class RazerFeatureTests
             report[1] = level ? PrimaryStatus : OptionalStatus;
             report[10] = level ? Level : Charge;
             report[89] ^= report[10];
+            if (!level && ForeignCharge) report[2]++;
             if (level) AfterLevel?.Invoke();
             return Task.FromResult<ReadOnlyMemory<byte>>(report);
         }
-        public async Task<Observation> Read(ushort pid, CancellationToken token = default)
+        public async Task<Observation> Read(ushort pid, BatterySessionHint? session = null,
+            Clock? clock = null, CancellationToken token = default)
         {
-            await using var adapter = new HidBatteryAdapter(this, new Clock());
-            try { return await adapter.ReadAsync(HidReplay.At(0x1532, pid), token); }
+            await using var adapter = new HidBatteryAdapter(this, clock ?? new Clock());
+            try { return await adapter.ReadAsync(HidReplay.At(0x1532, pid) with { ReadSessionHint = session }, token); }
             finally { Assert.Equal(1, Closed); Assert.False(Lease.Claimed); }
         }
+    }
+
+    [Theory]
+    [InlineData(0x00c0)]
+    [InlineData(0x00c1)]
+    public async Task UnsupportedChargingIsBoundToOneLivePortAndDoesNotCacheTheLevel(int product)
+    {
+        var session = new BatterySessionHint();
+        var clock = new Clock();
+        var first = new Mailbox { OptionalStatus = 5 };
+        var level = Assert.Single((await first.Read((ushort)product, session: session, clock: clock)).Cells);
+        Assert.Equal(2, first.Queries.Count);
+        Assert.Equal(ChargeState.Unknown, level.Charge);
+        clock.AdjustClock(90);
+        clock.Advance(14);
+        var next = new Mailbox { Level = 255 };
+        var changed = Assert.Single((await next.Read((ushort)product, session: session, clock: clock)).Cells);
+        Assert.Equal(100, changed.Percent);
+        Assert.Equal(ChargeState.Unknown, changed.Charge);
+        Assert.Equal(0x80, Assert.Single(next.Queries)[8]);
+        clock.Advance();
+        var retry = new Mailbox();
+        Assert.Equal(ChargeState.Charging,
+            Assert.Single((await retry.Read((ushort)product, session: session, clock: clock)).Cells).Charge);
+        Assert.Equal(2, retry.Queries.Count);
+    }
+
+    [Fact]
+    public async Task UnrelatedChargeErrorCannotDisableAGetterOrCrossSessions()
+    {
+        var session = new BatterySessionHint();
+        var corrupt = new Mailbox { OptionalStatus = 5, ForeignCharge = true };
+        Assert.Equal(Failure.InvalidReport, (await corrupt.Read(0x00c1, session: session)).Error);
+        var afterError = new Mailbox { OptionalStatus = 5 };
+        await afterError.Read(0x00c1, session: session);
+        Assert.Equal(2, afterError.Queries.Count);
+        var newSession = new Mailbox();
+        await newSession.Read(0x00c1, session: new());
+        Assert.Equal(2, newSession.Queries.Count);
+        var other = new Mailbox();
+        await other.Read(0x00c0, session: session);
+        Assert.Equal(2, other.Queries.Count);
+    }
+
+    [Fact]
+    public async Task RadioLossClearsOptionalGetterHint()
+    {
+        var session = new BatterySessionHint();
+        await new Mailbox { OptionalStatus = 5 }.Read(0x00c1, session: session);
+        var asleep = new Mailbox { PrimaryStatus = 4 };
+        Assert.Equal(Failure.Disconnected, (await asleep.Read(0x00c1, session: session)).Error);
+        Assert.Single(asleep.Queries);
+        var awake = new Mailbox();
+        await awake.Read(0x00c1, session: session);
+        Assert.Equal(2, awake.Queries.Count);
     }
 
     [Fact]
@@ -148,7 +206,7 @@ public sealed class RazerFeatureTests
         Assert.Single(empty.Queries);
         using var cancel = new CancellationTokenSource();
         var io = new Mailbox { AfterLevel = cancel.Cancel };
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => io.Read(0x00c1, cancel.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => io.Read(0x00c1, token: cancel.Token));
         Assert.Single(io.Queries);
     }
 }

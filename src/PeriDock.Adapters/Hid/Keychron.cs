@@ -11,7 +11,8 @@ internal static class Keychron
     internal static HidProfile[] Profiles() =>
     [
         Mouse(0x3434, 0xd028, ["Keychron Ultra-Link 8K", "Keychron M6 8K", "Keychron M4 8K",
-            "Keychron M5", "Keychron M5 Wireless Ergonomic Mouse"], "Keychron Ultra-Link 8K", 4, 3, 1611),
+            "Keychron M5", "Keychron M5 Wireless Ergonomic Mouse"], "Keychron Ultra-Link 8K", 4, 3, 1611)
+            with { ReviewedForAutomatic = true },
         Mouse(0x3434, 0xd026, ["Keychron Link-KM", "Keychron M6"], "Keychron Link-KM", 1, 1, 1229),
         Mouse(0x3434, 0xd05a, ["Keychron TurboLink 8K", "Keychron G6 HE"], "Keychron TurboLink 8K", 1, 2, 420),
         Mouse(0x362d, 0xd028, ["Ultra-Link 8K"], "SKN Ultra-Link 8K", 4, 3, 2842),

@@ -299,6 +299,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
     public PreviewIntent PreviewChange => PreviewIntent.From(card);
     public bool CanStartOrStopPreview => Preview && (CanStopReading || !Paused && !card.Active.BusReleased);
     public bool CanRetry => !Paused && card.Active.Discovered && !card.Active.BusReleased && card.Active.Error != Failure.PreviewDisabled &&
+        !(card.Active.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered &&
+            card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity && card.Active.Error != Failure.AccessDenied) &&
         !card.Device.ConflictingUsbIdentity &&
         (!card.Device.PreviewProtocol || card.Active.PreviewEnabled) &&
         !(card.Device.ListenOnly && card.Active.PreviewEnabled && card.Active.Error is Failure.None or Failure.Pending or Failure.Timeout) &&
@@ -473,6 +475,8 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
         { Error: Failure.PreviewDisabled, Device.ListenOnly: true } => "可监听电量",
         { Error: Failure.PreviewDisabled } => "可试读电量",
         { Device.ListenOnly: true, PreviewEnabled: true, Error: Failure.Pending or Failure.Timeout } => "等待上报",
+        { Device.AutomaticTrigger: AutomaticReadTrigger.Activity, ReadingMode: ReadingMode.Automatic or ReadingMode.Remembered,
+            PreviewEnabled: true, Error: Failure.Pending } => "等待活动",
         { Device.Link: LinkKind.Receiver, State: LinkState.Unknown or LinkState.NoResponse, Error: Failure.Timeout } => "请唤醒确认",
         { Error: Failure.None, State: LinkState.Unknown, Device.Link: LinkKind.Receiver } => "状态待确认",
         { Error: not Failure.None } => FailureText(channel.Error),
@@ -693,6 +697,9 @@ public sealed partial class DeviceRow : INotifyPropertyChanged
                 "当前槽位或设备没有返回可用的电量功能。请确认设备已唤醒，并核对所选槽位。",
             Failure.Unsupported => UnsupportedExplanation(),
             Failure.Pending when card.Device.ListenOnly => "正在等待外设上报电量。可唤醒或使用设备，无需反复刷新。",
+            Failure.Pending when card.Device.AutomaticTrigger == AutomaticReadTrigger.Activity &&
+                card.Active.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered =>
+                "请移动这只鼠标。若仍在等待，可停用后选择“仅本次试读”。",
             Failure.Pending when CanInspectEarbuds => "正在等待耳机更新电量，无需反复刷新。",
             Failure.InvalidReport or Failure.Pending => "新读数未通过检查，保留上次结果，等待再次确认。",
             Failure.Timeout when card.Device.ListenOnly => "暂时没有新的电量上报。监听仍在进行，唤醒外设后会自动更新。",

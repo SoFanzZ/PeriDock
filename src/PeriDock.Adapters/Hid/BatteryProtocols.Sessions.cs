@@ -32,7 +32,7 @@ internal static partial class BatteryProtocols
     {
         if (transport is not IRazerTransport razer) return Observation.Fault(Failure.Unsupported);
         using var box = razer.OpenRazer(endpoint);
-        return await RazerStatus.ReadAsync(box, target, time, token).ConfigureAwait(false);
+        return await RazerStatus.ReadAsync(box, target, endpoint.ReadSessionHint, time, token).ConfigureAwait(false);
     }
 
     private static async Task<Observation> ReadHidPlusAsync(IStatusTransport transport, Endpoint endpoint,

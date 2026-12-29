@@ -36,10 +36,10 @@ public sealed partial class DeviceMonitor
             if (!seen.Add(original.Id)) continue;
             routes.TryGetValue(original.Id, out var route);
             var device = original is { PhysicalIdentity: null, RecentTransition: false, SkipPhysicalIdentityProbe: false,
-                CablePlan: CableReadPlan.CatalogOnly } ? original : original with
+                CablePlan: CableReadPlan.CatalogOnly, ReadSessionHint: null, RespondingToInput: false } ? original : original with
                 {
                     PhysicalIdentity = null, RecentTransition = false, SkipPhysicalIdentityProbe = false,
-                    CablePlan = CableReadPlan.CatalogOnly
+                    CablePlan = CableReadPlan.CatalogOnly, ReadSessionHint = null, RespondingToInput = false
                 };
             if (!original.FixedReceiverRoles && original.Key is { Slot: not null, Child: null })
             {

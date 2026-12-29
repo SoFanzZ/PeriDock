@@ -74,6 +74,9 @@ public sealed class NinjaFeatureTests
     [Theory]
     [InlineData(0xae11)]
     [InlineData(0xae1c)]
+    [InlineData(0xac11)]
+    [InlineData(0xac12)]
+    [InlineData(0xac13)]
     public void OriginalInterfacesCanRenumberAValidatedVendorMailboxWithoutChangingThePhysicalInterface(int product)
     {
         var port = new HidInterface("vendor", 0x1915, (ushort)product, 1, 1, 0xffa0, 1, 0, 0, 704);
@@ -89,7 +92,8 @@ public sealed class NinjaFeatureTests
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col00#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col0Z#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col03#", port));
-        Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01#fixture", port));
+        Assert.Equal(product is 0xac11 or 0xac12 or 0xac13,
+            WindowsHid.MatchesFeaturePath(prefix + "&MI_01#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "&MI_01&Col040#fixture", port));
         Assert.False(WindowsHid.MatchesFeaturePath(prefix + "#fixture&MI_01&Col04#", port));
     }

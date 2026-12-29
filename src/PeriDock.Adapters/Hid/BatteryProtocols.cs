@@ -94,7 +94,8 @@ internal static partial class BatteryProtocols
         Frames([HidProtocol.SonixLevel, HidProtocol.SonixInfo, HidProtocol.SonixPage, HidProtocol.SonixWide],
             t => Sonix.Request(t.Protocol), (t, r, now) => Sonix.Decode(t.Protocol, r.Span, now, t.StatusProduct));
         Frames([HidProtocol.HecateG5M], _ => HecateMouse.Request(), (_, r, now) => HecateMouse.Decode(r.Span, now));
-        Frames([HidProtocol.MchoseInfo], _ => MchoseInfo.Request(), (t, r, now) => MchoseInfo.Decode(t, r.Span, now));
+        Frames([HidProtocol.MchoseInfo], _ => MchoseInfo.Request(),
+            (t, r, now) => MchoseInfo.Decode(t, r.Span, now), reviewedCable: MchoseInfo.ReviewedCable);
         Frames([HidProtocol.MchoseGlw, HidProtocol.SemicoKeyboard], t => KeyboardStatus.Request(t.Protocol),
             (t, r, now) => KeyboardStatus.Decode(t.Protocol, r.Span, now));
         Frames([HidProtocol.ByKeyboard, HidProtocol.ByControl], t => ByKeyboard.Request(t.Protocol),
@@ -107,10 +108,11 @@ internal static partial class BatteryProtocols
         Frames([HidProtocol.VgnKc2], _ => Keychron.Power(), DecodeKeychron);
         Frames([HidProtocol.CounterBoard, HidProtocol.VgnBoard, HidProtocol.CherryBoard, HidProtocol.CherryBoard2],
             t => BoardStatus.Request(t.Protocol), (t, r, now) => BoardStatus.Decode(t, r.Span, now));
-        Frames([HidProtocol.Aula8K], t => BoardStatus.Request(t.Protocol),
+        Frames([HidProtocol.Aula8K], BoardStatus.AulaRequest,
             (t, r, now) => BoardStatus.Decode(t, r.Span, now), BatteryMethod.StatusSequence);
         Frames([HidProtocol.Retro87], t => Retro87.Request(t.Link == LinkKind.Receiver),
-            (_, r, now) => Retro87.Decode(r.Span, now), BatteryMethod.StatusSequence, singleOnCable: true);
+            (_, r, now) => Retro87.Decode(r.Span, now), BatteryMethod.StatusSequence, singleOnCable: true,
+            reviewedCable: Retro87.ReviewedCable);
         Frames([HidProtocol.Aurora], _ => Aurora.Request(), (t, r, now) => Aurora.Decode(r.Span, now, t.Link));
         Frames([HidProtocol.NuPhy], _ => NuPhyWh80.Request(), (_, r, now) => NuPhyWh80.Decode(r.Span, now));
         Frames([HidProtocol.Evision], t => Evision.Request(t.Link), (t, r, now) => Evision.Decode(r.Span, t.Link, now));

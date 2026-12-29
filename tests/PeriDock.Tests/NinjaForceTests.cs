@@ -39,7 +39,7 @@ public sealed class NinjaForceTests
             var endpoint = HidReplay.At(profile.Vid, profile.Pid);
             var target = HidCatalog.Match(endpoint)!;
             var receiver = profile.Link == LinkKind.Receiver;
-            Assert.Equal(profile.Pid is 0xae11 or 0xae1c, endpoint.AutoReadCandidate);
+            Assert.Equal(profile.Pid is 0xae11 or 0xae1c or 0xac11 or 0xac12 or 0xac13, endpoint.AutoReadCandidate);
             Assert.True(target.RequiresPreview);
             foreach (var name in profile.Products)
                 Assert.Equal(profile.Protocol, HidCatalog.Match(CatalogTests.Fixture(profile, name.ToUpperInvariant()))?.Protocol);

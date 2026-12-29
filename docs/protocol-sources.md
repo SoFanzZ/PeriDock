@@ -1,5 +1,14 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.5 · 自动读取条件
+
+本轮核对公开的接口、报告格式和设备反馈，在现有协议模块中独立实现。未引入第三方程序、驱动或源文件。上游样本仅用于制定规则和设计反例，不计入本项目实测。
+
+- **仅监听**。对照 Battery Hub 的[迈从上报](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L41-L58)及[Keychron 与雷蛇上报](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L1825-L1859)，分别验证 04 22、B6 E2、21 02，排除查询回显。对照 [VigilWatt 的 Cloud Flight 2 记录](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/hyperx-cf2.md#L29-L78)，仅取 FB 13 中的电量。FB 0A 使旧值失效，不推断上下线方向。
+- **有线**。对照 [Retro 87](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/docs/8bitdo_retro87.md)、[迈从 A7 反馈](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5081)和 [Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp)。Retro 核对输出 81 与输入 02 的方向，A7 限 MI02 Col02，PM1 限 AC11 至 AC13 的有线接口。
+- **单鼠标活动**。依据 [MyFinder 的 AULA 证据](https://github.com/wushuai0802/myfinder-device-battery/blob/43ea590cacabd3f365cf6c39f88ce43cf407ed07/engine/providers/aula_mouse.py#L1-L32)，只在 320F:22BA 的 V9 Pro+ 对应指针有新活动时直接读 1A。另核对 [Pulsar](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/pulsar.md#L5-L43)、[华硕](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L790-L817)和 [ROG 档位](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207)。3554:F508 仅放行 X2 V2。六条档位规则不换算百分比。
+- **限制额外通信**。按 [GetMessageTime 的消息生成时间](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagetime)扣除消息排队时长，丢弃过期活动。参考 [ByShared 的休眠风险记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/autodetect_policy.h#L17-L34)，3554:FA09 仍需确认，空值或离线时不缩短轮询间隔。
+
 ## 2.0.0-beta.4 · 单鼠标接收器
 
 - 对照 [MyFinder #2904 的描述符及评论](https://github.com/wushuai0802/myfinder-device-battery/issues/2904)及其[有效数据长度算法](https://github.com/wushuai0802/myfinder-device-battery/blob/1ef6b8cf08a551799cd6e92d0a4ae83b6c7d0331/engine/hid_inventory.py#L123-L151)。Windows 报告的有效字段位数可能仅能说明最小值。仅对 1915:AE1C 修订 0200 和 AE11 修订 0100 的精确产品、完整五集合、MI01 Col04、最大 704 字节且 04 和 05 各 16 位的组合，另行验证系统解析器可本地初始化两个报告编号。仍只发送一次 05/15，不读取 04。

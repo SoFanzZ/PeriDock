@@ -22,6 +22,7 @@ internal readonly record struct HidShape(ushort Page, ushort Usage, int? Input, 
             // Multiple standard keyboard descriptors are common. Only for a metadata-only
             // companion may we disregard siblings with a different, known layout.
             if (descriptorOnly && (!LengthsMatch(port) || Interface != null && port.Interface != Interface)) continue;
+            if (DedicatedReport == 0x4d && MchoseInfo.IsCableSibling(port)) continue;
             // A sibling is excluded only by affirmative evidence of a different dedicated ID.
             // An unreadable descriptor or two collections with the same ID still block selection.
             if (DedicatedReport.HasValue && port.DedicatedReport.HasValue && port.DedicatedReport != DedicatedReport)
@@ -63,7 +64,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 {
     // New profiles stay manual, including new users of an existing decoder.
     internal bool ReviewedForAutomatic { get; init; }
-    internal bool PollSensitive => Protocol is HidProtocol.RazerAudio or HidProtocol.RogAudio or HidProtocol.RogReceiver or
+    internal bool PollSensitive => Protocol is HidProtocol.ByShared or HidProtocol.RazerAudio or HidProtocol.RogAudio or HidProtocol.RogReceiver or
         HidProtocol.Flydigi or HidProtocol.HecateG5M or HidProtocol.Centurion or HidProtocol.CenturionF2 or
         HidProtocol.GameSirInfo or HidProtocol.GameSirNova ||
         this is { Link: LinkKind.Receiver, Kind: DeviceKind.Keyboard,
@@ -72,18 +73,26 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 
     // Both discovery and the offline catalogue use this policy. A candidate
     // still needs the monitor's permission and the transport's handle checks.
-    internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && !PollSensitive && Slots == 0 && SecondRole == null &&
-        Channel.Page >= 0xff00 && (HidCatalog.IsListenOnly(Protocol) || IsReviewedCable || IsReviewedReceiver);
+    internal bool AutoReadCandidate => ReviewedForAutomatic && Preview && Slots == 0 && SecondRole == null &&
+        Channel.Page >= 0xff00 && AutomaticHidPolicy.Trigger(this) switch
+        {
+            AutomaticReadTrigger.Push => true,
+            AutomaticReadTrigger.Activity => !PollSensitive,
+            AutomaticReadTrigger.Poll => !PollSensitive &&
+                (HidCatalog.IsListenOnly(Protocol) || IsReviewedCable || IsReviewedReceiver),
+            _ => false
+        };
 
     // Length alone can distinguish two collections for a manual trial, never for
     // automatic access. A shared report within one collection is still excluded.
     internal bool IsAutomaticMatch(HidInterface channel, IReadOnlyList<HidInterface> all)
     {
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
-            Protocol != HidProtocol.NinjaStatus &&
-            (channel.DedicatedReport is not byte id || id != (Channel.DedicatedReport ?? Reports?.Input)) ||
+            AutomaticHidPolicy.Trigger(this) != AutomaticReadTrigger.Push &&
+            Protocol != HidProtocol.NinjaStatus && !HasDedicatedChannel(channel) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
+        if (Protocol == HidProtocol.MchoseInfo) return MchoseInfo.IsolatedCable(channel, all);
         bool sibling = false;
         for (int i = 0; i < all.Count; i++)
         {
@@ -93,6 +102,14 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             sibling = true;
         }
         return true;
+    }
+
+    private bool HasDedicatedChannel(HidInterface channel)
+    {
+        if (Reports is { } pair && pair.Output != pair.Input)
+            return channel.DedicatedReport == null && channel.DirectionalReports == new HidReportIds(pair.Output, pair.Input);
+        return channel.DirectionalReports == null && channel.DedicatedReport is byte id &&
+            id == (Channel.DedicatedReport ?? Reports?.Input);
     }
 
     private bool IndependentSibling(HidInterface channel, HidInterface other)
@@ -108,7 +125,7 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 
     // Only single-request cable layouts. A positive match on an unnumbered
     // collection (ID 00) is distinct from incomplete report metadata (null).
-    private bool IsReviewedCable => Link == LinkKind.Cable && Products.Length == 1 &&
+    private bool IsReviewedCable => Link == LinkKind.Cable && (Products.Length == 1 || Protocol == HidProtocol.NinjaStatus) &&
         BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true;
 
     // A reviewed cable does not grant its receiver permission. Multi-device
@@ -201,14 +218,25 @@ public static partial class HidCatalog
     private readonly record struct Layout(HidProfile Profile, HidInterface Channel, HidInterface? Companion);
     internal static HidProfile? ProfileFor(Endpoint device) => MatchCore(device, null, out _)?.Profile;
 
+    private static bool EligibleLayout(Layout match, Endpoint device) =>
+        match.Profile.IsAutomaticMatch(match.Channel, device.Interfaces!) &&
+        AutomaticHidPolicy.AllowsSource(match.Profile, device);
+
     internal static HidTarget? Match(Endpoint device, out UsbMatch result)
     {
         if (MatchCore(device, null, out result) is not { } match) return null;
         var profile = match.Profile;
+        bool eligible = EligibleLayout(match, device);
         return new(profile.Protocol, match.Channel, profile.Model, profile.Vendor, profile.Kind, profile.Link)
         {
             RequiresPreview = profile.Preview,
-            AutoReadCandidate = profile.IsAutomaticMatch(match.Channel, device.Interfaces!),
+            AutoReadCandidate = eligible,
+            RespondingToInput = eligible && device.RespondingToInput && device.AutoReadCandidate &&
+                device.AutomaticTrigger == AutomaticReadTrigger.Activity &&
+                AutomaticHidPolicy.Trigger(profile) == AutomaticReadTrigger.Activity,
+            PushOnly = eligible && device.ListenOnly && device.AutoReadCandidate &&
+                device.AutomaticTrigger == AutomaticReadTrigger.Push &&
+                AutomaticHidPolicy.Trigger(profile) == AutomaticReadTrigger.Push,
             PollSensitive = profile.PollSensitive,
             Capabilities = profile.Capabilities,
             StatusProduct = profile.StatusProduct,

@@ -2,11 +2,13 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 475 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 194 条，C 级需确认 279 条。
+共 475 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 214 条，C 级需确认 259 条。
 
-- B 级可关闭。144 条仅监听专用状态上报。9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求，输入和输出都必须符合对应的独立报告要求。
+- B 级可关闭。148 条可自动监听，其中 4 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
+- 11 条鼠标接收器规则只在这只鼠标有新活动后查询。多个指针、来源不明、监控暂停或有线绑定在用时不会触发。
+- 9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。
 - 11 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。
-- 2 条 Ninjutso 规则（有线 AE11 和 1K 接收器 AE1C）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
+- 5 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
 - B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。
 - 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。
 - C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。
@@ -31,12 +33,12 @@
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 149 | 188 | 1 | 2 | 184 | 152 | 338 |
-| 键盘 | 24 | 42 | 0 | 0 | 8 | 58 | 66 |
-| 耳机 | 1 | 50 | 0 | 0 | 2 | 49 | 51 |
+| 鼠标 | 149 | 188 | 1 | 2 | 200 | 136 | 338 |
+| 键盘 | 24 | 42 | 0 | 0 | 9 | 57 | 66 |
+| 耳机 | 1 | 50 | 0 | 0 | 5 | 46 | 51 |
 | 通用接收器 | 0 | 14 | 0 | 0 | 0 | 14 | 14 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 174 | 300 | 1 | 2 | 194 | 279 | 475 |
+| 全部规则 | 174 | 300 | 1 | 2 | 214 | 259 | 475 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -80,7 +82,7 @@
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | AULA 8K | 2.4G | 320F:22A0 | AULA-8K Dongle | FF1C:0092 64/64/0 MI1 + FF02:0001 0/0/21 MI2 | C 需确认 | [#2320](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2320) |
-| AULA V9 Pro+ | 2.4G | 320F:22BA | AULA-V9Pro+ | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 + FF02:0001 0/0/21 MI2 | C 需确认 | [#1420](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1420) |
+| AULA V9 Pro+ | 2.4G | 320F:22BA | AULA-V9Pro+ | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 + FF02:0001 0/0/21 MI2 · 仅活动后查询 | B 自动查询 | [#1420](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1420) |
 
 ## AulaG9（2）
 
@@ -181,7 +183,7 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| HyperX Cloud Flight 2 Wireless | 2.4G | 03F0:0AC1 | HyperX Cloud Flight 2 Wireless | FF90:FF00 64/64/0 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#592](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/592) |
+| HyperX Cloud Flight 2 Wireless | 2.4G | 03F0:0AC1 | HyperX Cloud Flight 2 Wireless | FF90:FF00 64/64/0 MI3 + FF13:0001 62/62/0 MI3 · 自动只监听 | B 自动监听 | [#592](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/592) |
 
 ## CloudIII（2）
 
@@ -196,7 +198,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 无线鼠标 · VGN | 2.4G | 3554:F503 | VGN Mouse 2.4G Receiver / VGN Mouse | FF02:0002 17/17/0 MI1 + FF04:0002 0/0/8 MI1 | C 需确认 | [#1968](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1968) |
 | VGN Dragonfly F1 MOBA | 2.4G | 3554:F505 | VGN Dragonfly F1 MOBA | FF02:0002 17/17/0 MI1 + FF04:0002 0/0/8 MI1 | C 需确认 | [#3076](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3076) |
-| Pulsar X2 V2 | 2.4G | 3554:F508 | X2 V2 | FF02:0002 17/17/0 MI1 OUT 08 → IN 08 + FF04:0002 0/0/8 MI1 | C 需确认 | [VigilWatt](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/pulsar.md) |
+| Pulsar X2 V2 | 2.4G | 3554:F508 | X2 V2 | FF02:0002 17/17/0 MI1 OUT 08 → IN 08 + FF04:0002 0/0/8 MI1 · 仅活动后查询 | B 自动查询 | [VigilWatt](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/pulsar.md) |
 | X2H Mini | 2.4G | 3554:F508 | X2H Mini | FF02:0002 17/17/0 MI1 + FF04:0002 0/0/8 MI1 | C 需确认 | [#3726](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3726) |
 | 无线鼠标 · LAMZU Pro 1K | 2.4G | 3554:F50D | LAMZU Pro 1K Receiver | FF02:0002 17/17/0 MI1 + FF04:0002 0/0/8 MI1 | C 需确认 | [#2105](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2105) |
 | LAMZU THORN | 有线 | 3554:F50F | LAMZU THORN | FF02:0002 17/17/0 MI1 OUT 08 → IN 08 + FF04:0002 0/0/8 MI1 | B 自动查询 | [#3456](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3456) |
@@ -351,7 +353,7 @@
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Keychron Link-KM | 2.4G | 3434:D026 | Keychron Link-KM / Keychron M6 | FFC1:0001 64/64/0 MI1 + 008C:0001 33/33/0 MI1 | C 需确认 | [#1229](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1229) |
-| Keychron Ultra-Link 8K | 2.4G | 3434:D028 | Keychron Ultra-Link 8K / Keychron M6 8K / Keychron M4 8K / Keychron M5 / Keychron M5 Wireless Ergonomic Mouse | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 | C 需确认 | [#1611](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1611) |
+| Keychron Ultra-Link 8K | 2.4G | 3434:D028 | Keychron Ultra-Link 8K / Keychron M6 8K / Keychron M4 8K / Keychron M5 / Keychron M5 Wireless Ergonomic Mouse | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 · 仅 M6 8K 单鼠标监听 | B 自动监听 | [#1611](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1611) |
 | Keychron M5 8K | 有线 | 3434:D048 | Keychron M5 8K | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 | C 需确认 | [#2498](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2498) |
 | Keychron TurboLink 8K | 2.4G | 3434:D05A | Keychron TurboLink 8K / Keychron G6 HE | FFC1:0001 64/64/0 MI1 + 008C:0001 33/33/0 MI2 | C 需确认 | [#420](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/420) |
 | Keychron G6 HE 8K | 有线 | 3434:D09D | Keychron G6 HE 8K | FFC1:0001 64/64/0 MI2 + 008C:0001 33/33/0 MI3 | C 需确认 | [#1555](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1555) |
@@ -380,13 +382,13 @@
 | MCHOSE G98 V3 | 2.4G | 3837:1015 | MCHOSE G98 V3 2.4G | FF80:0001 64/64/0 MI2 + FF81:0001 64/64/0 MI4 | C 需确认 | [#574](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/574) |
 | MCHOSE K87 V3 | 2.4G | 3837:1015 | MCHOSE K87 V3 2.4G | FF80:0001 64/64/0 MI2 + FF81:0001 64/64/0 MI4 | C 需确认 | [#2695](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2695) |
 | MCHOSE 无线鼠标 | 2.4G | 3837:1018 | MCHOSE A7 V3 Ultra+ / MCHOSE K5 Ultra | FF01:0001 64/64/64 MI＊ + FF0B:00C4 61/61/61 MI＊ | C 需确认 | [HaloBattery #618](https://github.com/HeyOkay/HaloBattery/issues/618) |
-| MCHOSE A7 V3 Pro | 有线 | 3837:4031 | MCHOSE A7 V3 Pro | FF01:0001 64/64/＊ MI2 · 报告 ID 4D | C 需确认 | [#5081](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5081) |
+| MCHOSE A7 V3 Pro | 有线 | 3837:4031 | MCHOSE A7 V3 Pro | FF01:0001 64/64/＊ MI2 · 报告 ID 4D OUT 4D → IN 4D | B 自动查询 | [#5081](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5081) |
 
 ## MchoseMc（1）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| MCHOSE V9 Pro 2 | 2.4G | 3837:6011 | MCHOSE V9 Pro 2 | FF07:0222 64/64/0 MI3 | C 需确认 | [#485](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/485) |
+| MCHOSE V9 Pro 2 | 2.4G | 3837:6011 | MCHOSE V9 Pro 2 | FF07:0222 64/64/0 MI3 · 自动只监听 | B 自动监听 | [#485](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/485) |
 
 ## MchoseV9（1）
 
@@ -408,11 +410,11 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sprime PM1 | 有线 | 1915:AC11 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
-| Sprime PM1 | 有线 | 1915:AC12 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
-| Sprime PM1 | 有线 | 1915:AC13 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
-| Sprime PM1 | 2.4G | 1915:AC1C | Sprime PM1 / Sprime PM1 Receiver / Sprime PM1 Dongle / Sprime PM1 8K / Sprime PM1 8K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
-| Sprime PM1 | 2.4G | 1915:AD8C | Sprime PM1 / Sprime PM1 Receiver / Sprime PM1 Dongle / Sprime PM1 8K / Sprime PM1 8K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
+| Sprime PM1 | 有线 | 1915:AC11 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | B 自动查询 | [Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp) |
+| Sprime PM1 | 有线 | 1915:AC12 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | B 自动查询 | [Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp) |
+| Sprime PM1 | 有线 | 1915:AC13 | Sprime PM1 / Sprime PM1 Wired | FFA0:0001 0/0/704 MI1 | B 自动查询 | [Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp) |
+| Sprime PM1 | 2.4G | 1915:AC1C | Sprime PM1 / Sprime PM1 Receiver / Sprime PM1 Dongle / Sprime PM1 8K / Sprime PM1 8K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp) |
+| Sprime PM1 | 2.4G | 1915:AD8C | Sprime PM1 / Sprime PM1 Receiver / Sprime PM1 Dongle / Sprime PM1 8K / Sprime PM1 8K Receiver | FFA0:0001 0/0/704 MI1 | C 需确认 | [Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp) |
 | Ninjutso Sora V2 | 有线 | 1915:AE11 | Ninjutso Sora V2 | FFA0:0001 0/0/704 MI1 | B 自动查询 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 | Ninjutso Sora V2 | 有线 | 1915:AE12 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
 | Ninjutso Sora V2 | 有线 | 1915:AE13 | Ninjutso Sora V2 / Ninjutso Sora V2 Wired | FFA0:0001 0/0/704 MI1 | C 需确认 | [Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251) |
@@ -626,7 +628,7 @@
 | Razer Kraken V4 | 2.4G | 1532:056C | Razer Kraken V4 / Razer Kraken V4 - Chat | FF14:0001 64/64/9 MI5 + FF13:0001 62/62/0 MI5 | C 需确认 | [#472](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/472) |
 | Razer BlackShark V2 HyperSpeed | 有线 | 1532:056E | Razer BlackShark V2 HS USB | FF14:0001 64/64/9 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#3901](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3901) |
 | Razer Barracuda X Chroma | 2.4G | 1532:0574 | Razer Barracuda X Chroma | FF14:0001 64/64/9 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#405](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/405) |
-| Razer BlackShark V3 | 2.4G | 1532:057A | BlackShark V3 HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 | C 需确认 | [#1150](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1150) |
+| Razer BlackShark V3 | 2.4G | 1532:057A | BlackShark V3 HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 · 自动只监听 | B 自动监听 | [#1150](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1150) |
 | Razer BlackShark V3 PS | 2.4G | 1532:101E | BlackShark V3 PS HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 | C 需确认 | [#2795](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2795) |
 
 ## RazerFeature（59）
@@ -697,7 +699,7 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 8BitDo Retro 87 X | 有线 | 2DC8:2028 | 8BitDo Retro 87 Keyboard X | FFA0:0001 64/64/0 MI2 OUT 81 → IN 02 + 0001:0006 9/2/0 MI1 | C 需确认 | [#1236](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1236) |
+| 8BitDo Retro 87 X | 有线 | 2DC8:2028 | 8BitDo Retro 87 Keyboard X | FFA0:0001 64/64/0 MI2 OUT 81 → IN 02 + 0001:0006 9/2/0 MI1 | B 自动查询 | [#1236](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1236) |
 | 8BitDo Retro 87 X | 2.4G | 2DC8:202E | 8BitDo Retro 87 Adapter X | FFA0:0001 64/64/0 MI2 OUT 81 → IN 02 + 0001:0006 9/2/0 MI1 | C 需确认 | [#763](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/763) |
 
 ## RogAudio（4）
@@ -713,28 +715,28 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| ROG Gladius II Wireless | 2.4G | 0B05:18A0 | ROG Gladius II Wireless | FF01:0001 65/65/0 MI2 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Strix Carry | 2.4G | 0B05:18B4 | ROG Strix Carry | FF01:0001 65/65/0 MI1 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Gladius II Wireless | 2.4G | 0B05:18A0 | ROG Gladius II Wireless | FF01:0001 65/65/0 MI2 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Strix Carry | 2.4G | 0B05:18B4 | ROG Strix Carry | FF01:0001 65/65/0 MI1 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Chakram | 有线 | 0B05:18E3 | ROG Chakram | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Chakram | 2.4G | 0B05:18E5 | ROG Chakram | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Pugio II | 有线 | 0B05:1906 | ROG Pugio II | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Pugio II | 2.4G | 0B05:1908 | ROG Pugio II | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Pugio II | 2.4G | 0B05:1908 | ROG Pugio II | FF01:0001 65/65/0 MI0 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Falchion | 有线 | 0B05:193C | ROG Falchion | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Falchion | 2.4G | 0B05:193E | ROG Falchion | FF00:0001 65/65/0 MI1 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Strix Impact II Wireless | 有线 | 0B05:1947 | ROG Strix Impact II Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Strix Impact II Wireless | 2.4G | 0B05:1949 | ROG Strix Impact II Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [#1563](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1563) |
+| ROG Strix Impact II Wireless | 2.4G | 0B05:1949 | ROG Strix Impact II Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [#1563](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1563) |
 | ROG Keris Wireless | 有线 | 0B05:195E | ROG Keris Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Keris Wireless | 2.4G | 0B05:1960 | ROG Keris Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Keris Wireless | 2.4G | 0B05:1960 | ROG Keris Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Spatha X | 有线 | 0B05:1977 | ROG Spatha X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Spatha X | 2.4G | 0B05:1979 | ROG Spatha X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Gladius III Wireless | 有线 | 0B05:197D | ROG Gladius III Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Gladius III Wireless | 2.4G | 0B05:197F | ROG Gladius III Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| TUF Gaming M4 Wireless | 2.4G | 0B05:19F4 | TUF Gaming M4 Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [#2151](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2151) |
+| TUF Gaming M4 Wireless | 2.4G | 0B05:19F4 | TUF Gaming M4 Wireless | FF01:0001 65/65/0 MI0 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [#2151](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2151) |
 | ROG Chakram X | 有线 | 0B05:1A18 | ROG Chakram X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Chakram X | 2.4G | 0B05:1A1A | ROG Chakram X | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ASUS MD200 | 2.4G | 0B05:1A24 | ASUS MOUSE MD200 | FF01:0001 65/65/0 MI2 · 报告 ID 00 | C 需确认 | [#1223](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1223) |
+| ASUS MD200 | 2.4G | 0B05:1A24 | ASUS MOUSE MD200 | FF01:0001 65/65/0 MI2 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [#1223](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1223) |
 | ROG Keris Wireless EVA Edition | 有线 | 0B05:1A57 | ROG Keris Wireless EVA Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| ROG Keris Wireless EVA Edition | 2.4G | 0B05:1A59 | ROG Keris Wireless EVA Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
+| ROG Keris Wireless EVA Edition | 2.4G | 0B05:1A59 | ROG Keris Wireless EVA Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris Wireless AimPoint | 有线 | 0B05:1A66 | ROG Keris Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Keris Wireless AimPoint | 2.4G | 0B05:1A68 | ROG Keris Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Gladius III Wireless AimPoint | 有线 | 0B05:1A70 | ROG Gladius III Wireless AimPoint | FF01:0001 65/65/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
@@ -758,7 +760,7 @@
 | ROG Keris II Origin | 有线 | 0B05:1C0C | ROG Keris II Origin | FF01:0001 64/64/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Azoth X | 有线 | 0B05:1C24 | ROG Azoth X | FF00:0001 65/65/0 MI1 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ROG Azoth X | 2.4G | 0B05:1C25 | ROG Azoth X | FF00:0001 65/65/0 MI1 · 报告 ID 00 | C 需确认 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
-| TUF Gaming Mini Miku Edition | 2.4G | 0B05:1C57 | TUF GAMING MINI WL MOUSE MIKU / ASUS TUF GAMING Mini Wireless Mouse Hatsune Miku Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 | C 需确认 | [#594](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/594) |
+| TUF Gaming Mini Miku Edition | 2.4G | 0B05:1C57 | TUF GAMING MINI WL MOUSE MIKU / ASUS TUF GAMING Mini Wireless Mouse Hatsune Miku Edition | FF01:0001 65/65/0 MI0 · 报告 ID 00 · 仅活动后查询 | B 自动查询 | [#594](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/594) |
 | ROG Harpe II Ace | 有线 | 0B05:1C69 | ROG Harpe II Ace | FF01:0001 64/64/0 MI0 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ASUS ProArt Mouse MD301 | 2.4G | 0B05:1CD3 | ASUS ProArt Mouse MD301 | FF01:0001 65/65/0 MI3 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |
 | ASUS ProArt Mouse MD301 | 有线 | 0B05:1CD5 | ASUS ProArt Mouse MD301 | FF01:0001 65/65/0 MI3 · 报告 ID 00 | B 自动查询 | [BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207) |

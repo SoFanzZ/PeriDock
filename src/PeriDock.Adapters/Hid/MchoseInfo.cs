@@ -13,11 +13,46 @@ internal static class MchoseInfo
         Board("MCHOSE G98 V3", 0x2025, 574),
         new(0x3837, 0x4031, null, ["MCHOSE A7 V3 Pro"], "MCHOSE A7 V3 Pro",
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.MchoseInfo,
-            new(0xff01, 1, 64, 64, null, 2, DedicatedReport: 0x4d), "wdm-5081", StatusProduct: 0x4026),
+            new(0xff01, 1, 64, 64, null, 2, DedicatedReport: 0x4d), "wdm-5081", StatusProduct: 0x4026,
+            Reports: new(0x4d, 0x4d))
+            { ReviewedForAutomatic = true },
         new(0x3837, 0x1018, null, ["MCHOSE A7 V3 Ultra+", "MCHOSE K5 Ultra"], "MCHOSE 无线鼠标",
             DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.MchoseInfo, new(0xff01, 1, 64, 64, 64),
             "halo-618", new(0xff0b, 0xc4, 61, 61, 61))
     ];
+
+    internal static bool ReviewedCable(HidProfile profile) =>
+        profile is { Vid: 0x3837, Pid: 0x4031, Link: LinkKind.Cable, Kind: DeviceKind.Mouse,
+            Products: ["MCHOSE A7 V3 Pro"], StatusProduct: 0x4026, Companion: null, Reports: { Output: 0x4d, Input: 0x4d } } &&
+        profile.Channel == new HidShape(0xff01, 1, 64, 64, null, 2, DedicatedReport: 0x4d);
+
+    // #5081: the mouse exposes other FF01 interfaces which reject this request.
+    // A Windows collection ordinal is evidence only for this exact product.
+    internal static bool IsCableSibling(HidInterface port) =>
+        port is { Vid: 0x3837, Pid: 0x4031, Page: 0xff01, Usage: 1 } &&
+        (port is { Interface: 2, CollectionNumber: 1 } or { Interface: 3 });
+
+    internal static bool IsolatedCable(HidInterface channel, IReadOnlyList<HidInterface> ports)
+    {
+        if (channel is not { Interface: 2, CollectionNumber: 2, DedicatedReport: 0x4d }) return false;
+        bool first = false, third = false;
+        foreach (var port in ports)
+        {
+            if (ReferenceEquals(port, channel) || port.Page != channel.Page || port.Usage != channel.Usage) continue;
+            if (!IsCableSibling(port) || port.HandleKey == channel.HandleKey) return false;
+            if (port.Interface == 2)
+            {
+                if (first) return false;
+                first = true;
+            }
+            else
+            {
+                if (third) return false;
+                third = true;
+            }
+        }
+        return true;
+    }
 
     private static HidProfile Board(string model, ushort code, int issue) =>
         new(0x3837, 0x1015, null, [model + " 2.4G"], model, DeviceKind.Keyboard,

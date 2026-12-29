@@ -11,9 +11,12 @@ internal static class CatalogMarkdown
         int direct = rules.Count(p => !p.Preview);
         int automatic = rules.Count(p => p.AutoReadCandidate);
         int listeners = rules.Count(p => p.AutoReadCandidate && HidCatalog.IsListenOnly(p.Protocol));
-        int compX = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.CompX);
+        int pushes = rules.Count(p => p.AutoReadCandidate && AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Push);
+        int activity = rules.Count(p => p.AutoReadCandidate && AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity);
+        int compX = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.CompX && p.Link == LinkKind.Cable);
         int asus = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect && p.Link == LinkKind.Cable);
-        int radios = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect && p.Link == LinkKind.Receiver);
+        int radios = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.RogDirect &&
+            p.Link == LinkKind.Receiver && AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Poll);
         int ninja = rules.Count(p => p.AutoReadCandidate && p.Protocol == HidProtocol.NinjaStatus);
         var builder = new StringBuilder();
         void Line(string value = "") => builder.Append(value).Append('\n');
@@ -23,9 +26,11 @@ internal static class CatalogMarkdown
         Line();
         Line(FormattableString.Invariant($"共 {rules.Count} 条匹配规则，其中 A 级默认读取 {direct} 条，B 级自动读取候选 {automatic} 条，C 级需确认 {rules.Count - direct - automatic} 条。"));
         Line();
-        Line(FormattableString.Invariant($"- B 级可关闭。{listeners} 条仅监听专用状态上报。{compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求，输入和输出都必须符合对应的独立报告要求。"));
+        Line(FormattableString.Invariant($"- B 级可关闭。{listeners + pushes} 条可自动监听，其中 {pushes} 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。"));
+        Line(FormattableString.Invariant($"- {activity} 条鼠标接收器规则只在这只鼠标有新活动后查询。多个指针、来源不明、监控暂停或有线绑定在用时不会触发。"));
+        Line(FormattableString.Invariant($"- {compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。"));
         Line(FormattableString.Invariant($"- {radios} 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。"));
-        Line(FormattableString.Invariant($"- {ninja} 条 Ninjutso 规则（有线 AE11 和 1K 接收器 AE1C）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
+        Line(FormattableString.Invariant($"- {ninja} 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
         Line("- B 级要求名称和接口匹配、Windows 设备容器有效、单一连接且热插拔监听正常。有线候选优先使用有效 Windows 电量。同用途集合有歧义、缺少必要的报告信息或系统属性冲突时不自动启用。");
         Line("- 对注明允许并存的 B 级规则，两个同用途接口还须分别声明不同的独立报告编号。只使用指定长度的电量接口。");
         Line("- C 级由用户确认后尝试，多槽位接收器仅限本次。D 级只识别连接，禁止厂商电量查询，单列在末尾。");
@@ -102,11 +107,16 @@ internal static class CatalogMarkdown
                 if (p.Reports is { } pair) layout += $" OUT {pair.Output:X2} → IN {pair.Input:X2}";
                 if (p.Companion != null) layout += " + " + Shape(p.Companion.Value);
                 if (p.SecondRole is { } other) layout += " + " + Shape(other);
+                var trigger = AutomaticHidPolicy.Trigger(p);
+                if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Activity) layout += " · 仅活动后查询";
+                if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Push)
+                    layout += p.Protocol == HidProtocol.Keychron8K ? " · 仅 M6 8K 单鼠标监听" : " · 自动只监听";
                 string level = !p.Preview ? "A 默认读取" : !p.AutoReadCandidate ? "C 需确认" :
-                    HidCatalog.IsListenOnly(p.Protocol) ? "B 自动监听" : "B 自动查询";
+                    HidCatalog.IsListenOnly(p.Protocol) || trigger == AutomaticReadTrigger.Push ? "B 自动监听" : "B 自动查询";
                 var source = p.Source switch
                 {
                     "halo-618" => "[HaloBattery #618](https://github.com/HeyOkay/HaloBattery/issues/618)",
+                    "ninja-status" when p.Model == "Sprime PM1" => "[Sprime](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/sprime.cpp)",
                     "ninja-status" => "[Ninjutso](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/v3.1/src/drivers/ninjutso.rs#L191-L251)",
                     "ninja-power" => "[Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp)",
                 "rog-direct" => "[BatteryTray](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/asus.rs#L107-L207)",

@@ -5,14 +5,15 @@ namespace PeriDock.Application;
 
 public sealed partial class DeviceMonitor
 {
-    private static bool NeedsRead(Route route) => route.ReadCooldown.Due && (route.Poll.Due ||
+    private static bool NeedsRead(Route route) => (!route.ActivityOnly || route.Session.Adapter == null) &&
+        route.ReadCooldown.Due && (route.Poll.Due ||
         route.Session.BluetoothWakeRequested || route.Samples.NeedsPostChargeRead ||
         (route.Session.Subscription != null && route.Session.SnapshotDeadline.Scheduled &&
             (route.Samples.MultipleParts || route.Session.Subscription is IBatteryLevelSubscription { MultipleBatteries: true }) &&
             route.Session.SnapshotDeadline.Due));
 
     private readonly record struct MatchWork(Route Route, Session Session, Endpoint Device,
-        long UpdateNumber, bool Requested, AdapterSelection Selection = default);
+        long UpdateNumber, bool Requested, Endpoint ReadEndpoint, AdapterSelection Selection = default);
 
     private readonly record struct ReadPlan(List<MatchWork>? Candidates, HashSet<string>? Cooling,
         HashSet<string>? Running, Dictionary<string, PollDelay>? Protection);
@@ -57,8 +58,19 @@ public sealed partial class DeviceMonitor
             // Keep the original poll deadline if the hint no longer applies.
             if (route.Session.BluetoothWakeRequested && (route.Poll.Due || OtherModeActive(route)))
                 route.Session.BluetoothWakeRequested = false;
+            if (route.ActivityOnly && route.Session.Adapter != null)
+            {
+                if (requested && route.Samples.Error == Failure.AccessDenied && route.ReadCooldown.Due)
+                {
+                    // The user released the driver and asked to retry. Re-arm
+                    // the watcher, but still require a new source-specific hint.
+                    route.Poll = default;
+                    route.Samples.Invalidate(LinkState.Unknown, Failure.Pending);
+                }
+                continue;
+            }
             if (!requested && !NeedsRead(route)) continue;
-            (candidates ??= []).Add(new(route, route.Session, route.Device, route.UpdateNumber, requested));
+            (candidates ??= []).Add(new(route, route.Session, route.Device, route.UpdateNumber, requested, route.ReadEndpoint));
         }
         return new(candidates, cooling, running, protection);
     }
@@ -70,7 +82,7 @@ public sealed partial class DeviceMonitor
         {
             token.ThrowIfCancellationRequested();
             var work = candidates[i];
-            candidates[i] = work with { Selection = AdapterSelection.Resolve(adapters, work.Device) };
+            candidates[i] = work with { Selection = AdapterSelection.Resolve(adapters, work.ReadEndpoint) };
         }
     }
 
@@ -82,6 +94,7 @@ public sealed partial class DeviceMonitor
         // Revalidate the exact session, read generation, intent and access at commit.
         if (!route.Present || !ReferenceEquals(route.Session, work.Session) ||
             !ReferenceEquals(route.Device, work.Device) || route.UpdateNumber != work.UpdateNumber ||
+            work.ReadEndpoint.ListenOnly != route.ReadEndpoint.ListenOnly ||
             route.Session.Running || route.Session.Subscription is IStatusSubscription || Paused(route) ||
             (route.Device.PreviewProtocol && !route.PreviewEnabled) ||
             !routes.TryGetValue(route.DiscoveryId, out var current) || !ReferenceEquals(current, route))
@@ -124,6 +137,14 @@ public sealed partial class DeviceMonitor
                 route.Samples.Invalidate(state, Failure.Unsupported);
                 route.Poll = PollDelay.Disabled;
                 CheckReadingFailure(route, Failure.Unsupported);
+                continue;
+            }
+            if (route.ActivityOnly)
+            {
+                // Discovery arms the input watcher, even on an explicit full refresh.
+                // A connected USB receiver alone cannot authorize its first radio request.
+                route.Samples.Invalidate(LinkState.Unknown, Failure.Pending);
+                route.Poll = default;
                 continue;
             }
             if (route.Session.Subscription == null && route.Session.Registration is { RetryOnRequest: true } registration &&

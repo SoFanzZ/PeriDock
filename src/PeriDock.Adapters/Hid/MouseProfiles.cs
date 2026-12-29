@@ -22,7 +22,7 @@ public static partial class HidCatalog
         Radio(0x3554, 0xf508, ["X2H Mini"], "X2H Mini", 3726),
         new(0x3554, 0xf508, null, ["X2 V2"], "Pulsar X2 V2", DeviceKind.Mouse, LinkKind.Receiver,
             HidProtocol.CompX, new(0xff02, 2, 17, 17, 0, 1), "vigil-pulsar",
-            new(0xff04, 2, 0, 0, 8, 1), Reports: new(8, 8)),
+            new(0xff04, 2, 0, 0, 8, 1), Reports: new(8, 8)) { ReviewedForAutomatic = true },
         new(0x35bb, 0xd3fb, 0x0102, ["HECATE Wireless Receiver"], "无线鼠标 · HECATE",
             DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.CompX, new(0xff02, 2, 17, 17, 0, 1),
             "vigil-hecate", new(0xff04, 2, 0, 0, 8, 1), Capabilities: Capability.Percent, Reports: new(8, 8)),

@@ -1,4 +1,5 @@
 using PeriDock.Application;
+using PeriDock.Core;
 
 namespace PeriDock.Desktop.ViewModels;
 
@@ -16,7 +17,13 @@ public sealed partial class DeviceRow
     public bool CanRememberReading => SinglePreview && card.Active.CanRememberReading && !Paused &&
         !card.Active.BusReleased && card.Active.ReadingMode is not (ReadingMode.Automatic or ReadingMode.Remembered);
     public PreviewIntent RememberChange => PreviewChange with { Enable = true, Remember = true };
-    public string RememberAction => card.Device.ListenOnly ? "始终监听" : "始终读取";
+    private static string RememberCaption(Endpoint device) => device.AutomaticTrigger switch
+    {
+        AutomaticReadTrigger.Activity => "活动后读取",
+        AutomaticReadTrigger.Push => "始终监听",
+        _ => device.ListenOnly ? "始终监听" : "始终读取"
+    };
+    public string RememberAction => RememberCaption(card.Device);
     public string PreviewAction => CanStopReading ? StopAction(card.Active)
         : CanRememberReading ? card.Device.ListenOnly ? "仅本次监听" : "仅本次试读"
         : card.Device.StandardBatteryPreview ? "本次连接读取标准电量"
@@ -30,6 +37,8 @@ public sealed partial class DeviceRow
 
     internal static string ReadingLabel(ChannelView c) => c.ReadingMode switch
     {
+        ReadingMode.Automatic or ReadingMode.Remembered when c.Device.AutomaticTrigger == AutomaticReadTrigger.Activity
+            => "活动后读取",
         ReadingMode.Automatic => c.Device.ListenOnly ? "自动监听" : "自动读取",
         ReadingMode.Remembered => c.Device.ListenOnly ? "始终监听" : "始终读取",
         ReadingMode.Protected when !c.PreviewEnabled => "异常停用",
@@ -44,6 +53,14 @@ public sealed partial class DeviceRow
         if (!SinglePreview) return !writable && (PreviewIntent.OtherStops(card).Any() || PreviewIntent.OtherStarts(card).Any())
             ? "设置只读，修改仅在本次运行有效。" : "";
         var channel = card.Active;
+        if (channel.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered && channel.PreviewEnabled)
+        {
+            var suffix = writable ? "" : " 设置只读，停用仅本次有效。";
+            if (channel.Device.AutomaticTrigger == AutomaticReadTrigger.Activity)
+                return "移动这只鼠标后按需读取，空闲时不查询。" + suffix;
+            if (channel.Device.AutomaticTrigger == AutomaticReadTrigger.Push)
+                return "只接收设备上报，首次读数可能要等电量变化。停用后可手动试读。" + suffix;
+        }
         if (channel.ReadingMode is ReadingMode.Automatic or ReadingMode.Remembered)
             return ReadingLabel(channel) + (writable ? " · 停用后，重新连接也不会自动开启。" : " · 设置只读，停用仅在本次运行有效。");
         if (!channel.PreviewEnabled && channel.ReadingMode == ReadingMode.Protected)
@@ -52,6 +69,8 @@ public sealed partial class DeviceRow
             return "读取设置已达上限。可在设置中整理旧连接。";
         if (!CanRememberReading) return "";
         if (!writable) return "设置只读，仅能在本次连接中启用。";
+        if (channel.Device.AutomaticTrigger is AutomaticReadTrigger.Push or AutomaticReadTrigger.Activity)
+            return $"“{RememberAction}”会保留节能方式。“仅本次试读”会主动查询。";
         if (!channel.PreviewEnabled && channel.ReadingMode == ReadingMode.Disabled)
             return $"{ReadingLabel(channel)}。选择“{RememberAction}”可重新开启。";
         if (!channel.PreviewEnabled && channel.AutomaticCandidate)
@@ -86,7 +105,7 @@ public sealed partial class DeviceRow
                 else if (c.ReadingMode == ReadingMode.Protected && !c.PreviewEnabled)
                     description += " · 请先核对型号和接口";
                 var caption = !intent.Enable ? StopAction(c) :
-                    intent.Remember ? c.Device.ListenOnly ? "始终监听" : "始终读取" :
+                    intent.Remember ? RememberCaption(c.Device) :
                     c.Device.ListenOnly ? "仅本次监听" : "仅本次试读";
                 (actions ??= []).Add(new(name, caption, description, intent));
             }

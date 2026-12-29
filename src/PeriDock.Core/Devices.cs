@@ -105,6 +105,9 @@ public sealed record BatteryFeature(byte ReportId, ushort Collection, ushort Bit
         (Field == BatteryField.Strength || Field == BatteryField.RelativeStateOfCharge && Minimum == 0 && Maximum == 100);
 }
 
+// An exclusive report per direction, when the vendor uses different IDs.
+public readonly record struct HidReportIds(byte Output, byte Input);
+
 public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, ushort Revision, int Interface,
     ushort Page, ushort Usage, int InputLength, int OutputLength, int FeatureLength)
 {
@@ -122,9 +125,20 @@ public sealed record HidInterface(string HandleKey, ushort Vid, ushort Pid, usho
     // Optional descriptor metadata, never the contents of an input report.
     [System.Text.Json.Serialization.JsonIgnore]
     public byte? DedicatedReport { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public HidReportIds? DirectionalReports { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public byte? CollectionNumber { get; init; }
 }
 
 public enum CableReadPlan : byte { CatalogOnly, CatalogFirst, StandardFirst }
+
+// Eligibility and permission remain separate. Non-default triggers narrow the
+// allowed operation for an automatic grant, never for an unrelated connection.
+public enum AutomaticReadTrigger : byte { Poll, Push, Activity }
+
+// A weak key scoped to a live read session. It contains neither readings nor access rights.
+public sealed class BatterySessionHint { }
 
 public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, LinkState Connection,
     Vendor Vendor = Vendor.Other, int? SystemPercent = null, IReadOnlyList<HidInterface>? Interfaces = null,
@@ -141,6 +155,8 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public bool RecentTransition { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SkipPhysicalIdentityProbe { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BatterySessionHint? ReadSessionHint { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? RadioHint { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -189,6 +205,11 @@ public sealed record Endpoint(ChannelKey Key, string Name, DeviceKind Kind, Link
     public string? BatteryProtocol { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool AutoReadCandidate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AutomaticReadTrigger AutomaticTrigger { get; init; }
+    // Ephemeral evidence for one admitted read only, never carried over from discovery.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RespondingToInput { get; init; }
     // Only catalogued single-device layouts may share one activity budget
     // between two separate pointer collections.
     [System.Text.Json.Serialization.JsonIgnore]

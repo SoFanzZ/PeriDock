@@ -12,7 +12,7 @@ public sealed partial class WindowsHid : IPassiveHidTransport
         if (!endpoint.PreviewProtocol || !endpoint.ListenOnly || !discovery.HidWatchReady)
             throw new DeviceException(Failure.PreviewDisabled);
         if (HidCatalog.Match(endpoint) is not { RequiresPreview: true } target ||
-            !HidCatalog.IsListenOnly(target.Protocol) || target.Link != endpoint.Link || target.Collection.Page < 0xff00)
+            !HidCatalog.IsListenOnly(target) || target.Link != endpoint.Link || target.Collection.Page < 0xff00)
             throw new DeviceException(Failure.Unsupported);
         var request = HidCatalog.Request(target, StatusQuery.Battery);
         if (request.FollowUp != null || request.Exchange != HidExchange.Listen || request.Payload.Length != 0 ||

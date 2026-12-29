@@ -1,5 +1,20 @@
 # 兼容性清单
 
+## 2.0.0-beta.5 · 按需读取
+
+共 475 条厂商 HID 规则，2 条默认读取，148 条允许自动监听，66 条允许条件查询，259 条仍需确认。300 条 2.4G 规则中含 1 条默认、80 条监听、23 条条件查询、196 条需确认。43 条有线条件查询。软件回放不计入实机清单。
+
+| 新的自动读取路径 | 数量 | 范围与限制 |
+| --- | ---: | --- |
+| 监听上报 | 4 | HyperX Cloud Flight 2、MCHOSE V9 Pro 2、Razer BlackShark V3、Keychron Ultra-Link 8K 的 M6 8K 单鼠标布局。通用接收器名称不能授予 M6 监听权限。首次电量可能要等到电量改变 |
+| 有线 | 5 | 迈从 A7 V3 Pro、八位堂 Retro 87 X、Sprime PM1 的 AC11、AC12、AC13。核对报告方向、接口和产品名称，系统有可信电量时优先使用 |
+| 鼠标活动后查询 | 5 | AULA V9 Pro+、Pulsar X2 V2、TUF M4 Wireless、ASUS MD200、TUF Mini Miku。X2H Mini 不继承 X2 V2 的权限 |
+| 鼠标活动后查询档位 | 6 | ROG Strix Impact II Wireless、Keris Wireless、Keris Wireless EVA、Pugio II、Gladius II Wireless、Strix Carry。原样保留档位 |
+
+开关、产品名、接口、当前 Windows 容器及连接状态都参与判断。11 条活动规则必须找到唯一的鼠标输入来源，手动全局刷新不会代替鼠标活动。额外的键盘、手柄或多个指针会限制部分规则。完整清单见[厂商规则](hid-catalog.md)。
+
+另有 5 条第二批候选继续手动。VGN Dragonfly F1 V5 Turbo+ 两种连接返回整个配置帧，HyperX Haste 系列两条有线规则和 VGN V98Pro V4 8K 有线规则仍缺足够的独立接口或读数证据。59 条 RazerFeature 和 19 条 HID++ 仅优化已经授权的读取，未扩大自动权限。
+
 ## 2.0.0-beta.4 · 自动试读与数据归属
 
 共 475 条厂商 HID 规则。2 条默认读取，144 条仅监听，50 条条件自动查询（38 条有线、12 条 2.4G），279 条仍需确认。300 条 2.4G 规则中有 1 条默认、76 条仅监听、12 条条件自动查询和 211 条需确认。以下均为软件验证范围，无新增实机通过记录。

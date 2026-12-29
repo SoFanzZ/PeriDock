@@ -29,10 +29,14 @@ public sealed partial class DeviceMonitor
             p.Vid, p.Pid, p.Revision, p.Interface, p.Page, p.Usage, p.InputLength,
             p.OutputLength, p.FeatureLength, p.DedicatedReport, p.BatteryFeature
         }) + (device.StandardBatteryPreview && p.BatteryProductKey != null
-            ? "/product/" + p.BatteryProductKey : "")).Order(StringComparer.Ordinal);
+            ? "/product/" + p.BatteryProductKey : "") +
+            (p.DirectionalReports is { } ids ? $"/reports/{ids.Output:X2}/{ids.Input:X2}" : "") +
+            (p.CollectionNumber is byte collection ? $"/collection/{collection:X2}" : "")).Order(StringComparer.Ordinal);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Scope = "PeriDock/reading/v1", device.Id, device.ContainerHint, device.Name, device.Label,
+            Scope = device is { AutoReadCandidate: true, AutomaticTrigger: not AutomaticReadTrigger.Poll }
+                ? $"PeriDock/reading/v1/{device.AutomaticTrigger}" : "PeriDock/reading/v1",
+            device.Id, device.ContainerHint, device.Name, device.Label,
             device.BatteryProtocol, device.Vendor, device.Kind, device.ListenOnly, device.StandardBatteryPreview,
             device.AutoReadCandidate, device.ConfirmedIdentity, device.PollSensitive, Layout = layout
         });
@@ -40,7 +44,8 @@ public sealed partial class DeviceMonitor
     }
 
     private bool CanRemember(Route route) => route.Present && route.ReadingFingerprint != null &&
-        route.Mode != ReadingMode.Remembered && Preferences.HasRoom(preferences.ReadingChoices, route.Device.Id);
+        route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic) &&
+        Preferences.HasRoom(preferences.ReadingChoices, route.Device.Id);
 
     private bool ReadingReady(Route route) => readingInventoryReady && automaticReadReady?.Invoke() == true &&
         UsbError == Failure.None && route.Device.DiscoveryError == Failure.None &&
@@ -191,7 +196,7 @@ public sealed partial class DeviceMonitor
         else if (route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic)) route.Mode = ReadingMode.Manual;
         route.InterruptedBy = PreviewStop.None;
         route.ReadingErrors = 0;
-        if (route.PreviewEnabled == enabled)
+        if (route.PreviewEnabled == enabled && !route.PushOnly && !route.ActivityOnly)
             route.Session.ExpirePreview(); // upgrading an open trial needs no second query
         else
         {

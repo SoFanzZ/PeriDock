@@ -76,6 +76,95 @@ public sealed class HidPlusTests
     private static Endpoint Bolt(int slot) => HidReplay.At(0x046d, 0xc548) with
         { Key = new("bus", LinkKind.Receiver, slot) };
 
+    private static Script VoltageOnly(byte index = 5)
+    {
+        var script = new Script { Status = [0x0f, 0xa0, 0x81] };
+        script.Map.Remove(HidPlus.Unified);
+        script.Map[HidPlus.Voltage] = index;
+        return script;
+    }
+
+    [Fact]
+    public async Task SessionRemembersOnlyTheFeatureNameAndAlwaysDiscoversItsLiveIndex()
+    {
+        var cable = HidReplay.At(0x046d, 0xc09b) with { ReadSessionHint = new(), SkipPhysicalIdentityProbe = true };
+        var first = VoltageOnly();
+        Assert.Equal(4m, Assert.Single((await first.Run(cable)).Cells).Volts);
+        Assert.Equal([0x1004, 0x1000, 0x1001], first.Searches.Select(i => (int)i));
+        var next = VoltageOnly(6);
+        next.Status = [0x0e, 0x74, 0];
+        Assert.Equal(3.7m, Assert.Single((await next.Run(cable)).Cells).Volts);
+        Assert.Equal([0x1001], next.Searches.Select(i => (int)i));
+        Assert.Equal([0, 0, 6], next.Packets.Select(p => (int)p[2]));
+
+        var missing = new Script();
+        Assert.Equal(Failure.Unavailable, (await missing.Run(cable)).Error);
+        Assert.Equal([0x1001], missing.Searches.Select(i => (int)i));
+        Assert.All(missing.Packets, p => Assert.Equal(0, p[2]));
+        var reset = new Script();
+        Assert.Equal(53, Assert.Single((await reset.Run(cable)).Cells).Percent);
+        Assert.Equal([0x1004], reset.Searches.Select(i => (int)i));
+    }
+
+    [Fact]
+    public async Task CapabilityHintsNeverSkipFreshPrecisionChecksOrOutliveATimeout()
+    {
+        var cable = HidReplay.At(0x046d, 0xc343) with { ReadSessionHint = new(), SkipPhysicalIdentityProbe = true };
+        static Script Standard()
+        {
+            var s = new Script();
+            s.Map.Remove(HidPlus.Unified);
+            s.Map[HidPlus.Standard] = 4;
+            return s;
+        }
+        Assert.Equal(53, Assert.Single((await Standard().Run(cable)).Cells).Percent);
+        var next = Standard();
+        next.Levels = 4;
+        var tier = Assert.Single((await next.Run(cable)).Cells);
+        Assert.Null(tier.Percent);
+        Assert.Equal(BatteryTier.Medium, tier.Tier);
+        Assert.Equal([0x1000], next.Searches.Select(i => (int)i));
+        var timeout = Standard();
+        timeout.Mutate = p => { if (p[2] == 4) throw new DeviceException(Failure.Timeout); };
+        Assert.Equal(Failure.Timeout, (await timeout.Run(cable)).Error);
+        Assert.Equal(3, timeout.Packets.Count);
+        var retry = Standard();
+        await retry.Run(cable);
+        Assert.Equal([0x1004, 0x1000], retry.Searches.Select(i => (int)i));
+    }
+
+    [Fact]
+    public async Task SingleSlotOptimizationChecksBothIdentitiesAndCannotFollowAReplacement()
+    {
+        var device = HidReplay.At(0x046d, 0xc539) with { ReadSessionHint = new() };
+        var token = (await VoltageOnly().Run(device)).BindingToken;
+        Assert.NotNull(token);
+        var known = device with { Key = device.Key with { Child = token } };
+        var repeat = VoltageOnly();
+        await repeat.Run(known);
+        Assert.Equal([3, 5, 0x1001], repeat.Searches.Select(i => (int)i));
+        Assert.Equal(2, repeat.Packets.Count(p => p[2] == 1));
+        var different = VoltageOnly();
+        different.Unit++;
+        var changed = await different.Run(known);
+        Assert.NotEqual(token, changed.BindingToken);
+        Assert.Equal([3, 5, 0x1004, 0x1000, 0x1001], different.Searches.Select(i => (int)i));
+
+        var shared = Bolt(1) with { ReadSessionHint = new() };
+        var first = await VoltageOnly().Run(shared);
+        var slot = VoltageOnly();
+        await slot.Run(shared with { Key = shared.Key with { Child = first.BindingToken } });
+        Assert.Equal([3, 5, 0x1004, 0x1000, 0x1001], slot.Searches.Select(i => (int)i));
+    }
+
+    [Fact]
+    public async Task SlotCountCannotBeAlteredToChangeTheSessionScope()
+    {
+        var script = new Script();
+        Assert.Equal(Failure.Unsupported, (await script.Run(Bolt(1) with { ReceiverSlots = 1 })).Error);
+        Assert.Empty(script.Packets);
+    }
+
     [Theory]
     [InlineData(0xc548, 20, 6)]
     [InlineData(0xc52b, 7, 3)]

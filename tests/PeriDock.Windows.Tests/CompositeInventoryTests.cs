@@ -12,18 +12,34 @@ public sealed partial class CatalogContractTests
         new(new string('A', 32), profile.Products.FirstOrDefault(s => !HidCatalog.NamedReceiver(s)) ?? profile.Products[0],
             "unused", Port(profile, handle, shape), new string('B', 32), null, null);
 
+    internal static HidInterface StatusMetadata(HidProfile profile, HidInterface port)
+    {
+        if (!profile.AutoReadCandidate) return port;
+        return profile switch
+        {
+            { Vid: 0x3837, Pid: 0x4031 } => port with { DedicatedReport = 0x4d, CollectionNumber = 2 },
+            { Vid: 0x2dc8, Pid: 0x2028 } => port with { DedicatedReport = null, DirectionalReports = new(0x81, 2) },
+            _ => port with { DedicatedReport = profile.Channel.DedicatedReport ?? profile.Reports?.Input }
+        };
+    }
+
+    private static Collection CableNode(HidProfile profile)
+    {
+        var status = Node(profile, "status", profile.Channel);
+        return status with { Info = StatusMetadata(profile, status.Info) };
+    }
+
     [Fact]
     public void CableProfilesCannotBorrowWindowsPowerFromAnotherFunction()
     {
         foreach (var p in HidCatalog.Profiles.Where(p => p.Link == LinkKind.Cable))
         {
-            var status = Node(p, "status", p.Channel);
-            if (p.AutoReadCandidate && p.Reports is { } reports)
-                status = status with { Info = status.Info with { DedicatedReport = reports.Input } };
+            var status = CableNode(p);
             var group = new List<Collection> { status };
             if (p.Companion is { } other) group.Add(Node(p, "companion", other));
             if (p.SecondRole is { } role) group.Add(Node(p, "role", role));
             Assert.Equal(LinkKind.Cable, Assemble(group).Link);
+            Assert.Equal(p.AutoReadCandidate, Assemble(group).AutoReadCandidate);
             var foreign = p.Kind == DeviceKind.Keyboard
                 ? Node(p, "mouse", new(1, 2, 5, 0, 0)) with { Product = "Mouse" }
                 : Node(p, "keyboard", new(1, 6, 9, 2, 0)) with { Product = "Keyboard" };
@@ -44,9 +60,7 @@ public sealed partial class CatalogContractTests
     {
         foreach (var p in HidCatalog.Profiles.Where(p => p.Link == LinkKind.Cable))
         {
-            var status = Node(p, "status", p.Channel);
-            if (p.AutoReadCandidate && p.Reports is { } reports)
-                status = status with { Info = status.Info with { DedicatedReport = reports.Input } };
+            var status = CableNode(p);
             var group = new List<Collection> { status };
             if (p.Companion is { } other) group.Add(Node(p, "companion", other));
             if (p.SecondRole is { } role) group.Add(Node(p, "role", role));

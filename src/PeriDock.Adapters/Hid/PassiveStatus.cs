@@ -54,10 +54,12 @@ internal static class PassiveStatus
         p.StartsWith((ReadOnlySpan<byte>)[0xab, 0x47, 0x4d, 0x86]) && (p[4] == 4 || p[4] == 3 && p[5] == 1);
 
     internal static TimeSpan QuietInterval(HidTarget target) =>
+        target.PushOnly && target.Kind == DeviceKind.Headset ? TimeSpan.FromMinutes(10) :
         target.Link == LinkKind.Cable || target.Protocol == HidProtocol.Incott ? TimeSpan.FromMinutes(5) :
         target.Protocol == HidProtocol.AulaG9 ? TimeSpan.FromSeconds(15) : TimeSpan.FromSeconds(30);
 
     internal static Observation Decode(HidTarget target, ReadOnlyMemory<byte> data, DateTimeOffset now) =>
+        target.PushOnly ? PushBattery.Decode(target, data.Span, now) :
         BatteryProtocols.Find(target.Protocol) is { Method: BatteryMethod.PassiveReport, Decode: { } decode }
             ? decode(target, data, now) : Observation.Fault(Failure.InvalidReport);
 

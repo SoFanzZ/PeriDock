@@ -19,6 +19,16 @@ public static partial class ReceiverActivity
     private const string Keyboard = "{884b96c3-56ef-11d1-bc8c-00a0c91405dd}";
     private static readonly Lock Gate = new();
 
+    // Message timestamps and GetTickCount use the same wrapping Windows clock.
+    [LibraryImport("user32.dll")]
+    private static partial uint GetMessageTime();
+    public static uint MessageTimestamp() => GetMessageTime();
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetTickCount();
+
+    public static uint QueueAge(uint messageTime) => unchecked(GetTickCount() - messageTime);
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct Registration
     {

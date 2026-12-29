@@ -137,7 +137,7 @@ $($links -join ' · ') · [NuPhy 仅识别 / Identification only](#nuphy-receive
 | 标记 | 读取方式 | How it works |
 | :---: | --- | --- |
 | **A** | 匹配后默认读取 | Read by default on a match |
-| **B** | 名称、接口等条件满足时自动监听。标有“查询”的有线设备会发送固定电量请求。可在设置中关闭 | Automatically listen if checks pass. Wired rows marked “Query” use a fixed battery request. Optional in Settings |
+| **B** | 条件满足时自动监听。标有“查询”的设备会发送状态请求，部分接收器等到对应鼠标活动后才查。可在设置中关闭 | Listens automatically after checks. “Query” sends status requests. Some receivers require input from the corresponding mouse. Optional in Settings |
 | **C** | 用户确认后尝试读取。多槽接收器的授权仅本次有效 | Try after confirmation. Multi-slot receivers require a new confirmation each session |
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |

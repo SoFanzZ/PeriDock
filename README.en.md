@@ -75,9 +75,9 @@ The Beta 1 catalog lists **313 models, series and receiver entries** across **37
 <details>
 <summary>Automatic reads, hardware examples and test coverage</summary>
 
-- The local 2.0 Beta 4 build contains 475 matching rules. Two read by default, 144 can listen automatically, 50 can query automatically under specific conditions and 279 require approval. The public Beta 1 has 38 automatic query rules. See [eligibility and limitations](docs/compatibility.md).
+- The local 2.0 Beta 5 build contains 475 matching rules. Two read by default, 148 can listen automatically, 66 can query automatically under specific conditions and 259 require approval. Eleven of the 66 require activity from the matching mouse. The public Beta 1 has 38 automatic query rules. See [eligibility and limitations](docs/compatibility.md).
 - In the 1.2.0 release, of 456 matching rules, 2 read by default, 144 can listen automatically, 9 can query a verified wired interface and 301 require confirmation. Turn off automatic trials under **设置 → 设备与历史 → 自动试读外设电量**. Permissions are saved per connection.
-- Local Beta 4 automatically checks eligible Sora V2 1K and selected ASUS mouse receivers. The 8K receiver still requires confirmation. The home panel can show a temporary, unverified estimate for selected AirPods, Beats and Fast Pair earbuds. These estimates never enter history or trigger alerts. Hardware validation is pending.
+- Starting with local Beta 4, PeriDock automatically checks eligible Sora V2 1K and selected ASUS mouse receivers. The 8K receiver still requires confirmation. The home panel can show a temporary, unverified estimate for selected AirPods, Beats and Fast Pair earbuds. These estimates never enter history or trigger alerts. Hardware validation is pending.
 - Windows 10 observations include the ATK ARC 01 ULTIMATE+ over USB and 2.4 GHz, the NuPhy Node 75 LP over Bluetooth and a combined level for HUAWEI FreeClip 2. The Node 75 LP has no confirmed wired or 2.4 GHz reading. Switching modes never reuses its Bluetooth level.
 - Testing includes a Windows 10 PC, x64 emulation on Windows 11 ARM64 and installer tests on Windows Server. Native Windows 11 x64, extended multi-device sessions and physical reconnect tests are on the [acceptance checklist](docs/acceptance.md).
 

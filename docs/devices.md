@@ -11,7 +11,7 @@ Use **Ctrl+F** to find a model or choose a brand. Check the column for the conne
 | 标记 | 读取方式 | How it works |
 | :---: | --- | --- |
 | **A** | 匹配后默认读取 | Read by default on a match |
-| **B** | 名称、接口等条件满足时自动监听。标有“查询”的有线设备会发送固定电量请求。可在设置中关闭 | Automatically listen if checks pass. Wired rows marked “Query” use a fixed battery request. Optional in Settings |
+| **B** | 条件满足时自动监听。标有“查询”的设备会发送状态请求，部分接收器等到对应鼠标活动后才查。可在设置中关闭 | Listens automatically after checks. “Query” sends status requests. Some receivers require input from the corresponding mouse. Optional in Settings |
 | **C** | 用户确认后尝试读取。多槽接收器的授权仅本次有效 | Try after confirmation. Multi-slot receivers require a new confirmation each session |
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |
@@ -40,7 +40,7 @@ Bluetooth, Windows battery properties, standard HID fields and gamepad APIs can 
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| 8BitDo Retro 87 X | 键盘 / Keyboard | C | C |
+| 8BitDo Retro 87 X | 键盘 / Keyboard | C | B · 查询 / Query |
 
 ### AJAZZ
 
@@ -54,7 +54,7 @@ Bluetooth, Windows battery properties, standard HID fields and gamepad APIs can 
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| ASUS MD200 | 鼠标 / Mouse | C | — |
+| ASUS MD200 | 鼠标 / Mouse | B · 查询 / Query | — |
 | ASUS ProArt Mouse MD301 | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ASUS TX Gaming Mini | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ASUS TX Gaming Mouse | 鼠标 / Mouse | B · 查询 / Query | — |
@@ -69,7 +69,7 @@ Bluetooth, Windows battery properties, standard HID fields and gamepad APIs can 
 | ROG Delta II | 耳机 / Audio | C | — |
 | ROG Falchion | 键盘 / Keyboard | C | B · 查询 / Query |
 | ROG Falchion RX Low Profile | 键盘 / Keyboard | — | B · 查询 / Query |
-| ROG Gladius II Wireless | 鼠标 / Mouse | C | — |
+| ROG Gladius II Wireless | 鼠标 / Mouse | B · 查询 / Query | — |
 | ROG Gladius III Wireless | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG Gladius III Wireless AimPoint | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG Gladius III Wireless AimPoint EVA-02 Edition | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
@@ -80,20 +80,20 @@ Bluetooth, Windows battery properties, standard HID fields and gamepad APIs can 
 | ROG Keris II Ace | 鼠标 / Mouse | — | B · 查询 / Query |
 | ROG Keris II Origin | 鼠标 / Mouse | — | B · 查询 / Query |
 | ROG Keris II Origin KJP | 鼠标 / Mouse | — | B · 查询 / Query |
-| ROG Keris Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Keris Wireless | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG Keris Wireless AimPoint | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
-| ROG Keris Wireless EVA Edition | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Keris Wireless EVA Edition | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG Omni | 通用接收器 / Receiver | C | — |
 | ROG Pelta | 耳机 / Audio | C | — |
-| ROG Pugio II | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Pugio II | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG Spatha X | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG SpeedNova 8K | 通用接收器 / Receiver | C | — |
-| ROG Strix Carry | 鼠标 / Mouse | C | — |
-| ROG Strix Impact II Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
+| ROG Strix Carry | 鼠标 / Mouse | B · 查询 / Query | — |
+| ROG Strix Impact II Wireless | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | ROG Strix Scope II 96 RX Wireless | 键盘 / Keyboard | — | B · 查询 / Query |
 | ROG Strix Scope II 96 Wireless | 键盘 / Keyboard | — | B · 查询 / Query |
-| TUF Gaming M4 Wireless | 鼠标 / Mouse | C | — |
-| TUF Gaming Mini Miku Edition | 鼠标 / Mouse | C | — |
+| TUF Gaming M4 Wireless | 鼠标 / Mouse | B · 查询 / Query | — |
+| TUF Gaming Mini Miku Edition | 鼠标 / Mouse | B · 查询 / Query | — |
 
 ### ASTRO
 
@@ -139,7 +139,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | AULA F108 Pro | 键盘 / Keyboard | C | — |
 | AULA F87 Pro V2C | 键盘 / Keyboard | C | — |
 | AULA G9 | 耳机 / Audio | B | — |
-| AULA V9 Pro+ | 鼠标 / Mouse | C | — |
+| AULA V9 Pro+ | 鼠标 / Mouse | B · 查询 / Query | — |
 
 ### CHERRY
 
@@ -207,7 +207,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
 | HyperX Cloud Alpha Wireless | 耳机 / Audio | C | — |
-| HyperX Cloud Flight 2 Wireless | 耳机 / Audio | C | — |
+| HyperX Cloud Flight 2 Wireless | 耳机 / Audio | B | — |
 | HyperX Cloud Flight S | 耳机 / Audio | C | — |
 | HyperX Cloud II Wireless | 耳机 / Audio | C | — |
 | HyperX Cloud III Wireless | 耳机 / Audio | C | — |
@@ -238,7 +238,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | Keychron Link-KM (Keychron M6) | 鼠标 / Mouse | C | — |
 | Keychron M5 8K | 鼠标 / Mouse | — | C |
 | Keychron TurboLink 8K (Keychron G6 HE) | 鼠标 / Mouse | C | — |
-| Keychron Ultra-Link 8K (Keychron M6 8K / Keychron M4 8K / Keychron M5) | 鼠标 / Mouse | C | — |
+| Keychron Ultra-Link 8K (Keychron M6 8K / Keychron M4 8K / Keychron M5) | 鼠标 / Mouse | B | — |
 
 ### LAMZU
 
@@ -276,14 +276,14 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| MCHOSE A7 V3 Pro | 鼠标 / Mouse | — | C |
+| MCHOSE A7 V3 Pro | 鼠标 / Mouse | — | B · 查询 / Query |
 | MCHOSE G75 V2 | 键盘 / Keyboard | C | — |
 | MCHOSE G87 V2 | 键盘 / Keyboard | C | C |
 | MCHOSE G98 V3 | 键盘 / Keyboard | C | — |
 | MCHOSE K87 V3 | 键盘 / Keyboard | C | — |
 | MCHOSE K99 V3 | 键盘 / Keyboard | C | — |
 | MCHOSE V9 Pro | 耳机 / Audio | C | — |
-| MCHOSE V9 Pro 2 | 耳机 / Audio | C | — |
+| MCHOSE V9 Pro 2 | 耳机 / Audio | B | — |
 | MCHOSE X9 | 耳机 / Audio | C | — |
 | MCHOSE 无线鼠标 (MCHOSE A7 V3 Ultra+ / MCHOSE K5 Ultra) | 鼠标 / Mouse | C | — |
 | 无线键盘 · MCHOSE (MCHOSE G98 V2) | 键盘 / Keyboard | C | — |
@@ -309,7 +309,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| Pulsar X2 V2 | 鼠标 / Mouse | C | — |
+| Pulsar X2 V2 | 鼠标 / Mouse | B · 查询 / Query | — |
 | 无线鼠标 · Pulsar 8K | 鼠标 / Mouse | C | — |
 
 ### Rapoo
@@ -402,7 +402,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | Razer Basilisk V3 X HyperSpeed | 鼠标 / Mouse | C | — |
 | Razer Basilisk X HyperSpeed | 鼠标 / Mouse | C | — |
 | Razer BlackShark V2 HyperSpeed | 耳机 / Audio | C | C |
-| Razer BlackShark V3 | 耳机 / Audio | C | — |
+| Razer BlackShark V3 | 耳机 / Audio | B | — |
 | Razer BlackShark V3 PS | 耳机 / Audio | C | — |
 | Razer Cobra HyperSpeed | 鼠标 / Mouse | C | C |
 | Razer Cobra Pro | 鼠标 / Mouse | C | C |
@@ -455,7 +455,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| Sprime PM1 | 鼠标 / Mouse | C | C |
+| Sprime PM1 | 鼠标 / Mouse | C | B · 查询 / Query |
 
 ### SteelSeries
 

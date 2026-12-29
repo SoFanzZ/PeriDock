@@ -25,6 +25,7 @@ internal readonly record struct EndpointTransition(
         bool replaced = !present || !previous.SameHardware(device) ||
             previous.PreviewProtocol != device.PreviewProtocol || previous.UsbMatch != device.UsbMatch ||
             previous.Method != device.Method || previous.PollSensitive != device.PollSensitive ||
+            previous.AutomaticTrigger != device.AutomaticTrigger ||
             previous.UsbProperty != device.UsbProperty || previous.DiscoveryError != device.DiscoveryError ||
             previous.ListenOnly != device.ListenOnly || previous.StandardBatteryPreview != device.StandardBatteryPreview ||
             (device.PreviewProtocol && (previous.AutoReadCandidate != device.AutoReadCandidate ||

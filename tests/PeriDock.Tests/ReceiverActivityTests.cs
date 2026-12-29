@@ -81,7 +81,8 @@ public sealed class ReceiverActivityTests
     [Fact]
     public async Task RepeatedTimeoutBlocksForcedPollingButNotOneVerifiedActivityHint()
     {
-        var profile = Radios.First(p => p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol));
+        var profile = Radios.First(p => p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
+            AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Poll);
         var d = Fixture(profile, 'A');
         var reads = 0;
         var adapter = new TestBrand((_, _) => Task.FromResult(++reads <= 3
@@ -116,6 +117,14 @@ public sealed class ReceiverActivityTests
             await using var monitor = new DeviceMonitor(new Inventory(endpoint), [adapter], new(), clock,
                 automaticReadReady: () => true);
             await AllowAsync(monitor, endpoint);
+            if (endpoint.AutomaticTrigger == AutomaticReadTrigger.Activity)
+            {
+                Assert.Equal(0, reads);
+                Assert.True(monitor.RequestReceiverWake(Assert.Single(monitor.ReceiverActivityTargets())));
+                clock.AdvanceSeconds(1);
+                await monitor.CheckReceiverLinksAsync(false);
+                clock.AdvanceSeconds(180);
+            }
             Assert.Equal(1, reads);
             clock.AdvanceSeconds(15);
             if (endpoint.PollSensitive)
@@ -136,7 +145,7 @@ public sealed class ReceiverActivityTests
             else if (profile.Kind == DeviceKind.Keyboard) keyboards++;
             else mice++;
         }
-        Assert.Equal((112, 17, 74, 26, 1, 1), (mice, keyboards, passive, sensitive, shared, nearLink));
+        Assert.Equal((112, 16, 74, 27, 1, 1), (mice, keyboards, passive, sensitive, shared, nearLink));
     }
 
     [Theory]

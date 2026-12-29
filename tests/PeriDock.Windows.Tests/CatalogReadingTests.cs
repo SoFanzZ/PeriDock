@@ -37,9 +37,28 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
+            if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.Retro87 or HidProtocol.MchoseInfo } direct)
+            {
+                Assert.Equal(LinkKind.Cable, direct.Link);
+                Assert.Equal(StatusQuery.Battery, query);
+                byte[] reply = new byte[64];
+                if (direct.Protocol == HidProtocol.Retro87)
+                    new byte[] { 2, 4, 3, 10, 6, 0, 0, 0, 0, 0, 73 }.CopyTo(reply, 0);
+                else
+                {
+                    new byte[] { 0x4d, 1, 1, 16, 0, 9, 0, 0, 0x37, 0x38, 0x26, 0x40 }.CopyTo(reply, 0);
+                    reply[18] = reply[19] = 1;
+                    reply[20] = 73;
+                    for (int i = 2; i < 24; i++) reply[24] ^= reply[i];
+                }
+                Assert.True(HidCatalog.Request(direct, query).IsReply(reply));
+                return Task.FromResult<ReadOnlyMemory<byte>>(reply);
+            }
             if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.NinjaStatus } ninja)
             {
-                Assert.Equal(ninja.Link == LinkKind.Cable ? 0xae11 : 0xae1c, ninja.Collection.Pid);
+                if (ninja.Link == LinkKind.Cable)
+                    Assert.True(ninja.Collection.Pid is 0xae11 or 0xac11 or 0xac12 or 0xac13);
+                else Assert.Equal(0xae1c, ninja.Collection.Pid);
                 Assert.Equal(StatusQuery.Battery, query);
                 var request = HidCatalog.Request(ninja, query);
                 Assert.True(WindowsHid.Fits(ninja.Collection, request));
@@ -106,13 +125,15 @@ public sealed partial class CatalogContractTests
 
     private static Endpoint Discovered(HidProfile p)
     {
-        var status = Port(p, "status", p.Channel);
-        if (p.Reports is { Input: 8, Output: 8 }) status = status with { DedicatedReport = 8 };
+        var status = StatusMetadata(p, Port(p, "status", p.Channel));
         var ports = new List<HidInterface> { status };
         if (p.Companion is { } other) ports.Add(Port(p, "sibling", other));
         if (p.SecondRole is { } role) ports.Add(Port(p, "alternate", role));
+        bool m6 = p is { Vid: 0x3434, Pid: 0xd028 };
+        if (m6 || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
+            ports.Add(Port(p, "pointer", InputFunction(DeviceKind.Mouse)));
         return HidInventory.Assemble(ports.Select(port => new HidInventory.Collection(
-            new string('A', 32), p.Products[0], "unused", port, new string('B', 32), null, null)).ToArray());
+            new string('A', 32), m6 ? "Keychron M6 8K" : p.Products[0], "unused", port, new string('B', 32), null, null)).ToArray());
     }
 
     [Fact]
@@ -171,21 +192,24 @@ public sealed partial class CatalogContractTests
     public async Task ActiveRadiosRequireTheStatusProductAndNoCompetingMouseOrUpdater()
     {
         var radios = HidCatalog.Profiles.Where(p => p.Link == LinkKind.Receiver &&
-            p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol)).ToArray();
-        Assert.Equal(12, radios.Length);
+            p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
+            AutomaticHidPolicy.Trigger(p) != AutomaticReadTrigger.Push).ToArray();
+        Assert.Equal(23, radios.Length);
         foreach (var p in radios)
         {
             var status = Node(p, "status", p.Channel);
+            status = status with { Info = StatusMetadata(p, status.Info) };
+            HidInventory.Collection[] companion = p.Companion is { } sibling ? [Node(p, "companion", sibling)] : [];
             var mouse = Node(p, "mouse", InputFunction(p.Kind)) with { Product = p.Products[^1] };
             var keyboard = Node(p, "keys", InputFunction(DeviceKind.Keyboard)) with { Product = "HID Keyboard Device" };
-            Assert.True(HidInventory.Assemble([keyboard, mouse, status]).AutoReadCandidate, p.Model);
+            Assert.True(HidInventory.Assemble([keyboard, mouse, status, .. companion]).AutoReadCandidate, p.Model);
             foreach (var endpoint in new[]
             {
-                HidInventory.Assemble([mouse, status with { Product = "" }]),
-                HidInventory.Assemble([status with { UsesBusName = true }, mouse]),
-                HidInventory.Assemble([status, mouse with { Product = "Different mouse" }]),
-                HidInventory.Assemble([mouse, keyboard with { Product = "DFU Bootloader" }, status]),
-                HidInventory.Assemble([status, keyboard with { Product = "Other wireless receiver" }, mouse])
+                HidInventory.Assemble([mouse, status with { Product = "" }, .. companion]),
+                HidInventory.Assemble([status with { UsesBusName = true }, mouse, .. companion]),
+                HidInventory.Assemble([status, mouse with { Product = "Different mouse" }, .. companion]),
+                HidInventory.Assemble([mouse, keyboard with { Product = "DFU Bootloader" }, status, .. companion]),
+                HidInventory.Assemble([status, keyboard with { Product = "Other wireless receiver" }, mouse, .. companion])
             })
             {
                 Assert.False(endpoint.AutoReadCandidate, p.Model);
@@ -222,7 +246,8 @@ public sealed partial class CatalogContractTests
                 await monitor.RefreshAsync();
                 var card = Assert.Single(monitor.Snapshot());
                 Assert.Equal(ReadingMode.Automatic, card.Active.ReadingMode);
-                Assert.Equal(1, replay.Listeners + replay.Queries.Count);
+                Assert.Equal(device.AutomaticTrigger == AutomaticReadTrigger.Activity ? 0 : 1,
+                    replay.Listeners + replay.Queries.Count);
                 Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(card)));
                 preferences = monitor.Settings;
             }
@@ -240,7 +265,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Queries);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(194, count);
+        Assert.Equal(214, count);
     }
 
     [Theory]
@@ -252,7 +277,8 @@ public sealed partial class CatalogContractTests
     {
         int count = 0;
         foreach (var profile in HidCatalog.Profiles.Where(p =>
-            p.Link == LinkKind.Receiver && p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol)))
+            p.Link == LinkKind.Receiver && p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
+            AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Poll))
         {
             var d = Discovered(profile);
             var prior = d with { AutoReadCandidate = false };
@@ -360,6 +386,23 @@ public sealed partial class CatalogContractTests
                 Assert.Empty(replay.Queries);
                 Assert.Equal(0, replay.Listeners);
                 Assert.All(monitor.Snapshot(), card => Assert.Null(card.Percent));
+                continue;
+            }
+            if (d.AutomaticTrigger != AutomaticReadTrigger.Poll)
+            {
+                Assert.Empty(replay.Queries);
+                var candidate = Assert.Single(monitor.Snapshot());
+                Assert.Equal(ReadingMode.Automatic, candidate.Active.ReadingMode);
+                bool pushOnly = d.AutomaticTrigger == AutomaticReadTrigger.Push;
+                Assert.Equal(pushOnly, candidate.Device.ListenOnly);
+                Assert.Equal(pushOnly ? 1 : 0, replay.Listeners);
+                Assert.Equal(pushOnly ? 0 : 1, monitor.ReceiverActivityTargets().Count);
+                Assert.Null(candidate.Percent);
+                Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(candidate)));
+                await monitor.RefreshAsync(true);
+                Assert.Empty(replay.Queries);
+                Assert.Empty(monitor.ReceiverActivityTargets());
+                Assert.Equal(ReadingMode.Disabled, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
                 continue;
             }
             if (d.ListenOnly)

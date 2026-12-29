@@ -17,9 +17,13 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
     Capability IDeviceAdapter.Describe(Endpoint endpoint) => Capabilities(endpoint);
     public Capability Capabilities(Endpoint endpoint)
     {
-        if (UsesWindows(endpoint) || HidCatalog.ProfileFor(endpoint) is not { } target) return Capability.None;
-        return endpoint.ListenOnly && transport is IPassiveHidTransport && HidCatalog.IsListenOnly(target.Protocol)
-            ? target.Capabilities | Capability.Notifications : target.Capabilities;
+        if (UsesWindows(endpoint)) return Capability.None;
+        if (!endpoint.ListenOnly) return HidCatalog.ProfileFor(endpoint)?.Capabilities ?? Capability.None;
+        if (HidCatalog.Match(endpoint) is not { } target || !HidCatalog.IsListenOnly(target))
+            return Capability.None;
+        var capabilities = target.PushOnly && target.Protocol == HidProtocol.RazerAudio
+            ? target.Capabilities & ~Capability.Charging : target.Capabilities;
+        return transport is IPassiveHidTransport ? capabilities | Capability.Notifications : capabilities;
     }
 
     public ValueTask<IAsyncDisposable?> SubscribeAsync(Endpoint endpoint, Action<Observation> update, CancellationToken cancellationToken)
@@ -27,13 +31,14 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         cancellationToken.ThrowIfCancellationRequested();
         if (!endpoint.ListenOnly || !endpoint.PreviewProtocol || UsesWindows(endpoint) ||
             transport is not IPassiveHidTransport listener || HidCatalog.Match(endpoint) is not { } target ||
-            !HidCatalog.IsListenOnly(target.Protocol)) return ValueTask.FromResult<IAsyncDisposable?>(null);
+            !HidCatalog.IsListenOnly(target)) return ValueTask.FromResult<IAsyncDisposable?>(null);
         return ValueTask.FromResult<IAsyncDisposable?>(listener.Listen(endpoint, update, time, cancellationToken));
     }
 
     public Task<Observation> ReadAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
-        if (endpoint.CablePlan == CableReadPlan.CatalogOnly || transport is not IStandardBatteryReader reader)
+        // No alternate battery feature can be attempted during a read-only subscription.
+        if (endpoint.ListenOnly || endpoint.CablePlan == CableReadPlan.CatalogOnly || transport is not IStandardBatteryReader reader)
             return ReadCatalogAsync(endpoint, cancellationToken);
         var alternate = endpoint with { StandardBatteryPreview = true };
         return StandardBatteryAdapter.Select(alternate) == null ? ReadCatalogAsync(endpoint, cancellationToken)
@@ -72,7 +77,8 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
     private async Task<Observation> ReadCatalogAsync(Endpoint endpoint, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { } target ||
+        if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { PushOnly: false } target ||
+            endpoint.ListenOnly && !HidCatalog.IsListenOnly(target.Protocol) ||
             BatteryProtocols.Find(target.Protocol) is not { } plan)
             return Observation.Fault(Failure.Unsupported);
         try

@@ -10,14 +10,14 @@ namespace PeriDock.Desktop.Shell;
 // Always preserve the normal window procedure. No keyboard or pointer hook.
 internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IDisposable
 {
-    private readonly Action<ReceiverWakeTarget> post;
+    private readonly Action<ReceiverWakeTarget, uint> post;
     private readonly SourceGate sources = new();
     private IReadOnlyList<ReceiverWakeTarget> targets = [];
     private bool mouse, keyboard;
 
-    private ReceiverWakeWindow(Action<ReceiverWakeTarget> post) => this.post = post;
+    private ReceiverWakeWindow(Action<ReceiverWakeTarget, uint> post) => this.post = post;
 
-    internal static ReceiverWakeWindow? Create(Action<ReceiverWakeTarget> post)
+    internal static ReceiverWakeWindow? Create(Action<ReceiverWakeTarget, uint> post)
     {
         var window = new ReceiverWakeWindow(post);
         try
@@ -58,7 +58,7 @@ internal sealed class ReceiverWakeWindow : Forms.NativeWindow, IDisposable
                 for (int i = 0; i < targets.Count; i++)
                     if (targets[i].Matches(kind, key))
                     {
-                        post(targets[i]);
+                        post(targets[i], ReceiverActivity.MessageTimestamp());
                         break;
                     }
             }

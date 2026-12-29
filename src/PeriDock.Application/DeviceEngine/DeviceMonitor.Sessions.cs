@@ -16,6 +16,7 @@ public sealed partial class DeviceMonitor
         public CancellationTokenSource Stop { get; } = new();
         public bool Running;
         public bool CheckedPhysicalIdentity;
+        public BatterySessionHint? ReadHint;
         public bool ReadingDetails;
         public bool CheckedHeadsetService;
         public bool BluetoothWakeRequested;
@@ -41,6 +42,7 @@ public sealed partial class DeviceMonitor
         public bool ActivityUsed;
         public ReceiverWakeTarget? WakeTarget;
         public PollDelay WakeDelay;
+        public PollDelay WakeExpiry;
         public SlotFeed? SlotFeed;
         public bool TriedSlotFeed;
         public bool SlotWakePending;
@@ -71,6 +73,12 @@ public sealed partial class DeviceMonitor
         public bool PreviewEnabled;
         public string? ReadingFingerprint;
         public ReadingMode Mode;
+        private bool Managed => Mode is ReadingMode.Automatic or ReadingMode.Remembered &&
+            PreviewEnabled && Device.AutoReadCandidate;
+        public bool ActivityOnly => Managed && Device.AutomaticTrigger == AutomaticReadTrigger.Activity;
+        public bool PushOnly => Managed && Device.AutomaticTrigger == AutomaticReadTrigger.Push;
+        public Endpoint ReadEndpoint => PushOnly
+            ? Device with { ListenOnly = true, Method = BatteryMethod.PassiveReport } : Device;
         public int ReadingErrors;
         public PreviewStop InterruptedBy;
         public void StopTrial(PreviewStop reason)

@@ -33,18 +33,27 @@ public sealed partial class DeviceMonitor
     {
         var session = route.Session;
         var device = route.Device;
-        if (session.ActivityUsed || session.ReadingDetails || session.Adapter == null || session.Subscription != null ||
-            session.Watch?.RetryBattery == true || !route.Present ||
+        if (route.ActivityOnly)
+        {
+            // The normal poll deadline is a minimum interval between two real
+            // inputs, never a timer that talks to the receiver on its own.
+            if (session.Running || !route.Poll.Due || !route.ReadCooldown.Due ||
+                device is not { AutoReadCandidate: true, Kind: DeviceKind.Mouse, Link: LinkKind.Receiver }) return null;
+        }
+        else if (session.ActivityUsed ||
             !route.ReadCooldown.Due && !(route.SessionDelay && route.Samples.Error == Failure.Timeout) ||
             route.Samples.Error is not (Failure.Disconnected or Failure.Timeout or Failure.Pending) ||
-            route.Samples.HasPendingZero || route.Samples.NeedsWakeConfirmation || route.Samples.HasLiveEvidence ||
+            route.Samples.HasPendingZero || route.Samples.NeedsWakeConfirmation || route.Samples.HasLiveEvidence)
+            return null;
+        if (session.ReadingDetails || session.Adapter == null || session.Subscription != null ||
+            session.Watch?.RetryBattery == true || !route.Present || route.PushOnly ||
             device is not { Link: LinkKind.Receiver or LinkKind.NearLink, Kind: DeviceKind.Mouse or DeviceKind.Keyboard,
                 UsbMatch: UsbMatch.VerifiedPath or UsbMatch.Preview, BatteryProtocol.Length: > 0,
                 Interfaces: { Count: > 0 } ports, ListenOnly: false, PollSensitive: false, ReceiverSlots: 0,
                 FixedReceiverRoles: false, DiscoveryError: Failure.None } ||
             device.ConflictingUsbIdentity || device.PreviewProtocol && !route.PreviewEnabled ||
             !ReadingReady(route) || Paused(route) || OtherModeActive(route)) return null;
-        if (route.Samples.Error == Failure.Pending &&
+        if (!route.ActivityOnly && route.Samples.Error == Failure.Pending &&
             route.Samples.View(device, false, time.GetUtcNow()).State != LinkState.NoResponse) return null;
         string? key = null, alternate = null;
         int usage = device.Kind == DeviceKind.Mouse ? 2 : 6;
@@ -74,11 +83,12 @@ public sealed partial class DeviceMonitor
         return target;
     }
 
-    public bool RequestReceiverWake(ReceiverWakeTarget target)
+    public bool RequestReceiverWake(ReceiverWakeTarget target, uint queuedMilliseconds = 0)
     {
         lock (sync)
         {
-            if (disposed || suspended || !inventoryReady && removedWhileScanning == null) return false;
+            if (disposed || suspended || !inventoryReady && removedWhileScanning == null ||
+                queuedMilliseconds >= 3000 - 450) return false;
             foreach (var route in routes.Values)
             {
                 var active = route.Session;
@@ -90,6 +100,7 @@ public sealed partial class DeviceMonitor
                 if (route.SessionDelay && route.Samples.Error == Failure.Timeout) route.ReadCooldown = default;
                 active.WakeTarget = target;
                 active.WakeDelay = new(time, TimeSpan.FromMilliseconds(450));
+                active.WakeExpiry = new(time, TimeSpan.FromMilliseconds(3000 - queuedMilliseconds));
                 return true;
             }
             return false;

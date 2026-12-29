@@ -52,6 +52,31 @@ internal static partial class NativeDevices
         return input is byte id && ReadReportId(data, 1, caps.OutputValues) == id ? id : null;
     }
 
+    private static unsafe HidReportIds? DirectionalReports(nint data, HidCaps caps)
+    {
+        if (!MayHaveStatusReports(caps)) return null;
+        ushort ic = caps.InputValues, oc = caps.OutputValues;
+        ValueCaps* input = stackalloc ValueCaps[ic];
+        ValueCaps* output = stackalloc ValueCaps[oc];
+        if (HidP_GetValueCaps(0, input, ref ic, data) != HidSuccess || ic != caps.InputValues ||
+            HidP_GetValueCaps(1, output, ref oc, data) != HidSuccess || oc != caps.OutputValues) return null;
+        return DirectionalReports(new ReadOnlySpan<ValueCaps>(input, ic), caps.Input,
+            new ReadOnlySpan<ValueCaps>(output, oc), caps.Output);
+    }
+
+    // Each direction must contain just one nonzero ID with a full payload.
+    // Seeing the required IDs somewhere on a shared mailbox is insufficient.
+    internal static HidReportIds? DirectionalReports(ReadOnlySpan<ValueCaps> input, int inputBytes,
+        ReadOnlySpan<ValueCaps> output, int outputBytes)
+    {
+        if (input.Length is 0 or > 64 || output.Length is 0 or > 64) return null;
+        byte read = input[0].Report, write = output[0].Report;
+        return read != 0 && write != 0 && read != write &&
+            MatchesReportFields(input, read) && HasStatusFields(input, read, inputBytes) &&
+            MatchesReportFields(output, write) && HasStatusFields(output, write, outputBytes)
+            ? new(write, read) : null;
+    }
+
     internal static bool MayHaveStatusReports(HidCaps caps) => caps is
         { Page: >= 0xff00, InputButtons: 0, OutputButtons: 0,
           InputValues: >= 1 and <= 64, OutputValues: >= 1 and <= 64 };

@@ -12,7 +12,7 @@ internal static class RazerAudio
         Device(0x056e, ["Razer BlackShark V2 HS USB"], "BlackShark V2 HyperSpeed", 3, 9, 3901),
         Device(0x056c, ["Razer Kraken V4", "Razer Kraken V4 - Chat"], "Kraken V4", 5, 9, 472),
         Device(0x0574, ["Razer Barracuda X Chroma"], "Barracuda X Chroma", 3, 9, 405),
-        Device(0x057a, ["BlackShark V3 HID"], "BlackShark V3", 5, 0, 1150),
+        Device(0x057a, ["BlackShark V3 HID"], "BlackShark V3", 5, 0, 1150) with { ReviewedForAutomatic = true },
         Device(0x101e, ["BlackShark V3 PS HID"], "BlackShark V3 PS", 5, 0, 2795)
     ];
 
@@ -46,12 +46,12 @@ internal static class RazerAudio
         return new(HidExchange.Output, packet, 64, input => Matches(target, input.Span, packet[10]));
     }
 
-    private static bool Matches(HidTarget target, ReadOnlySpan<byte> input, byte command)
+    internal static bool Matches(HidTarget target, ReadOnlySpan<byte> input, byte command, bool pushed = false)
     {
         if (input.Length != 64 || input[0] != 2 || input[2] != 0x60 || input[3] != 0 || input[4] != 0 ||
             input[5] != 0 || input[6] != 5 || input[7] != 0 ||
             input[9] != (target.Link == LinkKind.Cable ? 0 : 0x80) || input[10] != command ||
-            input[11] != 1 || input[12] != 1) return false;
+            input[11] != (pushed ? 2 : 1) || input[12] != 1) return false;
         if (target.Collection.Pid is 0x057a or 0x101e or 0x0574 && input[1] != 2) return false;
         if (target.Collection.Pid == 0x0574 && input[8] != 0x80) return false;
         // Depending on firmware the reply checksum includes or excludes the report ID.

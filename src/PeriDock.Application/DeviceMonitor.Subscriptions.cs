@@ -133,7 +133,7 @@ public sealed partial class DeviceMonitor
         {
             if (active.Registration != attempt || !IsActive(route, active)) return;
             var now = time.GetUtcNow();
-            if (route.Device.ListenOnly && attempt.PredatesPassiveBreak(update, now)) return;
+            if ((route.Device.ListenOnly || route.PushOnly) && attempt.PredatesPassiveBreak(update, now)) return;
             if (attempt.Early is { } buffer)
             {
                 // A notification may precede the CCCD acknowledgement. Keep a bounded provisional queue.

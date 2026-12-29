@@ -23,6 +23,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
     {
         token.ThrowIfCancellationRequested();
         var target = HidCatalog.Match(endpoint) ?? throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Selection };
+        if (target.PushOnly || endpoint.ListenOnly && !HidCatalog.IsListenOnly(target.Protocol))
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.Selection };
         if (target.RequiresPreview && (!endpoint.PreviewProtocol || !discovery.HidWatchReady))
             throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         var request = HidCatalog.Request(target, query);
@@ -51,10 +53,12 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         var ct = deadline.Token;
         bool listen = request.Exchange == HidExchange.Listen && request.FollowUp == null;
         var path = ResolvePath(iface);
-        if (!MatchesFeaturePath(path, iface))
+        if (!MatchesFeaturePath(path, iface) || !MatchesCableStatusPath(path, iface))
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.InterfacePath };
         using var handle = OpenChecked(path, iface, endpoint.Name, readOnly: listen, metadataOnly: request.FeatureLayout.HasValue,
-            expectedStatusReport: request.ExpectedReport, reports: target.Reports);
+            expectedStatusReport: request.ExpectedReport ?? (target.AutoReadCandidate &&
+                request.Exchange == HidExchange.Listen && request.FollowUp != null ? iface.DedicatedReport : null),
+            reports: target.Reports);
         if (request.FeatureLayout is { } required && !NativeDevices.HasFeatureLayout(handle, required,
             MatchesSoraMinimumFingerprint(endpoint, iface, path, request)))
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
@@ -98,16 +102,35 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
 
     internal static bool MatchesFeaturePath(string path, HidInterface port)
     {
-        if (port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c, Page: 0xffa0, Usage: 1 }) return true;
+        if (port is not { Vid: 0x1915, Pid: 0xae11 or 0xae1c or 0xac11 or 0xac12 or 0xac13,
+            Page: 0xffa0, Usage: 1 }) return true;
         // ColXX is an ordinal, not the function of the collection. The unique
         // vendor-only mailbox and both report lengths must still match on the
         // handle. Never accept a different physical interface or a path alias.
         if (port is not { Interface: 1, InputLength: 0, OutputLength: 0, FeatureLength: 704 }) return false;
-        string prefix = $@"\\?\hid#vid_1915&pid_{port.Pid:x4}&mi_01&col";
+        string portPath = $@"\\?\hid#vid_1915&pid_{port.Pid:x4}&mi_01";
+        if (port.Pid is 0xac11 or 0xac12 or 0xac13 && path.StartsWith(portPath + "#", StringComparison.OrdinalIgnoreCase))
+            return path.Length > portPath.Length + 1;
+        string prefix = portPath + "&col";
         if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
         var tail = path.AsSpan(prefix.Length);
         return tail.Length > 3 && tail[2] == '#' && char.IsAsciiHexDigit(tail[0]) && char.IsAsciiHexDigit(tail[1]) &&
             (tail[0] != '0' || tail[1] != '0');
+    }
+
+    internal static bool MatchesCableStatusPath(string path, HidInterface port)
+    {
+        if (port is { Vid: 0x3837, Pid: 0x4031 })
+            return port is { Interface: 2, CollectionNumber: 2, DedicatedReport: 0x4d } &&
+                HidInventory.MchoseCollection(path) == 2;
+        if (port is not { Vid: 0x2dc8, Pid: 0x2028 }) return true;
+        const string prefix = @"\\?\hid#vid_2dc8&pid_2028&mi_02";
+        if (port.Interface != 2 || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var tail = path.AsSpan(prefix.Length);
+        return tail.Length > 1 && tail[0] == '#' ||
+            tail.Length > 7 && tail.StartsWith("&col", StringComparison.OrdinalIgnoreCase) &&
+            char.IsAsciiHexDigit(tail[4]) && char.IsAsciiHexDigit(tail[5]) && tail[6] == '#' &&
+            (tail[4] != '0' || tail[5] != '0');
     }
 
     // MyFinder #2904: two revisions expose only data-bit minima for BOTH
@@ -361,7 +384,8 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
                 attr.Vid != expected.Vid || attr.Pid != expected.Pid || attr.Revision != expected.Revision ||
                 !CheckProduct(handle, path, expected, product, standardBatteryOnly))
                 throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.Open };
-            if (!NativeDevices.TryCaps(handle, out var caps, out var feature, expectedStatusReport, reports) ||
+            if (!NativeDevices.TryCaps(handle, out var caps, out var feature, expectedStatusReport, reports,
+                    reports.HasValue ? expected.DirectionalReports : null) ||
                 feature != expected.BatteryFeature ||
                 caps.Page != expected.Page || caps.Usage != expected.Usage ||
                 caps.Input != expected.InputLength || caps.Output != expected.OutputLength || caps.Feature != expected.FeatureLength)

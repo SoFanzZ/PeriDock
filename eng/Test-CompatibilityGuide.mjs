@@ -50,11 +50,19 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,144,50,279,18]);
-assert.match(element('about').textContent,/B 级自动尝试 194 条/);
-assert.match(element('about').textContent,/2\.4G 查询 12 条/);
-assert.match(element('about').textContent,/有线 查询 38 条/);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,148,66,259,18]);
+assert.match(element('about').textContent,/B 级自动尝试 214 条/);
+assert.match(element('about').textContent,/2\.4G 查询 23 条/);
+assert.match(element('about').textContent,/有线 查询 43 条/);
+assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,11);
 element('scope').value='B';
+search('3554:F508');
+assert.match(results(),/Pulsar X2 V2.*请移动这只鼠标/);
+assert.doesNotMatch(results(),/X2H Mini/);
+search('3434:D028');
+assert.match(results(),/B 自动监听.*Keychron M6 8K 的单鼠标/);
+search('2DC8:2028');
+assert.match(results(),/OUT 81 → IN 02/);
 search('1915:AE11');
 assert.match(results(),/Ninjutso Sora V2.*B 自动查询.*32 字节.*05/);
 search('1915:AE1C');

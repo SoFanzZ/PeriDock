@@ -14,6 +14,7 @@ public sealed partial class WindowsHid : IHidPlusTransport
             target.Link != endpoint.Link || target.Collection.Interface != second.Interface ||
             target.Collection.HandleKey == second.HandleKey)
             throw new DeviceException(Failure.Unsupported);
+        byte address = HidPlus.Address(endpoint, target);
 
         FileStream OpenStream(HidInterface port, bool write)
         {
@@ -28,10 +29,11 @@ public sealed partial class WindowsHid : IHidPlusTransport
             // The second audio collection is only a descriptor check. It is not
             // an HID++ short channel and must never be opened for read or write.
             if (target.Protocol == HidProtocol.HidPlusAudio)
-                return new HidPlusStreams(primary, target.Collection.InputLength, null, 0, () => discovery.HidWatchReady);
+                return new HidPlusStreams(primary, target.Collection.InputLength, null, 0,
+                    () => discovery.HidWatchReady, address, target.Collection.Pid);
             var companion = OpenStream(second, false);
             return new HidPlusStreams(primary, target.Collection.InputLength, companion, second.InputLength,
-                () => discovery.HidWatchReady);
+                () => discovery.HidWatchReady, address, target.Collection.Pid);
         }
         catch { primary.Dispose(); throw; }
     }
@@ -40,7 +42,7 @@ public sealed partial class WindowsHid : IHidPlusTransport
 // The reply can land on either of the two vendor collections. Keep both handles open
 // through a single exchange sequence. Cancel and drain the other read before reusing it.
 internal sealed class HidPlusStreams(Stream primary, int primarySize, Stream? companion, int companionSize,
-    Func<bool> watchReady) : IHidPlusSession
+    Func<bool> watchReady, byte address, ushort product) : IHidPlusSession
 {
     private int stopped;
 
@@ -49,7 +51,7 @@ internal sealed class HidPlusStreams(Stream primary, int primarySize, Stream? co
         ObjectDisposedException.ThrowIf(Volatile.Read(ref stopped) != 0, this);
         token.ThrowIfCancellationRequested();
         if (!watchReady()) throw new DeviceException(Failure.PreviewDisabled);
-        if (request.Data.Length != primarySize || (companion == null
+        if (request.Data.Length != primarySize || request.Data.Span[1] != address || (companion == null
                 ? primarySize != 20 || companionSize != 0 || request.Data.Span[1] != 0xff
                 : (primarySize, companionSize) is not ((7, 20) or (20, 7))))
             throw new DeviceException(Failure.Unsupported);
@@ -89,7 +91,7 @@ internal sealed class HidPlusStreams(Stream primary, int primarySize, Stream? co
         }
     }
 
-    private static async Task<ReadOnlyMemory<byte>> ReceiveAsync(Stream input, int length, HidPlus.Request request,
+    private async Task<ReadOnlyMemory<byte>> ReceiveAsync(Stream input, int length, HidPlus.Request request,
         CancellationToken token)
     {
         var frame = new byte[length];
@@ -98,6 +100,10 @@ internal sealed class HidPlusStreams(Stream primary, int primarySize, Stream? co
             var count = await input.ReadAsync(frame, token).ConfigureAwait(false);
             if (count == 0) throw new DeviceException(Failure.Disconnected);
             if (count != length) throw new DeviceException(Failure.InvalidReport);
+            // A disconnect notification may arrive before a delayed response,
+            // even on the second handle or before the optional observer opens.
+            if (length == 7 && frame[1] == address && HidPlus.DecodeLink(product, frame) is { Online: false })
+                throw new DeviceException(Failure.Disconnected);
             if (request.Matches(frame)) return frame;
         }
         throw new DeviceException(Failure.InvalidReport);

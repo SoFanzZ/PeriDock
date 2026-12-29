@@ -40,8 +40,17 @@ internal static class BoardStatus
             LinkKind.Receiver, HidProtocol.Aula8K, pipe, "wdm-2320", new(0xff02, 1, 0, 0, 21, 2));
         yield return new(0x320f, 0x22ba, null, ["AULA-V9Pro+"], "AULA V9 Pro+", DeviceKind.Mouse,
             LinkKind.Receiver, HidProtocol.Aula8K, pipe, "wdm-1420", new(0xff02, 1, 0, 0, 21, 2),
-            Reports: new(4, 4));
+            Reports: new(4, 4)) { ReviewedForAutomatic = true };
     }
+
+    // Only 22BA has corroborated direct 1A reads. Its own fresh mouse input
+    // replaces a heartbeat which is not documented on every 22BA firmware.
+    // 22A0 and manual trials retain the existing online-heartbeat gate.
+    internal static StatusRequest AulaRequest(HidTarget target) =>
+        target is { RespondingToInput: true, AutoReadCandidate: true, Protocol: HidProtocol.Aula8K,
+            Collection: { Vid: 0x320f, Pid: 0x22ba, DedicatedReport: 4 } }
+        ? Query(HidProtocol.Aula8K) with { ExpectedReport = 4 }
+        : Request(HidProtocol.Aula8K);
 
     internal static StatusRequest Request(HidProtocol protocol)
     {
@@ -115,7 +124,8 @@ internal static class BoardStatus
         if (!ValidPrefix(target.Protocol, packet)) return Observation.Fault(Failure.InvalidReport);
         if (packet[3] == 0xff) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
         int level = packet[8], state = packet[9];
-        if (level > 100 || state > 2) return Observation.Fault(Failure.InvalidReport);
+        if (level > 100 || state > 2 || state == 2 && target is { Protocol: HidProtocol.Aula8K, Collection.Pid: 0x22ba })
+            return Observation.Fault(Failure.InvalidReport);
         if (level == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
         bool externalOnly = target.Protocol == HidProtocol.CherryBoard;
         var power = externalOnly ? state == 0 ? PowerSource.Battery : PowerSource.External : PowerSource.Unknown;

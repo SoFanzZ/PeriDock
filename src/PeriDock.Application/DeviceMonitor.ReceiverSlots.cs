@@ -56,7 +56,7 @@ public sealed partial class DeviceMonitor
 
     private static Endpoint DisplayEndpoint(Route route)
     {
-        var endpoint = route.Device;
+        var endpoint = route.ReadEndpoint;
         bool recent = !route.Transition.Due;
         if (route.PhysicalIdentity != null || recent)
             endpoint = endpoint with { PhysicalIdentity = route.PhysicalIdentity, RecentTransition = recent };

@@ -14,7 +14,13 @@ internal static class Retro87
         new(0x2dc8, 0x2028, null, ["8BitDo Retro 87 Keyboard X"], "8BitDo Retro 87 X", DeviceKind.Keyboard,
             LinkKind.Cable, HidProtocol.Retro87, new(0xffa0, 1, 64, 64, 0, 2), "wdm-1236",
             new(1, 6, 9, 2, 0, 1), Capabilities: Capability.Percent, Reports: new(0x81, 2))
+            { ReviewedForAutomatic = true }
     ];
+
+    internal static bool ReviewedCable(HidProfile profile) =>
+        profile is { Vid: 0x2dc8, Pid: 0x2028, Link: LinkKind.Cable, Kind: DeviceKind.Keyboard,
+            Products: ["8BitDo Retro 87 Keyboard X"], Capabilities: Capability.Percent, Reports: { Output: 0x81, Input: 2 } } &&
+        profile.Channel == new HidShape(0xffa0, 1, 64, 64, 0, 2) && profile.Companion == new HidShape(1, 6, 9, 2, 0, 1);
 
     private static bool Matches(ReadOnlySpan<byte> reply, bool link)
     {
