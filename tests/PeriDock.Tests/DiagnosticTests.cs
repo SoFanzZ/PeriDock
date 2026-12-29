@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using PeriDock.Adapters.Hid;
 using PeriDock.Application;
 using PeriDock.Core;
 
@@ -31,6 +32,95 @@ public sealed class DiagnosticTests
         foreach (var key in new[] { "046D:C548", "usbMatch", "slot", "private-" }) Assert.DoesNotContain(key, normal);
         Assert.True(DriverAddress.TryParse(DiagnosticReport.FeedbackUrl, out var target));
         Assert.Equal("https://github.com/SoFanzZ/PeriDock/issues/new?template=device.yml", target.AbsoluteUri);
+    }
+
+    private static string SnapshotReport(ChannelView channel, bool detailed)
+    {
+        var card = new DeviceCard("private-id", "private-alias", new(), channel, [channel], false);
+        var output = DiagnosticReport.Create([card], new(10, 0), Failure.None, Failure.None,
+            DateTimeOffset.UnixEpoch, DiagnosticProblem.NoReading, detailed);
+        Assert.DoesNotContain("private-", output);
+        return output;
+    }
+
+    private static JsonElement Connection(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal(1, doc.RootElement.GetProperty("schema").GetInt32());
+        return doc.RootElement.GetProperty("devices")[0].GetProperty("connections")[0].Clone();
+    }
+
+    [Theory]
+    [InlineData(ReadingMode.Automatic, ActivityIssue.ListenerUnavailable)]
+    [InlineData(ReadingMode.Remembered, ActivityIssue.SourceUnclear)]
+    public void ActivityAdviceContainsOnlyStateCodesAndLeavesHardwareOptIn(ReadingMode mode, ActivityIssue problem)
+    {
+        var profile = DriverCore.Profiles.Single(p => p.Vid == 0x373e && p.Pid == 0x0084);
+        var endpoint = HidCatalog.Classify(CatalogTests.ApprovedFixture(profile)) with
+        {
+            Name = "private-name", BatteryProtocol = "private-protocol", PhysicalIdentity = "private-key"
+        };
+        var channel = new ChannelView(endpoint, LinkState.Unknown, Failure.Pending, [], [], false, true)
+        {
+            ReadingMode = mode, AutomaticCandidate = true, ActivityProblem = problem
+        };
+        var summary = Connection(SnapshotReport(channel, false));
+        Assert.Equal(mode.ToString(), summary.GetProperty("readingMode").GetString());
+        Assert.Equal(problem.ToString(), summary.GetProperty("activityIssue").GetString());
+        foreach (var field in new[] { "hardware", "batteryMethod", "automaticTrigger", "automaticCandidate",
+            "activityCooling", "readStage" }) Assert.False(summary.TryGetProperty(field, out _));
+        var details = SnapshotReport(channel with
+        {
+            Error = Failure.Timeout, ActivityCooling = true, ActivityProblem = ActivityIssue.None, ReadStage = ReadStage.Echo
+        }, true);
+        var route = Connection(details);
+        Assert.True(route.GetProperty("automaticCandidate").GetBoolean());
+        Assert.Equal("Activity", route.GetProperty("automaticTrigger").GetString());
+        Assert.Equal("StatusReport", route.GetProperty("batteryMethod").GetString());
+        Assert.True(route.GetProperty("activityCooling").GetBoolean());
+        Assert.False(route.TryGetProperty("activityIssue", out _));
+        Assert.Equal("Echo", route.GetProperty("readStage").GetString());
+        using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(details));
+        Assert.Contains("回显", ReportInspector.Inspect(input));
+    }
+
+    [Fact]
+    public void SystemReadFallbackDoesNotClaimAManualTrialOrPolling()
+    {
+        var device = new Endpoint(new("private-key", LinkKind.BluetoothLE), "private-name", DeviceKind.Keyboard,
+            LinkState.Online, SystemPercent: 87) { RadioHint = "private-radio" };
+        var row = new ChannelView(device, LinkState.Online, Failure.None, [], [], false)
+            { DirectReadError = Failure.AccessDenied };
+        var route = Connection(SnapshotReport(row, false));
+        Assert.Equal("AccessDenied", route.GetProperty("directReadError").GetString());
+        Assert.False(route.TryGetProperty("readingMode", out _));
+        Assert.False(route.TryGetProperty("automaticTrigger", out _));
+
+        var manual = Connection(SnapshotReport(row with
+        {
+            Device = HidReplay.At(0x046d, 0xc548) with { AutoReadCandidate = false },
+            DirectReadError = Failure.None
+        }, true));
+        Assert.Equal("Manual", manual.GetProperty("readingMode").GetString());
+        Assert.False(manual.TryGetProperty("directReadError", out _));
+        Assert.False(manual.TryGetProperty("automaticTrigger", out _));
+    }
+
+    [Fact]
+    public void UnknownReadingStateCodesAreNotSerializedAsNumbers()
+    {
+        var endpoint = HidReplay.At(0x046d, 0xc548) with
+        {
+            AutoReadCandidate = true, AutomaticTrigger = (AutomaticReadTrigger)255
+        };
+        var channel = new ChannelView(endpoint, LinkState.Unknown, Failure.Pending, [], [], false)
+        {
+            ReadingMode = (ReadingMode)255, ActivityProblem = (ActivityIssue)255,
+            DirectReadError = (Failure)255, ReadStage = (ReadStage)255
+        };
+        var route = Connection(SnapshotReport(channel, true));
+        foreach (var field in new[] { "readingMode", "automaticTrigger", "activityIssue", "directReadError", "readStage" })
+            Assert.False(route.TryGetProperty(field, out _));
     }
 
     [Fact]

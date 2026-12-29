@@ -12,11 +12,9 @@ namespace PeriDock.Desktop.Shell;
 // The UI thread owns the overlay. Shell geometry changes independently of device sampling.
 internal sealed class TaskbarService : IDisposable
 {
-    private const string Unavailable = "所选屏幕的任务栏暂不可用。需要可见的横向任务栏，恢复后自动显示。";
     private static readonly SolidColorBrush AdjustmentSurface = new(Color.FromArgb(38, 128, 128, 128));
-    private const string NoSpace = "暂未找到安全空位，任务栏有空间后会自动显示。";
-    private const string SlowExplorer = "系统任务栏响应较慢，已暂停显示并自动重试。";
-    private readonly Action<string> status;
+    private readonly Action statusChanged;
+    internal TaskbarDisplayStatus Status { get; private set; } = TaskbarDisplayStatus.Locating;
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
     private IReadOnlyList<TaskbarDevice> devices = [];
     private IReadOnlyList<TaskbarDevice> live = [];
@@ -41,16 +39,23 @@ internal sealed class TaskbarService : IDisposable
     private bool adjustable;
     private int? dragOffset;
 
-    internal TaskbarService(Action<string> status, Action<int>? moved = null,
+    internal TaskbarService(Action statusChanged, Action<int>? moved = null,
         Func<TaskbarDevice, ViewModels.Trend?>? readHistory = null)
     {
-        this.status = status;
+        this.statusChanged = statusChanged;
         this.moved = moved;
         pointer = new TaskbarPointer(readHistory);
         timer.Tick += Tick;
     }
 
     internal void HistoryChanged(bool clear = false) => pointer.HistoryChanged(clear);
+
+    private void SetStatus(TaskbarDisplayStatus value)
+    {
+        if (Status == value) return;
+        Status = value;
+        statusChanged();
+    }
 
     internal void SetPlacement(TaskbarPreferences value, bool unlocked)
     {
@@ -67,7 +72,7 @@ internal sealed class TaskbarService : IDisposable
             generation++;
             current = null;
             nextScan = 0;
-            Hide("正在调整显示器…");
+            Hide(new("正在调整显示器…", "正在调整"));
         }
         // A narrower style may now fit after Hide cleared the previously checked gap.
         if (layoutChanged && gap == null) nextScan = 0;
@@ -176,7 +181,7 @@ internal sealed class TaskbarService : IDisposable
             {
                 if (current != null) generation++;
                 current = null;
-                Hide(Unavailable);
+                Hide(TaskbarDisplayStatus.Unavailable);
                 return;
             }
             long now = Environment.TickCount64;
@@ -185,7 +190,7 @@ internal sealed class TaskbarService : IDisposable
                 if (!TaskbarScan.SameGeometry(current, frame.Value))
                 {
                     generation++;
-                    Hide("正在定位任务栏…");
+                    Hide(TaskbarDisplayStatus.Locating);
                     nextScan = 0;
                 }
                 else
@@ -216,7 +221,7 @@ internal sealed class TaskbarService : IDisposable
             if (disposed || generation != epoch) return;
             if (result is not { } found)
             {
-                Hide(SlowExplorer);
+                Hide(TaskbarDisplayStatus.SlowExplorer);
                 return;
             }
             if (!TaskbarScan.SameGeometry(TaskbarNative.Read(Target()), frame.Value)) return;
@@ -230,7 +235,7 @@ internal sealed class TaskbarService : IDisposable
             if (disposed || devices.Count == 0) return;
             // Explorer may be mid-restart or its accessibility provider may be unavailable.
             nextScan = Environment.TickCount64 + 10000;
-            Hide(Unavailable);
+            Hide(TaskbarDisplayStatus.Unavailable);
         }
     }
 
@@ -241,7 +246,7 @@ internal sealed class TaskbarService : IDisposable
             selected = live;
         if (gap is not { } space || TaskbarLayout.FitAdaptive(space, frame.Dpi, selected.Count, placement) is not { } layout)
         {
-            Hide(NoSpace);
+            Hide(TaskbarDisplayStatus.NoSpace);
             return;
         }
         window ??= MakeWindow();
@@ -257,7 +262,7 @@ internal sealed class TaskbarService : IDisposable
         var handle = new WindowInteropHelper(window).EnsureHandle();
         if (!TaskbarNative.Place(handle, layout.Bounds, adjustable))
         {
-            Hide(Unavailable);
+            Hide(TaskbarDisplayStatus.Unavailable);
             return;
         }
         if (!window.IsVisible) window.Show();
@@ -265,17 +270,18 @@ internal sealed class TaskbarService : IDisposable
         last = layout;
         if (placement.Display != null && Target() == null)
         {
-            status("所选屏幕已断开，暂时使用主屏。重新连接后自动恢复。");
+            if (placement.MirrorDisplays) Hide(TaskbarDisplayStatus.Unavailable);
+            else SetStatus(new("所选屏幕已断开，暂时使用主屏。重新连接后自动恢复。"));
             return;
         }
-        status(layout.InlineOverflow ? $"仅够显示一台。悬停可查看另 {selected.Count - 1} 台中的优先读数。" :
+        SetStatus(new(layout.InlineOverflow ? $"仅够显示一台。悬停可查看其余 {selected.Count - 1} 台。" :
             layout.VisibleCount < selected.Count ? $"正在显示 {layout.VisibleCount} 台，另有 {selected.Count - layout.VisibleCount} 台折叠。" :
             !layout.ShowPercentage && placement.ShowPercentage ? $"空间有限，已显示 {selected.Count} 台图标。悬停查看数字。" :
             selected.Count > live.Count ? $"正在显示 {live.Count} 台电量，另有 {selected.Count - live.Count} 台等待更新。" :
-            $"正在任务栏显示 {selected.Count} 台，仅显示有效电量。");
+            $"正在任务栏显示 {selected.Count} 台，仅显示有效电量。"));
     }
 
-    private void Hide(string message)
+    private void Hide(TaskbarDisplayStatus message)
     {
         EndDrag();
         background = null;
@@ -284,7 +290,7 @@ internal sealed class TaskbarService : IDisposable
         last = null;
         pointer.Detach();
         if (window?.IsVisible == true) window.Hide();
-        status(message);
+        SetStatus(message);
     }
 
     private void Stop()
@@ -299,6 +305,7 @@ internal sealed class TaskbarService : IDisposable
         last = null;
         shown = null;
         devices = live = [];
+        Status = TaskbarDisplayStatus.Locating;
         pointer.Detach();
         window?.Close();
         window = null;

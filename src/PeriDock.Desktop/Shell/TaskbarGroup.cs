@@ -4,6 +4,41 @@ using PeriDock.Application;
 
 namespace PeriDock.Desktop.Shell;
 
+// Derive the summary from the current strips. Removed displays and failures
+// from a previous selection must never contribute to the next status.
+internal readonly record struct TaskbarDisplayStatus(string Detail, string? Issue = null)
+{
+    internal static readonly TaskbarDisplayStatus Locating = new("正在定位任务栏…", "正在定位");
+    internal static readonly TaskbarDisplayStatus Unavailable =
+        new("所选屏幕的任务栏暂不可用。需要可见的横向任务栏，恢复后自动显示。", "任务栏不可用");
+    internal static readonly TaskbarDisplayStatus NoSpace =
+        new("暂未找到安全空位，任务栏有空间后会自动显示。", "空间不足");
+    internal static readonly TaskbarDisplayStatus SlowExplorer =
+        new("系统任务栏响应较慢，已暂停显示并自动重试。", "任务栏响应慢");
+
+    internal static string Summary(TaskbarDisplayStatus main,
+        IReadOnlyList<(string Name, TaskbarDisplayStatus Status)> mirrors)
+    {
+        if (mirrors.Count == 0) return main.Detail;
+        var issues = new List<string>();
+        if (main.Issue != null) issues.Add("主屏" + main.Issue);
+        bool identical = true;
+        foreach (var (name, state) in mirrors)
+        {
+            if (state != main) identical = false;
+            if (state.Issue != null)
+            {
+                string label = mirrors.Count == 1 ? "副屏" : $"屏幕 {name[11..]} ";
+                issues.Add(label + state.Issue);
+            }
+        }
+        int total = mirrors.Count + 1;
+        string count = $"已在 {total - issues.Count}/{total} 个屏幕显示。";
+        if (issues.Count != 0) return count + string.Join("，", issues) + "。";
+        return count + (identical ? main.Detail : "各屏按可用空间显示，悬停可查看详情。");
+    }
+}
+
 // One selection, one expiry timer and no extra device work across displays.
 // Each strip still verifies its own Explorer gap and DPI.
 internal sealed class TaskbarGroup : IDisposable
@@ -25,8 +60,15 @@ internal sealed class TaskbarGroup : IDisposable
         status = report;
         moved = reposition;
         history = read;
-        main = new(report, moved, history);
+        main = new(ReportStatus, moved, history);
         expiry.Tick += Expire;
+    }
+
+    private void ReportStatus()
+    {
+        if (disposed || selection.Count == 0) return;
+        status(mirrors.Count == 0 ? main.Status.Detail :
+            TaskbarDisplayStatus.Summary(main.Status, mirrors.Select(p => (p.Key, p.Value.Status)).ToArray()));
     }
 
     internal void SetPlacement(TaskbarPreferences value, bool editing)
@@ -72,12 +114,13 @@ internal sealed class TaskbarGroup : IDisposable
         foreach (var name in names)
         {
             if (mirrors.ContainsKey(name)) continue;
-            var service = new TaskbarService(static _ => { }, moved, history);
+            var service = new TaskbarService(ReportStatus, moved, history);
             mirrors.Add(name, service);
             service.SetPlacement(settings with { Display = name }, unlocked);
             service.SetTransparent(transparent);
             service.Update(selection, theme!);
         }
+        ReportStatus();
     }
 
     internal void HistoryChanged(bool clear = false)
@@ -103,6 +146,7 @@ internal sealed class TaskbarGroup : IDisposable
         Display(paused ? "监控已暂停，任务栏电量已收起。" :
             selection.Count == 0 && cards.Any(c => c.Options.ShowOnTaskbar && !c.Options.Hidden && c.Online)
                 ? "已选设备暂无有效电量，收到后会自动显示。" : null);
+        if (wasEmpty && selection.Count != 0) ReportStatus();
     }
 
     private void Expire(object? sender, EventArgs args)

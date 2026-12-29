@@ -28,6 +28,7 @@ internal sealed class TaskbarPointer : IDisposable
     private long releaseAt;
     private TaskbarDevice? showing;
     private int page;
+    private int pageRows = TaskbarDetail.PageSize;
     private long nextPage;
     private int? candidate;
     private long entered;
@@ -58,6 +59,19 @@ internal sealed class TaskbarPointer : IDisposable
         return readHistory(item);
     }
 
+    private int DisplayItem(TaskbarDetail detail, TaskbarDevice item, TaskbarFrame bar,
+        IReadOnlyList<TaskbarDevice> items, ThemePalette theme, Trend? trend)
+    {
+        int height = TaskbarDetail.HeightFor(item, trend != null, layout.InlineOverflow);
+        detail.Display(item, theme, bar.AtTop, trend);
+        if (!layout.InlineOverflow) return height;
+        int count = items.Count - layout.VisibleCount;
+        (pageRows, height) = TaskbarDetail.InlineLayout(bar, height, count);
+        if (page >= TaskbarDetail.Pages(count, pageRows)) page = 0;
+        detail.DisplayInlinePage(items, layout.VisibleCount, page, pageRows, theme);
+        return height;
+    }
+
     internal static Window CreateWindow(string title, FrameworkElement content) => new()
     {
         Title = title, Content = content, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
@@ -69,6 +83,7 @@ internal sealed class TaskbarPointer : IDisposable
     {
         if (frame.Handle != bar.Handle || overlay != handle) Detach();
         if (layout != placement || frame.Bounds != bar.Bounds || frame.AtTop != bar.AtTop || frame.Dpi != bar.Dpi ||
+            layout.InlineOverflow && (items.Count != devices.Count || frame.Screen != bar.Screen) ||
             candidate is int slot && (slot >= items.Count || slot >= devices.Count ||
                 (slot < layout.VisibleCount ? devices[slot].Id != items[slot].Id ||
                     TaskbarDetail.HeightFor(devices[slot]) != TaskbarDetail.HeightFor(items[slot]) : items.Count != devices.Count)))
@@ -77,13 +92,16 @@ internal sealed class TaskbarPointer : IDisposable
             (showing != items[index] || palette != theme ||
                 (index == layout.VisibleCount || layout.InlineOverflow) && !items.SequenceEqual(devices)))
         {
+            bool samePrimary = showing == items[index] && palette == theme;
             showing = items[index];
             if (index == layout.VisibleCount) detail.DisplayOverflow(items, index, page, theme, bar.AtTop);
+            else if (layout.InlineOverflow && samePrimary)
+                detail.DisplayInlinePage(items, layout.VisibleCount, page, pageRows, theme);
             else
             {
                 var trend = ReadTrend(showing, bar);
                 if ((detail.TrendPlot.Data == null) != (trend == null)) Dismiss();
-                else detail.Display(showing, theme, bar.AtTop, trend, layout.Remainder(items));
+                else DisplayItem(detail, showing, bar, items, theme, trend);
             }
         }
         overlay = handle;
@@ -129,6 +147,8 @@ internal sealed class TaskbarPointer : IDisposable
             else if (tip != null && Environment.TickCount64 >= releaseAt) CloseTip();
             return;
         }
+        bool advance = false;
+        bool refresh = slot < layout.VisibleCount && (historyDirty || Environment.TickCount64 >= nextTrend);
         if (candidate != slot)
         {
             bool switching = showing != null;
@@ -138,15 +158,11 @@ internal sealed class TaskbarPointer : IDisposable
             if (entered >= settlingUntil) timer.Interval = HoverInterval;
             if (!switching) return;
         }
-        else if (showing != null && slot < layout.VisibleCount)
-        {
-            if (!historyDirty && Environment.TickCount64 < nextTrend) return;
-        }
         else if (showing != null)
         {
-            int count = devices.Count - slot;
-            if (slot != layout.VisibleCount || count <= TaskbarDetail.PageSize || Environment.TickCount64 < nextPage) return;
-            page = (page + 1) % ((count + TaskbarDetail.PageSize - 1) / TaskbarDetail.PageSize);
+            advance = (slot == layout.VisibleCount || layout.InlineOverflow) &&
+                devices.Count - layout.VisibleCount > pageRows && Environment.TickCount64 >= nextPage;
+            if (!advance && !refresh) return;
         }
         else if (Environment.TickCount64 - entered < DwellMilliseconds) return;
         try
@@ -156,19 +172,27 @@ internal sealed class TaskbarPointer : IDisposable
             tip ??= CreateWindow("PeriDock · 电量详情", new TaskbarDetail());
             var item = devices[slot];
             var detail = (TaskbarDetail)tip.Content;
+            if (showing == null || advance) nextPage = Environment.TickCount64 + 4000;
+            if (advance)
+            {
+                page = (page + 1) % TaskbarDetail.Pages(devices.Count - layout.VisibleCount, pageRows);
+                // Keep the primary trend in place. Turning pages never rereads history.
+                if (layout.InlineOverflow && !refresh)
+                {
+                    detail.DisplayInlinePage(devices, layout.VisibleCount, page, pageRows, palette!);
+                    return;
+                }
+            }
             detail.ArrowShift = TaskbarLayout.ArrowShift(frame, layout, slot);
-            int height = TaskbarDetail.HeightFor(item);
+            int height;
             if (slot == layout.VisibleCount)
             {
-                nextPage = Environment.TickCount64 + 4000;
                 height = TaskbarDetail.OverflowHeight(devices.Count - slot);
                 detail.DisplayOverflow(devices, slot, page, palette!, frame.AtTop);
             }
             else
             {
-                var trend = ReadTrend(item, frame);
-                height = TaskbarDetail.HeightFor(item, trend != null, layout.InlineOverflow);
-                detail.Display(item, palette!, frame.AtTop, trend, layout.Remainder(devices));
+                height = DisplayItem(detail, item, frame, devices, palette!, ReadTrend(item, frame));
             }
             var handle = new WindowInteropHelper(tip).EnsureHandle();
             if (!TaskbarNative.Place(handle, TaskbarLayout.Detail(frame, layout, slot, height))) { Dismiss(); return; }
@@ -185,6 +209,7 @@ internal sealed class TaskbarPointer : IDisposable
     private void Dismiss()
     {
         page = 0;
+        pageRows = TaskbarDetail.PageSize;
         candidate = null;
         showing = null;
         if (tip?.IsVisible == true) tip.Hide();

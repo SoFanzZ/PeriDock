@@ -64,6 +64,7 @@
         <TextBlock x:Name="OtherTitle" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                    Foreground="{DynamicResource Secondary}"/>
       </DockPanel>
+      <StackPanel x:Name="InlineItems" Grid.Row="5" Grid.ColumnSpan="2" Visibility="Collapsed"/>
     </Grid>
     <Path x:Name="Arrow" Fill="{DynamicResource Surface}" Stroke="{DynamicResource Rule}" StrokeThickness="1"
           HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,1"

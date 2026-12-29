@@ -178,8 +178,8 @@ internal static class TaskbarLayout
         if (inline)
         {
             // A second device should never evict the only tile that fits.
-            // Preserve the one-device size and order. The hover card will
-            // show the remaining count and most urgent additional reading.
+            // Keep its size and order. The hover card pages through the
+            // remaining devices, starting with the most urgent reading.
             if (available < tile) return null;
             visible = 1;
             extra = 0;

@@ -5,11 +5,49 @@ using PeriDock.Core;
 using PeriDock.Desktop;
 using PeriDock.Desktop.Shell;
 using PeriDock.Desktop.ViewModels;
+using PeriDock.Windows.Shell;
 
 namespace PeriDock.Windows.Tests;
 
 public sealed partial class DesktopTests
 {
+    [Fact]
+    public void MirrorSummaryTracksPartialDisplayRecoveryAndUnplug()
+    {
+        const string second = @"\\.\DISPLAY2", third = @"\\.\DISPLAY3";
+        var visible = new TaskbarDisplayStatus("显示 3 台。");
+        Assert.Equal(visible.Detail, TaskbarDisplayStatus.Summary(visible, []));
+        Assert.Equal("已在 1/2 个屏幕显示。副屏空间不足。",
+            TaskbarDisplayStatus.Summary(visible, [(second, TaskbarDisplayStatus.NoSpace)]));
+        string delayed = TaskbarDisplayStatus.Summary(TaskbarDisplayStatus.SlowExplorer,
+            [(second, visible), (third, TaskbarDisplayStatus.Unavailable)]);
+        Assert.Contains("1/3", delayed);
+        Assert.Contains("主屏任务栏响应慢", delayed);
+        Assert.Contains("屏幕 3 任务栏不可用", delayed);
+        Assert.Contains("0/2", TaskbarDisplayStatus.Summary(TaskbarDisplayStatus.Locating,
+            [(second, TaskbarDisplayStatus.NoSpace)]));
+        Assert.Equal("已在 2/2 个屏幕显示。显示 3 台。", TaskbarDisplayStatus.Summary(visible, [(second, visible)]));
+        Assert.Contains("各屏按可用空间显示", TaskbarDisplayStatus.Summary(visible, [(second, new("显示 1 台。"))]));
+        Assert.Equal(visible.Detail, TaskbarDisplayStatus.Summary(visible, []));
+    }
+
+    [Theory]
+    [InlineData(96, 1080, 6)]
+    [InlineData(144, 540, 2)]
+    [InlineData(192, 640, 1)]
+    public void SingleTilePagingFitsAboveTheTaskbarWithTrend(int dpi, int height, int expectedRows)
+    {
+        int barHeight = 40 * dpi / 96;
+        var bar = new TaskbarFrame(1, new(-1024, height - barHeight, 1024, barHeight), null, (uint)dpi, 2,
+            Screen: new(-1024, 0, 1024, height));
+        const int primary = 120 + 92 + 26;
+        var layout = TaskbarDetail.InlineLayout(bar, primary, 14);
+        Assert.Equal(expectedRows, layout.Rows);
+        Assert.True(Math.Ceiling(layout.Height * dpi / 96d) <= height - barHeight);
+        Assert.Equal((1, primary), TaskbarDetail.InlineLayout(bar, primary, 1));
+        Assert.Equal((14 + expectedRows - 1) / expectedRows, TaskbarDetail.Pages(14, layout.Rows));
+    }
+
     [Theory]
     [InlineData(96)]
     [InlineData(120)]
@@ -78,8 +116,47 @@ public sealed partial class DesktopTests
         }
     }
 
+    private static void CheckInlinePages()
+    {
+        var palette = ThemePalette.For(ColorTheme.Chestnut);
+        var items = Enumerable.Range(0, 9).Select(i => new TaskbarDevice($"m{i}", $"Mouse {i}",
+            DeviceKind.Mouse, i == 8 ? 8 : 70 + i, ChargeState.Discharging, i == 8, i == 8,
+            LinkKind.Receiver)).ToArray();
+        var layout = TaskbarLayout.FitAdaptive(new(0, 0, 68, 40), 96, items.Length, new())!.Value;
+        Assert.True(layout.InlineOverflow);
+        var detail = new TaskbarDetail();
+        detail.Display(items[0], palette, false);
+        var seen = new List<string>();
+        for (int page = 0; page < TaskbarDetail.Pages(items.Length - 1, TaskbarDetail.PageSize); page++)
+        {
+            detail.DisplayInlinePage(items, layout.VisibleCount, page, TaskbarDetail.PageSize, palette);
+            detail.Measure(new Size(284, 320));
+            detail.Arrange(new Rect(0, 0, 284, 320));
+            detail.UpdateLayout();
+            Assert.Equal("70%", detail.Percentage.Text);
+            Assert.Equal(Visibility.Visible, detail.InlineItems.Visibility);
+            Assert.Contains($"{page + 1} / 2", Assert.IsType<TextBlock>(detail.InlineItems.Children[0]).Text);
+            seen.AddRange(Descendants<TextBlock>(detail.InlineItems)
+                .Where(t => t.Text.StartsWith("Mouse ", StringComparison.Ordinal)).Select(t => t.Text));
+            Assert.True(detail.InlineItems.ActualHeight <= 200);
+        }
+        Assert.Equal(TaskbarDevices.Overflow(items, 1).Select(d => d.Title), seen);
+        Assert.Equal("Mouse 8", seen[0]);
+
+        detail.Display(items[0], palette, true);
+        detail.DisplayInlinePage(items, 1, 1, 1, palette);
+        Assert.Contains("2/8", detail.OtherTitle.Text);
+        Assert.Contains("Mouse 1", detail.OtherTitle.Text);
+        Assert.Equal("71%", detail.OtherValue.Text);
+        Assert.Equal(Visibility.Collapsed, detail.InlineItems.Visibility);
+        detail.ReleaseContent();
+        Assert.Empty(detail.OtherValue.Text);
+        Assert.Empty(detail.InlineItems.Children);
+    }
+
     private static void CheckWaitingTile()
     {
+        CheckInlinePages();
         var palette = ThemePalette.For(ColorTheme.Chestnut);
         var idle = new TaskbarDevice("test", "无线鼠标", DeviceKind.Mouse, null, ChargeState.Unknown,
             false, false, LinkKind.Receiver) { WaitingForLink = true };

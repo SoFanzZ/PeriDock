@@ -65,6 +65,11 @@ public static class DiagnosticReport
                     listenOnly = includeHardware && channel.Device.ListenOnly ? true : (bool?)null,
                     batteryMethod = includeHardware && channel.Device.Method != BatteryMethod.Unspecified &&
                         Enum.IsDefined(channel.Device.Method) ? channel.Device.Method.ToString() : null,
+                    // The descriptor's trigger is a capability. The current route can still
+                    // require manual confirmation, be disabled, or lack a valid fingerprint.
+                    automaticTrigger = includeHardware && channel.Device is { PreviewProtocol: true, AutoReadCandidate: true }
+                        ? Enum.GetName(channel.Device.AutomaticTrigger) : null,
+                    automaticCandidate = includeHardware && channel.AutomaticCandidate ? true : (bool?)null,
                     adapterConflict = includeHardware && channel.AdapterConflict ? true : (bool?)null,
                     readStage = includeHardware && channel.ReadStage != ReadStage.Unknown && Enum.IsDefined(channel.ReadStage)
                         ? channel.ReadStage.ToString() : null,
@@ -76,6 +81,12 @@ public static class DiagnosticReport
                     transport = channel.Device.Link.ToString(),
                     state = channel.State.ToString(),
                     error = channel.Error.ToString(),
+                    directReadError = channel.DirectReadError != Failure.None ? Enum.GetName(channel.DirectReadError) : null,
+                    // Only expose the monitor's state codes. In particular, Manual is the
+                    // default enum value even for system paths with no trial controls.
+                    readingMode = channel.Device.PreviewProtocol ? Enum.GetName(channel.ReadingMode) : null,
+                    activityIssue = channel.ActivityProblem != ActivityIssue.None ? Enum.GetName(channel.ActivityProblem) : null,
+                    activityCooling = channel.ActivityCooling ? true : (bool?)null,
                     paused = channel.Paused,
                     stale = channel.Stale,
                     lastSuccess = Age(channel.LastSuccess, now),

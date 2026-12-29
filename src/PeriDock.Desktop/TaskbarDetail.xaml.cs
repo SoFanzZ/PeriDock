@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using PeriDock.Application;
 using PeriDock.Desktop.Shell;
 using PeriDock.Desktop.ViewModels;
+using PeriDock.Windows.Shell;
 
 namespace PeriDock.Desktop;
 
@@ -76,6 +77,21 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
             item.CriticalWarning ? "紧急" : item.Warning ? "低电" : "正常");
     }
 
+    private void SetRemainder(TaskbarRemainder? remainder, int page = 0)
+    {
+        Remainder.Visibility = remainder == null ? Visibility.Collapsed : Visibility.Visible;
+        OtherTitle.Text = remainder == null ? "" : remainder.Count == 1 ? $"另有 1 台  ·  {remainder.Lowest.Title}" :
+            $"其他 {page + 1}/{remainder.Count}  ·  {remainder.Lowest.Title}";
+        OtherValue.Text = remainder == null ? "" : RemainderValue(remainder.Lowest);
+        OtherValue.SetResourceReference(ForegroundProperty, remainder?.Lowest.Warning == true ? "Critical" : "Secondary");
+    }
+
+    private void ClearInline()
+    {
+        InlineItems.Visibility = Visibility.Collapsed;
+        if (InlineItems.Children.Count != 0) InlineItems.Children.Clear();
+    }
+
     internal void Display(TaskbarDevice item, ThemePalette palette, bool top, Trend? trend = null,
         TaskbarRemainder? remainder = null)
     {
@@ -84,10 +100,8 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         OverflowItems.Visibility = Visibility.Collapsed;
         if (OverflowItems.Children.Count != 0) OverflowItems.Children.Clear();
         DeviceTitle.Text = item.Title;
-        Remainder.Visibility = remainder == null ? Visibility.Collapsed : Visibility.Visible;
-        OtherTitle.Text = remainder == null ? "" : $"另有 {remainder.Count} 台  ·  {remainder.Lowest.Title}";
-        OtherValue.Text = remainder == null ? "" : RemainderValue(remainder.Lowest);
-        OtherValue.SetResourceReference(ForegroundProperty, remainder?.Lowest.Warning == true ? "Critical" : "Secondary");
+        ClearInline();
+        SetRemainder(remainder);
         DeviceIcon.Data = Glyph(DeviceRow.GlyphFor(item.DisplayIcon));
         Connection.Text = item.OtherWarning == null ? $"{DeviceRow.LinkName(item.Link)}  ·  {Status(item)}" : Status(item);
         PartItems.Visibility = item.Parts == null ? Visibility.Collapsed : Visibility.Visible;
@@ -132,6 +146,8 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
         ClearTrend();
         PartItems.ItemsSource = null;
         OverflowItems.Children.Clear();
+        ClearInline();
+        SetRemainder(null);
         DeviceTitle.Text = Connection.Text = Percentage.Text = RawLabel.Text = "";
     }
 
@@ -148,25 +164,61 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
     internal static int HeightFor(TaskbarDevice item, bool withTrend = false, bool inlineOverflow = false) =>
         TaskbarLayout.DetailHeight + (item.Parts == null ? 0 : 79) + (withTrend ? 92 : 0) + (inlineOverflow ? 26 : 0);
     internal const int PageSize = 6;
-    internal static int OverflowHeight(int count) => 69 + Math.Min(count, PageSize) * 29;
+    private const int RowHeight = 29;
+    internal static int OverflowHeight(int count) => 69 + Math.Min(count, PageSize) * RowHeight;
+    internal static int Pages(int count, int rows) => (count + rows - 1) / rows;
+
+    // The primary tile keeps its details and chart. Use the remaining space for
+    // folded devices, falling back to one rotating line on short/high-DPI screens.
+    internal static (int Rows, int Height) InlineLayout(TaskbarFrame bar, int baseHeight, int count)
+    {
+        int available = bar.Screen is { } screen
+            ? (int)Math.Floor((screen.Height - bar.Bounds.Height) * 96d / bar.Dpi) - baseHeight
+            : PageSize * RowHeight;
+        int rows = Math.Clamp(Math.Min(count, available / RowHeight), 1, PageSize);
+        return (rows, baseHeight + (rows == 1 ? 0 : rows * RowHeight));
+    }
+
+    internal void DisplayInlinePage(IReadOnlyList<TaskbarDevice> devices, int visible, int page, int rows,
+        ThemePalette palette)
+    {
+        if (rows == 1)
+        {
+            var item = TaskbarDevices.Overflow(devices, visible).ElementAt(page);
+            SetRemainder(new(devices.Count - visible, item), page);
+            return;
+        }
+        InlineItems.Visibility = Visibility.Visible;
+        InlineItems.Height = 26 + rows * RowHeight;
+        PopulateRows(InlineItems, devices, visible, page, rows, palette);
+    }
 
     internal void DisplayOverflow(IReadOnlyList<TaskbarDevice> devices, int visible, int page, ThemePalette palette, bool top)
     {
         ClearTrend();
+        ClearInline();
+        SetRemainder(null);
         ApplyPalette(palette);
         SingleItem.Visibility = Visibility.Collapsed;
         OverflowItems.Visibility = Visibility.Visible;
-        OverflowItems.Children.Clear();
+        PopulateRows(OverflowItems, devices, visible, page, PageSize, palette);
+        SetArrow(top);
+    }
+
+    private void PopulateRows(StackPanel panel, IReadOnlyList<TaskbarDevice> devices, int visible, int page, int rows,
+        ThemePalette palette)
+    {
+        panel.Children.Clear();
         int count = devices.Count - visible;
-        int pages = (count + PageSize - 1) / PageSize;
+        int pages = Pages(count, rows);
         string pageLabel = pages <= 1 ? "" : $"    {page + 1} / {pages}";
-        OverflowItems.Children.Add(new TextBlock
+        panel.Children.Add(new TextBlock
         {
             Text = $"其他设备  ·  {count} 台{pageLabel}", FontWeight = FontWeights.SemiBold, Height = 26, FontSize = 14
         });
-        foreach (var item in TaskbarDevices.Overflow(devices, visible).Skip(page * PageSize).Take(PageSize))
+        foreach (var item in TaskbarDevices.Overflow(devices, visible).Skip(page * rows).Take(rows))
         {
-            var row = new DockPanel { Height = 29 };
+            var row = new DockPanel { Height = RowHeight };
             var icon = new System.Windows.Shapes.Path
             {
                 Data = Glyph(DeviceRow.GlyphFor(item.DisplayIcon)), Width = 24, Height = 24, StrokeThickness = 1.8,
@@ -200,9 +252,8 @@ public partial class TaskbarDetail : System.Windows.Controls.UserControl
                 Text = item.Title, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            OverflowItems.Children.Add(row);
+            panel.Children.Add(row);
         }
-        SetArrow(top);
     }
 
     internal double ArrowShift { get; set; }
