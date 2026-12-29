@@ -2,7 +2,7 @@ using PeriDock.Core;
 
 namespace PeriDock.Adapters.Hid;
 
-// A few otherwise active protocols have a second, unsolicited battery format.
+// A few otherwise active protocols also send unsolicited battery status.
 // Approval to listen never enables their request/reply or charging commands.
 public static class PushBattery
 {
@@ -13,10 +13,17 @@ public static class PushBattery
             input == new HidShape(0xff90, 0xff00, 64, 64, 0, 3) && companion == new HidShape(0xff13, 1, 62, 62, 0, 3),
         (HidProtocol.MchoseMc, 0x3837, 0x6011, DeviceKind.Headset, "MCHOSE V9 Pro 2") =>
             input == new HidShape(0xff07, 0x0222, 64, 64, 0, 3) && companion == null,
+        (HidProtocol.MchoseV9, 0x291d, 0x385d, DeviceKind.Headset, "MCHOSE V9 Pro") =>
+            input == new HidShape(0xff90, 1, 64, 64, 0, 0) && companion == new HidShape(0xff21, 1, 2, 2, 16, 0),
         (HidProtocol.RazerAudio, 0x1532, 0x057a, DeviceKind.Headset, "Razer BlackShark V3") =>
             input == new HidShape(0xff14, 1, 64, 64, 0, 5) && companion == new HidShape(0xff13, 1, 62, 62, 0, 5),
         (HidProtocol.Keychron8K, 0x3434, 0xd028, DeviceKind.Mouse, "Keychron Ultra-Link 8K") =>
             input == new HidShape(0xffc1, 1, 64, 64, 0, 4) && companion == new HidShape(0x008c, 1, 33, 33, 0, 3),
+        (HidProtocol.ByV4, 0x391d, 0x2a03, DeviceKind.Keyboard, "VGN V98Pro V4 8K") =>
+            input == new HidShape(0xff60, 0x61, 64, 64, 0, 3) && companion == null,
+        (HidProtocol.ByV4, 0x391d, 0x2a04, DeviceKind.Keyboard, "VGN V98Pro V4") =>
+            input == new HidShape(0xff60, 0x61, 64, 64, 0, 1) && companion == null,
+        (_, 0x1038, _, DeviceKind.Headset, _) => NovaPush.Approved(protocol, pid, model, input, companion),
         _ => false
     };
 
@@ -29,6 +36,8 @@ public static class PushBattery
             // The runtime gate additionally requires this exact product and a single mouse.
             HidProtocol.Keychron8K => profile.HasName("Keychron M6 8K"),
             HidProtocol.RazerAudio => profile.Products is ["BlackShark V3 HID"],
+            HidProtocol.MchoseV9 => profile.Products is ["MCHOSE V9 PRO"],
+            HidProtocol.ByV4 => profile.Products is [var name] && name == profile.Model + " 2.4G Dongle",
             _ => profile.Products.Length == 1 && profile.Products[0] == profile.Model
         };
 
@@ -45,10 +54,19 @@ public static class PushBattery
             target.Companion == null ? null : Shape(target.Companion));
     }
 
+    // Never fall back to the command port when a separate sync port is absent.
+    internal static HidInterface Input(HidTarget target)
+    {
+        if (!target.PushOnly || !Supports(target)) throw new DeviceException(Failure.Unsupported);
+        return NovaPush.UsesSyncPort(target.Protocol)
+            ? target.Companion ?? throw new DeviceException(Failure.Unsupported) : target.Collection;
+    }
+
     internal static StatusRequest Listen(HidTarget target, StatusQuery query)
     {
         if (!target.PushOnly || query != StatusQuery.Battery || !Supports(target))
             throw new DeviceException(Failure.Unsupported);
+        if (NovaPush.UsesSyncPort(target.Protocol)) return NovaPush.Listen(target.Protocol);
         return new(HidExchange.Listen, [], 64, frame => HasHeader(target.Protocol, frame.Span));
     }
 
@@ -59,15 +77,20 @@ public static class PushBattery
         {
             HidProtocol.CloudFlight2 => frame is [0xfb, 0x13, 0, ..] or [0xfb, 0x0a, 0 or 1, ..],
             HidProtocol.MchoseMc => frame is [0x55, 0xaa, 1, 0 or 1, 3, 0, 4, 0x22, ..],
+            HidProtocol.MchoseV9 => HeadsetStatus.BlkPush(protocol, frame),
             HidProtocol.RazerAudio => frame is [2, 2, 0x60, 0, 0, 0, 5, 0, 0, 0x80, 0x21, 2, 1, ..],
             HidProtocol.Keychron8K => frame is [0xb6, 0xe2, 1, 0 or 1, 0 or 1, ..],
+            // A link-up heartbeat (FE 02 01) is not a reading. Ignore replies
+            // to other apps (87), fragmented transfers (66) and configuration.
+            HidProtocol.ByV4 => frame is [9, 0xfe, 5, <= 100, ..] or [9, 0xfe, 2, 0, ..],
             _ => false
         };
 
     internal static Observation Decode(HidTarget target, ReadOnlySpan<byte> frame, DateTimeOffset now)
     {
-        if (!target.PushOnly || !Supports(target) || !HasHeader(target.Protocol, frame))
-            return Observation.Fault(Failure.InvalidReport);
+        if (!target.PushOnly || !Supports(target)) return Observation.Fault(Failure.InvalidReport);
+        if (NovaPush.UsesSyncPort(target.Protocol)) return NovaPush.Decode(target.Protocol, frame, now);
+        if (!HasHeader(target.Protocol, frame)) return Observation.Fault(Failure.InvalidReport);
         int level;
         var charge = ChargeState.Unknown;
         switch (target.Protocol)
@@ -80,6 +103,13 @@ public static class PushBattery
                 break;
             case HidProtocol.MchoseMc:
                 return HeadsetStatus.McStatus(frame, now, Origin.PassiveHid);
+            case HidProtocol.MchoseV9:
+                return HeadsetStatus.BlkStatus(target.Protocol, frame, now, Origin.PassiveHid);
+            case HidProtocol.ByV4:
+                if (frame[2] == 2) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+                // Do not infer charging from the flags on unverified firmware.
+                level = frame[3];
+                break;
             case HidProtocol.RazerAudio:
                 if (!RazerAudio.Matches(target, frame, 0x21, pushed: true))
                     return Observation.Fault(Failure.InvalidReport);

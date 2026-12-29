@@ -32,6 +32,14 @@ internal static class AutomaticHidPolicy
 
     internal static bool AllowsSource(HidProfile p, Endpoint device)
     {
+        if (p.Link == LinkKind.Cable && (device.Link is not (LinkKind.Usb or LinkKind.Cable) ||
+            device.Key.Child != null || device.Key.Slot != null || device.ReceiverSlots != 0)) return false;
+        if (p.Protocol == HidProtocol.NuPhy) return NuPhyWh80.AllowsSource(p, device);
+        if (p.Link == LinkKind.Cable && p.Protocol is HidProtocol.VgnBoard or HidProtocol.CounterBoard or HidProtocol.ByV4 &&
+            !BoardStatus.AllowsSource(p, device)) return false;
+        if (p.Protocol == HidProtocol.Evision &&
+            !device.Name.Equals("ATK X1 ULTIMATE", StringComparison.OrdinalIgnoreCase) &&
+            !device.Name.Equals("X1 ULTIMATE", StringComparison.OrdinalIgnoreCase)) return false;
         if (p.Protocol == HidProtocol.RazerFeature)
             return device.Key.Child == null && device.ReceiverSlots == 0 &&
                 (device.Key.Slot == null || device.Key.Slot == 1 && p.Link == LinkKind.Receiver);

@@ -21,12 +21,12 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
         if (!endpoint.ListenOnly)
         {
             if (HidCatalog.ProfileFor(endpoint) is not { } profile) return Capability.None;
-            return endpoint.AutomaticRead && profile.Protocol == HidProtocol.RazerFeature
+            return endpoint.AutomaticRead && profile.Protocol is HidProtocol.RazerFeature or HidProtocol.RazerAudio or HidProtocol.NinjaPower
                 ? profile.Capabilities & ~Capability.Charging : profile.Capabilities;
         }
         if (HidCatalog.Match(endpoint) is not { } target || !HidCatalog.IsListenOnly(target))
             return Capability.None;
-        var capabilities = target.PushOnly && target.Protocol == HidProtocol.RazerAudio
+        var capabilities = target.PushOnly && target.Protocol is HidProtocol.RazerAudio or HidProtocol.Nova5 or HidProtocol.Nova7
             ? target.Capabilities & ~Capability.Charging : target.Capabilities;
         return transport is IPassiveHidTransport ? capabilities | Capability.Notifications : capabilities;
     }
@@ -83,7 +83,7 @@ public sealed class HidBatteryAdapter(IStatusTransport transport, TimeProvider t
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (UsesWindows(endpoint) || HidCatalog.Match(endpoint) is not { PushOnly: false } target ||
-            endpoint.AutomaticRead && (!endpoint.AutoReadCandidate || !target.AutoReadCandidate ||
+            endpoint.AutomaticRead && (!endpoint.AutoReadCandidate || !target.AutoReadCandidate || PushBattery.Supports(target) ||
                 target.Link == LinkKind.Receiver && target.Protocol is HidProtocol.HidPlus or HidProtocol.RazerFeature &&
                 !target.RespondingToInput) ||
             endpoint.ListenOnly && !HidCatalog.IsListenOnly(target.Protocol) ||

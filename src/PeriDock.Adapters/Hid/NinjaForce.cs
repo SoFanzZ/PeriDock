@@ -8,7 +8,9 @@ namespace PeriDock.Adapters.Hid;
 internal static class NinjaForce
 {
     private const string Sora = "Ninjutso Sora V2", Fast = "Ninjutso Sora V2 8K", Prime = "Sprime PM1";
+    private const string SoraV3 = "Ninjutso Sora V3", Ten = "Ninjutso Ten / Ten Air";
     private static readonly HidShape Legacy = new(0xffa0, 1, 0, 0, 704, 1);
+    private static readonly HidShape Power = new(0xff01, 1, 0, 0, 16, 2, SiblingFeature: 64);
     private static readonly ImmutableArray<string> ReceiverNames =
         [Sora, Sora + " Receiver", Sora + " Dongle", Sora + " 1K", Sora + " 1K Receiver",
          Sora + " 1K Dongle", Sora + " Receiver 1K", Sora + " Wireless Mouse",
@@ -35,18 +37,34 @@ internal static class NinjaForce
         {
             bool v3 = pid is 0xeb02 or 0xe010;
             bool radio = pid is 0xeb01 or 0xeb02;
-            string model = v3 ? "Ninjutso Sora V3" : "Ninjutso Ten / Ten Air";
+            string model = v3 ? SoraV3 : Ten;
             ImmutableArray<string> names = v3 ? [model, "Sora V3"] : ["Ninjutso Ten", "Ninjutso Ten Air", "Ninjutso TenAir"];
             if (radio) names = [.. names, .. names.Select(n => n + " Receiver"), .. names.Select(n => n + " Dongle")];
             yield return new(0x093a, pid, null, names, model, DeviceKind.Mouse,
                 radio ? LinkKind.Receiver : LinkKind.Cable, HidProtocol.NinjaPower,
-                new(0xff01, 1, 0, 0, 16, 2, SiblingFeature: 64), "ninja-power");
+                Power, "ninja-power") { ReviewedForAutomatic = pid is 0xe010 or 0xe020 or 0xea01 };
         }
     }
 
     private static HidProfile Status(ushort pid, string model, LinkKind link, ImmutableArray<string> names) =>
         new(0x1915, pid, null, names, model, DeviceKind.Mouse, link, HidProtocol.NinjaStatus,
             pid is 0xae8a or 0xae8c ? Legacy with { Feature = 74 } : Legacy, "ninja-status");
+
+    // Only current-protocol direct products with separate, documented
+    // receiver PIDs. Never infer the same from a shared product string.
+    internal static bool ReviewedPower(HidProfile profile) =>
+        profile is { Vid: 0x093a, Revision: null, Kind: DeviceKind.Mouse, Link: LinkKind.Cable,
+            Protocol: HidProtocol.NinjaPower, Companion: null, Reports: null, SecondRole: null,
+            Slots: 0, StatusProduct: null, Vendor: Vendor.Other, Source: "ninja-power" } &&
+        profile.Channel == Power && profile.Capabilities == (Capability.Percent | Capability.Charging) &&
+        profile is ({ Pid: 0xe010, Model: SoraV3, Products: [SoraV3, "Sora V3"] } or
+            { Pid: 0xe020 or 0xea01, Model: Ten, Products: ["Ninjutso Ten", "Ninjutso Ten Air", "Ninjutso TenAir"] });
+
+    // The collection may have a second, independent 64-byte feature mailbox.
+    // Never send to the sibling or use it when the 16-byte mailbox fails.
+    internal static bool AutomaticPowerChannel(HidInterface channel, IReadOnlyList<HidInterface> all) =>
+        channel is { Vid: 0x093a, Pid: 0xe010 or 0xe020 or 0xea01, DedicatedReport: null, DirectionalReports: null } &&
+        Power.Select(all, out _) == channel;
 
     internal static bool ReviewedCable(HidProfile profile) =>
         profile is { Vid: 0x1915, Kind: DeviceKind.Mouse, Link: LinkKind.Cable, Protocol: HidProtocol.NinjaStatus,
@@ -91,6 +109,9 @@ internal static class NinjaForce
     internal static StatusRequest Request(HidTarget target, StatusQuery query)
     {
         bool legacy = target.Protocol == HidProtocol.NinjaStatus;
+        if (!legacy && target.AutomaticRead &&
+            (query != StatusQuery.Battery || !target.AutoReadCandidate || target.Link != LinkKind.Cable))
+            throw new DeviceException(Failure.Unsupported);
         int length = legacy ? 32 : 16;
         byte report = legacy ? (byte)5 : (byte)6;
         byte command = (legacy, query) switch
@@ -151,9 +172,12 @@ internal static class NinjaForce
             return Observation.Fault(Failure.Disconnected, LinkState.Offline);
         var level = await Read(StatusQuery.Battery, 0x12, 100).ConfigureAwait(false);
         if (level == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
-        var charge = await Read(StatusQuery.Charging, 0x11, 1).ConfigureAwait(false);
+        // Automatic reads have a one-command budget. The cable alone says
+        // nothing about the charge state. Explicit trials can still ask.
+        var charge = target.AutomaticRead ? ChargeState.Unknown :
+            await Read(StatusQuery.Charging, 0x11, 1).ConfigureAwait(false) == 1 ?
+                ChargeState.Charging : ChargeState.NotCharging;
         var now = clock.GetUtcNow();
-        return Observation.Report(new Cell(Cell.Main, level, null, Origin.VendorHid, now, now,
-            charge == 1 ? ChargeState.Charging : ChargeState.NotCharging));
+        return Observation.Report(new Cell(Cell.Main, level, null, Origin.VendorHid, now, now, charge));
     }
 }

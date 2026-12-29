@@ -45,6 +45,18 @@ internal static partial class NativeDevices
 
     // Only inspect the parser's descriptor metadata. Never read an input report
     // to learn its ID. Reject mixed or ambiguous reports before the first write.
+    // The WH80 uses an undefined top-level usage on the desktop page. Never
+    // let ordinary keyboard / mouse collections through the vendor-page gate.
+    internal static bool Wh80Arrays(Attributes attr, int mi, HidCaps caps) =>
+        attr is { Vid: 0x19f5, Pid: 0xa011, Revision: 0x0116 } && mi == 1 &&
+        caps is { Page: 1, Usage: 0, Input: 65, Output: 65, Feature: 0,
+            InputButtons: 0, OutputButtons: 0, InputValues: 1, OutputValues: 1, FeatureButtons: 0, FeatureValues: 0 };
+
+    internal static bool HasWh80Arrays(SafeFileHandle file) => HasStatusArrays(file, IsWh80Field);
+
+    internal static bool IsWh80Field(ValueCaps field) => field is
+        { Report: 0, IsAlias: 0, IsRange: 0, Page: 1 or >= 0xff00, Bits: 8, Count: 64 };
+
     private static byte? DedicatedReport(nint data, HidCaps caps, bool hidPlus)
     {
         if (hidPlus && HidPlusReport(caps) is byte report)
@@ -160,9 +172,11 @@ internal static partial class NativeDevices
         return true;
     }
 
-    // The Node 75 U1 has a non-vendor usage page. Require the actual, unnumbered
-    // 64-byte array on both directions. Keyboard/mouse collections never qualify.
-    internal static unsafe bool IsNode75Status(SafeFileHandle handle)
+    internal static bool IsNode75Status(SafeFileHandle handle) => HasStatusArrays(handle, IsNode75Field);
+
+    // Both products have an undefined desktop usage. Prove each direction
+    // independently. The model-specific field checks and commands stay separate.
+    private static unsafe bool HasStatusArrays(SafeFileHandle handle, Func<ValueCaps, bool> matches)
     {
         if (HidD_GetPreparsedData(handle, out var data) == 0) return false;
         try
@@ -175,7 +189,7 @@ internal static partial class NativeDevices
                 ushort count = 1;
                 ValueCaps field;
                 if (HidP_GetValueCaps(direction, &field, ref count, data) != HidSuccess || count != 1 ||
-                    !IsNode75Field(field)) return false;
+                    !matches(field)) return false;
             }
             return true;
         }

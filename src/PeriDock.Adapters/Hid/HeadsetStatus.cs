@@ -11,7 +11,8 @@ internal static class HeadsetStatus
         new(0x3837, 0x6045, null, ["MCHOSE X9"], "MCHOSE X9", DeviceKind.Headset, LinkKind.Receiver,
             HidProtocol.MHub, new(0xff90, 1, 64, 64, 0, 0), "wdm-437", new(0xff21, 1, 2, 16, 16, 0)),
         new(0x291d, 0x385d, null, ["MCHOSE V9 PRO"], "MCHOSE V9 Pro", DeviceKind.Headset, LinkKind.Receiver,
-            HidProtocol.MchoseV9, new(0xff90, 1, 64, 64, 0, 0), "wdm-407", new(0xff21, 1, 2, 2, 16, 0)),
+            HidProtocol.MchoseV9, new(0xff90, 1, 64, 64, 0, 0), "wdm-407", new(0xff21, 1, 2, 2, 16, 0))
+            { ReviewedForAutomatic = true },
         new(0x3837, 0x6011, null, ["MCHOSE V9 Pro 2"], "MCHOSE V9 Pro 2", DeviceKind.Headset, LinkKind.Receiver,
             HidProtocol.MchoseMc, new(0xff07, 0x0222, 64, 64, 0, 3), "wdm-485") { ReviewedForAutomatic = true },
         Corsair(0x0a64, "VIRTUOSO XT", 2491), Corsair(0x0a73, "HS80 RGB", 904),
@@ -79,22 +80,8 @@ internal static class HeadsetStatus
         }
         if (protocol == HidProtocol.MchoseMc) return McStatus(data, now);
         if (protocol == HidProtocol.BragiAudio) return BragiLevel(data, now);
-        if (protocol is HidProtocol.AtkN9 or HidProtocol.MHub or HidProtocol.MchoseV9 &&
-            data[0] == 0x55 && data[1] == 0x65)
-        {
-            // 1A can accompany the last level after the headset has gone to sleep.
-            if (data[3] == 0x1a) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
-            if (data[2] > 100 || data[3] is not (2 or 3 or 4) &&
-                !(protocol == HidProtocol.MchoseV9 && data[3] == 0 && data[2] > 1))
-                return Observation.Fault(Failure.InvalidReport);
-            var charge = data[3] switch
-            {
-                2 => ChargeState.Discharging, 0 or 3 => ChargeState.Charging,
-                4 => ChargeState.Full, _ => ChargeState.Unknown
-            };
-            if (data[2] == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
-            return Observation.Report(new Cell(Cell.Main, data[2], null, Origin.VendorHid, now, now, charge));
-        }
+        if (protocol is HidProtocol.AtkN9 or HidProtocol.MHub or HidProtocol.MchoseV9)
+            return BlkStatus(protocol, data, now, Origin.VendorHid);
         if (protocol == HidProtocol.NovaStation && data[0] == 6 && data[1] == 0xb0)
         {
             if (data[15] == 1) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
@@ -110,6 +97,40 @@ internal static class HeadsetStatus
                 { Steps = new(data[6], 8) });
         }
         return Observation.Fault(Failure.InvalidReport);
+    }
+
+    // Some FF90 headsets send the same status spontaneously as in a reply.
+    // Only the reviewed MCHOSE identities are allowed to listen for it.
+    internal static bool BlkPush(HidProtocol protocol, ReadOnlySpan<byte> data) =>
+        data.Length == 64 && protocol is HidProtocol.MchoseV9 or HidProtocol.MchoseTurbo &&
+        (protocol == HidProtocol.MchoseV9 && data[0] == 0x55 && data[1] == 0x0a ||
+         BlkHeader(protocol, data));
+
+    private static bool BlkHeader(HidProtocol protocol, ReadOnlySpan<byte> data) =>
+        data.Length == 64 && data[0] == 0x55 && data[1] == 0x65 &&
+        (data[3] == 0x1a || data[2] <= 100 && (data[3] is 2 or 3 or 4 ||
+            // 55 65 01 00 is the query itself, even if a driver pads the tail differently.
+            protocol == HidProtocol.MchoseV9 && data[3] == 0 && data[2] > 1));
+
+    internal static Observation BlkStatus(HidProtocol protocol, ReadOnlySpan<byte> data, DateTimeOffset now,
+        Origin origin)
+    {
+        if (origin == Origin.PassiveHid)
+        {
+            if (!BlkPush(protocol, data)) return Observation.Fault(Failure.InvalidReport);
+        }
+        else if (!BlkHeader(protocol, data)) return Observation.Fault(Failure.InvalidReport);
+        // A sleeping receiver may still include the previous percentage.
+        if (data[1] == 0x0a || data[3] == 0x1a) return Observation.Fault(Failure.Disconnected, LinkState.Offline);
+        if (data[2] == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
+        var charge = data[3] switch
+        {
+            2 => ChargeState.Discharging, 3 => ChargeState.Charging, 4 => ChargeState.Full,
+            // V9 Pro firmware reports 00 even when running on battery. The level is
+            // usable but that state is not evidence of a charge direction.
+            _ => ChargeState.Unknown
+        };
+        return Observation.Report(new Cell(Cell.Main, data[2], null, origin, now, now, charge));
     }
 
     private static bool HecateHeader(ReadOnlySpan<byte> data) => data.Length == 64 &&

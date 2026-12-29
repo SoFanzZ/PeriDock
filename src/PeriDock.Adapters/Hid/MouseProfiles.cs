@@ -58,13 +58,14 @@ public static partial class HidCatalog
         Kc2(0x1a23, "Dragonfly F1 V5 Turbo+", 1082),
         new(0x391d, 0x1026, null, ["Dragonfly F1 V5 Turbo+"], "Dragonfly F1 V5 Turbo+",
             DeviceKind.Mouse, LinkKind.Cable, HidProtocol.VgnKc2, new(0xffc1, 1, 64, 64, 0, 1), "vigil-vgn-1",
-            Reports: new(0xb3, 0xb4)),
+            Reports: new(0xb3, 0xb4)) { ReviewedForAutomatic = true },
 
         Wired(0x3554, 0xf5f6, "SCYROX V6", 1930) with { Reports = new(8, 8), ReviewedForAutomatic = true },
         Wired(0x3554, 0xf50f, "LAMZU THORN", 3456, Vendor.Lamzu) with { Reports = new(8, 8), ReviewedForAutomatic = true },
         PageMouse(0x37b0, 0x0015, "LAMZU MAYA 8K Receiver", "LAMZU Maya 8K", LinkKind.Receiver, 2477),
         PageMouse(0x36a7, 0xa882, "WLMOUSE 1K RECEIVER", "无线鼠标 · WLmouse 1K", LinkKind.Receiver, 406),
-        PageMouse(0x36a7, 0xa871, "WLMOUSE BEAST X PRO", "WLmouse Beast X Pro", LinkKind.Cable, 469)
+        PageMouse(0x36a7, 0xa871, "WLMOUSE BEAST X PRO", "WLmouse Beast X Pro", LinkKind.Cable, 469) with
+            { ReviewedForAutomatic = true }
     ];
 
     private static HidProfile AtkCable(ushort pid, string product, int? sibling = null) =>
@@ -77,6 +78,23 @@ public static partial class HidCatalog
             new(0xffc1, 1, 64, 64, 0, 1), $"wdm-{issue}", new(0x008c, 1, 33, 33, 0, 2),
             Capabilities: pid == 0x1a23 ? Capability.Percent | Capability.Charging : Capability.Percent,
             Reports: new(0xb3, 0xb4));
+
+    // The cable has no receiver companion. B3/06 only reads a snapshot.
+    // No alternate output ID, radio slot command or configuration write.
+    internal static bool ReviewedKc2Cable(HidProfile profile) =>
+        profile is { Vid: 0x391d, Pid: 0x1026, Revision: null, Kind: DeviceKind.Mouse, Link: LinkKind.Cable,
+            Products: ["Dragonfly F1 V5 Turbo+"], Model: "Dragonfly F1 V5 Turbo+", Protocol: HidProtocol.VgnKc2,
+            Source: "vigil-vgn-1", Companion: null, SecondRole: null, Slots: 0, StatusProduct: null,
+            Vendor: Vendor.Other, Reports: { Output: 0xb3, Input: 0xb4 } } &&
+        profile.Capabilities == (Capability.Percent | Capability.Charging) &&
+        profile.Channel == new HidShape(0xffc1, 1, 64, 64, 0, 1);
+
+    internal static bool IsolatedKc2Cable(IReadOnlyList<HidInterface> all)
+    {
+        foreach (var port in all)
+            if (port is { Page: 0x008c, Usage: 1 }) return false;
+        return true;
+    }
 
     private static HidProfile Radio(ushort vid, ushort pid, ImmutableArray<string> names, string label, int issue,
         bool control = false, bool atk = false, int? sibling = null) =>

@@ -71,7 +71,7 @@ public sealed class UsbInventoryTests
         foreach (var profile in HidCatalog.Profiles.Where(p => p.Link == LinkKind.Cable && p.AutoReadCandidate))
         {
             HidInterface Port(string key, HidShape shape) =>
-                new(key, profile.Vid, profile.Pid, 1, shape.Interface ?? 1, shape.Page, shape.Usage,
+                new(key, profile.Vid, profile.Pid, profile.Revision ?? 1, shape.Interface ?? 1, shape.Page, shape.Usage,
                     shape.Input ?? 0, shape.Output ?? 0, shape.Feature ?? 0);
             var ports = new List<HidInterface>
             {
@@ -81,6 +81,7 @@ public sealed class UsbInventoryTests
                 ? CatalogContractTests.StatusMetadata(profile, Port("other", other)) : Port("other", other));
             if (profile is { Protocol: HidProtocol.RazerFeature, Channel.Page: 12 })
                 ports.Add(Port("pointer", new(1, 2, 9, 0, 0, 0)));
+            ports.AddRange(CatalogContractTests.CableEvidence(profile));
             var candidate = HidCatalog.Classify(Usb with { Name = profile.Products[0], Interfaces = ports });
             Assert.True(candidate.AutoReadCandidate);
             var system = WithLevels(candidate, [0]);

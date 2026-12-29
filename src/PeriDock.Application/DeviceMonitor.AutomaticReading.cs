@@ -62,8 +62,15 @@ public sealed partial class DeviceMonitor
         route.Mode is not (ReadingMode.Remembered or ReadingMode.Automatic) &&
         Preferences.HasRoom(preferences.ReadingChoices, ReadingId(route.Device));
 
-    // Beta 5 did not inspect these vendor reports. Only reuse a remembered
-    // choice when the *entire* previously observable connection still matches.
+    // The new cable paths use one battery operation and share a refresh
+    // cooldown. Older cable protocols retain their existing recovery policy.
+    private static bool ReviewedStatusCable(Endpoint device) =>
+        device is { Link: LinkKind.Cable, AutoReadCandidate: true, ListenOnly: false, BatteryProtocol:
+            "Aerox" or "RazerAudio" or "NinjaPower" or "Aurora" or "Evision" or "VgnKc2" or
+            "VgnBoard" or "CounterBoard" or "ByV4" or "NuPhy" or "Keychron8K" or "Pulsefire" or "Haste2" };
+
+    // Only reuse a choice when the entire previously visible connection matches.
+    // Reconstruct the exact earlier schema, including the old audio sensitivity.
     // No previously slotted receiver could have such a grant.
     private static bool MatchesPreviousGrant(Endpoint device, string stamp)
     {
@@ -76,6 +83,14 @@ public sealed partial class DeviceMonitor
             {
                 DedicatedReport = null, PointerReport = null, CollectionNumber = null, UnnumberedFeature = false
             }).ToArray() };
+        }
+        else if (ReviewedStatusCable(device))
+        {
+            prior = prior with
+            {
+                PollSensitive = device.BatteryProtocol == "RazerAudio",
+                Interfaces = ports.Select(p => p with { DedicatedReport = null, DirectionalReports = null }).ToArray()
+            };
         }
         else if (device.Link != LinkKind.Receiver) return false;
         return stamp == Fingerprint(prior);

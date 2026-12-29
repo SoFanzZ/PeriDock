@@ -7,6 +7,57 @@ namespace PeriDock.Windows.Tests;
 public sealed class AutomaticGuardTests
 {
     [Fact]
+    public void Wh80RequiresItsExactDedicatedArrayAndFirmware()
+    {
+        var device = new NativeDevices.Attributes { Vid = 0x19f5, Pid = 0xa011, Revision = 0x0116 };
+        var caps = new NativeDevices.HidCaps { Page = 1, Input = 65, Output = 65, InputValues = 1, OutputValues = 1 };
+        Assert.False(NativeDevices.MayHaveStatusReports(caps));
+        Assert.True(NativeDevices.Wh80Arrays(device, 1, caps));
+        Assert.False(NativeDevices.Wh80Arrays(device, 2, caps));
+        Assert.False(NativeDevices.Wh80Arrays(device with { Revision = 0x0117 }, 1, caps));
+        Assert.False(NativeDevices.Wh80Arrays(device with { Pid = 0x1030 }, 1, caps));
+        var payload = new NativeDevices.ValueCaps { Page = 1, Usage = 2, Bits = 8, Count = 64 };
+        Assert.True(NativeDevices.IsWh80Field(payload));
+        Assert.True(NativeDevices.IsWh80Field(payload with { Page = 0xff01 }));
+        Assert.False(NativeDevices.IsWh80Field(payload with { Page = 7 }));
+        Assert.False(NativeDevices.IsWh80Field(payload with { Page = 12 }));
+        Assert.False(NativeDevices.IsWh80Field(payload with { Report = 4 }));
+        Assert.False(NativeDevices.IsWh80Field(payload with { IsRange = 1 }));
+        Assert.False(NativeDevices.IsWh80Field(payload with { Count = 8, Bits = 64 }));
+        foreach (var other in new[] { caps with { Usage = 6 }, caps with { Usage = 2 }, caps with { OutputButtons = 1 },
+            caps with { InputButtons = 1 }, caps with { Feature = 65 }, caps with { InputValues = 2 } })
+            Assert.False(NativeDevices.Wh80Arrays(device, 1, other));
+    }
+
+    [Fact]
+    public void UnnumberedFeatureMustBeTheOnlyIdAndExactly64BytesOfData()
+    {
+        var layout = new FeatureReportLayout(0, 65);
+        var payload = new NativeDevices.ValueCaps { Bits = 8, Count = 64 };
+        Assert.True(NativeDevices.MatchesFeatureLayout([payload], 65, layout));
+        Assert.False(NativeDevices.MatchesFeatureLayout([payload], 64, layout));
+        Assert.False(NativeDevices.MatchesFeatureLayout([payload], 65, new(0, 65, 6, 65)));
+        Assert.False(NativeDevices.MatchesFeatureLayout([payload, payload with { Report = 3 }], 65, layout));
+        Assert.False(NativeDevices.MatchesFeatureLayout([payload with { IsAlias = 1 }], 65, layout));
+        Assert.False(NativeDevices.MatchesFeatureLayout([payload with { Count = 63 }], 65, layout));
+        Assert.False(NativeDevices.MatchesFeatureLayout([payload], 65, new(5, 65)));
+    }
+
+    [Fact]
+    public void CableStatusYieldsBeforeUsingTheMailbox()
+    {
+        foreach (var protocol in new[] { HidProtocol.Aurora, HidProtocol.Aerox, HidProtocol.RazerAudio,
+            HidProtocol.VgnBoard, HidProtocol.CounterBoard, HidProtocol.ByV4, HidProtocol.NuPhy,
+            HidProtocol.VgnKc2, HidProtocol.Keychron8K, HidProtocol.NinjaPower, HidProtocol.Evision,
+            HidProtocol.Haste2, HidProtocol.Pulsefire })
+        {
+            Assert.True(WindowsHid.AutomaticMailboxFree(protocol, _ => false));
+            Assert.False(WindowsHid.AutomaticMailboxFree(protocol, _ => true));
+            Assert.False(WindowsHid.AutomaticMailboxFree(protocol, _ => throw new UnauthorizedAccessException()));
+        }
+    }
+
+    [Fact]
     public void CollectionOrdinalMustBelongToTheNamedInterface()
     {
         const string path = @"\\?\HID#VID_1532&PID_00C1&MI_01&Col02#example";

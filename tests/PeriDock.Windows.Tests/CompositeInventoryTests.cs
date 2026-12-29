@@ -22,7 +22,8 @@ public sealed partial class CatalogContractTests
             { Protocol: HidProtocol.HidPlus } => port with
                 { DedicatedReport = port.InputLength == 20 ? (byte)0x11 : (byte)0x10 },
             { Vid: 0x3837, Pid: 0x4031 } => port with { DedicatedReport = 0x4d, CollectionNumber = 2 },
-            { Vid: 0x2dc8, Pid: 0x2028 } => port with { DedicatedReport = null, DirectionalReports = new(0x81, 2) },
+            { Reports: { } ids } when ids.Output != ids.Input =>
+                port with { DedicatedReport = null, DirectionalReports = new(ids.Output, ids.Input) },
             _ => port with { DedicatedReport = profile.Channel.DedicatedReport ?? profile.Reports?.Input }
         };
     }
@@ -31,6 +32,30 @@ public sealed partial class CatalogContractTests
     {
         var status = Node(profile, "status", profile.Channel);
         return status with { Info = StatusMetadata(profile, status.Info) };
+    }
+
+    // Additional, metadata-only functions on the documented cable layouts.
+    // Status and explicit catalogue companions are built by the caller.
+    internal static IEnumerable<HidInterface> CableEvidence(HidProfile p)
+    {
+        if (p.Link != LinkKind.Cable) yield break;
+        if (p.Protocol is HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.NuPhy)
+            yield return Port(p, "keyboard", new(1, 6, 9, 2, 0, 0));
+        if (p.Protocol == HidProtocol.NuPhy)
+        {
+            yield return Port(p, "pointer", new(1, 2, 8, 0, 0, 2));
+            yield return Port(p, "media", new(12, 1, 3, 0, 0, 2));
+            yield return Port(p, "aux", new(1, 6, 16, 0, 0, 2));
+            yield return Port(p, "power", new(1, 0x80, 3, 0, 0, 2));
+            yield return Port(p, "extra", new(1, 12, 2, 0, 0, 2));
+        }
+        if (p.Protocol == HidProtocol.ByV4)
+        {
+            yield return Port(p, "keyboard", new(1, 6, 9, 2, 0, 1));
+            yield return Port(p, "feature", new(0xff00, 1, 0, 0, 64, 3));
+        }
+        if (p is { Vid: 0x3434, Pid: 0xd048 })
+            yield return Port(p, "pointer", new(1, 2, 8, 0, 0, 0));
     }
 
     [Fact]
@@ -48,6 +73,7 @@ public sealed partial class CatalogContractTests
             if (p is { Protocol: HidProtocol.RazerFeature, Channel.Page: 12 })
                 group.Add(Node(p, "pointer", new(1, 2, 9, 0, 0, 0)));
             if (p.SecondRole is { } role) group.Add(Node(p, "role", role));
+            group.AddRange(CableEvidence(p).Select(port => status with { Info = port }));
             Assert.Equal(LinkKind.Cable, Assemble(group).Link);
             Assert.Equal(p.AutoReadCandidate, Assemble(group).AutoReadCandidate);
             var foreign = p.Kind == DeviceKind.Keyboard

@@ -20,8 +20,15 @@ internal static class ByV4
         bool wired = pid == 0x200b;
         return new(0x391d, pid, null, [wired ? model : model + " 2.4G Dongle"], model, DeviceKind.Keyboard,
             wired ? LinkKind.Cable : LinkKind.Receiver, HidProtocol.ByV4, new(0xff60, 0x61, 64, 64, 0, mi),
-            $"wdm-{issue}", Capabilities: Capability.Percent);
+            $"wdm-{issue}", Capabilities: Capability.Percent, Reports: wired ? new(Report, Report) : null)
+            { ReviewedForAutomatic = pid is 0x200b or 0x2a03 or 0x2a04 };
     }
+
+    internal static bool ReviewedCable(HidProfile p) =>
+        p is { Vid: 0x391d, Pid: 0x200b, Revision: null, Link: LinkKind.Cable, Kind: DeviceKind.Keyboard,
+            Protocol: HidProtocol.ByV4, Products: ["VGN V98Pro V4 8K"], Model: "VGN V98Pro V4 8K",
+            Source: "wdm-3768", Capabilities: Capability.Percent, Companion: null, StatusProduct: null,
+            Reports: { Output: Report, Input: Report } } && p.Channel == new HidShape(0xff60, 0x61, 64, 64, 0, 3);
 
     internal static StatusRequest Request()
     {

@@ -50,13 +50,13 @@
 
 **蓝牙设备**只要通过 Windows 或标准蓝牙电池服务提供电量，就有机会直接显示。**有线和 2.4G 设备**还可通过标准 HID 字段、手柄接口或厂商协议读取。使用标准接口的设备无需出现在型号索引里。
 
-Beta 1 的专用协议目录按 **37 个品牌**和其他设备分组，共收录 **313 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
+本地 Beta 7 的专用协议目录按 **37 个品牌**和其他设备分组，共收录 **316 个型号、系列及接收器条目**。同一型号的不同连接方式分别标记，查型号时请对照实际使用的连接。
 
 | 设备类型 | 目录条目 | 部分收录型号或系列 |
 | --- | ---: | --- |
-| 鼠标 | 206 | ATK ARC 01 ULTIMATE+、Ninjutso Sora V2、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2 |
+| 鼠标 | 207 | ATK ARC 01 ULTIMATE+、Ninjutso Sora V2、Razer Viper V3 Pro、Logitech PRO X SUPERLIGHT 2、雷柏 VT9 PRO V2、黑爵 AJ159 星闪 |
 | 键盘 | 50 | ROG Azoth、VGN V98 PRO、NuPhy WH80、8BitDo Retro 87 X |
-| 耳机 | 45 | SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X |
+| 耳机 | 47 | SteelSeries Arctis Nova 7、HyperX Cloud III Wireless、Logitech G733、ASTRO A20 X、迈从 V9 Turbo+ |
 | 手柄 | 6 | 飞智 APEX 5、GameSir Tarantula Pro、GameSir Nova 系列 |
 | 通用接收器 | 6 | Logi Bolt、ROG Omni、ROG SpeedNova 8K |
 
@@ -75,7 +75,7 @@ Beta 1 的专用协议目录按 **37 个品牌**和其他设备分组，共收�
 <details>
 <summary>自动读取范围、实机示例与测试平台</summary>
 
-- 2.0 Beta 6 本地开发版有 474 条匹配规则。2 条默认读取，148 条可自动监听，139 条可在满足条件时自动查询，185 条需确认。新增的雷蛇和罗技无线查询只在对应鼠标有活动后开始。多槽接收器仍需手动选择。公开的 Beta 1 中有 38 条可自动查询。详见[兼容性说明](docs/compatibility.md)。
+- 2.0 Beta 7 本地开发版收录 477 条匹配规则。2 条默认读取，162 条自动监听，162 条满足条件时自动查询，151 条需确认。本轮新增的无线自动读取只监听设备上报，静默时不发查询。公开 Beta 1 有 38 条自动查询规则。详见[各连接方式与限制](docs/compatibility.md)。
 - 1.2.0 正式版的 456 条匹配规则中，2 条默认读取，144 条可自动监听，9 条可在核对有线接口后自动查询，301 条需要确认。可在 **设置 → 设备与历史 → 自动试读外设电量** 关闭自动试读。读取权限按连接保存。
 - 从本地 Beta 4 起，符合条件的 Sora V2 1K 和部分华硕独立鼠标接收器可自动试读。Sora V2 8K 仍需手动确认。部分 AirPods、Beats 和 Fast Pair 耳机可在首页看到“附近估读（未核实）”，这类读数不写入历史，不用于提醒。以上改动待实机核对。
 - Windows 10 实机曾读到 ATK ARC 01 ULTIMATE+ 的有线和 2.4G 电量、NuPhy Node 75 LP 的蓝牙电量及 HUAWEI FreeClip 2 的整体电量。Node 75 LP 的有线与 2.4G 仍无法确认电量。切换连接后不会沿用蓝牙旧读数。

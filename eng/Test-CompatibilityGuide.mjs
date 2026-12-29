@@ -50,12 +50,30 @@ for (const state of ['read','通过对照','暂受阻','B',...grades]){
   if (count) assert.ok(element('count').textContent.includes('找到 '+count+' 条记录'));
   else assert.equal(results(),'');
 }
-assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,148,139,185,18]);
-assert.match(element('about').textContent,/B 级自动尝试 287 条/);
+assert.deepEqual(grades.map(g=>ledger.filter(r=>r.state===g).length),[2,162,162,151,18]);
+assert.match(element('about').textContent,/B 级自动尝试 324 条/);
 assert.match(element('about').textContent,/2\.4G 查询 65 条/);
-assert.match(element('about').textContent,/有线 查询 74 条/);
+assert.match(element('about').textContent,/有线 查询 97 条/);
 assert.equal(ledger.filter(r=>r.layout?.includes('仅活动后查询')).length,53);
 element('scope').value='B';
+for(const id of ['1038:2270','1038:2290','1038:226D','1038:22A7']) {
+  search(id);
+  assert.match(results(),/B 自动监听.*仅监听独立 FF00 事件接口/);
+}
+for(const id of ['291D:385D','391D:2A03','391D:2A04','3837:600A','3837:600D','7768:6426']) {
+  search(id);
+  assert.match(results(),/B 自动监听.*不发送查询/);
+}
+search('19F5:A011');
+assert.match(results(),/B 自动查询.*7 个集合/);
+search('1532:056E');
+assert.match(results(),/B 自动查询.*自动仅查电量/);
+search('03F0:0D97');
+assert.match(results(),/B 自动查询.*两个方向均须独占/);
+for(const id of ['1915:AE12','1915:AE16','3434:D09D','3837:2015','1B1C:2B11']) {
+  search(id);
+  assert.equal(results(),'');
+}
 search('046D:C539');
 assert.match(results(),/B 自动查询.*请移动这只鼠标.*核实单槽鼠标/);
 search('046D:C09B');

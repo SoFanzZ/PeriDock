@@ -64,7 +64,8 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 {
     // New profiles stay manual, including new users of an existing decoder.
     internal bool ReviewedForAutomatic { get; init; }
-    internal bool PollSensitive => Protocol is HidProtocol.ByShared or HidProtocol.RazerAudio or HidProtocol.RogAudio or HidProtocol.RogReceiver or
+    internal bool PollSensitive => Protocol == HidProtocol.RazerAudio && Link != LinkKind.Cable ||
+        Protocol is HidProtocol.ByShared or HidProtocol.RogAudio or HidProtocol.RogReceiver or
         HidProtocol.Flydigi or HidProtocol.HecateG5M or HidProtocol.Centurion or HidProtocol.CenturionF2 or
         HidProtocol.GameSirInfo or HidProtocol.GameSirNova ||
         this is { Link: LinkKind.Receiver, Kind: DeviceKind.Keyboard,
@@ -78,6 +79,8 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
         {
             HidProtocol.RazerFeature => !PollSensitive && Slots == 0 && RazerStatus.ReviewedLayout(this),
             HidProtocol.HidPlus => !PollSensitive && (HidPlus.ReviewedCable(this) || HidPlus.ReviewedReceiver(this)),
+            HidProtocol.NinjaPower => !PollSensitive && Slots == 0 && NinjaForce.ReviewedPower(this),
+            HidProtocol.NuPhy => !PollSensitive && Slots == 0 && NuPhyWh80.ReviewedCable(this),
             _ => Slots == 0 && Channel.Page >= 0xff00 && ReviewedStandardPath
         };
 
@@ -98,12 +101,20 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
             return AutoReadCandidate && RazerStatus.AutomaticChannel(channel, all);
         // HID++ always validates both short and long collections in AllowsSource.
         if (Protocol == HidProtocol.HidPlus) return AutoReadCandidate;
+        if (Protocol == HidProtocol.NinjaPower)
+            return AutoReadCandidate && NinjaForce.AutomaticPowerChannel(channel, all);
         if (!AutoReadCandidate || !HidCatalog.IsListenOnly(Protocol) &&
             AutomaticHidPolicy.Trigger(this) != AutomaticReadTrigger.Push &&
-            Protocol != HidProtocol.NinjaStatus && !HasDedicatedChannel(channel) ||
+            Protocol is not (HidProtocol.NinjaStatus or HidProtocol.Aurora) && !HasDedicatedChannel(channel) ||
             Protocol == HidProtocol.RapooLegacy && channel.DedicatedReport is not (null or 0xbb))
             return false;
         if (Protocol == HidProtocol.MchoseInfo) return MchoseInfo.IsolatedCable(channel, all);
+        if (Link == LinkKind.Cable && Protocol is HidProtocol.VgnBoard or HidProtocol.CounterBoard or HidProtocol.ByV4)
+            return BoardStatus.IsolatedCable(channel, all);
+        if (Protocol == HidProtocol.Keychron8K && Link == LinkKind.Cable)
+            return Keychron.IsolatedCable(channel, all);
+        if (Protocol == HidProtocol.VgnKc2) return HidCatalog.IsolatedKc2Cable(all);
+        if (Protocol == HidProtocol.Evision && channel is not { Interface: >= 0, FeatureLength: 0 }) return false;
         bool sibling = false;
         for (int i = 0; i < all.Count; i++)
         {
@@ -136,7 +147,8 @@ internal sealed record HidProfile(ushort Vid, ushort Pid, ushort? Revision, Immu
 
     // Only single-request cable layouts. A positive match on an unnumbered
     // collection (ID 00) is distinct from incomplete report metadata (null).
-    private bool IsReviewedCable => Link == LinkKind.Cable && (Products.Length == 1 || Protocol == HidProtocol.NinjaStatus) &&
+    private bool IsReviewedCable => Link == LinkKind.Cable &&
+        (Products.Length == 1 || Protocol is HidProtocol.NinjaStatus or HidProtocol.VgnBoard or HidProtocol.Evision) &&
         BatteryProtocols.Find(Protocol)?.ReviewedCable?.Invoke(this) == true;
 
     // A reviewed cable does not grant its receiver permission. Multi-device
@@ -168,7 +180,8 @@ public static partial class HidCatalog
             "atk-arc", new(0xff04, 2, 0, 0, 8, 1), Vendor.Atk, Preview: false),
         Maya(0x001e, LinkKind.Receiver), Maya(0x001c, LinkKind.Cable),
         new(0x19f5, 0xa011, 0x0116, ["NUPHY WH80", "WH80"], "NuPhy WH80", DeviceKind.Keyboard,
-            LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy),
+            LinkKind.Cable, HidProtocol.NuPhy, new(1, 0, 65, 65, null, 1), "wh80", Vendor: Vendor.NuPhy,
+            Reports: new(0, 0)) { ReviewedForAutomatic = true },
         X1(0x108b, 0xffb2, LinkKind.Cable), X1(0x108c, 0xffb3, LinkKind.NearLink),
         .. MouseProfiles(),
         .. NinjaForce.Profiles(),
@@ -195,12 +208,15 @@ public static partial class HidCatalog
     ]);
 
     private static HidProfile Maya(ushort pid, LinkKind link) => new(0x373e, pid, null,
-        ["LAMZU MAYA X", "LAMZU MAYA X 8K DONGLE"], "LAMZU Maya X", DeviceKind.Mouse,
-        link, HidProtocol.Aurora, new(0xffff, 0, null, null, 65, 2), "aurora", Vendor: Vendor.Lamzu);
+        link == LinkKind.Cable ? ["LAMZU MAYA X"] : ["LAMZU MAYA X", "LAMZU MAYA X 8K DONGLE"],
+        "LAMZU Maya X", DeviceKind.Mouse, link, HidProtocol.Aurora,
+        link == LinkKind.Cable ? new(0xffff, 0, 0, 0, 65, 2) : new(0xffff, 0, null, null, 65, 2),
+        "aurora", Vendor: Vendor.Lamzu) { ReviewedForAutomatic = link == LinkKind.Cable };
 
     private static HidProfile X1(ushort pid, ushort page, LinkKind link) => new(0x373b, pid, null,
         ["ATK X1 ULTIMATE", "X1 ULTIMATE", "ATK X1", "X1"], "ATK X1 Ultimate", DeviceKind.Mouse,
-        link, HidProtocol.Evision, new(page, 1, 64, 64, null), "x1", Vendor: Vendor.Atk);
+        link, HidProtocol.Evision, new(page, 1, 64, 64, null), "x1", Vendor: Vendor.Atk,
+        Reports: link == LinkKind.Cable ? new(4, 4) : null) { ReviewedForAutomatic = link == LinkKind.Cable };
 
     private static readonly FrozenDictionary<(ushort Vid, ushort Pid), HidProfile[]> ByProduct =
         Profiles.GroupBy(p => (p.Vid, p.Pid)).ToFrozenDictionary(g => g.Key, g => g.ToArray());

@@ -1,5 +1,30 @@
 # 兼容性清单
 
+## 2.0.0-beta.7 · 有线与无线自动读取
+
+目录包含 68 个协议族、452 组 USB 标识，共 477 条厂商 HID 规则。对应 316 个型号、系列或接收器条目。下表统计软件遇到符合条件的接口时采用的读取方式。尚无本轮实机通过记录。
+
+| 连接 | 默认读取 | 自动监听 | 条件自动查询 | 需确认 | 合计 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 有线 | 1 | 68 | 97 | 8 | 174 |
+| 2.4G | 1 | 93 | 65 | 142 | 301 |
+| 星闪 | 0 | 1 | 0 | 1 | 2 |
+| 合计 | 2 | 162 | 162 | 151 | 477 |
+
+上版需确认的 185 条中，23 条有线和 11 条无线改为自动尝试。另增 3 条仅监听规则。以下每组均需完整匹配产品、接口与报告。可在[逐条目录](hid-catalog.md)中按编号查找。
+
+| 变更 | 型号及范围 | 限制 |
+| --- | --- | --- |
+| 8 条有线键盘 | ATK V75X、VGN N75 PRO、S99、V98 PRO、V98pro V2、VXE75、VXE75 V2、VXE V87 | 共享 320F:5055，必须匹配各自名称、独立 04 和键盘接口。V98 仅 VGN V98pro 自动 |
+| 3 条有线键盘 | VGN V98Pro V4 8K、NuPhy WH80、Apex Pro TKL Wireless Gen 3 | V4 需独立 09 与配套接口。WH80 仅 0116 全名及七个指定集合。Apex 只用 USB 92 |
+| 6 条有线鼠标 | Ninjutso Sora V3、Ten / Ten Air 两种编号、WLmouse Beast X Pro、LAMZU Maya X、ATK X1 Ultimate | Ninjutso 不额外查充电。X1 需完整 Ultimate 名称 |
+| 5 条有线鼠标 | HyperX Pulsefire Haste 与 Haste 2、Keychron M5 8K、Dragonfly F1 V5 Turbo+、SteelSeries Aerox 3 Wireless | 只接受独立的报告。Haste 2 初次和跳变需间隔复核。赛睿按 5 个百分点分档 |
+| 1 条有线耳机 | Razer BlackShark V2 HyperSpeed USB | 仅 USB 直连，自动只查电量 |
+| 11 条无线改为监听 | VGN V98Pro V4 和 V4 8K、MCHOSE V9 Pro、Arctis Nova 3P / 3X / 5X / 7 / 7X / 7P / Elite / Pro Omni | 等待新上报，断线不显示旧值。赛睿只听独立 FF00，不取基站备用电量 |
+| 3 条新增监听 | MCHOSE V9 Turbo 与 Turbo+、AJAZZ AJ159 NearLink | 仅指定接口的电量帧，静默不会发起查询 |
+
+8 条有线仍需确认，分别为 Sora V2 有线 AE12 至 AE16、Keychron G6 HE 8K、MCHOSE G87 V2 与 CORSAIR K65 PLUS Wireless。详见[尚未解决的问题](known-issues.md)。
+
 ## 2.0.0-beta.6 · 雷蛇和罗技
 
 共 474 条厂商 HID 规则。2 条默认读取、148 条自动监听、139 条条件自动查询、185 条需确认。299 条 2.4G 规则中，1 条默认、80 条监听、65 条条件查询、153 条需确认。74 条有线规则可条件自动查询。以下均为软件验证范围，无新增实机通过记录。

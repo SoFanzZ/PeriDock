@@ -103,7 +103,7 @@ internal static partial class NativeDevices
     {
         if (!required.Fits(maximum) || fields.Length is 0 or > 64) return false;
         foreach (ref readonly var field in fields)
-            if (field.Report == 0 || field.Report != required.Id && field.Report != required.OtherId ||
+            if (field.Report != required.Id && (required.OtherId == 0 || field.Report != required.OtherId) ||
                 field.IsRange != 0 || field.IsAlias != 0 || field.Bits != 8 || field.Count == 0) return false;
         return HasStatusFields(fields, required.Id, required.Length) &&
             (required.OtherId == 0 || HasStatusFields(fields, required.OtherId, required.OtherLength));

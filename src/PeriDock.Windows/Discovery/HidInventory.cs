@@ -77,8 +77,7 @@ internal static class HidInventory
         // Identity must be checked before merging equal percentages, considering
         // a generic Feature or allowing even a previously verified cable query.
         if (device.Link is LinkKind.Usb or LinkKind.Cable && ConflictingIdentity(group, device) ||
-            device is { Link: LinkKind.Receiver, AutoReadCandidate: true, ListenOnly: false } &&
-            ConflictingRadioIdentity(group, device))
+            device.AutoReadCandidate && ConflictingStatusIdentity(group, device))
             return device with
             {
                 UsbMatch = UsbMatch.Ambiguous, UsbProperty = UsbBatteryProperty.Conflicting,
@@ -171,17 +170,17 @@ internal static class HidInventory
         return owner;
     }
 
-    // An active single-device radio needs its own HID product string. A
-    // bus fallback, an updater or a different named mouse on the same USB
-    // device cannot authorize the command, even with an earlier approval.
-    private static bool ConflictingRadioIdentity(IReadOnlyList<Collection> group, Endpoint device)
+    // A bus fallback cannot prove the status interface's identity. Check the
+    // actual collection, including passive paths, before accepting samples.
+    private static bool ConflictingStatusIdentity(IReadOnlyList<Collection> group, Endpoint device)
     {
         if (HidCatalog.Match(device) is not { } target) return true;
         foreach (var node in group)
         {
             var name = node.Product.AsSpan().Trim();
             bool sameName = name.Equals(device.Name, StringComparison.OrdinalIgnoreCase);
-            if (node.Info.HandleKey == target.Collection.HandleKey)
+            if (node.Info.HandleKey == target.Collection.HandleKey ||
+                NovaPush.UsesSyncPort(target.Protocol) && node.Info.HandleKey == target.Companion?.HandleKey)
             {
                 if (node.UsesBusName || !sameName) return true;
                 continue;
@@ -190,11 +189,12 @@ internal static class HidInventory
             if (name.Contains("bootloader", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("firmware", StringComparison.OrdinalIgnoreCase) ||
                 name.Contains("DFU", StringComparison.OrdinalIgnoreCase)) return true;
+            if (device.Link == LinkKind.Cable) continue; // already checked by ConflictingIdentity
             if (target.Protocol is HidProtocol.HidPlus or HidProtocol.RazerFeature &&
                 (node.Info.HandleKey == target.Companion?.HandleKey ||
                  node.Info is { Page: 1, Usage: 2 or 6 } && !sameName)) return true;
             if (HidCatalog.FunctionOf(node.Info) != device.Kind && !HidCatalog.NamedReceiver(node.Product)) continue;
-            if (HidCatalog.Match(device with { Name = node.Product }) is not { Link: LinkKind.Receiver } alias ||
+            if (HidCatalog.Match(device with { Name = node.Product }) is not { } alias || alias.Link != device.Link ||
                 alias.Model != target.Model || alias.Protocol != target.Protocol ||
                 alias.Collection.HandleKey != target.Collection.HandleKey) return true;
         }
@@ -356,12 +356,14 @@ internal static class HidInventory
         Attributes attr = new() { Size = Marshal.SizeOf<Attributes>() };
         if (HidD_GetAttributes(file, ref attr) == 0 ||
             !TryCaps(file, out var caps, out var feature, out byte? report, out var directional,
-                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid), attr is { Vid: 0x2dc8, Pid: 0x2028 },
+                HidCatalog.NeedsReportMetadata(attr.Vid, attr.Pid),
+                (attr.Vid, attr.Pid) is (0x2dc8, 0x2028) or (0x03f0, 0x0d97) or (0x391d, 0x1026) or (0x3434, 0xd048),
                 hidPlus: attr.Vid == 0x046d)) return null;
         int index = path.IndexOf("&mi_", StringComparison.OrdinalIgnoreCase);
         int mi = index >= 0 && path.Length >= index + 6 && int.TryParse(path.AsSpan(index + 4, 2),
             NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var parsed) ? parsed : -1;
         var container = ContainerId(set, device);
+        if (Wh80Arrays(attr, mi, caps) && HasWh80Arrays(file)) report = 0;
         var pointer = attr.Vid == 0x1532 && mi is 0 or 1 ? PointerReportId(file, caps) : null;
         string bus = DeviceNames.Key($"hid:{attr.Vid:x4}:{attr.Pid:x4}:{container?.ToString() ?? path}");
         var iface = new HidInterface(DeviceNames.Key(path), attr.Vid, attr.Pid, attr.Revision,

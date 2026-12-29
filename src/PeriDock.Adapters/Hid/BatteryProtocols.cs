@@ -84,6 +84,8 @@ internal static partial class BatteryProtocols
         Listen(HidProtocol.Incott);
         Listen(HidProtocol.AulaG9, 64);
         Listen(HidProtocol.InphicKp);
+        Listen(HidProtocol.MchoseTurbo);
+        Listen(HidProtocol.AjazzNearLink);
 
         Frames([HidProtocol.NinjaStatus], t => NinjaForce.Request(t, StatusQuery.Battery),
             (t, r, now) => NinjaForce.DecodeStatus(t, r.Span, now), reviewedCable: NinjaForce.ReviewedCable, replayBytes: 32);
@@ -102,30 +104,34 @@ internal static partial class BatteryProtocols
             (t, r, now) => ByKeyboard.Decode(t.Protocol, r.Span, now));
         Frames([HidProtocol.ByShared], t => ByKeyboard.Request(t.Protocol),
             (t, r, now) => ByKeyboard.Decode(t.Protocol, r.Span, now), BatteryMethod.StatusSequence);
-        Frames([HidProtocol.ByV4], _ => ByV4.Request(), (_, r, now) => ByV4.Decode(r.Span, now), replayBytes: 64);
+        Frames([HidProtocol.ByV4], _ => ByV4.Request(), (_, r, now) => ByV4.Decode(r.Span, now),
+            reviewedCable: ByV4.ReviewedCable, replayBytes: 64);
         Frames([HidProtocol.Keychron8K], Keychron.Request, DecodeKeychron,
-            BatteryMethod.StatusSequence, singleOnCable: true);
-        Frames([HidProtocol.VgnKc2], _ => Keychron.Power(), DecodeKeychron);
+            BatteryMethod.StatusSequence, singleOnCable: true, reviewedCable: Keychron.ReviewedCable);
+        Frames([HidProtocol.VgnKc2], _ => Keychron.Power(), DecodeKeychron, reviewedCable: HidCatalog.ReviewedKc2Cable);
         Frames([HidProtocol.CounterBoard, HidProtocol.VgnBoard, HidProtocol.CherryBoard, HidProtocol.CherryBoard2],
-            t => BoardStatus.Request(t.Protocol), (t, r, now) => BoardStatus.Decode(t, r.Span, now));
+            t => BoardStatus.Request(t.Protocol), (t, r, now) => BoardStatus.Decode(t, r.Span, now),
+            reviewedCable: BoardStatus.ReviewedCable);
         Frames([HidProtocol.Aula8K], BoardStatus.AulaRequest,
             (t, r, now) => BoardStatus.Decode(t, r.Span, now), BatteryMethod.StatusSequence);
         Frames([HidProtocol.Retro87], t => Retro87.Request(t.Link == LinkKind.Receiver),
             (_, r, now) => Retro87.Decode(r.Span, now), BatteryMethod.StatusSequence, singleOnCable: true,
             reviewedCable: Retro87.ReviewedCable);
-        Frames([HidProtocol.Aurora], _ => Aurora.Request(), (t, r, now) => Aurora.Decode(r.Span, now, t.Link));
+        Frames([HidProtocol.Aurora], Aurora.Request, (t, r, now) => Aurora.Decode(t, r.Span, now),
+            reviewedCable: Aurora.ReviewedCable);
         Frames([HidProtocol.NuPhy], _ => NuPhyWh80.Request(), (_, r, now) => NuPhyWh80.Decode(r.Span, now));
-        Frames([HidProtocol.Evision], t => Evision.Request(t.Link), (t, r, now) => Evision.Decode(r.Span, t.Link, now));
+        Frames([HidProtocol.Evision], t => Evision.Request(t.Link), (t, r, now) => Evision.Decode(r.Span, t.Link, now),
+            reviewedCable: Evision.ReviewedCable);
 
         Frames([HidProtocol.Aerox, HidProtocol.Aerox2, HidProtocol.Nova5, HidProtocol.Nova7, HidProtocol.NovaHub,
                 HidProtocol.GameBuds, HidProtocol.Arctis7Plus], SteelSeries.Request,
-            (t, r, now) => SteelSeries.Decode(t, r.Span, now));
+            (t, r, now) => SteelSeries.Decode(t, r.Span, now), reviewedCable: SteelSeries.ReviewedCable);
         Frames([HidProtocol.AtkN9, HidProtocol.NovaStation, HidProtocol.MHub, HidProtocol.MchoseV9, HidProtocol.MchoseMc,
                 HidProtocol.BragiAudio, HidProtocol.Hecate], t => HeadsetStatus.Request(t.Protocol),
             (t, r, now) => HeadsetStatus.Decode(t.Protocol, r.Span, now));
         Frames([HidProtocol.Haste2, HidProtocol.Pulsefire, HidProtocol.CloudIII, HidProtocol.CloudAlpha,
                 HidProtocol.CloudFlight2], HyperX.Request, (t, r, now) => HyperX.Decode(t.Protocol, r, now),
-            BatteryMethod.StatusSequence, singleOnCable: true);
+            BatteryMethod.StatusSequence, singleOnCable: true, reviewedCable: HyperX.ReviewedCable);
         Frames([HidProtocol.CenturionF2], _ => CenturionF2.Request(),
             (_, r, now) => CenturionF2.Decode(r.Span, now), BatteryMethod.StatusSequence);
         Frames([HidProtocol.Slipstream], t => Slipstream.Request(t.Collection.Pid),

@@ -10,9 +10,9 @@ $docs = (Resolve-Path -LiteralPath "$PSScriptRoot/../docs").Path
 # and verify every kind/link/grade subtotal before writing the reader's index.
 function Get-DeviceCategory([string]$Family, [string]$Model) {
     switch -Regex ($Family) {
-        '^(Aerox2|Aula8K|Aurora|CompX(Control|Single)?|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
+        '^(Aerox2|AjazzNearLink|Aula8K|Aurora|CompX(Control|Single)?|Evision|NinjaStatus|NinjaPower|Haste2|HecateG5M|Incott|InphicKp|Keychron8K|Pulsefire|RapooLegacy|RapooVt|RazerFeature|VgnKc2)$' { return '鼠标' }
         '^(ByControl|ByKeyboard|ByShared|ByV4|CherryBoard2?|CounterBoard|MchoseGlw|NuPhy|Retro87|SemicoKeyboard|SonixInfo|SonixLevel|SonixPage|SonixWide|VgnBoard)$' { return '键盘' }
-        '^(Arctis7Plus|AtkN9|AulaG9|BragiAudio|Centurion(F2)?|CloudAlpha|CloudClassic|CloudFlight2|CloudIII|GameBuds|Hecate|HidPlusAudio|MHub|MchoseMc|MchoseV9|Nova5|Nova7|NovaHub|NovaStation|RazerAudio|RogAudio)$' { return '耳机' }
+        '^(Arctis7Plus|AtkN9|AulaG9|BragiAudio|Centurion(F2)?|CloudAlpha|CloudClassic|CloudFlight2|CloudIII|GameBuds|Hecate|HidPlusAudio|MHub|MchoseMc|MchoseTurbo|MchoseV9|Nova5|Nova7|NovaHub|NovaStation|RazerAudio|RogAudio)$' { return '耳机' }
         '^(Flydigi|GameSirInfo|GameSirNova)$' { return '手柄' }
         '^RogReceiver$' { return '通用接收器' }
         '^(Aerox|HidPlus|MchoseInfo|RogDirect|Slipstream)$' {

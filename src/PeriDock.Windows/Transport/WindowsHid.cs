@@ -28,6 +28,12 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         if (target.RequiresPreview && (!endpoint.PreviewProtocol || !discovery.HidWatchReady))
             throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
         var request = HidCatalog.Request(target, query);
+        if (endpoint.AutomaticRead && target.Link == LinkKind.Cable)
+        {
+            if (!target.AutoReadCandidate || query != StatusQuery.Battery || request.FollowUp != null)
+                throw new DeviceException(Failure.PreviewDisabled) { Stage = ReadStage.Selection };
+            GuardAutomaticAccess(endpoint, target.Protocol);
+        }
         var iface = target.PortFor(query);
         bool safeCollection = iface.Page >= 0xff00 ||
             (target.Protocol == HidProtocol.NuPhy &&
@@ -55,10 +61,12 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         var path = ResolvePath(iface);
         if (!MatchesFeaturePath(path, iface) || !MatchesCableStatusPath(path, iface))
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.InterfacePath };
+        if (target is { AutomaticRead: true, Protocol: HidProtocol.NuPhy } &&
+            !path.StartsWith(@"\\?\hid#vid_19f5&pid_a011&mi_01#", StringComparison.OrdinalIgnoreCase))
+            throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.InterfacePath };
         using var handle = OpenChecked(path, iface, endpoint.Name, readOnly: listen, metadataOnly: request.FeatureLayout.HasValue,
-            expectedStatusReport: request.ExpectedReport ?? (target.AutoReadCandidate &&
-                request.Exchange == HidExchange.Listen && request.FollowUp != null ? iface.DedicatedReport : null),
-            reports: target.Reports);
+            expectedStatusReport: RequiredReport(target, request),
+            reports: target.Protocol == HidProtocol.NuPhy && !target.AutomaticRead ? null : target.Reports);
         if (request.FeatureLayout is { } required && !NativeDevices.HasFeatureLayout(handle, required,
             MatchesSoraMinimumFingerprint(endpoint, iface, path, request)))
             throw new DeviceException(Failure.Unsupported) { Stage = ReadStage.ReportLayout };
@@ -154,6 +162,14 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
 
         return NinjaForce.HasDualPointerLayout(port, all);
     }
+
+    // A shared collection can expose the same pair of IDs as the dedicated
+    // one in the inventory. Check exclusivity again on the handle we use.
+    internal static byte? RequiredReport(HidTarget target, StatusRequest request) =>
+        target.AutomaticRead && target.Reports is { } pair && pair.Output == pair.Input
+            ? pair.Input
+            : request.ExpectedReport ?? (target.AutoReadCandidate &&
+                request.Exchange == HidExchange.Listen && request.FollowUp != null ? target.Collection.DedicatedReport : null);
 
     internal static bool Fits(HidInterface iface, StatusRequest request) => request.ReplyLength > 0 &&
         (request.ExpectedReport is not byte id || request.Payload.Length > 0 && request.Payload[0] == id) &&
@@ -285,11 +301,12 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
         int reads = request.FeatureLayout.HasValue ? 3 : 6;
         int delay = request.FeatureLayout?.Id == 6 ? 30 : 20;
         bool status = request.FeatureLayout is { Id: 5, Length: 32, OtherId: 4 } && request.Payload[1] == 0x15;
+        int firstDelay = status ? 90 : request.FeatureLayout?.Id == 0 ? 60 : delay;
         bool echoOnly = true;
         ReadOnlyMemory<byte> provisional = default;
         for (var i = 0; i < reads; i++)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(status && i == 0 ? 90 : delay), token).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(i == 0 ? firstDelay : delay), token).ConfigureAwait(false);
             checkWatch();
             token.ThrowIfCancellationRequested();
             byte[] reply = new byte[port.FeatureLength];
@@ -384,8 +401,11 @@ public sealed partial class WindowsHid(WindowsDiscovery discovery) : IStatusTran
                 attr.Vid != expected.Vid || attr.Pid != expected.Pid || attr.Revision != expected.Revision ||
                 !CheckProduct(handle, path, expected, product, standardBatteryOnly))
                 throw new DeviceException(Failure.Disconnected) { Stage = ReadStage.Open };
-            if (!NativeDevices.TryCaps(handle, out var caps, out var feature, expectedStatusReport, reports,
+            bool wh80 = attr is { Vid: 0x19f5, Pid: 0xa011, Revision: 0x0116 } && expectedStatusReport == 0 &&
+                reports == new StatusReportPair(0, 0) && expected.DedicatedReport == 0;
+            if (!NativeDevices.TryCaps(handle, out var caps, out var feature, wh80 ? null : expectedStatusReport, wh80 ? null : reports,
                     reports.HasValue ? expected.DirectionalReports : null, hidPlus: attr.Vid == 0x046d) ||
+                wh80 && (!NativeDevices.Wh80Arrays(attr, expected.Interface, caps) || !NativeDevices.HasWh80Arrays(handle)) ||
                 feature != expected.BatteryFeature ||
                 expected.UnnumberedFeature && !NativeDevices.HasRazerFeature(handle, caps, attr.Pid,
                     expected.Interface, NativeDevices.PointerReportId(handle, caps)) ||

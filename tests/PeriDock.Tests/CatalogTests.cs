@@ -47,9 +47,29 @@ public sealed class CatalogTests
             return raw with { Interfaces = ports };
         }
         if (p is { Vid: 0x3837, Pid: 0x4031 }) ports[0] = status with { CollectionNumber = 2 };
-        else if (p is { Vid: 0x2dc8, Pid: 0x2028 }) ports[0] = status with { DirectionalReports = new(0x81, 2) };
+        else if (p.Reports is { } ids && ids.Input != ids.Output && p.AutoReadCandidate)
+            ports[0] = status with { DirectionalReports = new(ids.Output, ids.Input) };
         else if (p.Reports is { } pair && pair.Output == pair.Input)
             ports[0] = status with { DedicatedReport = pair.Input };
+        if (p.Link == LinkKind.Cable)
+        {
+            if (p.Protocol is HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.NuPhy)
+                ports.Add(Make(p, new(1, 6, 9, 2, 0, 0), "keyboard"));
+            if (p.Protocol == HidProtocol.NuPhy)
+            {
+                ports.Add(Make(p, new(1, 2, 8, 0, 0, 2), "pointer"));
+                ports.Add(Make(p, new(12, 1, 3, 0, 0, 2), "media"));
+                ports.Add(Make(p, new(1, 6, 16, 0, 0, 2), "aux"));
+                ports.Add(Make(p, new(1, 0x80, 3, 0, 0, 2), "power"));
+                ports.Add(Make(p, new(1, 12, 2, 0, 0, 2), "extra"));
+            }
+            if (p.Protocol == HidProtocol.ByV4)
+            {
+                ports.Add(Make(p, new(1, 6, 9, 2, 0, 1), "keyboard"));
+                ports.Add(Make(p, new(0xff00, 1, 0, 0, 64, 3), "feature"));
+            }
+            if (p.Pid == 0xd048) ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
+        }
         if (keychron || AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Activity)
             ports.Add(Make(p, new(1, 2, 8, 0, 0, 0), "pointer"));
         return raw with { Interfaces = ports };
@@ -83,7 +103,7 @@ public sealed class CatalogTests
             var first = ports[0];
             var endpoint = HidCatalog.Classify(raw);
             Assert.Equal(profile.Protocol.ToString(), endpoint.BatteryProtocol);
-            Assert.Equal(profile.AutoReadCandidate, endpoint.AutoReadCandidate);
+            Assert.True(profile.AutoReadCandidate == endpoint.AutoReadCandidate, $"{profile.Model} {profile.Link}");
             Assert.Equal(profile.Preview, endpoint.PreviewProtocol);
             if (!endpoint.AutoReadCandidate)
             {
@@ -116,9 +136,10 @@ public sealed class CatalogTests
                 continue;
             }
             Assert.Equal(0, endpoint.ReceiverSlots);
-            Assert.True(first.Page >= 0xff00);
+            Assert.True(first.Page >= 0xff00 || profile.Protocol == HidProtocol.NuPhy && NuPhyWh80.AllowsSource(profile, endpoint));
             bool push = endpoint.AutomaticTrigger == AutomaticReadTrigger.Push;
-            var target = HidCatalog.Match(push ? endpoint with { ListenOnly = true } : endpoint)!;
+            var target = HidCatalog.Match(push ? endpoint with { ListenOnly = true } :
+                endpoint with { AutomaticRead = endpoint.Link == LinkKind.Cable })!;
             var request = HidCatalog.Request(target, StatusQuery.Battery);
             Assert.True(target.RequiresPreview);
             if (profile.Protocol == HidProtocol.Aula8K) Assert.NotNull(request.FollowUp);
@@ -174,6 +195,30 @@ public sealed class CatalogTests
                 Assert.False((profile with { Channel = profile.Channel with { Interface = null } }).AutoReadCandidate);
                 continue;
             }
+            if (target.Protocol is HidProtocol.Aurora or HidProtocol.NinjaPower)
+            {
+                Assert.Equal(HidExchange.Feature, request.Exchange);
+                Assert.Equal(target.Protocol == HidProtocol.Aurora ? new FeatureReportLayout(0, 65) :
+                    new FeatureReportLayout(6, 16), request.FeatureLayout);
+                Assert.Equal(first.FeatureLength, request.Payload.Length);
+                Assert.Equal(LinkKind.Cable, target.Link);
+                continue;
+            }
+            if (target.Protocol is HidProtocol.CounterBoard or HidProtocol.VgnBoard or HidProtocol.ByV4 or
+                HidProtocol.Evision or HidProtocol.Keychron8K or HidProtocol.VgnKc2 or HidProtocol.Haste2 or
+                HidProtocol.Pulsefire or HidProtocol.Aerox or HidProtocol.RazerAudio or HidProtocol.NuPhy)
+            {
+                Assert.Equal(LinkKind.Cable, target.Link);
+                Assert.True(HidCatalog.NeedsReportMetadata(first.Vid, first.Pid));
+                Assert.Equal(profile.Reports!.Value.Output, request.Payload[0]);
+                Assert.Equal(first.OutputLength, request.Payload.Length);
+                Assert.Equal(first.InputLength, request.ReplyLength);
+                Assert.False(HidCatalog.Classify(raw with { Interfaces = [first with { DedicatedReport = null,
+                    DirectionalReports = null }, .. ports.Skip(1)] }).AutoReadCandidate);
+                Assert.False((profile with { Link = LinkKind.Receiver }).AutoReadCandidate);
+                Assert.False((profile with { Products = [.. profile.Products, "alias"] }).AutoReadCandidate);
+                continue;
+            }
             Assert.Equal(HidExchange.Output, request.Exchange);
             Assert.True(HidCatalog.NeedsReportMetadata(first.Vid, first.Pid));
             if (target.Protocol == HidProtocol.RogDirect)
@@ -216,9 +261,9 @@ public sealed class CatalogTests
                 Assert.False(missing.AutoReadCandidate);
             }
         }
-        Assert.Equal(144, listeners);
-        Assert.Equal((58, 15, 185), (razer, logitech, manual));
-        Assert.Equal((5, 4, 11, 2), (ninja, pushes, activity, special));
+        Assert.Equal(147, listeners);
+        Assert.Equal((58, 15, 151), (razer, logitech, manual));
+        Assert.Equal((5, 15, 11, 2), (ninja, pushes, activity, special));
         Assert.Equal(["0B05:18E5", "0B05:1979", "0B05:197F", "0B05:1A1A", "0B05:1A68", "0B05:1A72",
             "0B05:1A8D", "0B05:1A94", "0B05:1AF5", "0B05:1B0C", "0B05:1CD3", "1915:AE1C"],
             receivers.Order(StringComparer.Ordinal));

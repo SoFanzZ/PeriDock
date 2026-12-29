@@ -117,6 +117,13 @@ public sealed class ReceiverActivityTests
             await using var monitor = new DeviceMonitor(new Inventory(endpoint), [adapter], new(), clock,
                 automaticReadReady: () => true);
             await AllowAsync(monitor, endpoint);
+            if (endpoint.AutomaticTrigger == AutomaticReadTrigger.Push)
+            {
+                passive++;
+                Assert.Equal(0, reads);
+                Assert.Empty(monitor.ReceiverActivityTargets());
+                continue;
+            }
             if (endpoint.AutomaticTrigger == AutomaticReadTrigger.Activity)
             {
                 Assert.Equal(0, reads);
@@ -145,7 +152,7 @@ public sealed class ReceiverActivityTests
             else if (profile.Kind == DeviceKind.Keyboard) keyboards++;
             else mice++;
         }
-        Assert.Equal((111, 16, 74, 27, 1, 1), (mice, keyboards, passive, sensitive, shared, nearLink));
+        Assert.Equal((111, 14, 77, 27, 1, 1), (mice, keyboards, passive, sensitive, shared, nearLink));
     }
 
     [Theory]

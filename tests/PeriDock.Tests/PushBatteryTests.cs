@@ -53,7 +53,7 @@ public sealed class PushBatteryTests
 
     private static byte[] Report(string prefix)
     {
-        var data = new byte[64];
+        var data = new byte[prefix.StartsWith("00", StringComparison.Ordinal) ? 65 : 64];
         Convert.FromHexString(prefix).CopyTo(data, 0);
         if (data[0] == 2)
             for (int i = 0; i < 62; i++) data[62] ^= data[i];
@@ -63,6 +63,13 @@ public sealed class PushBatteryTests
     [Theory]
     [InlineData(0x03f0, 0x0ac1, "FB1300285F")]
     [InlineData(0x3837, 0x6011, "55AA0100030004220128")]
+    [InlineData(0x291d, 0x385d, "55652800")]
+    [InlineData(0x391d, 0x2a03, "09FE052810")]
+    [InlineData(0x391d, 0x2a04, "09FE052800")]
+    [InlineData(0x1038, 0x2270, "07B7286408")]
+    [InlineData(0x1038, 0x2290, "07B7280002")]
+    [InlineData(0x1038, 0x2264, "00B728")]
+    [InlineData(0x1038, 0x22a1, "00B728")]
     [InlineData(0x1532, 0x057a, "0202600000000500008021020128")]
     [InlineData(0x3434, 0xd028, "B6E201010028")]
     public async Task DefaultDesktopOnlySubscribesAndHonorsOptOutAcrossRestart(int vid, int pid, string prefix)
@@ -123,6 +130,13 @@ public sealed class PushBatteryTests
     [InlineData(0x03f0, 0x0ac1, "FB1300285F", "510228001A00", 40, ChargeState.Unknown)]
     [InlineData(0x3837, 0x6011, "55AA010103000422014065", "55AA01000300010B01C300", 64, ChargeState.NotCharging)]
     [InlineData(0x3837, 0x6011, "55AA01000300042201C300", "55AA01000300010B01C300", 67, ChargeState.Charging)]
+    [InlineData(0x291d, 0x385d, "55652800", "55650100", 40, ChargeState.Unknown)]
+    [InlineData(0x291d, 0x385d, "55650102", "55650100EE", 1, ChargeState.Discharging)]
+    [InlineData(0x391d, 0x2a03, "09FE052E10", "098700000100022E10", 46, ChargeState.Unknown)]
+    [InlineData(0x391d, 0x2a04, "09FE056401", "096605010E", 100, ChargeState.Unknown)]
+    [InlineData(0x1038, 0x2270, "07B7296408", "01B0000000006400", 41, ChargeState.Discharging)]
+    [InlineData(0x1038, 0x2290, "07B7210002", "07B8000008", 33, ChargeState.Charging)]
+    [InlineData(0x1038, 0x2290, "07B7640004", "07B5000008", 100, ChargeState.NotCharging)]
     [InlineData(0x1532, 0x057a, "0202600000000500008021020137", "0202600000000500008021010137", 55, ChargeState.Unknown)]
     [InlineData(0x3434, 0xd028, "B6E201010055", "B406", 85, ChargeState.NotCharging)]
     public async Task PushAndManualFramesNeverShareAnOutputPath(int vid, int pid, string push, string reply,
@@ -167,6 +181,21 @@ public sealed class PushBatteryTests
     [InlineData(0x03f0, 0x0ac1, "FB13006501")]
     [InlineData(0x03f0, 0x0ac1, "FB13003701", false)]
     [InlineData(0x3837, 0x6011, "55AA010103000422014064")]
+    [InlineData(0x291d, 0x385d, "5565641A")]
+    [InlineData(0x291d, 0x385d, "550A")]
+    [InlineData(0x291d, 0x385d, "5565FF03")]
+    [InlineData(0x291d, 0x385d, "55655A01")]
+    [InlineData(0x291d, 0x385d, "55650002")]
+    [InlineData(0x391d, 0x2a04, "09FE0201")]
+    [InlineData(0x391d, 0x2a03, "09FE0500")]
+    [InlineData(0x391d, 0x2a03, "09FE0565")]
+    [InlineData(0x391d, 0x2a04, "09FE0250")]
+    [InlineData(0x391d, 0x2a04, "09FE0650")]
+    [InlineData(0x1038, 0x2270, "07B7006408")]
+    [InlineData(0x1038, 0x2270, "07B7FF6408")]
+    [InlineData(0x1038, 0x2290, "07B7286401")]
+    [InlineData(0x1038, 0x2290, "07B7286403")]
+    [InlineData(0x1038, 0x2290, "07B5000008")]
     [InlineData(0x3837, 0x6011, "55AA01000300042200C300")]
     [InlineData(0x3837, 0x6011, "55AA01000300042201FF00")]
     [InlineData(0x1532, 0x057a, "02026000000005000080210201FF")]
@@ -187,7 +216,7 @@ public sealed class PushBatteryTests
     public void ASharedProtocolCannotSilentlyExpandTheReviewedProductOrCollectionSet()
     {
         var reviewed = HidCatalog.Profiles.Where(p => PushBattery.Supports(p)).ToArray();
-        Assert.Equal(4, reviewed.Length);
+        Assert.Equal(15, reviewed.Length);
         foreach (var profile in reviewed)
         {
             Assert.False(PushBattery.Supports(profile with { ReviewedForAutomatic = false }));
@@ -199,6 +228,80 @@ public sealed class PushBatteryTests
             var target = HidCatalog.Match(Device(profile.Vid, profile.Pid))!;
             var wrongPort = target with { Collection = target.Collection with { Interface = 9 } };
             Assert.Throws<DeviceException>(() => HidCatalog.Request(wrongPort, StatusQuery.Battery));
+        }
+    }
+
+    [Theory]
+    [InlineData(0x2270)]
+    [InlineData(0x2290)]
+    public void NovaEventsUseOnlyTheSyncCollectionAndNeverInheritAnotherDocksLink(ushort pid)
+    {
+        var target = HidCatalog.Match(Device(0x1038, pid))!;
+        var input = PushBattery.Input(target);
+        Assert.Equal(0xff00, input.Page);
+        Assert.NotEqual(target.Collection.HandleKey, input.HandleKey);
+        Assert.Throws<DeviceException>(() => PushBattery.Input(target with { PushOnly = false }));
+        Assert.Throws<DeviceException>(() => PushBattery.Input(target with { Companion = null }));
+        Assert.Throws<DeviceException>(() => PushBattery.Input(target with { Companion = input with { Interface = 1 } }));
+        Assert.Throws<DeviceException>(() => PushBattery.Input(target with { Companion = input with { FeatureLength = 0 } }));
+        var listener = HidCatalog.Request(target, StatusQuery.Battery);
+        var other = HidCatalog.Request(target, StatusQuery.Battery);
+        var battery = Report("07B7326408");
+        foreach (var code in new[] { "01", "02", "04" })
+        {
+            var lost = Report("07B50000" + code);
+            Assert.True(listener.IsReply(lost));
+            Assert.Equal(Failure.Disconnected, PassiveStatus.Decode(target, lost, At).Error);
+            Assert.False(listener.IsReply(battery));
+            Assert.True(other.IsReply(battery));
+            var unknown = Report("07B5000800");
+            Assert.True(listener.IsReply(unknown));
+            Assert.Equal(Failure.Pending, PassiveStatus.Decode(target, unknown, At).Error);
+            Assert.False(listener.IsReply(battery));
+            Assert.False(listener.IsReply(Report("07B5000008")));
+            Assert.True(listener.IsReply(battery));
+        }
+    }
+
+    [Theory]
+    [InlineData(0x2264)]
+    [InlineData(0x2269)]
+    [InlineData(0x226d)]
+    [InlineData(0x22a1)]
+    [InlineData(0x22a5)]
+    [InlineData(0x22a7)]
+    public void OnlyTheUnnumberedNovaBatteryNotificationCarriesAPercentage(ushort pid)
+    {
+        var target = HidCatalog.Match(Device(0x1038, pid))!;
+        var input = PushBattery.Input(target);
+        Assert.Equal(0xff00, input.Page);
+        Assert.Equal(5, input.Interface);
+        var listener = HidCatalog.Request(target, StatusQuery.Battery);
+        Assert.Equal(HidExchange.Listen, listener.Exchange);
+        Assert.Empty(listener.Payload);
+        Assert.Equal(65, listener.ReplyLength);
+        Assert.Null(listener.FollowUp);
+        var battery = Report("00B729");
+        Assert.True(listener.IsReply(battery));
+        var cell = Assert.Single(PassiveStatus.Decode(target, battery, At).Cells);
+        Assert.Equal(41, cell.Percent);
+        Assert.Equal(ChargeState.Unknown, cell.Charge);
+        foreach (string foreign in new[] { "00B0030029", "00BB01", "00B508", "07B7296408", "B729" })
+        {
+            Assert.False(listener.IsReply(Report(foreign)));
+            Assert.Empty(PassiveStatus.Decode(target, Report(foreign), At).Cells);
+        }
+        Assert.False(listener.IsReply(battery.AsMemory(0, 64)));
+        Assert.Empty(PassiveStatus.Decode(target, Report("00B700"), At).Cells);
+        Assert.Empty(PassiveStatus.Decode(target, Report("00B765"), At).Cells);
+        foreach (var code in new[] { "00", "01", "02", "FF" })
+        {
+            var lost = Report("00B9" + code);
+            Assert.True(listener.IsReply(lost));
+            Assert.Empty(PassiveStatus.Decode(target, lost, At).Cells);
+            Assert.False(listener.IsReply(battery));
+            Assert.False(listener.IsReply(Report("00B903")));
+            Assert.True(listener.IsReply(battery));
         }
     }
 

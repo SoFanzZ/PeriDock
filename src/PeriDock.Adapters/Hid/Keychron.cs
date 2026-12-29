@@ -17,7 +17,8 @@ internal static class Keychron
         Mouse(0x3434, 0xd05a, ["Keychron TurboLink 8K", "Keychron G6 HE"], "Keychron TurboLink 8K", 1, 2, 420),
         Mouse(0x362d, 0xd028, ["Ultra-Link 8K"], "SKN Ultra-Link 8K", 4, 3, 2842),
         Mouse(0x362d, 0xd107, ["Wireless Link-KM", "JZM5 mouse"], "SKN Link-KM", 1, 1, 5000),
-        Mouse(0x3434, 0xd048, ["Keychron M5 8K"], "Keychron M5 8K", 4, 3, 2498, wired: true),
+        Mouse(0x3434, 0xd048, ["Keychron M5 8K"], "Keychron M5 8K", 4, 3, 2498, wired: true)
+            with { Reports = new(0xb3, 0xb4), ReviewedForAutomatic = true },
         Mouse(0x3434, 0xd09d, ["Keychron G6 HE 8K"], "Keychron G6 HE 8K", 2, 3, 1555, wired: true)
     ];
 
@@ -26,6 +27,46 @@ internal static class Keychron
         new(vendor, pid, null, names, model, DeviceKind.Mouse, wired ? LinkKind.Cable : LinkKind.Receiver,
             HidProtocol.Keychron8K, new(0xffc1, 1, 64, 64, 0, channel), $"wdm-{issue}",
             new(0x008c, 1, 33, 33, 0, sibling));
+
+    // Only the direct M5 has a documented single USB status request. G6
+    // reports a similar layout, but has no independent cable confirmation.
+    internal static bool ReviewedCable(HidProfile p) =>
+        p is { Vid: 0x3434, Pid: 0xd048, Revision: null, Link: LinkKind.Cable, Kind: DeviceKind.Mouse,
+            Protocol: HidProtocol.Keychron8K, Products: ["Keychron M5 8K"], Model: "Keychron M5 8K",
+            Source: "wdm-2498", StatusProduct: null, Reports: { Output: 0xb3, Input: 0xb4 } } &&
+        p.Channel == new HidShape(0xffc1, 1, 64, 64, 0, 4) && p.Companion == new HidShape(0x008c, 1, 33, 33, 0, 3);
+
+    // Require the M5 pointer in addition to the 008C companion. A receiver
+    // command channel (B5/B6), a shared mailbox or a second pointer vetoes it.
+    internal static bool IsolatedCable(HidInterface channel, IReadOnlyList<HidInterface> all)
+    {
+        if (channel is not { Interface: 4, DedicatedReport: null, DirectionalReports: { Output: 0xb3, Input: 0xb4 } }
+            || string.IsNullOrWhiteSpace(channel.HandleKey) || channel.Revision is 0 or 0xffff || all.Count > 7) return false;
+        int seen = 0;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var port = all[i];
+            if (ReferenceEquals(port, channel)) continue;
+            if (port.HandleKey == channel.HandleKey || string.IsNullOrWhiteSpace(port.HandleKey)) return false;
+            for (int j = 0; j < i; j++)
+                if (all[j].HandleKey == port.HandleKey) return false;
+            // #2498: allow only the observed auxiliary collections. The
+            // configuration and feature endpoints on MI2 stay unopened.
+            int role = (port.Interface, port.Page, port.Usage, port.InputLength, port.OutputLength, port.FeatureLength) switch
+            {
+                (0, 1, 2, 8, 0, 0) => 1,
+                (3, 0x008c, 1, 33, 33, 0) => 2,
+                (1, 1, 6, 8, 2, 0) => 4,
+                (1, 12, 1, 3, 0, 0) => 8,
+                (2, 0xff02, 1, 0, 0, 21) => 16,
+                (2, 0xff0b, 0x0104, 61, 61, 61) => 32,
+                _ => 0
+            };
+            if (role == 0 || (seen & role) != 0) return false;
+            seen |= role;
+        }
+        return (seen & 3) == 3;
+    }
 
     internal static StatusRequest Request(HidTarget device)
     {

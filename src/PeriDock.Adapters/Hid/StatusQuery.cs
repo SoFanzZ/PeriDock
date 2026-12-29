@@ -14,7 +14,8 @@ public enum HidProtocol
     Aerox, Aerox2, Nova5, Nova7, NovaHub, GameBuds, Arctis7Plus, MHub, MchoseV9, MchoseMc, BragiAudio,
     HidPlusAudio, Centurion, Keychron8K, SonixWide, MchoseGlw, MchoseInfo, SemicoKeyboard, Hecate, RazerAudio,
     RogAudio, VgnKc2, RogReceiver, RogDirect, CompXSingle, CloudFlight2, CloudClassic, InphicKp, HecateG5M, Flydigi,
-    Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream, NinjaStatus, NinjaPower
+    Retro87, GameSirInfo, GameSirNova, CenturionF2, Slipstream, NinjaStatus, NinjaPower,
+    MchoseTurbo, AjazzNearLink
 }
 internal readonly record struct StatusReportPair(byte Output, byte Input);
 
@@ -22,8 +23,9 @@ internal readonly record struct StatusReportPair(byte Output, byte Input);
 // its report ID. A shorter status transfer requires proof of both sizes.
 internal readonly record struct FeatureReportLayout(byte Id, int Length, byte OtherId = 0, int OtherLength = 0)
 {
-    internal bool Fits(int maximum) => Id != 0 && Length >= 2 &&
-        (OtherId == 0 ? OtherLength == 0 && maximum == Length :
+    internal bool Fits(int maximum) => Id == 0
+        ? Length == 65 && maximum == Length && OtherId == 0 && OtherLength == 0
+        : Length >= 2 && (OtherId == 0 ? OtherLength == 0 && maximum == Length :
             OtherId != Id && OtherLength > Length && maximum == OtherLength);
 }
 
@@ -207,6 +209,10 @@ public static partial class HidCatalog
         _ when BatteryProtocols.RefusedRevision(target.Collection.Vid, target.Collection.Pid,
             target.Collection.Revision) => throw new DeviceException(Failure.Unsupported),
         _ when target.PushOnly => PushBattery.Listen(target, query),
+        // A partially reconstructed automatic endpoint must never turn a
+        // listener into the protocol's optional manual request/response path.
+        _ when target.AutomaticRead && PushBattery.Supports(target) =>
+            throw new DeviceException(Failure.PreviewDisabled),
         _ when BatteryProtocols.Find(target.Protocol) is { } plan => plan.Build(target, query),
         _ => throw new DeviceException(Failure.Unsupported)
     };

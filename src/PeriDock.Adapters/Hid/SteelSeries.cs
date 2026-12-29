@@ -8,9 +8,9 @@ internal static class SteelSeries
     [
         new(0x1038, 0x1646, null, ["Apex Pro TKL Wireless Gen 3"], "Apex Pro TKL Wireless Gen 3",
             DeviceKind.Keyboard, LinkKind.Cable, HidProtocol.Aerox, new(0xffc0, 1, 65, 65, 642, 3),
-            "wdm-4748", new(0xffc1, 1, 65, 0, 0, 4)),
+            "wdm-4748", new(0xffc1, 1, 65, 0, 0, 4), Reports: new(0, 0)) { ReviewedForAutomatic = true },
         Mouse(0x1838, "SteelSeries Aerox 3 Wireless", 5165),
-        Mouse(0x183a, "SteelSeries Aerox 3 Wireless", 612),
+        Mouse(0x183a, "SteelSeries Aerox 3 Wireless", 612) with { Reports = new(0, 0), ReviewedForAutomatic = true },
         Mouse(0x1878, "CS2 Dragon Lore WL Mouse", 1124),
         Mouse(0x1890, "Aerox 3 Wireless Gen 2", 426),
         Mouse(0x1852, "SteelSeries Aerox 5 Wireless", 2570),
@@ -32,6 +32,19 @@ internal static class SteelSeries
         Hub(0x2290, "Arctis Nova Pro Omni", 848)
     ];
 
+    internal static bool ReviewedCable(HidProfile p) => p is
+        { Vid: 0x1038, Revision: null, Protocol: HidProtocol.Aerox, Link: LinkKind.Cable,
+            Reports: { Input: 0, Output: 0 }, StatusProduct: null, Products: [var name] } &&
+        p.Model == name && p.Companion == new HidShape(0xffc1, 1, 65, 0, 0, 4) &&
+        (p.Pid, p.Kind, name, p.Source) switch
+        {
+            (0x183a, DeviceKind.Mouse, "SteelSeries Aerox 3 Wireless", "wdm-612") =>
+                p.Channel == new HidShape(0xffc0, 1, 65, 65, 513, 3),
+            (0x1646, DeviceKind.Keyboard, "Apex Pro TKL Wireless Gen 3", "wdm-4748") =>
+                p.Channel == new HidShape(0xffc0, 1, 65, 65, 642, 3),
+            _ => false
+        };
+
     private static HidProfile Mouse(ushort pid, string name, int issue) => new(0x1038, pid, null,
         [name], name, DeviceKind.Mouse, pid == 0x183a ? LinkKind.Cable : LinkKind.Receiver,
         pid == 0x1890 ? HidProtocol.Aerox2 : HidProtocol.Aerox,
@@ -47,12 +60,14 @@ internal static class SteelSeries
         };
         return new(0x1038, pid, null, [name], name, DeviceKind.Headset, LinkKind.Receiver, protocol,
             new(0xffc0, 1, 65, 65, pid is 0x2269 or 0x226d ? 1025 : 515, 3),
-            $"wdm-{issue}", new(0xff00, 1, 65, 65, 0, 5), Capabilities: capability);
+            $"wdm-{issue}", new(0xff00, 1, 65, 65, 0, 5), Capabilities: capability)
+        { ReviewedForAutomatic = pid is 0x2264 or 0x2269 or 0x226d or 0x22a1 or 0x22a5 or 0x22a7 };
     }
 
     private static HidProfile Hub(ushort pid, string name, int issue) => new(0x1038, pid, null,
         [name], name, DeviceKind.Headset, LinkKind.Receiver, HidProtocol.NovaHub,
-        new(0xffc0, 1, 64, 64, 1036, 3), $"wdm-{issue}", new(0xff00, 1, 64, 64, 64, 3));
+        new(0xffc0, 1, 64, 64, 1036, 3), $"wdm-{issue}", new(0xff00, 1, 64, 64, 64, 3))
+        { ReviewedForAutomatic = pid is 0x2270 or 0x2290 };
 
     private static bool UsesAerox(HidProtocol protocol) => protocol is HidProtocol.Aerox or HidProtocol.Aerox2;
 

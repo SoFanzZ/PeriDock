@@ -35,7 +35,8 @@ public static class PollPolicy
         if (device.Link == LinkKind.Receiver && device.PollSensitive && device.Kind == DeviceKind.Keyboard &&
             error is Failure.Pending or Failure.Disconnected) return normal;
         if (error == Failure.Pending)
-            return device.Link == LinkKind.Receiver && (device.PollSensitive ||
+            return device is { Link: LinkKind.Cable, AutoReadCandidate: true } ||
+                device.Link == LinkKind.Receiver && (device.PollSensitive ||
                 device.AutomaticTrigger == AutomaticReadTrigger.Activity || device.BatteryProtocol == "RazerFeature")
                 ? normal : TimeSpan.FromSeconds(30);
         if (error is Failure.None or Failure.Cached) return subscribed && normal.TotalMinutes < 8 ? TimeSpan.FromMinutes(8) : normal;

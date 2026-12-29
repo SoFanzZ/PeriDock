@@ -14,15 +14,15 @@ public sealed partial class WindowsHid : IPassiveHidTransport
         if (HidCatalog.Match(endpoint) is not { RequiresPreview: true } target ||
             !HidCatalog.IsListenOnly(target) || target.Link != endpoint.Link || target.Collection.Page < 0xff00)
             throw new DeviceException(Failure.Unsupported);
+        var input = target.PushOnly ? PushBattery.Input(target) : target.Collection;
         var request = HidCatalog.Request(target, StatusQuery.Battery);
         if (request.FollowUp != null || request.Exchange != HidExchange.Listen || request.Payload.Length != 0 ||
-            !Fits(target.Collection, request))
+            input.Page < 0xff00 || !Fits(input, request))
             throw new DeviceException(Failure.Unsupported);
 
         var claim = Claim(endpoint);
         try
         {
-            var input = target.Collection;
             // An automatic legacy receiver may have a 10-byte settings sibling.
             // Recheck the 7-byte channel's dedicated ID on the actual handle.
             var handle = OpenChecked(discovery.ResolveHid(input.HandleKey), input, endpoint.Name, readOnly: true,

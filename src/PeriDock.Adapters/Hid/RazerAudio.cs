@@ -9,7 +9,8 @@ internal static class RazerAudio
     internal static HidProfile[] Profiles() =>
     [
         Device(0x0565, ["Razer BlackShark V2 HS 2.4"], "BlackShark V2 HyperSpeed", 3, 9, 1891),
-        Device(0x056e, ["Razer BlackShark V2 HS USB"], "BlackShark V2 HyperSpeed", 3, 9, 3901),
+        Device(0x056e, ["Razer BlackShark V2 HS USB"], "BlackShark V2 HyperSpeed", 3, 9, 3901)
+            with { ReviewedForAutomatic = true, Reports = new(2, 2) },
         Device(0x056c, ["Razer Kraken V4", "Razer Kraken V4 - Chat"], "Kraken V4", 5, 9, 472),
         Device(0x0574, ["Razer Barracuda X Chroma"], "Barracuda X Chroma", 3, 9, 405),
         Device(0x057a, ["BlackShark V3 HID"], "BlackShark V3", 5, 0, 1150) with { ReviewedForAutomatic = true },
@@ -22,6 +23,12 @@ internal static class RazerAudio
             pid == 0x056e ? LinkKind.Cable : LinkKind.Receiver, HidProtocol.RazerAudio,
             new(0xff14, 1, 64, 64, features, mi), $"wdm-{issue}", new(0xff13, 1, 62, 62, 0, mi));
 
+    internal static bool ReviewedCable(HidProfile p) =>
+        p is { Vid: 0x1532, Pid: 0x056e, Revision: null, Source: "wdm-3901", Kind: DeviceKind.Headset,
+            Protocol: HidProtocol.RazerAudio, Link: LinkKind.Cable, Products: ["Razer BlackShark V2 HS USB"],
+            Model: "Razer BlackShark V2 HyperSpeed", Reports: { Output: 2, Input: 2 }, StatusProduct: null } &&
+        p.Channel == new HidShape(0xff14, 1, 64, 64, 9, 3) && p.Companion == new HidShape(0xff13, 1, 62, 62, 0, 3);
+
     private static byte Xor(ReadOnlySpan<byte> bytes)
     {
         byte sum = 0;
@@ -31,6 +38,8 @@ internal static class RazerAudio
 
     internal static StatusRequest Request(HidTarget target, StatusQuery query)
     {
+        if (target.AutomaticRead && (!target.AutoReadCandidate || target.Link != LinkKind.Cable ||
+            query != StatusQuery.Battery)) throw new DeviceException(Failure.Unsupported);
         var packet = new byte[64];
         packet[0] = 2;
         packet[2] = 0x60;
@@ -53,7 +62,8 @@ internal static class RazerAudio
             input[9] != (target.Link == LinkKind.Cable ? 0 : 0x80) || input[10] != command ||
             input[11] != (pushed ? 2 : 1) || input[12] != 1) return false;
         if (target.Collection.Pid is 0x057a or 0x101e or 0x0574 && input[1] != 2) return false;
-        if (target.Collection.Pid == 0x0574 && input[8] != 0x80) return false;
+        if ((target.Collection.Pid == 0x0574 || target is { AutomaticRead: true, Link: LinkKind.Cable }) &&
+            input[8] != 0x80) return false;
         // Depending on firmware the reply checksum includes or excludes the report ID.
         byte sum = Xor(input[1..62]);
         return input[62] == sum || input[62] == (sum ^ input[0]);
@@ -70,6 +80,8 @@ internal static class RazerAudio
         if (power > 100) return Observation.Fault(Failure.InvalidReport);
         if (power == 0) return Observation.Fault(Failure.Pending, LinkState.NoResponse);
         var sampled = time.GetUtcNow();
+        if (target.AutomaticRead)
+            return Observation.Report(new Cell(Cell.Main, power, null, Origin.VendorHid, sampled, sampled, ChargeState.Unknown));
         var charge = ChargeState.Unknown;
         try
         {

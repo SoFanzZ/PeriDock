@@ -16,9 +16,9 @@ Use **Ctrl+F** to find a model or choose a brand. Check the column for the conne
 | **D** | 仅识别接收器，可用于绑定。无法据此判断外设在线或读取电量 | Receiver identification and binding only. No device presence or battery status |
 | — | 该连接没有专用规则，仍可能通过系统或标准接口读取 | No dedicated rule for this connection. Standard interfaces may still work |
 
-**37 个品牌分组**及其他设备，共 313 个型号、系列和接收器条目，对应 474 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
+**37 个品牌分组**及其他设备，共 316 个型号、系列和接收器条目，对应 477 条专用电量规则。同名条目合并显示，括号内为部分 USB 产品名称。**分级仅表示读取方式。** 实际能否读到电量取决于固件、接口和连接状态。
 
-**37 brand groups** plus other devices. The 313 model, series and receiver entries combine 474 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
+**37 brand groups** plus other devices. The 316 model, series and receiver entries combine 477 battery rules by display name. Parentheses show selected USB names. **Grades describe how reading starts.** Results depend on the firmware, interface and connection.
 
 [接口、硬件编号与来源 / USB IDs and sources](hid-catalog.md) · [实机记录 / Hardware checks](compatibility.md) · [反馈设备 / Report a device](https://github.com/SoFanzZ/PeriDock/issues/new/choose)
 
@@ -44,11 +44,12 @@ Bluetooth, Windows battery properties, standard HID fields and gamepad APIs can 
 
 ### AJAZZ
 
-| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
-| --- | --- | :---: | :---: |
-| AJAZZ AK820 MAX (AJAZZ AK820MAX ULTRA / AJAZZ AK820MAX U) | 键盘 / Keyboard | C | — |
-| AJAZZ AK820 MAX Plus | 键盘 / Keyboard | C | — |
-| AJAZZ AK992 | 键盘 / Keyboard | C | — |
+| 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB | 星闪 / NearLink |
+| --- | --- | :---: | :---: | :---: |
+| AJAZZ AJ159 NearLink | 鼠标 / Mouse | — | — | B |
+| AJAZZ AK820 MAX (AJAZZ AK820MAX ULTRA / AJAZZ AK820MAX U) | 键盘 / Keyboard | C | — | — |
+| AJAZZ AK820 MAX Plus | 键盘 / Keyboard | C | — | — |
+| AJAZZ AK992 | 键盘 / Keyboard | C | — | — |
 
 ### ASUS
 
@@ -117,8 +118,8 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | ATK N9V2 PRO | 耳机 / Audio | C | — | — |
 | ATK N9V2 ULTIMATE | 耳机 / Audio | C | — | — |
 | ATK N9V2 Ultra | 耳机 / Audio | C | — | — |
-| ATK V75X | 键盘 / Keyboard | C | C | — |
-| ATK X1 Ultimate | 鼠标 / Mouse | — | C | C |
+| ATK V75X | 键盘 / Keyboard | C | B · 查询 / Query | — |
+| ATK X1 Ultimate | 鼠标 / Mouse | — | B · 查询 / Query | C |
 | ATK Z87 | 键盘 / Keyboard | C | — | — |
 | 无线鼠标 · ATK 8K | 鼠标 / Mouse | C | — | — |
 | 无线鼠标 · ATK NANO L | 鼠标 / Mouse | C | — | — |
@@ -214,8 +215,8 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | HyperX Pulsefire Dart | 鼠标 / Mouse | C | — |
 | HyperX Pulsefire Haste 2 Core Wireless | 鼠标 / Mouse | C | — |
 | HyperX Pulsefire Haste 2 Mini | 鼠标 / Mouse | C | — |
-| HyperX Pulsefire Haste 2 Wireless | 鼠标 / Mouse | C | C |
-| HyperX Pulsefire Haste Wireless | 鼠标 / Mouse | C | C |
+| HyperX Pulsefire Haste 2 Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
+| HyperX Pulsefire Haste Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
 | HyperX Pulsefire Saga Pro | 鼠标 / Mouse | C | — |
 
 ### Incott
@@ -236,7 +237,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | --- | --- | :---: | :---: |
 | Keychron G6 HE 8K | 鼠标 / Mouse | — | C |
 | Keychron Link-KM (Keychron M6) | 鼠标 / Mouse | C | — |
-| Keychron M5 8K | 鼠标 / Mouse | — | C |
+| Keychron M5 8K | 鼠标 / Mouse | — | B · 查询 / Query |
 | Keychron TurboLink 8K (Keychron G6 HE) | 鼠标 / Mouse | C | — |
 | Keychron Ultra-Link 8K (Keychron M6 8K / Keychron M4 8K / Keychron M5) | 鼠标 / Mouse | B | — |
 
@@ -245,7 +246,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
 | LAMZU Maya 8K | 鼠标 / Mouse | C | — |
-| LAMZU Maya X | 鼠标 / Mouse | C | C |
+| LAMZU Maya X | 鼠标 / Mouse | C | B · 查询 / Query |
 | LAMZU THORN | 鼠标 / Mouse | — | B · 查询 / Query |
 | 无线鼠标 · LAMZU 4K | 鼠标 / Mouse | C | — |
 | 无线鼠标 · LAMZU Pro 1K | 鼠标 / Mouse | C | — |
@@ -282,8 +283,10 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | MCHOSE G98 V3 | 键盘 / Keyboard | C | — |
 | MCHOSE K87 V3 | 键盘 / Keyboard | C | — |
 | MCHOSE K99 V3 | 键盘 / Keyboard | C | — |
-| MCHOSE V9 Pro | 耳机 / Audio | C | — |
+| MCHOSE V9 Pro | 耳机 / Audio | B | — |
 | MCHOSE V9 Pro 2 | 耳机 / Audio | B | — |
+| MCHOSE V9 Turbo | 耳机 / Audio | B | — |
+| MCHOSE V9 Turbo+ | 耳机 / Audio | B | — |
 | MCHOSE X9 | 耳机 / Audio | C | — |
 | MCHOSE 无线鼠标 (MCHOSE A7 V3 Ultra+ / MCHOSE K5 Ultra) | 鼠标 / Mouse | C | — |
 | 无线键盘 · MCHOSE (MCHOSE G98 V2) | 键盘 / Keyboard | C | — |
@@ -294,8 +297,8 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | --- | --- | :---: | :---: |
 | Ninjutso Sora V2 | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query (1915:AE11)<br>C (1915:AE12, 1915:AE13, 1915:AE14, 1915:AE15, 1915:AE16) |
 | Ninjutso Sora V2 8K | 鼠标 / Mouse | C | — |
-| Ninjutso Sora V3 | 鼠标 / Mouse | C | C |
-| Ninjutso Ten / Ten Air | 鼠标 / Mouse | C | C |
+| Ninjutso Sora V3 | 鼠标 / Mouse | C | B · 查询 / Query |
+| Ninjutso Ten / Ten Air | 鼠标 / Mouse | C | B · 查询 / Query |
 
 ### NuPhy
 
@@ -303,7 +306,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| NuPhy WH80 | 键盘 / Keyboard | — | C |
+| NuPhy WH80 | 键盘 / Keyboard | — | B · 查询 / Query |
 
 ### Pulsar
 
@@ -401,7 +404,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | Razer Basilisk V3 Pro 35K Phantom Green | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
 | Razer Basilisk V3 X HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
 | Razer Basilisk X HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | — |
-| Razer BlackShark V2 HyperSpeed | 耳机 / Audio | C | C |
+| Razer BlackShark V2 HyperSpeed | 耳机 / Audio | C | B · 查询 / Query |
 | Razer BlackShark V3 | 耳机 / Audio | B | — |
 | Razer BlackShark V3 PS | 耳机 / Audio | C | — |
 | Razer Cobra HyperSpeed | 鼠标 / Mouse | B · 查询 / Query | B · 查询 / Query |
@@ -465,21 +468,21 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | Aerox 5 WL Diablo IV Edition | 鼠标 / Mouse | C | — |
 | Aerox 5 WL Lightfall Edition | 鼠标 / Mouse | C | — |
 | Aerox 9 Wireless WOW Edition | 鼠标 / Mouse | C | — |
-| Apex Pro TKL Wireless Gen 3 | 键盘 / Keyboard | — | C |
+| Apex Pro TKL Wireless Gen 3 | 键盘 / Keyboard | — | B · 查询 / Query |
 | Arctis 7+ | 耳机 / Audio | C | — |
 | Arctis GameBuds | 耳机 / Audio | C | — |
 | Arctis GameBuds X | 耳机 / Audio | C | — |
-| Arctis Nova 3P Wireless | 耳机 / Audio | C | — |
-| Arctis Nova 3X Wireless | 耳机 / Audio | C | — |
-| Arctis Nova 7 | 耳机 / Audio | C | — |
-| Arctis Nova 7P | 耳机 / Audio | C | — |
-| Arctis Nova 7X | 耳机 / Audio | C | — |
-| Arctis Nova Elite | 耳机 / Audio | C | — |
-| Arctis Nova Pro Omni | 耳机 / Audio | C | — |
+| Arctis Nova 3P Wireless | 耳机 / Audio | B | — |
+| Arctis Nova 3X Wireless | 耳机 / Audio | B | — |
+| Arctis Nova 7 | 耳机 / Audio | B | — |
+| Arctis Nova 7P | 耳机 / Audio | B | — |
+| Arctis Nova 7X | 耳机 / Audio | B | — |
+| Arctis Nova Elite | 耳机 / Audio | B | — |
+| Arctis Nova Pro Omni | 耳机 / Audio | B | — |
 | CS2 Dragon Lore WL Mouse | 鼠标 / Mouse | C | — |
-| SteelSeries Aerox 3 Wireless | 鼠标 / Mouse | C | C |
+| SteelSeries Aerox 3 Wireless | 鼠标 / Mouse | C | B · 查询 / Query |
 | SteelSeries Aerox 5 Wireless | 鼠标 / Mouse | C | — |
-| SteelSeries Arctis Nova 5X | 耳机 / Audio | C | — |
+| SteelSeries Arctis Nova 5X | 耳机 / Audio | B | — |
 | SteelSeries Arctis Nova Pro Wireless | 耳机 / Audio | C | — |
 | SteelSeries Prime Mini Wireless | 鼠标 / Mouse | C | — |
 | SteelSeries Prime Wireless | 鼠标 / Mouse | C | — |
@@ -491,20 +494,20 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | Dragonfly 3 Turbo | 鼠标 / Mouse | C | — |
 | Dragonfly 3 Turbo+ | 鼠标 / Mouse | C | — |
 | Dragonfly F1 V5 Turbo | 鼠标 / Mouse | C | — |
-| Dragonfly F1 V5 Turbo+ | 鼠标 / Mouse | C | C |
+| Dragonfly F1 V5 Turbo+ | 鼠标 / Mouse | C | B · 查询 / Query |
 | VGN Dragonfly F1 MOBA | 鼠标 / Mouse | C | — |
-| VGN N75 PRO | 键盘 / Keyboard | C | C |
+| VGN N75 PRO | 键盘 / Keyboard | C | B · 查询 / Query |
 | VGN N75 V2 | 键盘 / Keyboard | C | — |
-| VGN S99 | 键盘 / Keyboard | C | C |
+| VGN S99 | 键盘 / Keyboard | C | B · 查询 / Query |
 | VGN V108 | 键盘 / Keyboard | C | — |
 | VGN V87 V2 | 键盘 / Keyboard | C | — |
-| VGN V98 PRO | 键盘 / Keyboard | C | C |
-| VGN V98pro V2 | 键盘 / Keyboard | C | C |
+| VGN V98 PRO | 键盘 / Keyboard | C | B · 查询 / Query |
+| VGN V98pro V2 | 键盘 / Keyboard | C | B · 查询 / Query |
 | VGN V98Pro V3 | 键盘 / Keyboard | C | — |
-| VGN V98Pro V4 | 键盘 / Keyboard | C | — |
-| VGN V98Pro V4 8K | 键盘 / Keyboard | C | C |
-| VGN VXE75 | 键盘 / Keyboard | C | C |
-| VGN VXE75 V2 | 键盘 / Keyboard | C | C |
+| VGN V98Pro V4 | 键盘 / Keyboard | B | — |
+| VGN V98Pro V4 8K | 键盘 / Keyboard | B | B · 查询 / Query |
+| VGN VXE75 | 键盘 / Keyboard | C | B · 查询 / Query |
+| VGN VXE75 V2 | 键盘 / Keyboard | C | B · 查询 / Query |
 | 无线鼠标 · VGN | 鼠标 / Mouse | C | — |
 
 ### VXE
@@ -512,7 +515,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
 | VXE R1 Nearlink | 鼠标 / Mouse | — | B · 查询 / Query |
-| VXE V87 (VXE V87 RGB) | 键盘 / Keyboard | C | C |
+| VXE V87 (VXE V87 RGB) | 键盘 / Keyboard | C | B · 查询 / Query |
 
 ### Weikav
 
@@ -524,7 +527,7 @@ For the ARC 01 ULTIMATE+ wireless sample, see ATK 接收器 M below. The rule ma
 
 | 型号或系列 / Model or series | 类型 / Type | 2.4G | 有线 / USB |
 | --- | --- | :---: | :---: |
-| WLmouse Beast X Pro | 鼠标 / Mouse | — | C |
+| WLmouse Beast X Pro | 鼠标 / Mouse | — | B · 查询 / Query |
 | 无线鼠标 · WLmouse 1K | 鼠标 / Mouse | C | — |
 
 ### Zaopin

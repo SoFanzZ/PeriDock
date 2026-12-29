@@ -15,7 +15,8 @@ internal static partial class BatteryProtocols
             Sequence: (io, endpoint, _, time, token) => HyperX.ReadClassicAsync(io, endpoint, time, token)));
         add(new(HidProtocol.RogReceiver, sequence, RogReceiver.Request, Sequence: RogReceiver.ReadAsync));
         add(new(HidProtocol.RogAudio, sequence, RogAudio.Request, Sequence: RogAudio.ReadAsync));
-        add(new(HidProtocol.RazerAudio, sequence, RazerAudio.Request, Sequence: RazerAudio.ReadAsync));
+        add(new(HidProtocol.RazerAudio, sequence, RazerAudio.Request, Sequence: RazerAudio.ReadAsync,
+            ReviewedCable: RazerAudio.ReviewedCable));
 
         // These implementations have typed, restricted transports. A caller of
         // HidCatalog.Request cannot use them to issue a generic status report.

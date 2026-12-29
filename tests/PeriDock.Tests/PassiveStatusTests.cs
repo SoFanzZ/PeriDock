@@ -39,6 +39,41 @@ public sealed class PassiveStatusTests
         }
     }
 
+    [Theory]
+    [InlineData(0x3837, 0x600a, "55653202")]
+    [InlineData(0x3837, 0x600d, "55653202")]
+    [InlineData(0x7768, 0x6426, "06FA030000033200")]
+    public async Task AutomaticRadioSubscriptionsSurviveSilenceAndRefreshWithoutAQuery(ushort vid, ushort pid,
+        string report)
+    {
+        var clock = new Clock();
+        var source = HidReplay.At(vid, pid);
+        var device = source with
+        {
+            Key = source.Key with { Instance = new string('A', 32) }, ContainerHint = new string('B', 32)
+        };
+        var transport = new PassiveTransport();
+        await using var monitor = new DeviceMonitor(new Inventory(device), [new HidBatteryAdapter(transport, clock)],
+            new(), clock, automaticReadReady: () => true);
+        await monitor.RefreshAsync();
+        Assert.Single(transport.Pipes);
+        Assert.Equal(ReadingMode.Automatic, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
+        var target = HidCatalog.Match(device)!;
+        byte[] data = new byte[64];
+        Convert.FromHexString(report).CopyTo(data, 0);
+        transport.Send!(PassiveStatus.Decode(target, data, clock.GetUtcNow()));
+        Assert.Equal(50, Assert.Single(monitor.Snapshot()).Percent);
+        clock.AdvanceSeconds((int)PassiveStatus.QuietInterval(target).TotalSeconds);
+        transport.Send(Observation.Fault(Failure.Timeout, LinkState.NoResponse));
+        await monitor.RefreshAsync(true);
+        Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+        clock.AdvanceSeconds(1);
+        transport.Send(PassiveStatus.Decode(target, data, clock.GetUtcNow()));
+        Assert.Equal(50, Assert.Single(monitor.Snapshot()).Percent);
+        Assert.Single(transport.Pipes);
+        Assert.Equal(0, transport.Queries);
+    }
+
     [Fact]
     public async Task PassiveDataReceivedBeforeSilenceCannotRestoreTheCardAfterItWentQuiet()
     {

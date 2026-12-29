@@ -37,7 +37,9 @@ public sealed class HeadsetControllerTests
         var zero = await new HidReplay(Reply("55654B00")).ReadAsync(device);
         if (pid == 0x385d)
         {
-            Assert.Equal(ChargeState.Charging, Assert.Single(zero.Cells).Charge);
+            Assert.Equal(ChargeState.Unknown, Assert.Single(zero.Cells).Charge);
+            Assert.Equal(75, zero.Cells[0].Percent);
+            Assert.Empty((await new HidReplay(Reply("5565010001")).ReadAsync(device)).Cells);
             Assert.Null(HidCatalog.Match(device with { Name = "MCHOSE S9 PRO" }));
             Assert.Null(HidCatalog.Match(device with { Name = "Fantech Harmony Pro" }));
         }

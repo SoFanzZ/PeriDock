@@ -2,12 +2,14 @@
 
 由 PeriDock.Probe --catalog 离线生成。修改规则后请用 eng/Update-HidCatalog.ps1 更新，不要手工修改本页。
 
-共 474 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 287 条，C 级需确认 185 条。
+共 477 条匹配规则，其中 A 级默认读取 2 条，B 级自动读取候选 324 条，C 级需确认 151 条。
 
-- B 级可关闭。148 条可自动监听，其中 4 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
+- B 级可关闭。162 条可自动监听，其中 15 条保留手动主动试读。监听时不发送厂商查询。Keychron 3434:D028 仅限明确标为 Keychron M6 8K、单一鼠标且无键盘和手柄的布局。
 - 53 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。
 - 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。
 - 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。
+- 赛睿 Nova 系列仅在独立的 FF00 事件口监听。VGN V98Pro V4 接收器只收电量推送，静默、断开或重连时不补发电量命令。
+- 新增有线规则需核对独立的状态报告或 Feature。检测到已知的厂商配置进程会暂缓查询。HyperX Haste 2 首次读数和明显跳变需间隔复核。
 - 9 条有线 CompX（报告 ID 08）和 28 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。
 - 11 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。
 - 5 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。
@@ -25,22 +27,22 @@
 - `StandardFeature`（StandardHid）只读独立电池字段。档位保留原精度。
 - `StatusReport`（Aerox、Aerox2、Arctis7Plus、AtkN9、Aurora、BragiAudio、ByControl、ByKeyboard、ByV4、CherryBoard、CherryBoard2、CompX、CompXSingle、CounterBoard、Evision、Flydigi、GameBuds、GameSirInfo、GameSirNova、Haste2、Hecate、HecateG5M、Keychron8K、MHub、MchoseGlw、MchoseInfo、MchoseMc、MchoseV9、NinjaStatus、Nova5、Nova7、NovaHub、NovaStation、NuPhy、Pulsefire、Retro87、RogDirect、SemicoKeyboard、SonixInfo、SonixLevel、SonixPage、SonixWide、VgnBoard、VgnKc2）按已审查的状态报告查询一次。
 - `StatusSequence`（Aula8K、ByShared、Centurion、CenturionF2、CloudAlpha、CloudClassic、CloudFlight2、CloudIII、CompX、CompXControl、Haste2、HidPlus、HidPlusAudio、Keychron8K、NinjaPower、Pulsefire、RazerAudio、RazerFeature、Retro87、RogAudio、RogReceiver、Slipstream）按协议完成必要的身份确认、分步查询或专用会话。
-- `PassiveReport`（AulaG9、Incott、InphicKp、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
+- `PassiveReport`（AjazzNearLink、AulaG9、Incott、InphicKp、MchoseTurbo、RapooLegacy、RapooVt）监听专用状态报告，不发送查询。
 
 若硬件详情显示 adapterConflict，多个同级候选无法区分，程序已停止冲突查询。
 
 **按设备类型统计**
 
-按 USB VID/PID 去重后共有 449 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
+按 USB VID/PID 去重后共有 452 组编号。可按 Ctrl+F 查型号或编号。下表按规则计数，同一接收器下的配对槽位不单独计数，不能由此推算硬件覆盖率。
 
 | 设备类型 | 有线 | 2.4G | 星闪 | A 默认 | B 自动候选 | C 需确认 | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 鼠标 | 149 | 187 | 1 | 2 | 263 | 72 | 337 |
-| 键盘 | 24 | 42 | 0 | 0 | 11 | 55 | 66 |
-| 耳机 | 1 | 50 | 0 | 0 | 5 | 46 | 51 |
+| 鼠标 | 149 | 187 | 2 | 2 | 275 | 61 | 338 |
+| 键盘 | 24 | 42 | 0 | 0 | 24 | 42 | 66 |
+| 耳机 | 1 | 52 | 0 | 0 | 17 | 36 | 53 |
 | 通用接收器 | 0 | 14 | 0 | 0 | 8 | 6 | 14 |
 | 手柄 | 0 | 6 | 0 | 0 | 0 | 6 | 6 |
-| 全部规则 | 174 | 299 | 1 | 2 | 287 | 185 | 474 |
+| 全部规则 | 174 | 301 | 2 | 2 | 324 | 151 | 477 |
 
 接口按用途页、用途、输入/输出/特征字节数、接口号排列。星号表示该字段不限，0 表示必须没有该方向。加号后列出必须同时存在的辅助集合。多个产品名称满足其中之一即可，匹配不区分大小写。
 
@@ -48,9 +50,9 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Apex Pro TKL Wireless Gen 3 | 有线 | 1038:1646 | Apex Pro TKL Wireless Gen 3 | FFC0:0001 65/65/642 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#4748](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4748) |
+| Apex Pro TKL Wireless Gen 3 | 有线 | 1038:1646 | Apex Pro TKL Wireless Gen 3 | FFC0:0001 65/65/642 MI3 OUT 00 → IN 00 + FFC1:0001 65/0/0 MI4 | B 自动查询 | [#4748](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4748) |
 | SteelSeries Aerox 3 Wireless | 2.4G | 1038:1838 | SteelSeries Aerox 3 Wireless | FFC0:0001 65/65/513 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#5165](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5165) |
-| SteelSeries Aerox 3 Wireless | 有线 | 1038:183A | SteelSeries Aerox 3 Wireless | FFC0:0001 65/65/513 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#612](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/612) |
+| SteelSeries Aerox 3 Wireless | 有线 | 1038:183A | SteelSeries Aerox 3 Wireless | FFC0:0001 65/65/513 MI3 OUT 00 → IN 00 + FFC1:0001 65/0/0 MI4 | B 自动查询 | [#612](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/612) |
 | SteelSeries Prime Wireless | 2.4G | 1038:1840 | SteelSeries Prime Wireless | FFC0:0001 65/65/513 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#1441](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1441) |
 | SteelSeries Prime Mini Wireless | 2.4G | 1038:1848 | SteelSeries Prime Mini Wireless | FFC0:0001 65/65/513 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#418](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/418) |
 | SteelSeries Aerox 5 Wireless | 2.4G | 1038:1852 | SteelSeries Aerox 5 Wireless | FFC0:0001 65/65/513 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#2570](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2570) |
@@ -64,6 +66,12 @@
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Aerox 3 Wireless Gen 2 | 2.4G | 1038:1890 | Aerox 3 Wireless Gen 2 | FFC0:0001 65/65/513 MI3 + FFC1:0001 65/0/0 MI4 | C 需确认 | [#426](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/426) |
+
+## AjazzNearLink（1）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| AJAZZ AJ159 NearLink | 星闪 | 7768:6426 | AJAZZ AJ159 NearLink / AJAZZ NearLink | FFB2:0001 64/64/0 MI1 + FFB3:0001 10/10/0 MI1 | B 自动监听 | [#3352](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3352) |
 
 ## Arctis7Plus（1）
 
@@ -97,9 +105,9 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| WLmouse Beast X Pro | 有线 | 36A7:A871 | WLMOUSE BEAST X PRO | FFFF:0000 0/0/65 MI2 | C 需确认 | [#469](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/469) |
+| WLmouse Beast X Pro | 有线 | 36A7:A871 | WLMOUSE BEAST X PRO | FFFF:0000 0/0/65 MI2 · Feature 00 独占 65 字节 | B 自动查询 | [#469](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/469) |
 | 无线鼠标 · WLmouse 1K | 2.4G | 36A7:A882 | WLMOUSE 1K RECEIVER | FFFF:0000 0/0/65 MI2 | C 需确认 | [#406](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/406) |
-| LAMZU Maya X | 有线 | 373E:001C | LAMZU MAYA X / LAMZU MAYA X 8K DONGLE | FFFF:0000 ＊/＊/65 MI2 | C 需确认 | aurora |
+| LAMZU Maya X | 有线 | 373E:001C | LAMZU MAYA X | FFFF:0000 0/0/65 MI2 · Feature 00 独占 65 字节 | B 自动查询 | aurora |
 | LAMZU Maya X | 2.4G | 373E:001E | LAMZU MAYA X / LAMZU MAYA X 8K DONGLE | FFFF:0000 ＊/＊/65 MI2 | C 需确认 | aurora |
 | LAMZU Maya 8K | 2.4G | 37B0:0015 | LAMZU MAYA 8K Receiver | FFFF:0000 0/0/65 MI2 | C 需确认 | [#2477](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2477) |
 
@@ -135,9 +143,9 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VGN V98Pro V4 8K | 有线 | 391D:200B | VGN V98Pro V4 8K | FF60:0061 64/64/0 MI3 | C 需确认 | [#3768](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3768) |
-| VGN V98Pro V4 8K | 2.4G | 391D:2A03 | VGN V98Pro V4 8K 2.4G Dongle | FF60:0061 64/64/0 MI3 | C 需确认 | [#4945](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4945) |
-| VGN V98Pro V4 | 2.4G | 391D:2A04 | VGN V98Pro V4 2.4G Dongle | FF60:0061 64/64/0 MI1 | C 需确认 | [#4558](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4558) |
+| VGN V98Pro V4 8K | 有线 | 391D:200B | VGN V98Pro V4 8K | FF60:0061 64/64/0 MI3 OUT 09 → IN 09 · 必须同时匹配键盘接口 | B 自动查询 | [#3768](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3768) |
+| VGN V98Pro V4 8K | 2.4G | 391D:2A03 | VGN V98Pro V4 8K 2.4G Dongle | FF60:0061 64/64/0 MI3 · 自动只监听 | B 自动监听 | [#4945](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4945) |
+| VGN V98Pro V4 | 2.4G | 391D:2A04 | VGN V98Pro V4 2.4G Dongle | FF60:0061 64/64/0 MI1 · 自动只监听 | B 自动监听 | [#4558](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4558) |
 
 ## Centurion（5）
 
@@ -243,7 +251,7 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| ATK V75X | 有线 | 320F:5055 | ATK V75X | FF1C:0092 64/64/0 MI1 | C 需确认 | atk-1a |
+| ATK V75X | 有线 | 320F:5055 | ATK V75X | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | atk-1a |
 | ATK V75X | 2.4G | 320F:5088 | ATK V75X 2.4G Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | atk-1a |
 | AJAZZ AK992 | 2.4G | 320F:50C3 | AJAZZ AK992 / AJAZZ AK992 Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | ak992 |
 | ATK Z87 | 2.4G | 373B:1012 | ATK Z87 Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | [#1194](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1194) |
@@ -252,7 +260,7 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| ATK X1 Ultimate | 有线 | 373B:108B | ATK X1 ULTIMATE / X1 ULTIMATE / ATK X1 / X1 | FFB2:0001 64/64/＊ MI＊ | C 需确认 | x1 |
+| ATK X1 Ultimate | 有线 | 373B:108B | ATK X1 ULTIMATE / X1 ULTIMATE / ATK X1 / X1 | FFB2:0001 64/64/＊ MI＊ OUT 04 → IN 04 · 仅 ATK X1 ULTIMATE 或 X1 ULTIMATE，Feature 长度为 0 | B 自动查询 | x1 |
 | ATK X1 Ultimate | 星闪 | 373B:108C | ATK X1 ULTIMATE / X1 ULTIMATE / ATK X1 / X1 | FFB3:0001 64/64/＊ MI＊ | C 需确认 | x1 |
 
 ## Flydigi（3）
@@ -289,7 +297,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | HyperX Pulsefire Saga Pro | 2.4G | 03F0:06BF | HyperX Pulsefire Saga Pro | FF00:0001 64/64/64 MI3 | C 需确认 | [#3316](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3316) |
 | HyperX Pulsefire Haste 2 Core Wireless | 2.4G | 03F0:0AB5 | HyperX Pulsefire Haste 2 Core Wireless | FF00:0001 64/64/64 MI2 | C 需确认 | [#2350](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2350) |
-| HyperX Pulsefire Haste 2 Wireless | 有线 | 03F0:0D97 | HyperX Pulsefire Haste 2 Wireless | FF00:0001 64/64/＊ MI＊ | C 需确认 | [#376](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/376) |
+| HyperX Pulsefire Haste 2 Wireless | 有线 | 03F0:0D97 | HyperX Pulsefire Haste 2 Wireless | FF00:0001 64/64/64 MI2 OUT 50 → IN 51 · 两个方向均须独占报告号 | B 自动查询 | [#376](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/376) |
 | HyperX Pulsefire Haste 2 Mini | 2.4G | 03F0:0DA0 | HyperX Pulsefire Haste 2 Mini | FF90:FF00 64/64/64 MI2 | C 需确认 | [#401](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/401) |
 | HyperX Pulsefire Haste 2 Wireless | 2.4G | 03F0:0F98 | HyperX Pulsefire Haste 2 Wireless | FF00:0001 64/64/64 MI2 | C 需确认 | [#2120](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2120) |
 
@@ -356,7 +364,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | Keychron Link-KM | 2.4G | 3434:D026 | Keychron Link-KM / Keychron M6 | FFC1:0001 64/64/0 MI1 + 008C:0001 33/33/0 MI1 | C 需确认 | [#1229](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1229) |
 | Keychron Ultra-Link 8K | 2.4G | 3434:D028 | Keychron Ultra-Link 8K / Keychron M6 8K / Keychron M4 8K / Keychron M5 / Keychron M5 Wireless Ergonomic Mouse | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 · 仅 M6 8K 单鼠标监听 | B 自动监听 | [#1611](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1611) |
-| Keychron M5 8K | 有线 | 3434:D048 | Keychron M5 8K | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 | C 需确认 | [#2498](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2498) |
+| Keychron M5 8K | 有线 | 3434:D048 | Keychron M5 8K | FFC1:0001 64/64/0 MI4 OUT B3 → IN B4 + 008C:0001 33/33/0 MI3 · 两个方向均须独占报告号 | B 自动查询 | [#2498](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2498) |
 | Keychron TurboLink 8K | 2.4G | 3434:D05A | Keychron TurboLink 8K / Keychron G6 HE | FFC1:0001 64/64/0 MI1 + 008C:0001 33/33/0 MI2 | C 需确认 | [#420](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/420) |
 | Keychron G6 HE 8K | 有线 | 3434:D09D | Keychron G6 HE 8K | FFC1:0001 64/64/0 MI2 + 008C:0001 33/33/0 MI3 | C 需确认 | [#1555](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1555) |
 | SKN Ultra-Link 8K | 2.4G | 362D:D028 | Ultra-Link 8K | FFC1:0001 64/64/0 MI4 + 008C:0001 33/33/0 MI3 | C 需确认 | [#2842](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2842) |
@@ -392,19 +400,26 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | MCHOSE V9 Pro 2 | 2.4G | 3837:6011 | MCHOSE V9 Pro 2 | FF07:0222 64/64/0 MI3 · 自动只监听 | B 自动监听 | [#485](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/485) |
 
+## MchoseTurbo（2）
+
+| 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
+| --- | --- | --- | --- | --- | --- | --- |
+| MCHOSE V9 Turbo+ | 2.4G | 3837:600A | MCHOSE V9 Turbo+ | FF90:0001 64/64/0 MI0 + FF82:0001 64/64/0 MI0 | B 自动监听 | [#506](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/506) |
+| MCHOSE V9 Turbo | 2.4G | 3837:600D | MCHOSE V9 Turbo | FF90:0001 64/64/0 MI0 + FF82:0001 64/64/0 MI0 | B 自动监听 | [#897](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/897) |
+
 ## MchoseV9（1）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| MCHOSE V9 Pro | 2.4G | 291D:385D | MCHOSE V9 PRO | FF90:0001 64/64/0 MI0 + FF21:0001 2/2/16 MI0 | C 需确认 | [#407](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/407) |
+| MCHOSE V9 Pro | 2.4G | 291D:385D | MCHOSE V9 PRO | FF90:0001 64/64/0 MI0 + FF21:0001 2/2/16 MI0 · 自动只监听 | B 自动监听 | [#407](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/407) |
 
 ## NinjaPower（5）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Ninjutso Sora V3 | 有线 | 093A:E010 | Ninjutso Sora V3 / Sora V3 | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
-| Ninjutso Ten / Ten Air | 有线 | 093A:E020 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
-| Ninjutso Ten / Ten Air | 有线 | 093A:EA01 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Sora V3 | 有线 | 093A:E010 | Ninjutso Sora V3 / Sora V3 | FF01:0001 0/0/16 MI2 · Feature 06 自动仅查电量 | B 自动查询 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Ten / Ten Air | 有线 | 093A:E020 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir | FF01:0001 0/0/16 MI2 · Feature 06 自动仅查电量 | B 自动查询 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
+| Ninjutso Ten / Ten Air | 有线 | 093A:EA01 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir | FF01:0001 0/0/16 MI2 · Feature 06 自动仅查电量 | B 自动查询 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
 | Ninjutso Ten / Ten Air | 2.4G | 093A:EB01 | Ninjutso Ten / Ninjutso Ten Air / Ninjutso TenAir / Ninjutso Ten Receiver / Ninjutso Ten Air Receiver / Ninjutso TenAir Receiver / Ninjutso Ten Dongle / Ninjutso Ten Air Dongle / Ninjutso TenAir Dongle | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
 | Ninjutso Sora V3 | 2.4G | 093A:EB02 | Ninjutso Sora V3 / Sora V3 / Ninjutso Sora V3 Receiver / Sora V3 Receiver / Ninjutso Sora V3 Dongle / Sora V3 Dongle | FF01:0001 0/0/16 MI2 | C 需确认 | [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp) |
 
@@ -431,24 +446,24 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| SteelSeries Arctis Nova 5X | 2.4G | 1038:2264 | SteelSeries Arctis Nova 5X | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 | C 需确认 | [#2678](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2678) |
-| Arctis Nova 3P Wireless | 2.4G | 1038:2269 | Arctis Nova 3P Wireless | FFC0:0001 65/65/1025 MI3 + FF00:0001 65/65/0 MI5 | C 需确认 | [#2482](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2482) |
-| Arctis Nova 3X Wireless | 2.4G | 1038:226D | Arctis Nova 3X Wireless | FFC0:0001 65/65/1025 MI3 + FF00:0001 65/65/0 MI5 | C 需确认 | [#4100](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4100) |
+| SteelSeries Arctis Nova 5X | 2.4G | 1038:2264 | SteelSeries Arctis Nova 5X | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#2678](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2678) |
+| Arctis Nova 3P Wireless | 2.4G | 1038:2269 | Arctis Nova 3P Wireless | FFC0:0001 65/65/1025 MI3 + FF00:0001 65/65/0 MI5 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#2482](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2482) |
+| Arctis Nova 3X Wireless | 2.4G | 1038:226D | Arctis Nova 3X Wireless | FFC0:0001 65/65/1025 MI3 + FF00:0001 65/65/0 MI5 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#4100](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4100) |
 
 ## Nova7（3）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Arctis Nova 7 | 2.4G | 1038:22A1 | Arctis Nova 7 | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 | C 需确认 | [#3295](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3295) |
-| Arctis Nova 7X | 2.4G | 1038:22A5 | Arctis Nova 7X | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 | C 需确认 | [#4053](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4053) |
-| Arctis Nova 7P | 2.4G | 1038:22A7 | Arctis Nova 7P | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 | C 需确认 | [#4183](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4183) |
+| Arctis Nova 7 | 2.4G | 1038:22A1 | Arctis Nova 7 | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#3295](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3295) |
+| Arctis Nova 7X | 2.4G | 1038:22A5 | Arctis Nova 7X | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#4053](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4053) |
+| Arctis Nova 7P | 2.4G | 1038:22A7 | Arctis Nova 7P | FFC0:0001 65/65/515 MI3 + FF00:0001 65/65/0 MI5 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#4183](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4183) |
 
 ## NovaHub（2）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Arctis Nova Elite | 2.4G | 1038:2270 | Arctis Nova Elite | FFC0:0001 64/64/1036 MI3 + FF00:0001 64/64/64 MI3 | C 需确认 | [#1975](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1975) |
-| Arctis Nova Pro Omni | 2.4G | 1038:2290 | Arctis Nova Pro Omni | FFC0:0001 64/64/1036 MI3 + FF00:0001 64/64/64 MI3 | C 需确认 | [#848](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/848) |
+| Arctis Nova Elite | 2.4G | 1038:2270 | Arctis Nova Elite | FFC0:0001 64/64/1036 MI3 + FF00:0001 64/64/64 MI3 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#1975](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1975) |
+| Arctis Nova Pro Omni | 2.4G | 1038:2290 | Arctis Nova Pro Omni | FFC0:0001 64/64/1036 MI3 + FF00:0001 64/64/64 MI3 · 仅监听独立 FF00 事件接口 · 自动只监听 | B 自动监听 | [#848](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/848) |
 
 ## NovaStation（3）
 
@@ -462,14 +477,14 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| NuPhy WH80 | 有线 | 19F5:A011 · 0116 | NUPHY WH80 / WH80 | 0001:0000 65/65/＊ MI1 | C 需确认 | wh80 |
+| NuPhy WH80 | 有线 | 19F5:A011 · 0116 | NUPHY WH80 / WH80 | 0001:0000 65/65/＊ MI1 OUT 00 → IN 00 · 仅 NuPhy WH80 完整名称及 7 个集合 | B 自动查询 | wh80 |
 
 ## Pulsefire（3）
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
 | HyperX Pulsefire Haste Wireless | 2.4G | 03F0:028E | HyperX Pulsefire Haste Wireless | FF00:0001 65/65/0 MI2 | C 需确认 | [#1009](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1009) |
-| HyperX Pulsefire Haste Wireless | 有线 | 03F0:048E | HyperX Pulsefire Haste Wireless | FF00:0001 65/65/0 MI2 | C 需确认 | [#1009](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1009) |
+| HyperX Pulsefire Haste Wireless | 有线 | 03F0:048E | HyperX Pulsefire Haste Wireless | FF00:0001 65/65/0 MI2 OUT 00 → IN 00 | B 自动查询 | [#1009](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1009) |
 | HyperX Pulsefire Dart | 2.4G | 0951:16E1 | HyperX Pulsefire Dart | FF00:0001 65/65/65 MI2 | C 需确认 | [#514](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/514) |
 
 ## RapooLegacy（4）
@@ -628,7 +643,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | Razer BlackShark V2 HyperSpeed | 2.4G | 1532:0565 | Razer BlackShark V2 HS 2.4 | FF14:0001 64/64/9 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#1891](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1891) |
 | Razer Kraken V4 | 2.4G | 1532:056C | Razer Kraken V4 / Razer Kraken V4 - Chat | FF14:0001 64/64/9 MI5 + FF13:0001 62/62/0 MI5 | C 需确认 | [#472](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/472) |
-| Razer BlackShark V2 HyperSpeed | 有线 | 1532:056E | Razer BlackShark V2 HS USB | FF14:0001 64/64/9 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#3901](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3901) |
+| Razer BlackShark V2 HyperSpeed | 有线 | 1532:056E | Razer BlackShark V2 HS USB | FF14:0001 64/64/9 MI3 OUT 02 → IN 02 + FF13:0001 62/62/0 MI3 · 自动仅查电量，USB 直连 | B 自动查询 | [#3901](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3901) |
 | Razer Barracuda X Chroma | 2.4G | 1532:0574 | Razer Barracuda X Chroma | FF14:0001 64/64/9 MI3 + FF13:0001 62/62/0 MI3 | C 需确认 | [#405](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/405) |
 | Razer BlackShark V3 | 2.4G | 1532:057A | BlackShark V3 HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 · 自动只监听 | B 自动监听 | [#1150](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1150) |
 | Razer BlackShark V3 PS | 2.4G | 1532:101E | BlackShark V3 PS HID | FF14:0001 64/64/0 MI5 + FF13:0001 62/62/0 MI5 | C 需确认 | [#2795](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2795) |
@@ -823,13 +838,13 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| VGN N75 PRO | 有线 | 320F:5055 | VGN N75 PRO | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
-| VGN S99 | 有线 | 320F:5055 | VGN S99 | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
-| VGN V98 PRO | 有线 | 320F:5055 | VGN V98 PRO | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
-| VGN V98pro V2 | 有线 | 320F:5055 | VGN V98pro V2 | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
-| VGN VXE75 | 有线 | 320F:5055 | VGN VXE75 | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
-| VGN VXE75 V2 | 有线 | 320F:5055 | VGN VXE75 V2 | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
-| VXE V87 | 有线 | 320F:5055 | VXE V87 / VXE V87 RGB | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
+| VGN N75 PRO | 有线 | 320F:5055 | VGN N75 PRO | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | vgn-1a |
+| VGN S99 | 有线 | 320F:5055 | VGN S99 | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | vgn-1a |
+| VGN V98 PRO | 有线 | 320F:5055 | VGN V98pro / VGN V98 PRO | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 自动仅限 VGN V98pro，带空格的旧名称需确认 | B 自动查询 | vgn-1a |
+| VGN V98pro V2 | 有线 | 320F:5055 | VGN V98pro V2 | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | vgn-1a |
+| VGN VXE75 | 有线 | 320F:5055 | VGN VXE75 | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | vgn-1a |
+| VGN VXE75 V2 | 有线 | 320F:5055 | VGN VXE75 V2 | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | vgn-1a |
+| VXE V87 | 有线 | 320F:5055 | VXE V87 / VXE V87 RGB | FF1C:0092 64/64/0 MI1 OUT 04 → IN 04 · 必须同时匹配键盘接口 | B 自动查询 | vgn-1a |
 | VGN N75 PRO | 2.4G | 320F:5088 | VGN N75 PRO 2.4G Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
 | VGN S99 | 2.4G | 320F:5088 | VGN S99 2.4G Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
 | VGN V98 PRO | 2.4G | 320F:5088 | VGN V98 PRO 2.4G Dongle | FF1C:0092 64/64/0 MI1 | C 需确认 | vgn-1a |
@@ -842,7 +857,7 @@
 
 | 型号或系列 | 方式 | VID:PID · 修订 | 产品名称 | 接口条件 | 启用 | 来源 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Dragonfly F1 V5 Turbo+ | 有线 | 391D:1026 | Dragonfly F1 V5 Turbo+ | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 | C 需确认 | [VigilWatt VGN](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/vgn.md) |
+| Dragonfly F1 V5 Turbo+ | 有线 | 391D:1026 | Dragonfly F1 V5 Turbo+ | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 · 两个方向均须独占报告号 | B 自动查询 | [VigilWatt VGN](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/vgn.md) |
 | Dragonfly 3 Turbo | 2.4G | 391D:1A20 | Dragonfly 3 Turbo | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 + 008C:0001 33/33/0 MI2 | C 需确认 | [#1264](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1264) |
 | Dragonfly 3 Turbo+ | 2.4G | 391D:1A21 | Dragonfly 3 Turbo+ | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 + 008C:0001 33/33/0 MI2 | C 需确认 | [#2222](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2222) |
 | Dragonfly F1 V5 Turbo | 2.4G | 391D:1A22 | Dragonfly F1 V5 Turbo | FFC1:0001 64/64/0 MI1 OUT B3 → IN B4 + 008C:0001 33/33/0 MI2 | C 需确认 | [#3735](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3735) |

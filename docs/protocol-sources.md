@@ -1,5 +1,26 @@
 # 外设协议来源与复用
 
+## 2.0.0-beta.7 · 有线状态查询与无线事件
+
+本次仅用公开的接口描述、型号映射、状态字段和异常记录复核既有协议、独立编写监听与校验逻辑。未复制外部源文件、固件、驱动或二进制。下列来源和[接口反馈](hid-catalog.md)支持设计与回放，不能证明特定电脑上能取到读数或外设耗电没有变化。
+
+### 新的监听路径
+
+- [VGN V98Pro V4 报告说明](https://github.com/fuyue521/Wireless-Device-Battery-Monitor-CN/blob/9ca1cc5ce9570fc4b60f7c73d267e0702cd49222/src/drivers/vgn_v98pro.cpp#L1-L8)和[链路样本](https://github.com/battery-hub/battery-hub/issues/331)。2A03 和 2A04 只接收专用口的 09 FE 05 电量与断开事件，忽略心跳。09 87 仅用于已核实的有线自动路径或用户发起的手动查询。
+- [赛睿设备映射与事件表](https://github.com/elegos/Linux-Arctis-Manager/tree/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs)。[Nova 3](https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_3_wireless.yaml#L412-L427)、[Nova 5](https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_5.yaml#L376-L391)、[Nova 7](https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_7_gen2.yaml#L570-L583)区分 B7 电量、B9 无线状态与 BB 充电。Windows 无编号报告保留前导零。单独的充电事件不刷新电量时间。
+- [Elite 基站](https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_elite.yaml#L563-L575)和[Omni 对照](https://github.com/loteran/Arctis-Sound-Manager/blob/cf5ece805f6ddc3077c94ff961bba224980d6bff/src/arctis_sound_manager/devices/nova_pro_omni.yaml#L156-L165)使用 07 B7 的耳机电量，跳过备用电池。07 B5 断线后必须先收到明确重连，再收到新读数。仅监听 FF00，绝不回退到 FFC0 命令口。
+- [迈从 V9 Pro](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/src/drivers/mchose_v9pro.cpp#L1-L20)、[Turbo 系列](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/src/drivers/mchose_v9turbo.cpp#L1-L18)与[用户样本](https://github.com/battery-hub/battery-hub/issues/442)。分别核对设备和伴随接口，去掉睡眠残值和可能的命令回显。[AJ159 星闪](https://github.com/battery-hub/battery-hub/issues/345)仅认 06 FA 03 状态帧及配套 FFB3 集合，不从末字节推断充电。
+
+### 有线查询范围
+
+- [ATK 键盘](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/src/drivers/atk_keyboard.cpp#L1-L43)与[VGN 设备表](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/devices/keyboards.rs#L470-L517)共用 320F:5055，按型号选择标签并核对键盘接口。另见[V4 有线枚举](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3768)。
+- [WH80 协议](https://github.com/notjiccu/wireless-device-battery-monitor/blob/79705baa15412ad1f96bd7c9d3798b5d981c0d2a/docs/nuphy.md#L1-L29)与[枚举](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1466)。仅 19F5:A011 0116 允许在非厂商页的指定状态集合读取。检查七个集合和双向各 64 字节的无编号数组，不打开按键或指针集合。
+- [Ninjutso](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/ninjutso.cpp#L1-L16)与[另一份编号表](https://github.com/OpenMouse-Project/mouse-protocol/blob/fbb6b751/src/ninjutso/index.ts#L6-L50)限定 E010、E020、EA01。自动只发 06 12。Sora V2 的 [AE12](https://github.com/wushuai0802/myfinder-device-battery/issues/3056) 和 [AE16](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/631)仍欠一致的报告与应答证据。
+- [WLmouse](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/wlmouse.cpp)、[Maya X](https://github.com/RonRealiza/BatteryBar/issues/52)、[ATK X1](https://github.com/battery-hub/battery-hub/blob/b4062f7d57128b92d819fd7f989e29a7dbc31002/src/main/hid/drivers/table.js#L1744-L1759)分别限制 Feature 布局、可接受的状态和报告序号。
+- [HyperX 报告](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/v1.1.5/src/drivers/hyperx.cpp)、[Haste 2 枚举](https://github.com/OpenMouse-Project/Desktop/issues/56)、[Keychron 有线报告](https://github.com/csutcliff/keychron-battery-dkms#how-it-works)、[VGN 状态页](https://github.com/evren-oct/vigil-watt/blob/299047fa98cc7d48cd32ef05d30d2f36a3e87516/docs/hardware/brands/vgn.md#L12-L55)。仅在每个方向独占报告号时允许 50 → 51 或 B3 → B4。混有额外报告号的固件可能无法自动启用。
+- [Aerox 有线标识](https://github.com/qu1ncky/BatteryTray/blob/6df64dd78ea3ed1946df2b3115587c4d0e889b13/src/providers/steelseries.rs#L52-L55)与[Apex 遥测](https://github.com/GUHPY/SteelSeries-OpenGG/blob/main/docs/protocol.md)只用 92，不查询接收器。[BlackShark USB](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/src/drivers/razer_headset.cpp#L199-L248)只允许 056E 直连路由的 21，核对状态、校验和及应答，不主动补查充电。
+- [K65 PLUS](https://github.com/jurkovic-nikola/OpenLinkHub/blob/main/src/devices/k65plusWU/k65plusWU.go#L2913-L2988)存在混合输入，[G87](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/src/drivers/mchose_keyboard.cpp#L12-L25)涉及整页配置，[G6 HE](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/c46ba83205b33097d26b7e22fb43f7fad679c5ec/src/drivers/keychron.cpp#L298-L303)缺乏本型号应答。均保留手动。
+
 ## 2.0.0-beta.6 · 雷蛇鼠标和罗技 HID++
 
 本轮独立实现读取策略和接口校验。仅参考公开协议说明、接口数值和上游设备反馈，未引入第三方驱动、程序或源文件。公开记录用于判断接口和设计测试，不计为 PeriDock 实测。

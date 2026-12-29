@@ -30,6 +30,8 @@ internal static class CatalogMarkdown
         Line(FormattableString.Invariant($"- {activity} 条鼠标接收器规则只在这只鼠标有新活动后查询。来源不明、监控暂停或已使用绑定的有线连接时不会触发。"));
         Line("- 雷蛇鼠标自动读取只查电量。仅在核实主指针和独立的 91 字节无编号 Feature 后启用。MI00 一般需要 9 字节输入，007A 另支持 14 字节。已核实的 MI01 辅助指针不能触发读取。");
         Line("- 罗技 HID++ 需同时核实短、长报告（10 和 11）。通用 LIGHTSPEED 先询问接收器容量及槽 1 的类型，确认单槽鼠标后才访问外设，读数前后复核身份。Bolt、Unifying 和 Nano 不自动查槽。");
+        Line("- 赛睿 Nova 系列仅在独立的 FF00 事件口监听。VGN V98Pro V4 接收器只收电量推送，静默、断开或重连时不补发电量命令。");
+        Line("- 新增有线规则需核对独立的状态报告或 Feature。检测到已知的厂商配置进程会暂缓查询。HyperX Haste 2 首次读数和明显跳变需间隔复核。");
         Line(FormattableString.Invariant($"- {compX} 条有线 CompX（报告 ID 08）和 {asus} 条华硕有线键鼠（无编号报告）只发送固定电量请求。迈从 A7 V3 Pro 核对 MI02 Col02 和报告 4D，八位堂 Retro 87 X 分别核对输出 81 和输入 02。"));
         Line(FormattableString.Invariant($"- {radios} 条华硕独立鼠标接收器规则允许自动查询。共享接收器不沿用此权限，只报告档位的鼠标不换算百分比。"));
         Line(FormattableString.Invariant($"- {ninja} 条 NinjaStatus 规则（Ninjutso AE11、AE1C 和 Sprime PM1 有线 AC11、AC12、AC13）仅通过 Feature 05 查询电量。表中 Feature 长度为整个集合的最大值，报告 04 仅核对描述符，不读写配置。"));
@@ -114,6 +116,20 @@ internal static class CatalogMarkdown
                     layout += p.Link == LinkKind.Cable ? " · 双向 11 和 10" : " · 双向 11 和 10 · 仅单槽鼠标";
                 if (p.AutoReadCandidate && p.Protocol == HidProtocol.RazerFeature)
                     layout += " · Feature 00 · 自动仅查电量";
+                if (p.AutoReadCandidate && p.Link == LinkKind.Cable)
+                    layout += p.Protocol switch
+                    {
+                        HidProtocol.NuPhy => " · 仅 NuPhy WH80 完整名称及 7 个集合",
+                        HidProtocol.VgnBoard when p.Model == "VGN V98 PRO" => " · 自动仅限 VGN V98pro，带空格的旧名称需确认",
+                        HidProtocol.VgnBoard or HidProtocol.CounterBoard or HidProtocol.ByV4 => " · 必须同时匹配键盘接口",
+                        HidProtocol.Evision => " · 仅 ATK X1 ULTIMATE 或 X1 ULTIMATE，Feature 长度为 0",
+                        HidProtocol.Aurora => " · Feature 00 独占 65 字节",
+                        HidProtocol.NinjaPower => " · Feature 06 自动仅查电量",
+                        HidProtocol.RazerAudio => " · 自动仅查电量，USB 直连",
+                        HidProtocol.Haste2 or HidProtocol.Keychron8K or HidProtocol.VgnKc2 => " · 两个方向均须独占报告号",
+                        _ => ""
+                    };
+                if (p.AutoReadCandidate && NovaPush.UsesSyncPort(p.Protocol)) layout += " · 仅监听独立 FF00 事件接口";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Activity) layout += " · 仅活动后查询";
                 if (p.AutoReadCandidate && trigger == AutomaticReadTrigger.Push)
                     layout += p.Protocol == HidProtocol.Keychron8K ? " · 仅 M6 8K 单鼠标监听" : " · 自动只监听";

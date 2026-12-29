@@ -8,12 +8,13 @@ internal static partial class HyperX
     [
         Mouse(0x0f98, "Haste 2 Wireless", 2120),
         new(0x03f0, 0x0d97, null, ["HyperX Pulsefire Haste 2 Wireless"], "HyperX Pulsefire Haste 2 Wireless",
-            DeviceKind.Mouse, LinkKind.Cable, HidProtocol.Haste2, new(0xff00, 1, 64, 64, null), "wdm-376"),
+            DeviceKind.Mouse, LinkKind.Cable, HidProtocol.Haste2, new(0xff00, 1, 64, 64, 64, 2), "wdm-376",
+            Reports: new(0x50, 0x51)) { ReviewedForAutomatic = true },
         Mouse(0x0ab5, "Haste 2 Core Wireless", 2350),
         Mouse(0x0da0, "Haste 2 Mini", 401),
         Mouse(0x06bf, "Saga Pro", 3316),
         Original(0x028e, LinkKind.Receiver),
-        Original(0x048e, LinkKind.Cable),
+        Original(0x048e, LinkKind.Cable) with { Reports = new(0, 0), ReviewedForAutomatic = true },
         new(0x0951, 0x16e1, null, ["HyperX Pulsefire Dart"], "HyperX Pulsefire Dart",
             DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.Pulsefire, new(0xff00, 1, 65, 65, 65, 2), "wdm-514"),
         Cloud(0x05b7, 4714), Cloud(0x0fcc, 692),
@@ -43,6 +44,22 @@ internal static partial class HyperX
     private static HidProfile Original(ushort pid, LinkKind link) => new(0x03f0, pid, null,
         ["HyperX Pulsefire Haste Wireless"], "HyperX Pulsefire Haste Wireless",
         DeviceKind.Mouse, link, HidProtocol.Pulsefire, new(0xff00, 1, 65, 65, 0, 2), "wdm-1009");
+
+    // Neither cable needs the radio link probe. Require an unambiguous
+    // status report in each direction, with the Windows ID byte included.
+    internal static bool ReviewedCable(HidProfile profile) =>
+        profile is { Vid: 0x03f0, Revision: null, Kind: DeviceKind.Mouse, Link: LinkKind.Cable,
+            Companion: null, SecondRole: null, Slots: 0, StatusProduct: null, Vendor: Vendor.Other } &&
+        profile.Capabilities == (Capability.Percent | Capability.Charging) && profile switch
+        {
+            { Pid: 0x0d97, Protocol: HidProtocol.Haste2, Source: "wdm-376", Reports: { Output: 0x50, Input: 0x51 },
+                Products: ["HyperX Pulsefire Haste 2 Wireless"], Model: "HyperX Pulsefire Haste 2 Wireless" } =>
+                profile.Channel == new HidShape(0xff00, 1, 64, 64, 64, 2),
+            { Pid: 0x048e, Protocol: HidProtocol.Pulsefire, Source: "wdm-1009", Reports: { Output: 0, Input: 0 },
+                Products: ["HyperX Pulsefire Haste Wireless"], Model: "HyperX Pulsefire Haste Wireless" } =>
+                profile.Channel == new HidShape(0xff00, 1, 65, 65, 0, 2),
+            _ => false
+        };
 
     private static HidProfile Cloud(ushort pid, int source) => new(0x03f0, pid, null,
         ["HyperX Cloud III Wireless"], "HyperX Cloud III Wireless",
@@ -96,13 +113,24 @@ internal static partial class HyperX
     private static StatusRequest Battery(HidProtocol protocol) => protocol switch
     {
         HidProtocol.Haste2 or HidProtocol.CloudFlight2 => Query(64, [0x50, 2], [0x51, 2]),
-        HidProtocol.Pulsefire => Query(65, [0, 0x51], [0, 0x51, 0, 0]),
+        HidProtocol.Pulsefire => PulsefireLevel(),
         // The dongle can send an empty sleep frame immediately before the actual reply.
         HidProtocol.CloudIII => new(HidExchange.Output, CloudLevel(), 62, frame => frame.Length == 62 &&
             frame.Span[0] == 0x66 && frame.Span[1] == 0x89 && (frame.Span[2] | frame.Span[3]) != 0),
         HidProtocol.CloudAlpha => Query(31, [0x21, 0xbb, 0x0b], [0x21, 0xbb, 0x0b]),
         _ => throw new DeviceException(Failure.Unsupported)
     };
+
+    private static StatusRequest PulsefireLevel()
+    {
+        // The original Haste replies on the same unnumbered command.
+        // Ignore a looped-back request while waiting for the real packet.
+        var command = new byte[65];
+        command[1] = 0x51;
+        return new(HidExchange.Output, command, command.Length,
+            frame => frame.Length == 65 && frame.Span is [0, 0x51, 0, 0, ..] &&
+                frame.Span[4..].ContainsAnyExcept((byte)0));
+    }
 
     private static byte[] CloudLevel()
     {
@@ -116,6 +144,10 @@ internal static partial class HyperX
     {
         if (!Battery(protocol).IsReply(reply)) return Observation.Fault(Failure.InvalidReport);
         var data = reply.Span;
+        // A header alone is insufficient evidence for an empty battery.
+        // Retain a real zero if the device reports charging or telemetry.
+        if (protocol == HidProtocol.Haste2 && !data[2..8].ContainsAnyExcept((byte)0))
+            return Observation.Fault(Failure.Pending, LinkState.NoResponse);
         var (level, status) = protocol switch
         {
             HidProtocol.Haste2 => (data[2], (int)data[3]),

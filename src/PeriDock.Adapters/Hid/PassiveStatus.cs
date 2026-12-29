@@ -25,6 +25,14 @@ internal static class PassiveStatus
         yield return new(0x1d57, 0xfa65, null, ["Inphic KP 8K"], "英菲克 KP 8K", DeviceKind.Mouse,
             LinkKind.Receiver, HidProtocol.InphicKp, new(0xff00, 1, 5, 0, 0, 2), "vigil-inphic",
             new(0xff01, 2, 64, 64, 0, 2)) { ReviewedForAutomatic = true };
+        // FF82 is an identity check, never a second listener. Neither the dock
+        // nor the similarly named 6009 model has this reviewed push path.
+        yield return Turbo(0x600a, "MCHOSE V9 Turbo+", 506);
+        yield return Turbo(0x600d, "MCHOSE V9 Turbo", 897);
+        yield return new(0x7768, 0x6426, null, ["AJAZZ AJ159 NearLink", "AJAZZ NearLink"],
+            "AJAZZ AJ159 NearLink", DeviceKind.Mouse, LinkKind.NearLink, HidProtocol.AjazzNearLink,
+            new(0xffb2, 1, 64, 64, 0, 1), "wdm-3352", new(0xffb3, 1, 10, 10, 0, 1),
+            Capabilities: Capability.Percent) { ReviewedForAutomatic = true };
         yield return Legacy(0x1205, "VT9 Pro");
         yield return Legacy(0x1215, "VT3 Pro");
         yield return Legacy(0x1233, "VT1 Pro Max");
@@ -32,6 +40,11 @@ internal static class PassiveStatus
             "Rapoo VT3 Pro 系列", DeviceKind.Mouse, LinkKind.Receiver, HidProtocol.RapooLegacy,
             new(0xff00, 2, 7, 7, 0, 1, 10), "wdm-2258") { ReviewedForAutomatic = true };
     }
+
+    private static HidProfile Turbo(ushort id, string name, int issue) =>
+        new(0x3837, id, null, [name], name, DeviceKind.Headset, LinkKind.Receiver, HidProtocol.MchoseTurbo,
+            new(0xff90, 1, 64, 64, 0, 0), $"wdm-{issue}", new(0xff82, 1, 64, 64, 0, 0))
+            { ReviewedForAutomatic = true };
 
     private static HidProfile Legacy(ushort id, string name) =>
         new(0x24ae, id, null, ["Rapoo " + name, "Rapoo " + name.Replace(" Pro", "Pro", StringComparison.Ordinal)],
@@ -45,8 +58,15 @@ internal static class PassiveStatus
             p.Span[0] == 0xbb && p.Span[1] == 0xb0),
         HidProtocol.InphicKp => new(HidExchange.Listen, [], 5, p => KpHeader(p.Span)),
         HidProtocol.AulaG9 => new(HidExchange.Listen, [], 64, p => G9Header(p.Span)),
+        HidProtocol.MchoseTurbo => new(HidExchange.Listen, [], 64, p => HeadsetStatus.BlkPush(protocol, p.Span)),
+        HidProtocol.AjazzNearLink => new(HidExchange.Listen, [], 64, p => AjazzHeader(p.Span)),
         _ => throw new DeviceException(Failure.Unsupported)
     };
+
+    // Only the battery notification. 06 05 is a solicited info page, 06 FA 02
+    // is unrelated traffic, and the receiver's last byte cannot prove charging.
+    private static bool AjazzHeader(ReadOnlySpan<byte> data) =>
+        data.Length == 64 && data is [6, 0xfa, 3, 0, 0, 3, <= 100, 0 or 1, ..];
 
     private static bool KpHeader(ReadOnlySpan<byte> p) => p is [3, 0x76, 0x41, _, _];
 
@@ -54,8 +74,10 @@ internal static class PassiveStatus
         p.StartsWith((ReadOnlySpan<byte>)[0xab, 0x47, 0x4d, 0x86]) && (p[4] == 4 || p[4] == 3 && p[5] == 1);
 
     internal static TimeSpan QuietInterval(HidTarget target) =>
-        target.PushOnly && target.Kind == DeviceKind.Headset ? TimeSpan.FromMinutes(10) :
-        target.Link == LinkKind.Cable || target.Protocol == HidProtocol.Incott ? TimeSpan.FromMinutes(5) :
+        target.Protocol == HidProtocol.MchoseTurbo || target.PushOnly && target.Kind == DeviceKind.Headset
+            ? TimeSpan.FromMinutes(10) :
+        target.Protocol == HidProtocol.AjazzNearLink ? TimeSpan.FromSeconds(75) :
+        target.Link == LinkKind.Cable || target.Protocol is HidProtocol.Incott or HidProtocol.ByV4 ? TimeSpan.FromMinutes(5) :
         target.Protocol == HidProtocol.AulaG9 ? TimeSpan.FromSeconds(15) : TimeSpan.FromSeconds(30);
 
     internal static Observation Decode(HidTarget target, ReadOnlyMemory<byte> data, DateTimeOffset now) =>
@@ -69,6 +91,11 @@ internal static class PassiveStatus
         var charge = ChargeState.Unknown;
         switch (target.Protocol)
         {
+            case HidProtocol.MchoseTurbo:
+                return HeadsetStatus.BlkStatus(target.Protocol, data, now, Origin.PassiveHid);
+            case HidProtocol.AjazzNearLink when AjazzHeader(data):
+                percent = data[6];
+                break;
             case HidProtocol.Incott when data.Length == 33 && data[0] == 9:
                 percent = data[1] & 0x7f;
                 charge = (data[1] & 0x80) != 0 ? ChargeState.Charging : ChargeState.Discharging;

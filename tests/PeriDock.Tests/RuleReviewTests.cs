@@ -92,6 +92,27 @@ public sealed class RuleReviewTests
     }
 
     [Fact]
+    public void ByV4CableReplaysOnlyItsCompiledReportAndCannotImportPermissions()
+    {
+        var rule = JsonNode.Parse(Read("keyboard"))!.AsObject();
+        rule["templatePid"] = "200B";
+        rule["link"] = "Cable";
+        rule["collection"]!["number"] = 3;
+        Assert.Equal(RuleVerdict.Accepted, Inspect(rule.ToJsonString()));
+        rule["collection"]!["reports"] = new JsonObject { ["input"] = 9, ["output"] = 9 };
+        Assert.Equal(RuleVerdict.Malformed, Inspect(rule.ToJsonString()));
+        rule["collection"]!.AsObject().Remove("reports");
+        rule["automatic"] = true;
+        Assert.Equal(RuleVerdict.Malformed, Inspect(rule.ToJsonString()));
+        rule.Remove("automatic");
+        var frame = Convert.FromHexString(rule["positive"]!["report"]!.ToString());
+        frame[0]--;
+        frame[^1]++; // Preserve the checksum to isolate the report-ID check.
+        rule["positive"]!["report"] = Convert.ToHexString(frame);
+        Assert.Equal(RuleVerdict.Replay, Inspect(rule.ToJsonString()));
+    }
+
+    [Fact]
     public void RefusesPermissionEscalationAtAnyLevelOrUndeclaredCode()
     {
         Assert.Equal(RuleVerdict.Malformed, Inspect(Read("rejected")));

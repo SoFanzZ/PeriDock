@@ -34,8 +34,21 @@ public sealed partial class WindowsHid
         {
             return protocol switch
             {
-                HidProtocol.RazerFeature => !running("RazerAppEngine") && !running("Razer Synapse") &&
+                HidProtocol.RazerFeature or HidProtocol.RazerAudio => !running("RazerAppEngine") && !running("Razer Synapse") &&
                     !running("Razer Synapse Service"),
+                HidProtocol.Aerox => !running("SteelSeriesGG") && !running("SteelSeriesEngine") &&
+                    !running("SteelSeriesGGClient") && !running("OpenGG") && !running("OpenGG.Desktop"),
+                HidProtocol.NuPhy => !running("NuPhyIO") && !running("NuPhy Console"),
+                HidProtocol.VgnBoard or HidProtocol.CounterBoard =>
+                    !running("VGN HUB") && !running("VGNHUB") && !running("VXE HUB") &&
+                    !running("ATK HUB") && !running("ATKHUB"),
+                HidProtocol.ByV4 or HidProtocol.VgnKc2 =>
+                    !running("VGN HUB") && !running("VGNHUB") && !running("VXE HUB"),
+                HidProtocol.Evision => !running("ATK HUB") && !running("ATKHUB"),
+                HidProtocol.Haste2 or HidProtocol.Pulsefire => !running("NGenuity") && !running("HyperX NGENUITY"),
+                HidProtocol.Aurora => !running("LAMZU") && !running("WLmouse"),
+                HidProtocol.NinjaPower => !running("Ninjutso") && !running("Ninjaforce"),
+                HidProtocol.Keychron8K => !running("Keychron Launcher"),
                 HidProtocol.HidPlus => !running("lghub_agent") && !running("lghub") &&
                     !running("OnboardMemoryManager") && !running("LCore"),
                 _ => false

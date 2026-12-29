@@ -306,7 +306,7 @@ public sealed partial class DeviceMonitor : IAsyncDisposable
         route.LinkCooldown = new(time, TimeSpan.FromMinutes(1));
         if (route.Device.PollSensitive) route.ReadCooldown = new(time, TimeSpan.FromSeconds(12));
         var target = route.ReadEndpoint;
-        if (target is { AutomaticRead: true, Link: LinkKind.Cable, BatteryProtocol: "HidPlus" or "RazerFeature" })
+        if (target is { AutomaticRead: true, Link: LinkKind.Cable })
             route.ReadCooldown = new(time, TimeSpan.FromSeconds(15));
         if (route.ActivityOnly && onActivity) target = target with { RespondingToInput = true };
         if (route.Session.CheckedPhysicalIdentity) target = target with { SkipPhysicalIdentityProbe = true };

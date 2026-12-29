@@ -51,11 +51,17 @@ internal static class RuleReview
     private static ushort Hex(string value) => value.Length == 4 && value.All(char.IsAsciiHexDigit)
         ? ushort.Parse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture) : throw new FormatException();
 
+    // The V98Pro V4 cable now pins report 09 in both directions. Its existing
+    // offline template still needs just the incoming frame. Never accept a
+    // report pair from JSON or extend this exception to other protocols.
+    private static bool ReplayableReports(HidProfile profile) => profile.Reports == null ||
+        profile.Protocol == HidProtocol.ByV4 && ByV4.ReviewedCable(profile);
+
     // Shared by discovery of eligible templates and the validator. The opt-in
     // belongs to the compiled decoder. A proposal cannot make itself eligible.
     private static IEnumerable<HidProfile> Templates() => HidCatalog.Profiles
         .Where(p => p.Preview && p.Companion == null && p.SecondRole == null && p.Slots == 0 &&
-            p.Reports == null && p.Channel.Page >= 0xff00 && p.Channel.DedicatedReport == null &&
+            ReplayableReports(p) && p.Channel.Page >= 0xff00 && p.Channel.DedicatedReport == null &&
             p.Channel.AlternateInterface == null && p.Channel.SiblingFeature == null &&
             BatteryProtocols.Find(p.Protocol) is { ReplayBytes: > 0, Decode: not null })
         .GroupBy(p => (p.Vid, p.Pid, p.Protocol, p.Link))
@@ -132,7 +138,9 @@ internal static class RuleReview
         var target = new HidTarget(template.Protocol, port, rule.Name, template.Vendor, template.Kind, template.Link)
             { StatusProduct = template.StatusProduct, RequiresPreview = true };
         var now = DateTimeOffset.UnixEpoch;
-        var good = decode(target, Convert.FromHexString(rule.Positive.Report), now);
+        var incoming = Convert.FromHexString(rule.Positive.Report);
+        if (template.Reports is { } reports && incoming[0] != reports.Input) return RuleVerdict.Replay;
+        var good = decode(target, incoming, now);
         var bad = decode(target, Convert.FromHexString(rule.InvalidReport), now);
         if (good.State != LinkState.Online || good.Error != Failure.None || !good.HasValidCells(now) ||
             good.Cells is not [var cell] || cell.Percent != rule.Positive.Percent ||

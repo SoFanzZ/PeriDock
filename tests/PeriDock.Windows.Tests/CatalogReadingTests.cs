@@ -42,6 +42,38 @@ public sealed partial class CatalogContractTests
         public Task<ReadOnlyMemory<byte>> QueryAsync(Endpoint endpoint, StatusQuery query, CancellationToken token)
         {
             Queries.Add(query);
+            if (HidCatalog.Match(endpoint) is { Link: LinkKind.Cable, Protocol: HidProtocol.NinjaPower or
+                HidProtocol.Aurora or HidProtocol.Haste2 or HidProtocol.Pulsefire or HidProtocol.VgnKc2 or
+                HidProtocol.Evision or HidProtocol.ByV4 or HidProtocol.CounterBoard or HidProtocol.VgnBoard or
+                HidProtocol.NuPhy or HidProtocol.Keychron8K or HidProtocol.Aerox or HidProtocol.RazerAudio } cable)
+            {
+                Assert.True(endpoint.AutomaticRead && cable.AutoReadCandidate);
+                Assert.Equal(StatusQuery.Battery, query);
+                var request = HidCatalog.Request(cable, query);
+                Assert.True(WindowsHid.Fits(cable.Collection, request));
+                Assert.Null(request.FollowUp);
+                if (cable.Reports is { } pair && pair.Output == pair.Input)
+                    Assert.Equal(pair.Output, WindowsHid.RequiredReport(cable, request));
+                byte[] reply;
+                if (cable.Protocol == HidProtocol.Aerox)
+                {
+                    Assert.Equal(new byte[] { 0, 0x92 }, request.Payload[..2]);
+                    reply = new byte[65];
+                    reply[1] = 0x92;
+                    reply[2] = 16; // 75%, in units of 5%
+                }
+                else if (cable.Protocol == HidProtocol.RazerAudio)
+                {
+                    reply = new byte[64];
+                    new byte[] { 2, 2, 0x60, 0, 0, 0, 5, 0, 0x80, 0, 0x21, 1, 1, 73 }.CopyTo(reply, 0);
+                    for (int i = 1; i < 62; i++) reply[62] ^= reply[i];
+                }
+                else if (cable.Protocol is HidProtocol.ByV4 or HidProtocol.CounterBoard or HidProtocol.VgnBoard or
+                    HidProtocol.NuPhy or HidProtocol.Keychron8K) reply = WiredBoardFrames.Reply(cable, request);
+                else reply = WiredMouseFrames.Reply(cable, request);
+                Assert.True(request.IsReply(reply));
+                return Task.FromResult<ReadOnlyMemory<byte>>(reply);
+            }
             if (HidCatalog.Match(endpoint) is { Protocol: HidProtocol.Retro87 or HidProtocol.MchoseInfo } direct)
             {
                 Assert.Equal(LinkKind.Cable, direct.Link);
@@ -122,6 +154,8 @@ public sealed partial class CatalogContractTests
             case HidProtocol.RapooLegacy: return [0xbb, 0xb0, 0, 0, 0, 1, 73];
             case HidProtocol.Incott: data[0] = 9; data[1] = 73; break;
             case HidProtocol.InphicKp: return [3, 0x76, 0x41, 1, 73];
+            case HidProtocol.MchoseTurbo: new byte[] { 0x55, 0x65, 73, 2 }.CopyTo(data, 0); break;
+            case HidProtocol.AjazzNearLink: new byte[] { 6, 0xfa, 3, 0, 0, 3, 73, 0 }.CopyTo(data, 0); break;
             case HidProtocol.AulaG9: new byte[] { 0xab, 0x47, 0x4d, 0x86, 4, 1, 73 }.CopyTo(data, 0); break;
             default: throw new InvalidOperationException(target.Protocol.ToString());
         }
@@ -135,6 +169,7 @@ public sealed partial class CatalogContractTests
         if (p.Companion is { } other) ports.Add(Port(p, "sibling", other));
         if (p.SecondRole is { } role) ports.Add(Port(p, "alternate", role));
         bool m6 = p is { Vid: 0x3434, Pid: 0xd028 };
+        ports.AddRange(CableEvidence(p));
         if (p.Protocol == HidProtocol.RazerFeature)
         {
             if (p.Channel.Page == 12) ports.Add(Port(p, "pointer", new(1, 2, 9, 0, 0, 0)));
@@ -300,7 +335,7 @@ public sealed partial class CatalogContractTests
             Assert.Empty(after.Opened);
             Assert.Equal(0, after.Listeners);
         }
-        Assert.Equal(287, count);
+        Assert.Equal(324, count);
     }
 
     [Theory]
@@ -308,15 +343,16 @@ public sealed partial class CatalogContractTests
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]
-    public async Task SingleRadioPromotionRequiresAnExactPreviousChoice(bool enabled, bool blocked, bool changed)
+    public async Task RadioPromotionRequiresAnExactPreviousChoice(bool enabled, bool blocked, bool changed)
     {
         int count = 0;
         foreach (var profile in HidCatalog.Profiles.Where(p =>
             p.Link == LinkKind.Receiver && p.AutoReadCandidate && !HidCatalog.IsListenOnly(p.Protocol) &&
-            AutomaticHidPolicy.Trigger(p) == AutomaticReadTrigger.Poll))
+            AutomaticHidPolicy.Trigger(p) != AutomaticReadTrigger.Activity))
         {
             var d = Discovered(profile);
-            var prior = d with { AutoReadCandidate = false };
+            if (d.PollSensitive) continue;
+            var prior = d with { AutoReadCandidate = false, AutomaticTrigger = AutomaticReadTrigger.Poll };
             Preferences saved;
             await using (var monitor = new DeviceMonitor(new SingleEndpoint(prior),
                 [new HidBatteryAdapter(new Replay(), TimeProvider.System)], new(), TimeProvider.System,
@@ -338,10 +374,13 @@ public sealed partial class CatalogContractTests
             var row = Assert.Single(upgraded.Snapshot());
             Assert.Equal(changed || blocked ? ReadingMode.Protected : enabled ? ReadingMode.Remembered : ReadingMode.Disabled,
                 row.Active.ReadingMode);
-            Assert.Equal(enabled && !changed && !blocked ? 1 : 0, replay.Queries.Count);
+            bool allowed = enabled && !changed && !blocked;
+            bool push = d.AutomaticTrigger == AutomaticReadTrigger.Push;
+            Assert.Equal(allowed && !push ? 1 : 0, replay.Queries.Count);
+            Assert.Equal(allowed && push ? 1 : 0, replay.Listeners);
             count++;
         }
-        Assert.Equal(12, count);
+        Assert.Equal(26, count);
     }
 
     [Fact]
@@ -404,6 +443,16 @@ public sealed partial class CatalogContractTests
         Assert.Equal(73, Assert.Single(upgraded.Snapshot()).Percent);
     }
 
+    private sealed class CatalogClock : TimeProvider
+    {
+        private readonly DateTimeOffset start = DateTimeOffset.UtcNow;
+        private long ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => ticks;
+        public override DateTimeOffset GetUtcNow() => start.AddTicks(ticks);
+        public void Advance(TimeSpan delta) => ticks += delta.Ticks;
+    }
+
     [Fact]
     public async Task FreshDesktopConfigurationUsesOnlyTheApprovedPathForEveryCatalogRule()
     {
@@ -411,10 +460,11 @@ public sealed partial class CatalogContractTests
         {
             var d = Discovered(profile);
             Assert.Equal(profile.Protocol.ToString(), d.BatteryProtocol);
-            Assert.Equal(profile.AutoReadCandidate, d.AutoReadCandidate);
+            Assert.True(profile.AutoReadCandidate == d.AutoReadCandidate, $"{profile.Model} {profile.Link}");
             var replay = new Replay();
+            var clock = new CatalogClock();
             await using var monitor = new DeviceMonitor(new SingleEndpoint(d),
-                [new HidBatteryAdapter(replay, TimeProvider.System)], new(), TimeProvider.System, automaticReadReady: () => true);
+                [new HidBatteryAdapter(replay, clock)], new(), clock, automaticReadReady: () => true);
             await monitor.RefreshAsync();
             if (profile.Preview && !profile.AutoReadCandidate)
             {
@@ -463,7 +513,7 @@ public sealed partial class CatalogContractTests
                 var data = PassiveFrame(target);
                 Assert.True(WindowsHid.Fits(target.Collection, request));
                 Assert.True(request.IsReply(data));
-                replay.Push!(PassiveStatus.Decode(target, data, DateTimeOffset.UtcNow));
+                replay.Push!(PassiveStatus.Decode(target, data, clock.GetUtcNow()));
             }
             else
             {
@@ -471,20 +521,41 @@ public sealed partial class CatalogContractTests
                 if (d.Link == LinkKind.Cable || profile.AutoReadCandidate) Assert.Equal([StatusQuery.Battery], replay.Queries);
                 else Assert.Equal([StatusQuery.ReceiverLink, StatusQuery.Battery], replay.Queries);
             }
+            int expectedQueries = d.ListenOnly ? 0 : 1;
+            if (profile.Protocol == HidProtocol.Haste2)
+            {
+                Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
+                Assert.Equal(TimeSpan.FromSeconds(15), monitor.NextConfirmationDelay());
+                clock.Advance(TimeSpan.FromSeconds(14));
+                await monitor.ConfirmPendingAsync();
+                Assert.Single(replay.Queries);
+                clock.Advance(TimeSpan.FromSeconds(1));
+                await monitor.ConfirmPendingAsync();
+                Assert.Equal([StatusQuery.Battery, StatusQuery.Battery], replay.Queries);
+                expectedQueries = 2;
+            }
             var card = Assert.Single(monitor.Snapshot());
             if ((profile.Capabilities & Capability.Tier) != 0)
             {
                 Assert.Null(card.Percent);
                 Assert.Equal(BatteryTier.High, Assert.Single(card.Active.Current).Value.Tier);
             }
-            else Assert.True(card.Percent == 73, $"{profile.Model} {d.Link}: {card.Active.Error} {card.Active.ReadingMode}");
+            else Assert.True(card.Percent == (profile.Protocol == HidProtocol.Aerox ? 75 : 73),
+                $"{profile.Model} {d.Link}: {card.Active.Error} {card.Active.ReadingMode}");
+            if (d.Link == LinkKind.Cable && d.AutoReadCandidate && !d.ListenOnly &&
+                profile.Protocol is not (HidProtocol.CompX or HidProtocol.Retro87 or HidProtocol.MchoseInfo or
+                    HidProtocol.NinjaStatus or HidProtocol.RogDirect))
+            {
+                await monitor.RefreshAsync(true);
+                Assert.Equal(expectedQueries, replay.Queries.Count);
+            }
             if (!profile.Preview) continue;
             Assert.Equal(ReadingMode.Automatic, card.Active.ReadingMode);
             Assert.NotNull(monitor.ApplyPreview(PreviewIntent.From(card)));
             Assert.Null(Assert.Single(monitor.Snapshot()).Percent);
             await monitor.RefreshAsync(true);
             Assert.Equal(d.ListenOnly ? 1 : 0, replay.Listeners);
-            Assert.Equal(d.ListenOnly ? 0 : 1, replay.Queries.Count);
+            Assert.Equal(expectedQueries, replay.Queries.Count);
             Assert.Equal(ReadingMode.Disabled, Assert.Single(monitor.Snapshot()).Active.ReadingMode);
         }
     }
