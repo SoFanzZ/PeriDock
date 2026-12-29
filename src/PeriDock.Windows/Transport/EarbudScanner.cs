@@ -43,6 +43,9 @@ public sealed class EarbudScanner : IEarbudBatterySource
     private sealed class Scan
     {
         public TaskCompletionSource Stop { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<Failure> AutomaticEnd { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task? OriginalWindow { get; set; }
+        public long? InspectionStart { get; set; }
         public HashSet<Request> Readers { get; } = [];
         public Task<Failure> Result { get; set; } = null!;
     }
@@ -54,27 +57,30 @@ public sealed class EarbudScanner : IEarbudBatterySource
         lock (sync)
         {
             bool start = running == null;
-            if (start)
+            // Only one explicit inspection can lengthen an automatic scan. Further
+            // clicks must respect the cooldown, even when a watcher already exists.
+            if (start || inspect)
             {
                 var previous = inspect ? lastInspection : lastAutomatic;
                 if (previous.HasValue && time.GetElapsedTime(previous.Value) < TimeSpan.FromSeconds(inspect ? 4 : 45))
                     throw new DeviceException(inspect ? Failure.Busy : Failure.Pending);
-                running = new();
             }
-            scan = running!;
-            if (scan.Stop.Task.IsCompleted || scan.Readers.Count >= 16)
+            scan = running ??= new();
+            if (scan.Stop.Task.IsCompleted || scan.OriginalWindow is { IsCompleted: true } || scan.Readers.Count >= 16 ||
+                inspect && scan.InspectionStart.HasValue)
                 throw new DeviceException(inspect ? Failure.Busy : Failure.Pending);
             scan.Readers.Add(request);
-            if (inspect) lastInspection = time.GetTimestamp();
+            if (inspect) scan.InspectionStart = lastInspection = time.GetTimestamp();
             else lastAutomatic = time.GetTimestamp();
             if (start) scan.Result = Task.Run(() => RunAsync(scan));
         }
         try
         {
-            var result = await scan.Result.WaitAsync(token).ConfigureAwait(false);
+            var completion = inspect ? scan.Result : Task.WhenAny(scan.Result, scan.AutomaticEnd.Task).Unwrap();
+            var result = await completion.WaitAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (result != Failure.None) throw new DeviceException(result);
-            return request.Results(time.GetUtcNow());
+            lock (sync) return request.Results(time.GetUtcNow());
         }
         finally
         {
@@ -91,20 +97,45 @@ public sealed class EarbudScanner : IEarbudBatterySource
 
     private async Task<Failure> RunAsync(Scan scan)
     {
-        using var limit = new CancellationTokenSource(Window, time);
+        using var limit = new CancellationTokenSource(Window + Window, time);
         try
         {
-            if (scan.Stop.Task.IsCompleted) return Failure.None;
+            Task original;
+            lock (sync)
+            {
+                if (scan.Stop.Task.IsCompleted) return Failure.None;
+                original = scan.OriginalWindow = Task.Delay(Window, time, limit.Token);
+            }
             var listening = receive(packet =>
             {
                 lock (sync)
                 {
                     if (running != scan || limit.IsCancellationRequested) return;
                     var now = time.GetUtcNow();
-                    foreach (var reader in scan.Readers) reader.Observe(packet, now);
+                    bool inspecting = scan.InspectionStart is long start && time.GetElapsedTime(start) < Window;
+                    foreach (var reader in scan.Readers)
+                        if (reader.Inspect ? inspecting : !original.IsCompleted) reader.Observe(packet, now);
                 }
             }, limit.Token);
-            if (await Task.WhenAny(listening, scan.Stop.Task).ConfigureAwait(false) != listening)
+            if (await Task.WhenAny(listening, scan.Stop.Task, original).ConfigureAwait(false) == original)
+            {
+                // Keep the same passive watcher only for the remaining part of
+                // the manual window. Automatic observations end at the original
+                // deadline, and no new reader can prolong this final segment.
+                Task? tail = null;
+                lock (sync)
+                {
+                    var remaining = scan.InspectionStart is long start && scan.Readers.Any(r => r.Inspect)
+                        ? Window - time.GetElapsedTime(start) : TimeSpan.Zero;
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        tail = Task.Delay(remaining, time, limit.Token);
+                        scan.AutomaticEnd.TrySetResult(Failure.None);
+                    }
+                }
+                if (tail != null) await Task.WhenAny(listening, scan.Stop.Task, tail).ConfigureAwait(false);
+            }
+            if (!listening.IsCompleted)
                 await limit.CancelAsync().ConfigureAwait(false);
             await listening.ConfigureAwait(false);
             return Failure.None;
@@ -114,11 +145,13 @@ public sealed class EarbudScanner : IEarbudBatterySource
         finally
         {
             lock (sync) if (running == scan) running = null;
+            if (!limit.IsCancellationRequested) await limit.CancelAsync().ConfigureAwait(false);
         }
     }
 
     private sealed class Request(Endpoint target, bool inspect, DateTimeOffset started)
     {
+        internal bool Inspect => inspect;
         private readonly Dictionary<(string Sender, bool Public), EarbudBroadcast> nearby = [];
         private EarbudBroadcast? exact;
         private bool conflict;

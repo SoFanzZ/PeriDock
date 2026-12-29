@@ -21,9 +21,9 @@ public sealed class EarbudScannerTests
         "改过名", DeviceKind.Headset, LinkState.Online) { RadioHint = new string('A', 32), AppleModel = 0x2014 };
 
     private EarbudPacket Signal(bool isPublic = true, char sender = 'A', ushort? model = 0x2014,
-        int level = 60, short strength = -50, int age = 0)
+        int level = 60, short strength = -50, int age = 0, TimeProvider? source = null)
     {
-        var at = clock.GetUtcNow().AddSeconds(-age);
+        var at = (source ?? clock).GetUtcNow().AddSeconds(-age);
         return new(new string(sender, 32), isPublic, strength,
             new EarbudBroadcast(model, [new Cell("left", level, null, Origin.BluetoothAdvert, at, at,
                 Position: BatteryPosition.Left) { TenPercentSteps = model.HasValue }]));
@@ -254,6 +254,86 @@ public sealed class EarbudScannerTests
         Assert.False(Assert.Single(await second).Verified);
         Assert.True((await other)!.Verified);
         Assert.Equal(1, starts);
+    }
+
+    [Fact]
+    public async Task LateInspectionHasItsOwnThreeSecondsWithoutKeepingAutomaticReadersOrOldPackets()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var ready = new TaskCompletionSource<Action<EarbudPacket>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int starts = 0, stops = 0;
+        var scanner = new EarbudScanner(time, async (post, token) =>
+        {
+            Interlocked.Increment(ref starts);
+            ready.TrySetResult(post);
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { Interlocked.Increment(ref stops); }
+        });
+        var automatic = scanner.ReadAsync(Headset, default);
+        var publish = await ready.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        publish(Signal(level: 90, source: time));
+        time.Advance(TimeSpan.FromMilliseconds(2800));
+        var manual = scanner.InspectAsync(Headset, default);
+        time.Advance(TimeSpan.FromMilliseconds(200));
+        publish(Signal(false, 'B', level: 20, source: time));
+        var exact = await automatic.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(90, Assert.Single(exact!.Cells).Percent);
+        Assert.False(manual.IsCompleted);
+        Assert.Equal(0, stops);
+        Assert.Equal(Failure.Busy, (await Assert.ThrowsAsync<DeviceException>(() =>
+            scanner.InspectAsync(Headset, default))).Reason);
+        Assert.Equal(Failure.Pending, (await Assert.ThrowsAsync<DeviceException>(() =>
+            scanner.ReadAsync(Headset, default))).Reason);
+
+        time.Advance(TimeSpan.FromMilliseconds(2799));
+        publish(Signal(false, 'B', level: 40, source: time));
+        Assert.False(manual.IsCompleted);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        var nearby = Assert.Single(await manual.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.False(nearby.Verified);
+        Assert.Equal(40, Assert.Single(nearby.Cells).Percent);
+        Assert.Equal(1, starts);
+        Assert.Equal(1, stops);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellingInspectionPreservesAutomaticDeadlineAndBothCooldowns(bool duringTail)
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UnixEpoch);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool released = false;
+        var scanner = new EarbudScanner(time, async (_, token) =>
+        {
+            ready.SetResult();
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { released = true; }
+        });
+        var automatic = scanner.ReadAsync(Headset, default);
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        time.Advance(TimeSpan.FromMilliseconds(2950));
+        using var cancel = new CancellationTokenSource();
+        var manual = scanner.InspectAsync(Headset, cancel.Token);
+        if (duringTail)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(50));
+            Assert.Null(await automatic.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.False(released);
+        }
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manual);
+        if (!duringTail)
+        {
+            Assert.False(released);
+            time.Advance(TimeSpan.FromMilliseconds(50));
+            Assert.Null(await automatic.WaitAsync(TimeSpan.FromSeconds(3)));
+        }
+        Assert.True(released);
+        Assert.Equal(Failure.Busy, (await Assert.ThrowsAsync<DeviceException>(() =>
+            scanner.InspectAsync(Headset, default))).Reason);
+        Assert.Equal(Failure.Pending, (await Assert.ThrowsAsync<DeviceException>(() =>
+            scanner.ReadAsync(Headset, default))).Reason);
     }
 
     [Fact]

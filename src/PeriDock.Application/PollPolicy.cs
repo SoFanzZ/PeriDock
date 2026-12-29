@@ -23,13 +23,16 @@ public readonly struct PollDelay(TimeProvider clock, TimeSpan interval)
 
 public static class PollPolicy
 {
+    internal static bool SlowRadioHeadset(Endpoint device) =>
+        device is { Kind: DeviceKind.Headset, PollSensitive: true,
+            BatteryProtocol: "HecateRadio" or "BlkRadio" or "XiberiaRadio" or "QuantumRadio" or "AstroBase" or
+                "QuantumLegacy" or "CloudFlight" or "CloudAlpha2" or "CloudAlpha" };
+
     public static TimeSpan Next(Endpoint device, Failure error, int failures, bool subscribed)
     {
         if (device.IsBluetooth && device.Connection != LinkState.Online) return TimeSpan.MaxValue;
         if (error == Failure.Unsupported) return TimeSpan.MaxValue;
-        if (device is { Kind: DeviceKind.Headset, PollSensitive: true,
-            BatteryProtocol: "HecateRadio" or "BlkRadio" or "XiberiaRadio" or "QuantumRadio" or "AstroBase" or
-                "QuantumLegacy" or "CloudFlight" or "CloudAlpha2" or "CloudAlpha" })
+        if (SlowRadioHeadset(device))
             return TimeSpan.FromMinutes(Math.Min(60, 10 * (1 << Math.Clamp(failures - 1, 0, 3))));
         // Leave a quiet window beyond the 30-minute idle timer of certain keyboards.
         // Stay inside the 35-minute expiry of a successfully measured keyboard level.

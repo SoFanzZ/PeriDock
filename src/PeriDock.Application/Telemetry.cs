@@ -132,6 +132,16 @@ public sealed partial class Telemetry
     internal bool MultipleParts => accepted.Count > 1 || HasAbsentParts;
     internal bool HasPendingZero => pendingZeros.Count != 0;
     internal bool HasLiveEvidence => live.Count != 0;
+    // Session membership outlives the sample. An expired level can still be
+    // useful for cache checks but cannot keep another bound radio disarmed.
+    internal bool HasFreshEvidence(Endpoint endpoint, DateTimeOffset now)
+    {
+        if (live.Count == 0) return false;
+        var cells = Current(endpoint, now);
+        for (int i = 0; i < cells.Count; i++)
+            if (cells[i].IsFresh(now, ReadingPolicy.MaxAge(endpoint.Kind, cells[i].Value.Source))) return true;
+        return false;
+    }
     internal bool HasLiveBroadcast => live.Count > 0 && live.All(part => accepted[part].Value.Source == Origin.BluetoothAdvert);
     private readonly HashSet<string> live = new(StringComparer.Ordinal);
     private LinkState state;
@@ -565,7 +575,7 @@ public sealed partial class Telemetry
         for (int i = 0; i < last.Count; i++)
         {
             var item = last[i];
-            var maxAge = ReadingPolicy.MaxAge(endpoint.Kind, item.Value.Source);
+            var maxAge = ReadingPolicy.DisplayAge(endpoint, item.Value.Source);
             if (live.Contains(item.Value.Part) && waitingAfterCharge?.ContainsKey(item.Value.Part) != true &&
                 StillFresh(item, now, timestamp, maxAge))
             {

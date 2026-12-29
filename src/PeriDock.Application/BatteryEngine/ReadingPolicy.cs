@@ -9,6 +9,13 @@ internal static class ReadingPolicy
     internal static TimeSpan MaxAge(DeviceKind kind, Origin source) => TimeSpan.FromMinutes(
         source == Origin.BluetoothAdvert ? 4 : kind == DeviceKind.Keyboard ? 35 : 10);
 
+    // The slow radio query and normal freshness limit both occur at ten minutes.
+    // Allow one desktop tick (30s) plus bounded I/O for presentation only. Never
+    // move the evidence time or extend FreshAt for alerts, history or forecasting.
+    internal static TimeSpan DisplayAge(Endpoint device, Origin source) =>
+        source == Origin.VendorHid && device.Link == LinkKind.Receiver && PollPolicy.SlowRadioHeadset(device)
+            ? MaxAge(device.Kind, source) + TimeSpan.FromSeconds(45) : MaxAge(device.Kind, source);
+
     internal static bool IsLive(ChannelView channel) => channel.Discovered && !channel.Paused &&
         !channel.BusReleased && channel.State == LinkState.Online && channel.Error == Failure.None;
 
